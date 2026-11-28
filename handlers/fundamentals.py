@@ -63,6 +63,9 @@ SUPA_KEY_READ  = SUPA_ANON or SUPA_SRV
 SUPA_KEY_WRITE = SUPA_SRV  # writes need service role; readers use anon (RLS-safe)
 
 CACHE_TTL_MS = int(os.environ.get("FUNDAMENTALS_CACHE_TTL_MS", str(24 * 60 * 60 * 1000)))
+# When every live source fails, a saved row up to this old is served instead
+# of a 502 (ratios move slowly; most rows are a few days old, few under 24 h).
+STALE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 
 def _yahoo_anon_fetch(url, timeout=6):
@@ -82,8 +85,11 @@ def _yahoo_anon_fetch(url, timeout=6):
 
 
 # ── Tier 0: Supabase cache ──────────────────────────────────────────────────
-def read_cache(symbol):
-    """Returns the cached row dict if fresh (< CACHE_TTL_MS old), else None."""
+def read_cache(symbol, max_age_ms=None):
+    """Returns the cached row dict if younger than max_age_ms (default
+    CACHE_TTL_MS), else None."""
+    if max_age_ms is None:
+        max_age_ms = CACHE_TTL_MS
     if not (SUPA_URL and SUPA_KEY_READ):
         return None
     url = (f"{SUPA_URL}/rest/v1/fundamentals_cache"
@@ -101,7 +107,7 @@ def read_cache(symbol):
             return None
         row = rows[0]
         cached_at = row.get("cached_at_ms") or 0
-        if (int(time.time() * 1000) - cached_at) > CACHE_TTL_MS:
+        if (int(time.time() * 1000) - cached_at) > max_age_ms:
             return None   # stale; will refresh from upstream and re-write
         return {
             "name":               row.get("name"),
@@ -530,6 +536,19 @@ def fetch_fundamentals(symbol, *, allow_cache=True, write_back=True):
             r, ticker = alt, alt_ticker
 
     if not r:
+        # Every live source failed (a slow or blocking Yahoo/Tickertape
+        # window). Serve the saved row if it is recent enough rather than
+        # nothing; it is marked stale and never written back. The daily
+        # refresh passes allow_cache=False and still sees the failure.
+        if allow_cache:
+            old = read_cache(symbol, max_age_ms=STALE_MAX_AGE_MS)
+            if old and (old.get("market_cap") is not None or old.get("pe_ratio") is not None):
+                old["symbol"] = symbol
+                old["ticker"] = ticker
+                old["source"] = "cache_stale"
+                old["stale"] = True
+                _normalize_dividend_yield(old)
+                return old
         return {"error": "all_sources_failed"}
 
     # Apply unit normalization BEFORE writing back to cache so the next read
