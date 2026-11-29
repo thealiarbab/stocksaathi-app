@@ -1,5 +1,5 @@
 {
-  "builtAt": "2026-11-28T10:47:44.441Z",
+  "builtAt": "2026-11-29T10:52:29.649Z",
   "rowCount": 4986,
   "equityCount": 4614,
   "etfCount": 372,
@@ -9,9 +9,9 @@
   "niftyMid150": 150,
   "niftySmall250": 251,
   "industryCoverage": 752,
-  "buildDurationMs": 228280,
-  "sha8": "dd09a877",
-  "rawBytes": 1183424,
-  "brotliBytes": 111318,
-  "sizesAt": "2026-11-28T10:47:52.375Z"
+  "buildDurationMs": 231556,
+  "sha8": "3d6310b8",
+  "rawBytes": 1183470,
+  "brotliBytes": 111402,
+  "sizesAt": "2026-11-29T10:52:35.735Z"
 }
