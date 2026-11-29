@@ -156,6 +156,9 @@ const jsOptions = {
   metafile: true,
   logLevel: "warning",
   logOverride: { "unsupported-dynamic-import": "silent" },  // supabase.js: import(url) by design
+  // The commit this build was made from, as the servers name it (api/_ops.js
+  // deploy()). telemetry.js sends it with every failure a tab reports.
+  define: { __SS_BUILD__: JSON.stringify(String(process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 7)) },
 };
 
 // esbuild puts a module in a chunk per distinct SET of entry points that

@@ -14,6 +14,7 @@
 
 import { currentUser } from "../auth/accounts.js";
 import { sb } from "../db/supabase.js";
+import { createLoadWatch } from "./loadWatch.js";
 
 const ENDPOINT = "/api/ai?op=ev";
 const VID_KEY = "ss.vid.v1";
@@ -23,6 +24,12 @@ const FLUSH_MS = 15_000;
 const FLUSH_AT = 40;              // events
 const SESSION_CAP = 2000;         // events per session; errors still go past it
 const ERROR_CAP = 40;
+// The build this tab runs: the first seven characters of the commit, put in
+// by build/bundle.mjs ("" in the unbuilt source). Sent with every failure,
+// so the ops watcher can leave out reports from tabs opened before a fix:
+// those say nothing about whether the fix works.
+const BUILD = typeof __SS_BUILD__ === "string" ? __SS_BUILD__ : "";
+const BROKE = new Set(["error", "api", "form_error"]);
 
 let started = false;
 let queue = [];
@@ -110,6 +117,7 @@ function ev(kind, target = null, props = {}, path = location.pathname) {
   if (!started || isAdminPath(path)) return;
   const isErr = kind === "error";
   if (isErr) { if (++errors > ERROR_CAP) return; }
+  if (BUILD && BROKE.has(kind)) props = { ...props, b: BUILD };
   else if (sent + queue.length >= SESSION_CAP) return;
   if (session()) startSession();
   queue.push([Date.now(), kind, path, target == null ? null : String(target).slice(0, 300), props, sid]);
@@ -411,7 +419,11 @@ function onError(e) {
       if (x.hostname === "accounts.google.com" && x.pathname.startsWith("/gsi/")) return;
       u = x.hostname === location.hostname ? x.pathname : x.hostname + x.pathname;
     } catch {}
-    return logError(`load failed: ${t.tagName.toLowerCase()} ${u}`.slice(0, 200), {});
+    const msg = `load failed: ${t.tagName.toLowerCase()} ${u}`.slice(0, 200);
+    // A stylesheet is asked for again and, in a tab from before the last
+    // deploy, fixed by a reload (styles.js): held until that is known.
+    if (isSheetLink(t)) { loadWatch.failed(u, msg); return; }
+    return logError(msg, {});
   }
   const m = String(e.message || "");
   // "Script error." with no file is a cross-origin script (ads, extensions)
@@ -436,6 +448,21 @@ function onRejection(e) {
 // 600 characters and cut off the frame of ours that made the call.
 function ourStack(st) {
   return String(st || "").split("\n").filter(l => !/(chrome|moz|safari(-web)?)-extension:\/\//.test(l)).join("\n").slice(0, 600);
+}
+// See loadWatch.js. A held stylesheet failure is settled by the browser's
+// load event for the same address (the retry in styles.js puts in a new
+// <link> with it), by styles.js saying the page is reloading, or by time.
+const loadWatch = createLoadWatch({
+  report: (msg) => logError(msg, {}),
+  recoveredNote: (path, how) => ev("recovered", `link ${path}`.slice(0, 200), { how }),
+});
+const isSheetLink = (t) => !!t && t.tagName === "LINK" && /(^|\s)stylesheet(\s|$)/i.test(t.rel || "");
+// The same short form of an address as in the error text.
+function shortUrl(u) {
+  try { const x = new URL(u); return x.hostname === location.hostname ? x.pathname : x.hostname + x.pathname; } catch { return u; }
+}
+function onSheetLoad(e) {
+  if (loadWatch.held && isSheetLink(e.target) && e.target.href) loadWatch.loaded(shortUrl(e.target.href));
 }
 function logError(msg, props) {
   const n = (errSeen.get(msg) || 0) + 1;
@@ -620,6 +647,12 @@ export function startTelemetry() {
   }, true);
   addEventListener("error", onError, true);
   addEventListener("unhandledrejection", onRejection);
+  // styles.js says so just before it reloads the page onto the new build.
+  addEventListener("ss:recovering", (e) => loadWatch.recovering(e.detail?.how || "reload"));
+  // On document, not window: the browser leaves the window out of the path of
+  // an element's load event, so a window listener never sees a stylesheet load.
+  document.addEventListener("load", onSheetLoad, true);
+  addEventListener("pagehide", () => loadWatch.flush());
   addEventListener("online", () => ev("net", "online"));
   addEventListener("offline", () => ev("net", "offline"));
   // The browser offers the install on nearly every page load (10,893 rows from

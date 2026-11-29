@@ -74,6 +74,9 @@ export function reloadForNewBuild(err) {
   try { last = Number(sessionStorage.getItem("ss.chunkReload") || 0); } catch {}
   if (Date.now() - last <= 60000) return false;
   try { sessionStorage.setItem("ss.chunkReload", String(Date.now())); } catch {}
+  // Tells telemetry the failure it is holding back was the old build's and
+  // is being fixed, so it is not reported as an error (loadWatch.js).
+  try { window.dispatchEvent(new CustomEvent("ss:recovering", { detail: { how: "reload" } })); } catch {}
   window.location.reload();
   return true;
 }

@@ -87,6 +87,11 @@ jobs:
       - name: Behaviour detectors — biasCore regression suite
         run: node scripts/test-bias-core.mjs
 
+      # A stylesheet failure is reported only when the page did not recover
+      # from it, and every failure a tab reports names the tab's build.
+      - name: Telemetry — held stylesheet failures and build ids
+        run: node scripts/test-load-watch.mjs
+
       # Saathi must never call the app's own context block pasted (24 Nov).
       - name: Coach — lookup provenance
         run: node scripts/test-coach-provenance.mjs

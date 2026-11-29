@@ -3949,6 +3949,7 @@ const EV_KINDS = new Set([
   "achievement",
   "bias_note",   // after-trade note: shown / opened / dismissed / ask (tradeNote.js)
   "heard",       // how-did-you-hear card: shown / more / other_text (heardPopup.js)
+  "recovered",   // a stylesheet that failed and then loaded, or was fixed by a reload (loadWatch.js)
   "report_card", // the card page: story:open / story:N / send:open / send:share / send:save / part:<key> / how
 ]);
 const EV_BOT = /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|preview|facebookexternalhit|whatsapp|python-requests|curl|wget/i;
