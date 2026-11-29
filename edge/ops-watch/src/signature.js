@@ -62,6 +62,12 @@ export function normalize(value, max = 160) {
   return s.length > max ? s.slice(0, max) : s;
 }
 
+// The name an endpoint is filed under, wherever the report comes from. What
+// browsers report passes through normalize() (so "/auth/v1/token" is filed as
+// "/auth/vN/token"); anything that names the same endpoint in code must use
+// this, or one endpoint is tracked under two names.
+export const routeLabel = (s) => normalize(s, 100);
+
 function cleanRoute(r) {
   let s = String(r || "").slice(0, 200);
   const q = s.indexOf("?");
@@ -114,7 +120,7 @@ export function describe(src, e) {
       };
     }
     if (kind === "api") {
-      const label = normalize(e.target || "", 100);
+      const label = routeLabel(e.target || "");
       const st = e.props?.st;
       if (!label || st === "left page" || st === "offline") return null;
       let cls;

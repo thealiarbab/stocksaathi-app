@@ -27,10 +27,28 @@ CREATE TABLE IF NOT EXISTS sig (
   spike_day TEXT,
   alert_people INTEGER NOT NULL DEFAULT 0,
   dirty INTEGER NOT NULL DEFAULT 0,
-  synced_at INTEGER NOT NULL DEFAULT 0
+  synced_at INTEGER NOT NULL DEFAULT 0,
+  -- Parked for good ("looked at, not a fault of ours at this rate"): when,
+  -- and the busiest day (hits, different people) of the week it was parked
+  -- in. It reopens only when a day goes well above that (rules.js wellAbove).
+  -- Live databases made before these columns:
+  --   ALTER TABLE sig ADD COLUMN parked_at INTEGER;
+  --   ALTER TABLE sig ADD COLUMN park_hits INTEGER;
+  --   ALTER TABLE sig ADD COLUMN park_people INTEGER;
+  parked_at INTEGER,
+  park_hits INTEGER,
+  park_people INTEGER
 );
 CREATE INDEX IF NOT EXISTS sig_state ON sig (state, dirty);
 CREATE INDEX IF NOT EXISTS sig_first ON sig (first_seen);
+
+-- Which build the browser reports of an issue came from ('' = the tab named
+-- none: its code predates build ids). A fix is judged only on reports from
+-- the build that holds it or a later one. Kept 30 days.
+CREATE TABLE IF NOT EXISTS sig_build (
+  fp TEXT NOT NULL, build TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, hits INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (fp, build)
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS sig_day (
   fp TEXT NOT NULL, day TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0, people INTEGER NOT NULL DEFAULT 0,

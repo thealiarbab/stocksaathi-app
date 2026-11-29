@@ -54,6 +54,9 @@ export function decide(sig, day, ctx) {
     // are not a comeback.
     if (sig.fixed_at && ctx.now - sig.fixed_at < 5 * 60_000) return { action: "none" };
     if (sig.fix_deploy && ctx.deploy && ctx.deploy !== sig.fix_deploy && ctx.now - sig.fixed_at < 60 * 60_000) return { action: "none" };
+    // Every report in this batch came from a browser tab that still runs a
+    // build from before the fix: that says nothing about the fix.
+    if (ctx.oldBuildsOnly) return { action: "none" };
     return { action: "regress" };
   }
 
@@ -62,6 +65,9 @@ export function decide(sig, day, ctx) {
   const peak = Math.max(sig.peak_day || 0, 0);
   const surge = sig.spike_day !== ctx.today && day.hits >= 20 && peak > 0 && day.hits > 3 * peak;
   if (state === "ignored" || state === "muted") {
+    // Parked for good ("not a fault of ours at this rate"): it comes back
+    // only when a day goes well above the rate it was parked at.
+    if (sig.parked_at) return sig.spike_day !== ctx.today && wellAbove(sig, day) ? { action: "unpark" } : { action: "none" };
     // A mute stops being trusted when the thing it hides grows tenfold.
     if (sig.spike_day !== ctx.today && day.hits >= 30 && peak > 0 && day.hits >= 10 * peak) return { action: "unmute" };
     return { action: "none" };
@@ -73,6 +79,19 @@ export function decide(sig, day, ctx) {
   if (surge) return { action: "spike" };
   if (state === "open" && day.people >= 10 && day.people >= 5 * Math.max(sig.alert_people || 1, 1)) return { action: "spread" };
   return { action: "none" };
+}
+
+// "Well above the parked rate": three times the busiest day of the week it
+// was parked in, and by a margin one noisy source cannot make. What browsers
+// report is counted in different people (their endpoint is public, one
+// visitor can send any number of reports); what the servers and the watcher
+// report is counted in hits. A job parked at zero reports a day that is then
+// reported missed every five minutes is back within the hour.
+//   sig: { trusted, park_hits, park_people }   day: { hits, people }
+export function wellAbove(sig, day) {
+  const h = Math.max(sig.park_hits || 0, 0), p = Math.max(sig.park_people || 0, 0);
+  if (sig.trusted) return (day.hits || 0) >= Math.max(3 * h, h + 10);
+  return (day.people || 0) >= Math.max(3 * p, p + 5);
 }
 
 // A browser measures its own connection as well as our server. "Slow in
@@ -127,22 +146,73 @@ export function silentTooLong(observed, expected, need = 7) {
   return observed === 0 && expected >= need;
 }
 
-// Fix verification. A fix "held" only when enough time AND enough traffic has
-// passed that the old problem would certainly have shown again.
+// How far behind a change the reports about it can run, by where they come
+// from. A browser tab opened before the change keeps the old code until it is
+// reloaded; a "far from usual" check looks back over up to three hours, so
+// its first reports after a change are still about the time before it.
+//   settle: reports in this stretch after going live are not counted at all
+//   wait:   no "did nothing" verdict before this much time has passed
+//   builds: reports carry the build they came from; older builds are left out
+export function lagOf(sig = {}) {
+  const browser = sig.src === "browser", vital = sig.kind === "vital";
+  return { settle: vital ? 3 * HOUR_MS : 10 * 60_000, wait: browser || vital ? 24 * HOUR_MS : HOUR_MS, builds: browser };
+}
+const HOUR_MS = 3600_000, DAY_MS = 86400_000;
+export const WATCH_GIVE_UP = 14 * DAY_MS;
+
+// Fix verification, by rate. Until 29 Nov 2026 one repeat after a change
+// meant "no effect", whatever the rate had done and wherever the repeat came
+// from; code changes ended with a trust score of 0.085 and issues never
+// closed. Now:
+//   held       quiet since the last counted repeat for long enough, with
+//              enough traffic, that the old problem would certainly have
+//              shown again (unchanged rule, the clock restarts on a repeat)
+//   no_effect  after `wait`, at least two counted repeats and at least half
+//              of what the old rate would have produced: not clearly lower
+//   (nothing)  lower than half the old rate but not gone: keep watching;
+//              after 14 days of that, "lower but not gone" is no_effect
+// Reports from builds older than the fix and reports inside the settle time
+// are left out by the caller and arrive here only as `stale`, for the note.
 //   before: { hits, firstSeen, lastSeen, activity }  (activity = site events in that span)
-//   since:  { ms, hits, activity }
-export function fixVerdict(before, since) {
-  if (since.hits > 0) return { verdict: "no_effect", why: `seen again ${since.hits} time(s) after the change` };
+//   since:  { ms, hits, activity, quietMs?, quietActivity?, stale?, liveMs? }
+//           ms/activity since counting began; quiet* since the last counted
+//           repeat (default: the same); liveMs since the change went live
+//   opts:   { wait }
+export function fixVerdict(before, since, opts = {}) {
+  const wait = opts.wait ?? HOUR_MS;
   const span = Math.max(before.lastSeen - before.firstSeen, 60_000);
-  const gap = Math.min(span / Math.max(before.hits - 1, 1), 14 * 86400_000);
-  const needMs = Math.max(24 * 3600_000, 10 * gap);
-  if (since.ms < needMs) return { verdict: null, why: `quiet so far; needs ${Math.ceil((needMs - since.ms) / 3600_000)} more hour(s)` };
-  if (before.activity > 0 && Number.isFinite(since.activity)) {
-    const expected = (before.hits / before.activity) * since.activity;
-    if (expected < 5) return { verdict: null, why: `quiet, but too little traffic since to be sure (${expected.toFixed(1)} repeats expected, need 5)` };
-    return { verdict: "held", why: `quiet for ${Math.round(since.ms / 3600_000)} h; ${expected.toFixed(0)} repeats would have been expected at the old rate` };
+  const gap = Math.min(span / Math.max(before.hits - 1, 1), 14 * DAY_MS);
+  const needMs = Math.max(24 * HOUR_MS, 10 * gap);
+  const k = since.hits || 0;
+  const byTraffic = before.activity > 0 && Number.isFinite(since.activity);
+  // Repeats the old rate would have produced over a stretch: scaled by
+  // traffic when we have it, by time otherwise (a burst counts as one day).
+  const expected = (ms, activity) => (before.activity > 0 && Number.isFinite(activity)
+    ? (before.hits / before.activity) * activity
+    : (before.hits / Math.max(span, DAY_MS)) * ms);
+  const left = since.stale ? `; ${since.stale} report(s) from older builds left out` : "";
+  const hours = (ms) => Math.round(ms / HOUR_MS);
+
+  if (k > 0) {
+    if (since.ms < wait) return { verdict: null, why: `seen ${k} time(s) so far; judged on the rate once ${hours(wait)} h have passed${left}` };
+    const exp = expected(since.ms, since.activity);
+    if (k >= 2 && k >= 0.5 * exp) {
+      return { verdict: "no_effect", why: `${k} repeat(s) in ${hours(since.ms)} h, against ${exp.toFixed(1)} expected at the old rate: not clearly lower${left}` };
+    }
+    if ((since.liveMs ?? since.ms) >= WATCH_GIVE_UP) {
+      return { verdict: "no_effect", why: `lower but not gone after 14 days: ${k} repeat(s), against ${exp.toFixed(1)} expected at the old rate${left}` };
+    }
   }
-  return { verdict: "held", why: `quiet for ${Math.round(since.ms / 3600_000)} h (traffic numbers missing, judged on time alone)` };
+  const quietMs = k > 0 ? since.quietMs ?? 0 : since.ms;
+  const quietActivity = k > 0 ? since.quietActivity : since.activity;
+  const sofar = k > 0 ? `${k} repeat(s) since, well under the old rate; quiet again for ${hours(quietMs)} h` : "quiet so far";
+  if (quietMs < needMs) return { verdict: null, why: `${sofar}; needs ${Math.ceil((needMs - quietMs) / HOUR_MS)} more hour(s)${left}` };
+  if (byTraffic && Number.isFinite(quietActivity)) {
+    const exp = expected(quietMs, quietActivity);
+    if (exp < 5) return { verdict: null, why: `quiet, but too little traffic since to be sure (${exp.toFixed(1)} repeats expected, need 5)${left}` };
+    return { verdict: "held", why: `quiet for ${hours(quietMs)} h; ${exp.toFixed(0)} repeats would have been expected at the old rate${left}` };
+  }
+  return { verdict: "held", why: `quiet for ${hours(quietMs)} h (traffic numbers missing, judged on time alone)${left}` };
 }
 
 // Right after a change goes live: did the site get worse?

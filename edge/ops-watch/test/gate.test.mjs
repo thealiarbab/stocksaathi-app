@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { makeWorld } from "./d1.mjs";
 import { ingest, applyIssueChanges, kvPut } from "../src/core.js";
 import { runPulse } from "../src/pulse.js";
-import { areaOf, bandOf, decide, usageNow, nextWeeklyReset, wakeText, EST } from "../src/gate.js";
+import { areaOf, bandOf, decide, usageNow, backoffUntil, usageLine, nextWeeklyReset, wakeText } from "../src/gate.js";
 import { runGate, setActive, setUsage, setPaused, answer, addNote, gateView } from "../src/gaterun.js";
 import { linkFor, checkLink, briefDue } from "../src/brief.js";
 import { page } from "../src/page.js";
@@ -116,7 +116,8 @@ test("middle: the agent takes a look even in a tight week", () => {
 
 test("no reading for 36 hours: the owner is away, up to 3 small fixes a day", () => {
   assert.equal(decide(G(), C(NOU)).why, "blind");
-  assert.equal(decide(G(), C(U(99, 99, 3, { fresh: false, age: 40 * HOUR }))).why, "blind");
+  assert.equal(decide(G(), C(U(60, 99, 3, { fresh: false, age: 40 * HOUR }))).why, "blind");
+  assert.equal(decide(G(), C(U(99, 99, 3, { fresh: false, age: 40 * HOUR }))).why, "tight", "an old reading is the least it can be: 99% then is 99% or more now");
   assert.equal(decide(G(), C(NOU, { blindToday: 3 })).act, "brief");
 });
 
@@ -170,17 +171,74 @@ test("the plan week ends Friday 19:30 IST", () => {
   assert.equal(nextWeeklyReset(Date.UTC(2026, 10, 13, 14)), Date.UTC(2026, 10, 20, 14));
 });
 
-test("the meter between readings: the agent's own runs are added, resets are applied", () => {
+test("the meter says what was read and nothing more: no guess is added for the agent's own runs", () => {
   const at = NOW - 2 * HOUR;
   const u = { weekly: 40, five: 30, weekly_reset: NOW + 3 * DAY, five_reset: NOW + HOUR, at };
-  const log = [{ at: at - MIN, ok: true }, { at: at + MIN, ok: true }, { at: at + 30 * MIN, ok: null }, { at: at + 40 * MIN, ok: false }];
-  const a = usageNow(u, log, NOW);
-  assert.equal(a.weekly, 40 + 2 * EST.weekly); assert.equal(a.five, 30 + 2 * EST.five); assert.equal(a.fresh, true);
-  const later = usageNow(u, [...log, { at: NOW + 90 * MIN, ok: true }], NOW + 2 * HOUR);
-  assert.equal(later.five, EST.five, "after the 5-hour reset only runs since then count");
-  assert.equal(usageNow(u, [], NOW + 4 * DAY).weekly, 0, "after the weekly reset the week starts again");
-  assert.equal(usageNow(u, [], NOW + 40 * HOUR).fresh, false);
-  assert.equal(usageNow(null, [], NOW).known, false);
+  const a = usageNow(u, NOW);
+  // Until 29 Nov 2026 every run the watcher started added 0.7 to the week and
+  // 4 to the 5-hour window: six runs after a reading of 40 / 30 read 44.2 / 54.
+  assert.equal(a.weekly, 40); assert.equal(a.five, 30); assert.equal(a.fresh, true); assert.equal(a.outdated, false);
+  const later = usageNow(u, NOW + 2 * HOUR);
+  assert.equal(later.five, null, "after its reset the 5-hour number is not known, it is not zero");
+  assert.equal(later.fiveReset, null); assert.equal(later.weekly, 40);
+  const next = usageNow(u, NOW + 4 * DAY);
+  assert.equal(next.known, false, "a reading from the week before says nothing about this one");
+  assert.equal(next.weekly, null); assert.equal(next.ended, true);
+  assert.match(usageLine(next, NOW + 4 * DAY), /no reading for this week yet/);
+  assert.equal(usageNow(u, NOW + 40 * HOUR).fresh, false);
+  assert.equal(usageNow(null, NOW).known, false);
+  // No reset time came with the reading: the 5-hour number is good for five hours.
+  const bare = { weekly: 40, five: 30, at };
+  assert.equal(usageNow(bare, NOW).five, 30);
+  assert.equal(usageNow(bare, at + 6 * HOUR).five, null);
+});
+
+test("the owner's own work counts: a reading from before he last worked is the least it can be, not the level", () => {
+  const at = NOW - 3 * HOUR;
+  const u = { weekly: 17, five: 20, weekly_reset: NOW + 3 * DAY, five_reset: NOW + 4 * HOUR, at };
+  assert.equal(usageNow(u, NOW, at - HOUR).fresh, true, "he last worked before the reading");
+  assert.equal(usageNow(u, NOW, at + 10 * MIN).fresh, true, "the reading came at the end of his session");
+  const worked = usageNow(u, NOW, NOW - 20 * MIN);
+  assert.equal(worked.outdated, true); assert.equal(worked.fresh, false);
+  assert.equal(worked.weekly, 17, "the number is still shown, as read");
+  assert.match(usageLine(worked, NOW), /weekly 17%.*as read 3 h ago; you have worked in Claude since, so it is higher by now/);
+  // The judge then works by its "no reading" rules, not by "the week is at 17%".
+  const v = decide(G(), C(worked, { ownerActiveAt: NOW - 20 * MIN }));
+  assert.equal(v.act, "wake"); assert.equal(v.why, "blind"); assert.match(v.reason, /before you last worked in Claude/);
+  assert.equal(decide(G(), C(worked, { ownerActiveAt: NOW - 20 * MIN, blindToday: 3 })).why, "blind_cap");
+});
+
+test("after a start that never ran: nothing more is started until a new reading or the reset", () => {
+  const un = { at: NOW - 20 * MIN, last: NOW - 20 * MIN, n: 1, until: NOW + 4 * HOUR };
+  // Until 29 Nov 2026 the same issue was started again every hour (27 Nov: six times).
+  const small = decide(G(), C(U(10), { unpicked: un }));
+  assert.equal(small.act, "hold"); assert.equal(small.why, "unpicked"); assert.equal(small.next, NOW + 4 * HOUR);
+  const lost = G({ band: "middle", state: "woken", wokenAt: NOW - 61 * MIN, naggedAt: NOW - 45 * MIN, wakes: 1 });
+  assert.equal(decide(lost, C(U(10))).act, "wake", "without the hold a lost start goes out again after an hour");
+  assert.equal(decide(lost, C(U(10), { unpicked: un })).act, "hold");
+  // Something serious and still happening gets one more try, then waits too.
+  const hot = G({ band: "serious", state: "woken", wokenAt: NOW - 46 * MIN, naggedAt: NOW - 30 * MIN, wakes: 1 });
+  assert.equal(decide(hot, C(U(10), { unpicked: un })).act, "wake");
+  assert.equal(decide(hot, C(U(10), { unpicked: { ...un, n: 2 } })).act, "hold");
+  // The owner's OK always starts it.
+  assert.equal(decide(G({ approvedAt: NOW - MIN }), C(U(10), { unpicked: { ...un, n: 2 } })).act, "wake");
+  // How long: the 5-hour reset when known, five hours when not, the end of the week the second time.
+  const u = U(10);
+  assert.equal(backoffUntil(u, NOW, 1, NOW), u.fiveReset);
+  assert.equal(backoffUntil({ ...u, fiveReset: null }, NOW, 1, NOW), NOW + 5 * HOUR);
+  assert.equal(backoffUntil(u, NOW, 2, NOW), u.weeklyReset);
+  assert.equal(backoffUntil({ ...u, fiveReset: null, weeklyReset: NOW + 2 * HOUR }, NOW, 1, NOW), NOW + 2 * HOUR, "never past the weekly reset");
+});
+
+test("three starts for one opening is the limit, and it stays the limit", () => {
+  // Until 29 Nov 2026 "woken 3 times: it needs you" moved the issue to the
+  // brief list, and a minute later (no longer in the woken state) it was
+  // started a fourth time.
+  const v = decide(G({ band: "middle", state: "brief", why: "max_wakes", wakes: 3 }), C(U(10)));
+  assert.equal(v.act, "brief"); assert.equal(v.why, "max_wakes");
+  assert.equal(decide(G({ band: "serious", state: "brief", why: "max_wakes", wakes: 3, opened: NOW }), C(U(10))).why, "max_wakes");
+  assert.equal(decide(G({ band: "middle", state: "brief", why: "max_wakes", wakes: 3, approvedAt: NOW - MIN }), C(U(10))).act, "wake", "the owner's OK lifts it");
+  assert.equal(decide(G({ band: "middle", state: "brief", wakes: 2 }), C(U(10))).act, "wake");
 });
 
 test("the wake message carries numbers and fixed words, never the issue title", () => {
@@ -259,7 +317,7 @@ test("woken but nobody picks it up: the owner is told once", async () => {
   const w = makeWorld(); await on(w);
   await threeCrashes(w); await runGate(w.env, w.deps);
   w.tick(16 * MIN); await runGate(w.env, w.deps);
-  assert.equal(w.mails.length, 1); assert.match(w.mails[0].title, /did not pick up/);
+  assert.equal(w.mails.length, 1); assert.match(w.mails[0].title, /was started but did not run/);
   w.tick(5 * MIN); await runGate(w.env, w.deps);
   assert.equal(w.mails.length, 1);
   assert.equal(w.wakes.length, 1, "and the start is not repeated on a guess");

@@ -6,8 +6,8 @@
 // repeated on a guess: the rows are marked as woken BEFORE the call goes out,
 // and only a clear refusal puts them back.
 
-import { kvGet, kvPut } from "./core.js";
-import { areaOf, bandOf, decide, usageNow, usageLine, wakeText, istClock } from "./gate.js";
+import { kvGet, kvPut, sendOrQueue } from "./core.js";
+import { areaOf, bandOf, decide, usageNow, backoffUntil, usageLine, wakeText, istClock } from "./gate.js";
 import { severityOf, istDay } from "./rules.js";
 import { sendBrief, briefDue } from "./brief.js";
 import { dayInfo } from "./calendar.js";
@@ -69,21 +69,27 @@ const label = (g) => `${g.id ? `#${g.id}` : `(no number yet, ${g.fp.slice(0, 8)}
 
 // Issues that were already open when the judge was installed go straight to
 // the brief list, so the first minute cannot set off a burst of wakes.
-async function backfill(env, now) {
+// `first` = that first time. Afterwards the same sweep runs every ten minutes
+// as a safety net: an open issue without a row here is judged by nobody and
+// never woken for (issue 21 sat like that from 27 to 29 Nov 2026). Those are
+// judged the next minute like any other issue.
+async function backfill(env, now, first = true) {
   const r = await env.DB.prepare(
     "SELECT fp, sig, kind, route, state, opened_at, first_seen FROM sig WHERE state IN ('open', 'fixing', 'fix_live') AND fp NOT IN (SELECT fp FROM gate) LIMIT 200",
   ).all();
   const sevOf = (x) => (/^pulse\|(site|api|db)_down$/.test(x.sig) || /^vital\|.*\|zero$/.test(x.sig) ? "critical"
     : x.sig === "pulse|baseline_review" ? "low" : x.kind === "pulse" ? "high" : severityOf(x.kind));
   const set = (r.results || []).map((x) => env.DB.prepare(
-    "INSERT OR IGNORE INTO gate (fp, area, sev, opened, state, status, why, reason, next_at) VALUES (?1, ?2, ?3, ?4, 'brief', ?5, 'backlog', 'open before the judge started', ?6)",
-  ).bind(x.fp, areaOf(x), sevOf(x), x.opened_at || x.first_seen, x.state, now + HOUR));
+    first
+      ? "INSERT OR IGNORE INTO gate (fp, area, sev, opened, state, status, why, reason, next_at) VALUES (?1, ?2, ?3, ?4, 'brief', ?5, 'backlog', 'open before the judge started', ?6)"
+      : "INSERT OR IGNORE INTO gate (fp, area, sev, opened, state, status, next_at) VALUES (?1, ?2, ?3, ?4, 'new', ?5, ?6)",
+  ).bind(x.fp, areaOf(x), sevOf(x), x.opened_at || x.first_seen, x.state, first ? now + HOUR : now));
   for (let i = 0; i < set.length; i += 50) await env.DB.batch(set.slice(i, i + 50));
   return set.length;
 }
 
 // Reasons that mean "this waits for the owner or for a limit".
-const ASKS = new Set(["tight", "cap", "blind_cap", "five", "nowake", "limit_full", "needs_you", "max_wakes"]);
+const ASKS = new Set(["tight", "cap", "blind_cap", "five", "nowake", "limit_full", "needs_you", "max_wakes", "unpicked"]);
 // Decisions that stand until a set time, whatever happens in between.
 const UNTIL = new Set(["snoozed", "nowake", "backlog"]);
 const SMALL_BATCH = 5;
@@ -92,6 +98,7 @@ const context = (G, u, now) => ({
   now, usage: u, lastWakeAt: G.last || 0, lastSeriousWakeAt: G.last_serious || 0, lastSmallWakeAt: G.last_small || 0,
   wakesToday: G.n || 0, blindToday: G.blind || 0, ownerActiveAt: G.ownerActiveAt || 0,
   tradingDay: dayInfo(now).trading,
+  unpicked: G.unpicked && now < G.unpicked.until ? G.unpicked : null,
 });
 
 // Called on every prompt the owner sends in Claude on his PC.
@@ -118,13 +125,23 @@ export async function runGate(env, deps, opts = {}) {
   const today = istDay(now);
   if (G.day !== today) { G.day = today; G.n = 0; G.blind = 0; dirty = true; }
   if (!G.backfilled) { await backfill(env, now); G.backfilled = now; dirty = true; }
-  const u = usageNow(usage, G.log, now);
-  const ctx = context(G, u, now);
+  else if (Math.floor(now / MIN) % 10 === 7) { try { await backfill(env, now, false); } catch {} }
+  const u = usageNow(usage, now, G.ownerActiveAt);
   const save = () => { const { ownerActiveAt, ...keep } = G; return kvPut(env, "gate", keep, now); };
 
   // Every open issue is judged every minute; a row is only written when the
   // decision changes.
   const all = await loadGate(env, now);
+  // The hold after a start that never ran ends with the reset it waited for
+  // (context() checks that). The record of it is forgotten with a limit
+  // reading newer than that start or when a later start is picked up after
+  // all, and otherwise a day after the hold ended: until then a further
+  // start that does not run counts as the second in a row, and the owner is
+  // not mailed again.
+  if (G.unpicked && ((usage?.at || 0) > G.unpicked.at || now >= G.unpicked.until + DAY || all.some((g) => (g.pickedAt || 0) > G.unpicked.at))) {
+    delete G.unpicked; dirty = true;
+  }
+  const ctx = context(G, u, now);
   const set = [], nags = [], alerts = [];
   let waking = [], nearby = [], more = 0;
   const settle = (g, v, state) => {
@@ -192,13 +209,16 @@ export async function runGate(env, deps, opts = {}) {
       if (serious) G.last_serious = now; else G.n = (G.n || 0) + 1;
       if (waking.some((g) => g.v.mode === "small")) G.last_small = now;
       if (waking.some((g) => g.v.why === "blind")) G.blind = (G.blind || 0) + 1;
-      G.log.push({ at: now, mode, ids: waking.map((g) => g.id || g.fp.slice(0, 8)), ok: null });
+      // The run's reference: in the start message, in the books, and on the
+      // row the main database opens for this start.
+      const run = `w${now.toString(36)}`;
+      G.log.push({ at: now, mode, ids: waking.map((g) => g.id || g.fp.slice(0, 8)), ok: null, run });
       if (G.log.length > 40) G.log = G.log.slice(-40);
       // Books first, call second.
       await env.DB.batch([...set, save()]);
       set.length = 0; dirty = false;
       const text = wakeText({
-        now, usage: u, dbOk: opts.dbOk !== false, drill: !!opts.drill, market: dayInfo(now).line,
+        now, usage: u, dbOk: opts.dbOk !== false, drill: !!opts.drill, market: dayInfo(now).line, run,
         rows: waking.map((g) => ({ ...g, mode: g.v.mode || "small" })), nearby, more,
       });
       const reply = await deps.wake(text);
@@ -224,15 +244,17 @@ export async function runGate(env, deps, opts = {}) {
         entry.ok = reply?.ok ? true : null;
         if (reply?.id) entry.session = String(reply.id).slice(0, 80);
         // Opens this run's row in the database, so the owner's activity list
-        // shows the start even if the agent never writes a word. Best effort.
-        if (reply?.ok) {
-          try {
-            await deps.rpc("ops_run_start", {
-              session: entry.session || null, mode, issues: waking.map((g) => g.id).filter(Boolean),
-              limits: u ? { weekly: u.weekly ?? null, five: u.five ?? null } : null,
-            });
-          } catch {}
-        }
+        // shows the start even if the agent never writes a word. Sent also
+        // when the start call gave no answer (it may have started), and kept
+        // in the outbox when the database is down: the agent's own record
+        // carries the same reference, so the two meet on one row either way.
+        try {
+          await sendOrQueue(env, deps, "ops_run_start", {
+            run, session: entry.session || null, mode, at: new Date(now).toISOString(), issues: waking.map((g) => g.id).filter(Boolean),
+            // What was read, and how long ago: not an estimate.
+            limits: u.known ? { weekly: u.weekly, five: u.five, read_min_ago: Math.round(u.age / MIN), outdated: !!u.outdated } : null,
+          });
+        } catch {}
       }
       dirty = true;
       fired = { ok: !!reply?.ok, refused, mode, issues: waking.length };
@@ -255,10 +277,30 @@ export async function runGate(env, deps, opts = {}) {
   }
 
   if (nags.length) {
-    await deps.mail(`StockSaathi ops: the agent did not pick up ${nags.length} issue(s)`,
-      [`The agent was started for:\n${nags.map(label).join("\n")}`,
-        "Nothing picked the work up within 15 minutes. Claude may be at its limit, or the routine may be switched off.",
-        nags.some((g) => g.band === "serious") ? "The serious ones are tried once more 45 minutes after the first start." : ""].filter(Boolean).join("\n\n"), { force: true });
+    // A start that was accepted but never ran. It does not count as a run:
+    // not against the issue's three starts, not in the day's log, not in the
+    // database's run list. And it starts the hold (see decide()).
+    const wakeAt = Math.max(...nags.map((g) => g.wokenAt || 0));
+    const again = !!G.unpicked;
+    if (!G.unpicked || G.unpicked.last !== wakeAt) {
+      const n = (G.unpicked?.n || 0) + 1;
+      G.unpicked = { at: G.unpicked?.at || wakeAt, last: wakeAt, n, until: backoffUntil(u, wakeAt, n, now) };
+    }
+    for (const g of nags) set.push(env.DB.prepare("UPDATE gate SET wakes = MAX(wakes - 1, 0) WHERE fp = ?1").bind(g.fp));
+    const entry = G.log.find((w) => w.at === wakeAt);
+    if (entry) {
+      entry.ran = false;
+      if (entry.run) { try { await sendOrQueue(env, deps, "ops_run_start", { run: entry.run, unpicked: true }); } catch {} }
+    }
+    dirty = true;
+    // The owner hears it once per spell, with what happens next.
+    if (!again) {
+      await deps.mail(`StockSaathi ops: the agent was started but did not run (${nags.length} issue(s))`,
+        [`The agent was started at ${istClock(wakeAt)} for:\n${nags.map(label).join("\n")}`,
+          "The start was accepted, but nothing picked the work up within 15 minutes. Most often Claude's limit is full; the routine may also be switched off.",
+          `Limits as last read: ${usageLine(u, now)}.`,
+          `Nothing more is started until a new limit reading arrives or ${istClock(G.unpicked.until)}, whichever comes first${nags.some((g) => g.band === "serious") ? " (something serious gets one more try 45 minutes after the first start)" : ""}. Your approval of an issue still starts it. You get this mail once, not once per try.`].join("\n\n"), { force: true });
+    }
   }
   if (alerts.length) {
     await deps.mail("StockSaathi ops: serious issue, but Claude's limit is full",
@@ -294,8 +336,7 @@ export async function setUsage(env, deps, b) {
   if (weekly == null || weekly < 0 || weekly > 100 || (five != null && (five < 0 || five > 100))) return { ok: false, why: "bad_numbers" };
   const v = { weekly, five, weekly_reset: when(b.weekly_reset), five_reset: when(b.five_reset), at: now, src: String(b.src || "manual").slice(0, 20) };
   await kvPut(env, "usage", v, now).run();
-  const G = (await kvGet(env, "gate")) || {};
-  return { ok: true, usage: usageNow(v, G.log || [], now) };
+  return { ok: true, usage: usageNow(v, now) };
 }
 
 export async function setPaused(env, deps, paused) {
@@ -335,7 +376,7 @@ export async function addNote(env, deps, b) {
 export async function gateView(env, deps) {
   const now = deps.now();
   const { G, usage, paused } = await readState(env);
-  const u = usageNow(usage, G.log, now);
+  const u = usageNow(usage, now, G.ownerActiveAt);
   const ctx = context(G, u, now);
   const rows = (await loadGate(env, now)).map((g) => {
     const v = decide(g, ctx);
@@ -343,14 +384,15 @@ export async function gateView(env, deps) {
       opened: new Date(g.opened).toISOString(), last_seen: new Date(g.lastSeen).toISOString(), stored: g.reason, next_check: new Date(g.nextAt).toISOString(),
       now_would: v.act, mode: v.mode || null, because: v.reason };
   });
-  return { ok: true, paused, usage: { ...u, line: usageLine(u, now) }, wakes_today: G.n || 0, last_wake: G.last || null, log: G.log.slice(-10), rows };
+  return { ok: true, paused, usage: { ...u, line: usageLine(u, now) }, wakes_today: G.n || 0, last_wake: G.last || null, log: G.log.slice(-10),
+    held_after_unpicked_start: ctx.unpicked ? { since: new Date(ctx.unpicked.at).toISOString(), starts_that_never_ran: ctx.unpicked.n, until: new Date(ctx.unpicked.until).toISOString() } : null, rows };
 }
 
 export async function gateSummary(env, deps) {
   const now = deps.now();
   const { G, usage, paused } = await readState(env);
   const c = await env.DB.prepare("SELECT state, COUNT(*) n FROM gate GROUP BY state").all();
-  const u = usageNow(usage, G.log, now);
+  const u = usageNow(usage, now, G.ownerActiveAt);
   const rows = await loadGate(env, now);
   const waiting = rows.filter((g) => (g.state === "brief" || g.state === "hold") && ASKS.has(g.why));
   return {
@@ -366,6 +408,7 @@ export async function gateSummary(env, deps) {
     paused, usage: usageLine(u, now), weekly: u.weekly, five: u.five, reading_age_min: u.age == null ? null : Math.round(u.age / MIN),
     states: Object.fromEntries((c.results || []).map((r) => [r.state, r.n])),
     wakes_today: G.n || 0, last_wake: G.last || null, last_log: G.log.slice(-1)[0] || null, brief_day: G.brief_day || null,
+    held_after_unpicked_start: G.unpicked && now < G.unpicked.until ? { starts_that_never_ran: G.unpicked.n, until: G.unpicked.until } : null,
   };
 }
 
@@ -373,7 +416,7 @@ export async function gateSummary(env, deps) {
 export async function testWake(env, deps) {
   const now = deps.now();
   const { G, usage } = await readState(env);
-  const reply = await deps.wake(wakeText({ now, rows: [], usage: usageNow(usage, G.log, now), test: true }));
+  const reply = await deps.wake(wakeText({ now, rows: [], usage: usageNow(usage, now, G.ownerActiveAt), test: true }));
   G.log.push({ at: now, mode: "test", ids: [], ok: reply?.ok ? true : reply?.status ? false : null, why: reply?.why || (reply?.ok ? undefined : String(reply?.status || 0)) });
   await kvPut(env, "gate", G, now).run();
   return { ok: !!reply?.ok, status: reply?.status || 0, why: reply?.why || reply?.err || null, session: reply?.id || null };

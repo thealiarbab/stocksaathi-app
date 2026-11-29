@@ -177,7 +177,7 @@ export async function buildBrief(env, deps, { rows, usage, paused, log, origin }
 
   const runs = (log || []).filter((w) => w.at >= dayStart);
   out.push(runs.length
-    ? `Agent starts today: ${runs.length}\n${runs.map((w) => `  ${istClock(w.at).slice(-9)} ${w.mode}: ${w.ids?.length ? w.ids.map((x) => (typeof x === "number" ? `#${x}` : x)).join(", ") : "test"}${w.ok === false ? ` (refused: ${w.why})` : w.ok === null ? " (no answer from the start call)" : ""}`).join("\n")}`
+    ? `Agent starts today: ${runs.length}\n${runs.map((w) => `  ${istClock(w.at).slice(-9)} ${w.mode}: ${w.ids?.length ? w.ids.map((x) => (typeof x === "number" ? `#${x}` : x)).join(", ") : "test"}${w.ok === false ? ` (refused: ${w.why})` : w.ran === false ? " (accepted, but it never ran)" : w.ok === null ? " (no answer from the start call)" : ""}`).join("\n")}`
     : "Agent starts today: none.");
   out.push(`Claude limits: ${usageLine(usage, now)}.`);
   try { out.push(await reflexLines(env, now, dayStart)); } catch {}

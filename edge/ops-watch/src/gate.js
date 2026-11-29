@@ -77,33 +77,52 @@ export function nextWeeklyReset(now) {
   return t;
 }
 
-// What one agent run is assumed to cost, in points of each limit, until real
-// readings say otherwise.
-export const EST = { five: 4, weekly: 0.7 };
+// How long after a reading the owner may go on working before the reading no
+// longer says where the limit stands (his sessions post one at the start and
+// one at the end).
+const OWNER_SLACK = 30 * MIN;
 
-// Best current guess of the plan meter: the last posted reading plus the
-// agent's own runs since then. `fresh` = a reading from the last 36 hours;
-// without one the owner is assumed to be away from Claude.
-//   u: { weekly, five, weekly_reset, five_reset, at, src } | null,  log: [{ at, ok }]
-export function usageNow(u, log, now) {
-  if (!u || !Number.isFinite(u.at) || !Number.isFinite(u.weekly)) {
-    return { known: false, fresh: false, weekly: null, five: null, weeklyReset: nextWeeklyReset(now), fiveReset: null, age: null, src: null };
-  }
-  const runs = (t) => (log || []).filter((w) => w.at > t && w.ok !== false).length;
+// The plan meter, as far as it is known: the last reading that was posted,
+// and nothing added to it. Until 29 Nov 2026 the watcher added its own guess
+// for every run it started (4% of the 5-hour window, 0.7% of the week) and
+// called the total fresh for 36 hours; the owner's own work was never in it.
+// On 27 Nov it showed "weekly 56%" while the week was full, and started the
+// agent six times into the limit. A number is now given only while it can
+// still be true:
+//   weekly  until the week it was read in ends
+//   five    until its own reset (five hours when no reset time came with it)
+//   fresh   read in the last 36 hours AND not before the owner last worked
+//           in Claude (`outdated`): his sessions use the same limit, so such
+//           a reading is the least it can be, not the level
+// Without a fresh reading the judge falls back to its "no reading" rules.
+//   u: { weekly, five, weekly_reset, five_reset, at, src } | null
+export function usageNow(u, now, ownerActiveAt = 0) {
+  const none = { known: false, fresh: false, outdated: false, weekly: null, five: null, weeklyReset: nextWeeklyReset(now), fiveReset: null, age: null, src: null };
+  if (!u || !Number.isFinite(u.at) || !Number.isFinite(u.weekly)) return none;
   const clamp = (x) => Math.max(0, Math.min(100, Math.round(x * 10) / 10));
   const age = now - u.at;
-  let weeklyReset = Number.isFinite(u.weekly_reset) && u.weekly_reset > u.at ? u.weekly_reset : nextWeeklyReset(u.at);
+  const weeklyReset = Number.isFinite(u.weekly_reset) && u.weekly_reset > u.at ? u.weekly_reset : nextWeeklyReset(u.at);
+  if (now >= weeklyReset) return { ...none, age, src: u.src || null, ended: true };
   let fiveReset = Number.isFinite(u.five_reset) && u.five_reset > u.at ? u.five_reset : null;
-  let weekly, five;
-  if (now >= weeklyReset) { weekly = runs(weeklyReset) * EST.weekly; weeklyReset = nextWeeklyReset(now); }
-  else weekly = u.weekly + runs(u.at) * EST.weekly;
-  if (fiveReset && now >= fiveReset) { five = runs(fiveReset) * EST.five; fiveReset = null; }
-  else if (!fiveReset && age > 5 * HOUR) five = runs(now - 5 * HOUR) * EST.five;
-  else five = (Number.isFinite(u.five) ? u.five : 0) + runs(u.at) * EST.five;
-  return { known: true, fresh: age <= 36 * HOUR, weekly: clamp(weekly), five: clamp(five), weeklyReset, fiveReset, age, src: u.src || null };
+  const fiveGood = Number.isFinite(u.five) && (fiveReset ? now < fiveReset : age <= 5 * HOUR);
+  if (!fiveGood) fiveReset = null;
+  const outdated = (ownerActiveAt || 0) > u.at + OWNER_SLACK;
+  return { known: true, fresh: age <= 36 * HOUR && !outdated, outdated, weekly: clamp(u.weekly), five: fiveGood ? clamp(u.five) : null, weeklyReset, fiveReset, age, src: u.src || null };
 }
 
-const WAITING = new Set(["tight", "cap", "blind_cap", "five", "queued", "paused", "nowake", "owner_busy"]);
+// After a start that was accepted but never ran, how long nothing more is
+// started (unless a newer reading arrives first, or the owner says go). The
+// first time it may be the 5-hour window: wait for its reset, or five hours
+// when its reset is not known. A second time in a row it is not the 5-hour
+// window: wait for the week to end.
+//   n: unpicked starts in a row, this one included
+export function backoffUntil(u, wakeAt, n, now) {
+  if (n >= 2) return u.weeklyReset;
+  const five = u.fiveReset && u.fiveReset > now ? u.fiveReset : wakeAt + 5 * HOUR;
+  return Math.min(five, u.weeklyReset);
+}
+
+const WAITING = new Set(["tight", "cap", "blind_cap", "five", "queued", "paused", "nowake", "owner_busy", "unpicked"]);
 // How long after the owner's last prompt the agent leaves the limit to him.
 // 10 minutes since 25 Nov 2026 (was 45): the owner moved to a larger plan, so
 // the shared limit no longer needs that much room.
@@ -116,13 +135,32 @@ const daysText = (d) => (d >= 1 ? `${Math.round(d * 10) / 10} day(s)` : `${Math.
 // One issue, one decision.
 //   g: { state, band, status, opened, lastSeen, people, hits, wakes, wokenAt, wakePeople, wakeHits,
 //        pickedAt, naggedAt, approvedAt, again, reason }
-//   c: { now, usage (from usageNow), lastWakeAt, lastSeriousWakeAt, lastSmallWakeAt, wakesToday, blindToday }
+//   c: { now, usage (from usageNow), lastWakeAt, lastSeriousWakeAt, lastSmallWakeAt, wakesToday, blindToday,
+//        unpicked: { n, until } | null }
 // Returns { act, why, reason, next, mode?, warn?, alert? } where act is one of
 //   wake   start the agent for it            join   a wake for the same incident just went out
 //   wait   look again at `next`              brief  no wake; listed in the daily brief
 //   hold   waits for a limit to reset        idle   nothing to do now
 //   nag    woken but nobody picked it up: tell the owner once
 export function decide(g, c) {
+  const v = judge(g, c);
+  // A start that was accepted but never ran says the agent cannot run right
+  // now (27 Nov 2026: the weekly limit was full, and the same issue was
+  // started six times, an hour apart). Starting again changes nothing, so
+  // nothing more is started until a newer limit reading arrives, the limit
+  // resets, or the owner says go. Something serious gets one more try first.
+  const b = c.unpicked;
+  if (b && c.now < b.until && !g.approvedAt && (v.act === "wake" || v.act === "join")) {
+    const serious = g.band === "serious" && c.now - g.lastSeen < 30 * MIN;
+    if (!serious || b.n >= 2) {
+      return { act: "hold", why: "unpicked", next: b.until,
+        reason: `the last start was accepted but never ran: nothing more is started until a new limit reading arrives or ${istClock(b.until)}, unless you approve it` };
+    }
+  }
+  return v;
+}
+
+function judge(g, c) {
   const now = c.now, u = c.usage;
   const out = (act, why, reason, next, extra) => ({ act, why, reason, next, ...extra });
   const fiveKnown = u.known && u.fresh && Number.isFinite(u.five);
@@ -170,6 +208,11 @@ export function decide(g, c) {
     if (!(recheck || g.approvedAt || doubled || stillBroken || grew || lost)) return out("idle", "woken", g.reason || "woken", now + 30 * MIN);
     if ((g.wakes || 0) >= 3 && !recheck && !g.approvedAt) return out("brief", "max_wakes", "woken 3 times and still open: it needs you", now + 6 * HOUR);
     skipWait = true;
+  } else {
+    // The same limit once the issue has left the "woken" state: until 29 Nov
+    // 2026 it was forgotten a minute later and the issue was started again.
+    const againDue = !!g.again && now >= g.again;
+    if ((g.wakes || 0) >= 3 && !againDue && !g.approvedAt) return out("brief", "max_wakes", "woken 3 times and still open: it needs you", now + 6 * HOUR);
   }
 
   if (serious && !outsideLong) {
@@ -225,8 +268,12 @@ export function decide(g, c) {
   if (c.lastSmallWakeAt && now < c.lastSmallWakeAt + 2 * HOUR) return out("brief", "queued", "small fixes run in batches, at most every 2 hours", c.lastSmallWakeAt + 2 * HOUR);
   // The 5-hour hold for small work is the one in start(): 95% (was 85% here until 25 Nov 2026).
   if (!u.known || !u.fresh) {
-    if ((c.blindToday || 0) >= 3) return out("brief", "blind_cap", "no limit reading for 36 hours and 3 small fixes already today", now + HOUR);
-    return start("small", "blind", "no limit reading for 36 hours: assuming you are away");
+    // A reading that is only the least it can be still says "tight" when it
+    // is already high.
+    if (u.known && u.weekly >= 95) return out("brief", "tight", `weekly limit at ${pct(u.weekly)} or more: waits for your OK or the Friday reset`, now + HOUR);
+    const why = u.outdated ? "the last limit reading is from before you last worked in Claude, so the level is not known" : "no limit reading for 36 hours";
+    if ((c.blindToday || 0) >= 3) return out("brief", "blind_cap", `${why} and 3 small fixes already today`, now + HOUR);
+    return start("small", "blind", u.outdated ? `${why}: up to 3 small fixes a day` : `${why}: assuming you are away`);
   }
   if (u.weekly < 70) return start("small", "roomy", `weekly limit at ${pct(u.weekly)}`);
   const days = Math.max((u.weeklyReset - now) / DAY, 1 / 24);
@@ -241,20 +288,26 @@ export const istClock = (ms) => {
   return `${d.getUTCDate()} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} IST`;
 };
 
+// Says what was read and when, never more than that.
 export function usageLine(u, now) {
-  if (!u.known) return "no reading posted yet";
-  const five = Number.isFinite(u.five) ? `, 5-hour ${pct(u.five)}` : "";
+  if (!u.known) return u.ended ? "no reading for this week yet (the last one is from the week before)" : "no reading posted yet";
+  const five = Number.isFinite(u.five) ? `, 5-hour ${pct(u.five)}` : ", 5-hour not known";
   const age = u.age < HOUR ? `${Math.max(1, Math.round(u.age / MIN))} min` : `${Math.round(u.age / HOUR)} h`;
-  return `weekly ${pct(u.weekly)} (resets ${istClock(u.weeklyReset)}, ${daysText((u.weeklyReset - now) / DAY)} left)${five}; reading ${age} old${u.fresh ? "" : " (too old to trust)"}`;
+  const trust = u.outdated ? "; you have worked in Claude since, so it is higher by now" : u.fresh ? "" : " (too old to trust)";
+  return `weekly ${pct(u.weekly)} (resets ${istClock(u.weeklyReset)}, ${daysText((u.weeklyReset - now) / DAY)} left)${five}; as read ${age} ago${trust}`;
 }
 
 // What the agent is told when it is started. Numbers and fixed words only:
 // issue titles come from error text anyone can cause, so they never go in.
 //   rows: [{ id, fp, area, band, sev, mode, people, hits, opened, lastSeen }]
-export function wakeText({ now, rows, nearby = [], more = 0, usage, dbOk = true, drill = false, test = false, market = null }) {
+//   run: this start's reference. The agent hands it back as run_ref in
+//        ops_episode_add, so its record lands on the row this start opened,
+//        also when an issue has no number yet.
+export function wakeText({ now, rows, nearby = [], more = 0, usage, dbOk = true, drill = false, test = false, market = null, run = null }) {
   const name = (r) => (r.id ? `#${r.id}` : `fp:${r.fp}`);
   const ago = (t) => { const m = Math.max(0, Math.round((now - t) / MIN)); return m < 90 ? `${m} min` : `${Math.round(m / 60)} h`; };
   const lines = ["OPS WAKE v1", `sent: ${new Date(now).toISOString()} (${istClock(now)})`];
+  if (run) lines.push(`run: ${run} (pass it as run_ref in ops_episode_add)`);
   if (test) lines.push("test: yes. This is a wiring test. Read the queue, change nothing, write one line saying the wake arrived, stop.");
   if (drill) lines.push("drill: yes. The collector is running an outage drill it started itself; confirm and stop.");
   for (const r of rows) {

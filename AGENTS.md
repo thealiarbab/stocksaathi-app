@@ -358,6 +358,52 @@ effort for A/B runs; unset to restore the per-op settings.
   inserts `notifications` (kind `ops_alert`) for the owner accounts -> bell +
   push; cooldown 2 h per check (`ops_alerts`).
 
+## Ops watcher and its fixing agent (repaired 29 Nov 2026)
+
+- **Where:** the collector is the Cloudflare worker in `edge/ops-watch`
+  (own D1 database; `npm test` there runs it against SQLite). **The owner
+  deploys it by hand** (`npx wrangler deploy` in that folder); a push does
+  not. The agent's memory and safety loop are the `ops_*` functions in
+  Supabase (migrations `2026-11-12b` onwards, repair `2026-11-29a` / `b`).
+  Their test is `supabase/tests/2026-11-29_ops_repair.test.sql`: one block
+  that ends by raising `OPS_REPAIR_TEST_OK`, so nothing it wrote is kept.
+- **A fix is judged by rate, never on one repeat** (`rules.js` `fixVerdict`):
+  held = quiet since the last counted repeat for long enough; no effect =
+  after the wait (1 h for what servers report, 24 h for browsers and vital
+  signs) at least two counted repeats and at least half the old rate; in
+  between it keeps watching, 14 days at most. Reports in a vital sign's
+  first three hours are not counted (its check looks back that far).
+- **Browser reports name their build.** `telemetry.js` adds `props.b` =
+  `__SS_BUILD__`, which `build/bundle.mjs` sets to the first seven characters
+  of the commit (the same value `api/_ops.js` `deploy()` sends). Reports from
+  a build first seen before the fix, or from a tab that names none, do not
+  count for a verdict or as a comeback (D1 table `sig_build`). If you change
+  how the build id is made, change both places.
+- **"Not a bug" is `ops_park`, not `ops_mute`.** A park has no end date,
+  keeps the cause on the issue and the daily rate it was parked at, and the
+  collector reopens it only when a day goes well above that (`wellAbove`:
+  three times it, counted in different people for browser reports). A mute
+  has an end date and comes back as open when it ends: only for something
+  that should be looked at again. A mute never reopens on new reports.
+- **The plan limit is never estimated.** `gate.js` `usageNow` gives the last
+  reading as read; it is not "fresh" once the owner has worked in Claude
+  after it, or after its own reset.
+- **A start that never ran** (accepted, nothing picked it up in 15 minutes)
+  holds every further start until a newer reading or the reset, is mailed
+  once, and is not booked as a run. Three starts per opening is the limit.
+- **One row per start:** the start message carries `run: w…`; the agent
+  passes it back as `run_ref` in `ops_episode_add`.
+- **Every open issue has a row with the judge** (`gate`); a sweep every ten
+  minutes adopts any that lost theirs.
+- **One endpoint, one name:** anything that names an endpoint in the
+  collector goes through `signature.js` `routeLabel()`.
+- **A stylesheet that fails to load is an error only if the page did not
+  recover** (`js/features/loadWatch.js`; rules in
+  `scripts/test-load-watch.mjs`, the real page in
+  `scripts/test-load-watch-browser.py`). Recovery by retry is the browser's
+  `load` event on `document`: a failed `<link>` still has a `sheet` in
+  Chrome, and element `load` events never reach `window` listeners.
+
 ## AI abuse watcher (31 Oct; chat stays open to logged-out users)
 
 - `api/_guard.js`: every /api/chat and /api/ai LLM call is tagged with a

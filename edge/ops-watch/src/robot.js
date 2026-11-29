@@ -12,7 +12,7 @@
 // kept out of every business number. Its password lives only in the watcher.
 
 import { record, kvGet, kvPut, sendOrQueue } from "./core.js";
-import { fingerprint } from "./signature.js";
+import { fingerprint, routeLabel } from "./signature.js";
 import { readStatus, blameOf } from "./outside.js";
 import { marketOpen, istDay, istHour } from "./rules.js";
 import { isNseTradingDay } from "../../../js/data/nseCalendar.js";
@@ -32,7 +32,7 @@ const QUESTIONS = [
 
 // Which part of the product each step belongs to (the owner's four areas).
 export const STEP_AREA = { register: "signup", login: "signup", portfolio: "trading", prices: "trading", order: "trading", trade: "trading", saathi: "saathi", page: "core" };
-const ROUTE = { register: "/register", login: "db /auth/v1/token", portfolio: "/portfolio", prices: "/api/live-quote", order: "place_limit_order", trade: "apply_trade", saathi: "/api/chat", page: "/" };
+export const ROUTE = { register: "/register", login: routeLabel("db /auth/v1/token"), portfolio: "/portfolio", prices: "/api/live-quote", order: "place_limit_order", trade: "apply_trade", saathi: "/api/chat", page: "/" };
 const TITLE = {
   register: "Robot: the sign-up page or the sign-up service is not answering",
   login: "Robot: the test account cannot log in",

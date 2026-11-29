@@ -3,10 +3,10 @@
 // memory. Catches the problems that throw no error: outages, jobs that stopped,
 // sign-ups drying up, a fix that made things worse.
 
-import { record, kvGet, kvPut, syncCounts, flushOutbox, applyIssueChanges } from "./core.js";
+import { record, kvGet, kvPut, syncCounts, flushOutbox, applyIssueChanges, applyParks, sendOrQueue, shaOf, buildTimes, splitByBuild } from "./core.js";
 import { scrub, fingerprint } from "./signature.js";
 import { parseCron, prevRun } from "./cronexpr.js";
-import { baseline, farOff, silentTooLong, fixVerdict, watchWindow, hourOfWeek, istDay, marketOpen } from "./rules.js";
+import { baseline, farOff, silentTooLong, fixVerdict, lagOf, watchWindow, hourOfWeek, istDay, marketOpen } from "./rules.js";
 import { isNseTradingDay } from "../../../js/data/nseCalendar.js";
 import { runGate } from "./gaterun.js";
 import { areaOf } from "./gate.js";
@@ -14,6 +14,9 @@ import { signupCheck, nightlySenses, deployWatch, noteDeploy, windowStats } from
 import { robotSince } from "./robot.js";
 
 const MIN = 60_000, HOUR = 3600_000;
+// Told to the main database on every call: 2 = judges fixes by rate, knows
+// the parked state. An older collector gets no withdrawn verdicts to judge.
+export const COLLECTOR_V = 2;
 const LOW_VITALS = ["signups", "trades", "views"];
 const HIGH_VITALS = ["db_ms", "site_ms", "api_ms", "err_share", "conns"];
 
@@ -43,7 +46,8 @@ export async function runPulse(env, deps) {
   st.cron_seen ||= {};
   st.ring ||= [];
   st.acc ||= null;
-  st.watch ||= {};
+  st.w2 ||= {};
+  delete st.watch;
   st.streak ||= {};
   if (!st.since) {
     st.since = now; st.track_since = now; st.learning_until = now + 24 * HOUR;
@@ -55,7 +59,7 @@ export async function runPulse(env, deps) {
   const [site, api, dbr] = await Promise.all([
     probe(deps, test?.site || `${env.SITE_URL}/`),
     probe(deps, test?.api || `${env.SITE_URL}/api/health`),
-    deps.rpc("ops_db_pulse", { cron_cursor: st.cron_cursor ?? null, net_cursor: st.net_cursor ?? null, since: st.issues_since ?? null, ms: st.last_db_ms ?? null }),
+    deps.rpc("ops_db_pulse", { cron_cursor: st.cron_cursor ?? null, net_cursor: st.net_cursor ?? null, since: st.issues_since ?? null, ms: st.last_db_ms ?? null, v: COLLECTOR_V }),
   ]);
   const db = { ok: !!(dbr.ok && dbr.data && dbr.data.ok), ms: dbr.ms ?? deps.now() - t0, status: dbr.status || 0, data: dbr.data || null };
   if (test?.db) db.ok = false;
@@ -164,7 +168,7 @@ export async function runPulse(env, deps) {
   for (const k of Object.keys(st.down)) {
     if (st.good[k] >= 3) {
       const mins = Math.round((now - st.down[k]) / MIN) - 3;
-      await send(env, deps, "ops_issue_note", { fp: await fingerprint(`pulse|${k}_down`), event: "recovered", note: `${NAMES[k]} is answering again after about ${Math.max(mins, 1)} minute(s).` });
+      await sendOrQueue(env, deps, "ops_issue_note", { fp: await fingerprint(`pulse|${k}_down`), event: "recovered", note: `${NAMES[k]} is answering again after about ${Math.max(mins, 1)} minute(s).` });
       delete st.down[k];
     }
   }
@@ -182,6 +186,7 @@ export async function runPulse(env, deps) {
 
   if (db.ok) {
     if (d.issues?.length) await applyIssueChanges(env, deps, d.issues);
+    if (d.parks?.length) { try { await applyParks(env, deps, d.parks); } catch {} }
     await judgeWatches(env, deps, st, d.watches || [], { site, api, db });
     await flushOutbox(env, deps);
     await syncCounts(env, deps);
@@ -209,14 +214,6 @@ function streak(st, key, bad, need, fire) {
   if (!bad) { st.streak[key] = 0; return; }
   st.streak[key] = (st.streak[key] || 0) + 1;
   if (st.streak[key] >= need) fire();
-}
-
-// Sends now, or queues for the next minute the database answers.
-async function send(env, deps, rpc, body) {
-  const r = await deps.rpc(rpc, body);
-  if (r.ok && r.data?.ok !== false) return r;
-  await env.DB.prepare("INSERT INTO outbox (rpc, body, created) VALUES (?1, ?2, ?3)").bind(rpc, JSON.stringify(body), deps.now()).run();
-  return r;
 }
 
 function processCron(st, d, now, items) {
@@ -333,6 +330,9 @@ async function silentCheck(env, st, now, items) {
 
 // Fix verification. The fixer wrote down what it expected before the change;
 // the verdict comes from here, from counts it cannot touch.
+//   window  the first ten minutes: is the site worse than in the ten before?
+//   count   waits out the settle time, then notes where counting starts
+//   quiet   every 15 minutes: the rate since, against the rate before
 async function judgeWatches(env, deps, st, watches, cur) {
   const now = deps.now();
   const live = new Set();
@@ -343,7 +343,11 @@ async function judgeWatches(env, deps, st, watches, cur) {
     if (!Number.isFinite(liveAt)) continue;
     const age = now - liveAt;
     const fps = (Array.isArray(w.expected?.quiet_fps) && w.expected.quiet_fps.length ? w.expected.quiet_fps : [w.fp]).filter(Boolean).slice(0, 10);
-    const s = (st.watch[id] ||= { stage: "window" });
+    // First seen long after it went live (a verdict that was taken back, or
+    // the watcher was away): the before/after ten minutes cannot be compared
+    // any more, and days of new crash signatures are not this change's doing.
+    const s = (st.w2[id] ||= { stage: age > 30 * MIN ? "count" : "window" });
+    const tell = (verdict, after, note) => sendOrQueue(env, deps, "ops_attempt_verdict", { attempt_id: w.attempt_id, verdict, after, note, v: COLLECTOR_V });
 
     if (s.stage === "window") {
       if (age < 3 * MIN) continue;
@@ -353,25 +357,46 @@ async function judgeWatches(env, deps, st, watches, cur) {
       b.down = !cur.site.ok || !cur.api.ok || !cur.db.ok;
       const worse = watchWindow(a, b);
       if (worse.length) {
-        await send(env, deps, "ops_attempt_verdict", { attempt_id: w.attempt_id, verdict: "made_worse", after: { ...b, at: now }, note: worse.join("; ") });
+        await tell("made_worse", { ...b, at: now }, worse.join("; "));
         s.stage = "done";
         continue;
       }
       if (age >= 10 * MIN) {
-        const snap = await sigTotals(env, fps);
-        s.stage = "quiet"; s.hits0 = snap.hits; s.views0 = st.total_views || 0; s.t0 = now; s.checked = now;
-        await send(env, deps, "ops_attempt_verdict", { attempt_id: w.attempt_id, verdict: null, after: { ...b, at: now }, note: "watch window passed: no worse than before" });
+        s.stage = "count";
+        await tell(null, { ...b, at: now }, "watch window passed: no worse than before");
       }
+      continue;
+    }
+    if (s.stage === "count") {
+      const head = await env.DB.prepare("SELECT src, kind FROM sig WHERE fp = ?1").bind(w.fp || fps[0] || "").first();
+      const lag = lagOf(head || {});
+      if (age < lag.settle) continue;
+      const snap = await sigTotals(env, fps);
+      // Counting starts when the settle time is over. For a change picked up
+      // later than that, it starts at the last time the problem was seen:
+      // what came before only restarts the quiet clock.
+      const t0 = Math.min(now, Math.max(liveAt + lag.settle, snap.last0 || 0));
+      s.stage = "quiet"; s.t0 = t0; s.hits0 = snap.hits; s.k = 0; s.lastAt = null; s.wait = lag.wait; s.checked = now;
+      s.views0 = (st.total_views || 0) - (now - t0 > 2 * MIN ? await viewsBetween(env, t0, now) : 0);
+      if (lag.builds) s.b0 = await buildCounts(env, fps);
       continue;
     }
     if (s.stage === "quiet" && now - (s.checked || 0) >= 15 * MIN) {
       s.checked = now;
       const snap = await sigTotals(env, fps);
+      let k = snap.hits - s.hits0, stale = 0;
+      if (s.b0) {
+        const sp = await freshSince(env, fps, s.b0, { liveAt, changeRef: w.change_ref });
+        k = sp.fresh; stale = sp.stale;
+      }
+      const views = st.total_views || 0;
+      if (k > (s.k || 0)) { s.k = k; s.lastAt = now; s.viewsLast = views; }
       const viewsBefore = (await env.DB.prepare("SELECT SUM(v) s FROM vital_hour WHERE vital = 'views' AND hour >= ?1 AND hour <= ?2")
         .bind(Math.floor(snap.first / HOUR), Math.floor(liveAt / HOUR)).first())?.s || 0;
       const v = fixVerdict(
         { hits: Math.max(s.hits0, 1), firstSeen: snap.first, lastSeen: Math.min(snap.last0 ?? liveAt, liveAt), activity: viewsBefore },
-        { ms: now - s.t0, hits: snap.hits - s.hits0, activity: (st.total_views || 0) - s.views0 },
+        { ms: now - s.t0, hits: s.k || 0, activity: views - s.views0, quietMs: now - (s.lastAt || s.t0), quietActivity: views - (s.viewsLast ?? s.views0), stale, liveMs: age },
+        { wait: s.wait },
       );
       if (v.verdict) {
         // "Held" needs more than silence: the robot's own journey through
@@ -384,12 +409,12 @@ async function judgeWatches(env, deps, st, watches, cur) {
             v.verdict = "no_effect"; v.why = `the errors stopped, but ${rc.why}`;
           } else if (rc.known) v.why += `; the robot's journey there is clean (${rc.runs} runs)`;
         }
-        await send(env, deps, "ops_attempt_verdict", { attempt_id: w.attempt_id, verdict: v.verdict, after: { hits_since: snap.hits - s.hits0, hours: Math.round((now - s.t0) / HOUR), at: now }, note: v.why });
+        await tell(v.verdict, { hits_since: s.k || 0, stale_hits: stale, hours: Math.round((now - s.t0) / HOUR), at: now }, v.why);
         s.stage = "done";
       }
     }
   }
-  for (const id of Object.keys(st.watch)) if (!live.has(id)) delete st.watch[id];
+  for (const id of Object.keys(st.w2)) if (!live.has(id)) delete st.w2[id];
 }
 
 async function sigTotals(env, fps) {
@@ -397,6 +422,41 @@ async function sigTotals(env, fps) {
   const marks = fps.map((_, i) => `?${i + 1}`).join(",");
   const r = await env.DB.prepare(`SELECT COALESCE(SUM(hits), 0) hits, MIN(first_seen) first, MAX(last_seen) last FROM sig WHERE fp IN (${marks})`).bind(...fps).first();
   return { hits: r?.hits || 0, first: r?.first || Date.now(), last0: r?.last || null };
+}
+
+// Page activity between two moments, from the hourly figures.
+async function viewsBetween(env, from, to) {
+  const r = await env.DB.prepare("SELECT COALESCE(SUM(v), 0) s FROM vital_hour WHERE vital = 'views' AND hour >= ?1 AND hour < ?2")
+    .bind(Math.floor(from / HOUR), Math.floor(to / HOUR)).first();
+  return r?.s || 0;
+}
+
+// Reports per build for these signatures, as counted so far.
+async function buildRows(env, fps) {
+  if (!fps.length) return [];
+  const marks = fps.map((_, i) => `?${i + 1}`).join(",");
+  const r = await env.DB.prepare(`SELECT build, SUM(hits) hits, MIN(first) first FROM sig_build WHERE fp IN (${marks}) GROUP BY build`).bind(...fps).all();
+  return r.results || [];
+}
+async function buildCounts(env, fps) {
+  return Object.fromEntries((await buildRows(env, fps)).map((x) => [x.build, x.hits]));
+}
+// Browser reports since counting began, split into those that can speak about
+// the change (sent by the build that holds it, or a later one) and those that
+// cannot. The build of the fix is the commit in its change reference; when
+// the watcher never saw that build, anything first seen from a quarter of an
+// hour before the change went live counts as holding it.
+async function freshSince(env, fps, b0, { liveAt, changeRef }) {
+  const counts = new Map(), firstSeen = new Map();
+  for (const x of await buildRows(env, fps)) {
+    const d = x.hits - (b0[x.build] || 0);
+    if (d > 0) counts.set(x.build, d);
+    firstSeen.set(x.build, x.first);
+  }
+  const fixBuild = shaOf(changeRef);
+  const times = await buildTimes(env, [...counts.keys(), fixBuild || ""]);
+  const fixAt = (fixBuild && times.get(fixBuild)) || liveAt - 15 * MIN;
+  return splitByBuild(counts, { fixAt, times, firstSeen });
 }
 
 // Every build that reported in becomes an entry in the change ledger.
@@ -423,6 +483,7 @@ async function nightly(env, deps, st, now) {
     // build is compared with the open before it, across a long weekend.
     env.DB.prepare("DELETE FROM kv WHERE k LIKE 'm:%' AND t < ?1").bind(now - 6 * 86400_000),
     env.DB.prepare("DELETE FROM robot_run WHERE t < ?1").bind(now - 14 * 86400_000),
+    env.DB.prepare("DELETE FROM sig_build WHERE last < ?1").bind(now - 30 * 86400_000),
     env.DB.prepare("DELETE FROM flow WHERE bucket < ?1").bind(Math.floor((now - 3 * 86400_000) / 600_000)),
     env.DB.prepare("DELETE FROM kv WHERE k LIKE 'deploy:%' AND t < ?1").bind(now - 30 * 86400_000),
     env.DB.prepare("UPDATE sig SET first_samples = '[]', last_samples = '[]' WHERE last_seen < ?1 AND state IN ('watch', 'baseline', 'fixed', 'ignored', 'alias')").bind(now - 30 * 86400_000),

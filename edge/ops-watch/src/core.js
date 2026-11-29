@@ -11,6 +11,7 @@ const SOURCE = { py: "server_py", js: "server_js", browser: "browser", cron: "cr
 const DAY_CAP = 40_000;       // reports written per day before switching to count-only
 const MAX_RPC = 6;            // issue calls to the main database per request
 const WHO = /^[A-Za-z0-9_-]{6,40}$/;
+const TRACK_BUILDS = new Set(["open", "fixing", "fix_live", "fixed"]);
 
 const UPSERT_SIG = `
 INSERT INTO sig (fp, ver, sig, src, kind, route, title, trusted, state, first_seen, last_seen, hits,
@@ -22,12 +23,61 @@ ON CONFLICT(fp) DO UPDATE SET
   last_samples = json_insert(CASE WHEN json_array_length(last_samples) >= 5 THEN json_remove(last_samples, '$[0]') ELSE last_samples END, '$[#]', json(?13)),
   dirty = CASE WHEN state IN ('open', 'fixing', 'fix_live') THEN 1 ELSE dirty END
 RETURNING fp, sig, src, kind, route, title, trusted, state, issue_id, first_seen, last_seen, hits, people,
-          first_deploy, last_deploy, first_samples, last_samples, peak_day, spike_day, alert_people, fixed_at, fix_deploy`;
+          first_deploy, last_deploy, first_samples, last_samples, peak_day, spike_day, alert_people, fixed_at, fix_deploy,
+          parked_at, park_hits, park_people`;
 
 const UPSERT_DAY = `
 INSERT INTO sig_day (fp, day, hits, people) VALUES (?1, ?2, ?3, 0)
 ON CONFLICT(fp, day) DO UPDATE SET hits = hits + ?3
 RETURNING hits, people`;
+
+// Which build a browser report came from: the tab says so itself (telemetry
+// adds `b`, the first seven characters of the commit it was built from). ""
+// = the tab did not say, which means its code predates build ids.
+const BUILD_ID = /^[0-9a-f]{7,40}$/;
+export const buildOf = (e) => (typeof e?.props?.b === "string" && BUILD_ID.test(e.props.b) ? e.props.b.slice(0, 7) : "");
+// The commit named in a change reference such as "35a0a86" or "200ddac / migration x".
+export const shaOf = (ref) => (/\b[0-9a-f]{7,40}\b/i.exec(String(ref || ""))?.[0] || "").slice(0, 7).toLowerCase() || null;
+
+// When each build was first seen serving traffic (the servers name their
+// build on every report). null = never seen, or longer ago than 30 days.
+export async function buildTimes(env, builds) {
+  const ids = [...new Set(builds)].filter(Boolean).slice(0, 40);
+  const out = new Map();
+  if (!ids.length) return out;
+  const r = await env.DB.prepare(`SELECT k, t FROM kv WHERE k IN (${ids.map((_, i) => `?${i + 1}`).join(",")})`).bind(...ids.map((b) => `deploy:${b}`)).all();
+  for (const x of r.results || []) out.set(x.k.slice(7), x.t);
+  return out;
+}
+// Are browsers naming their build right now? Only then does "named no build"
+// mean "an old tab". If the id ever stops arriving (a build that lost it),
+// unnamed reports count in full again within a day.
+export async function buildIdsFlow(env, now) {
+  const r = await env.DB.prepare("SELECT t FROM kv WHERE k = 'build_ids'").first();
+  return !!r && now - r.t < 86400_000;
+}
+// Splits reports by build into those that can speak about a change and those
+// that cannot: sent by a build first seen before `fixAt`, or by a tab that
+// named no build while other tabs were naming theirs (filed as OLD_TAB when
+// the report arrived).
+//   counts: Map(build -> n)   times: from buildTimes   firstSeen: Map(build -> when this signature first came from it)
+export const OLD_TAB = "old";
+export function splitByBuild(counts, { fixAt, times, firstSeen = new Map() }) {
+  let fresh = 0, stale = 0;
+  for (const [b, n] of counts) {
+    let old;
+    if (b === OLD_TAB) old = true;
+    else if (!b) old = false;      // no tab names its build: nothing to tell old from new by
+    else {
+      const t = times.get(b);
+      // A build the watcher never saw deploy: old only if this signature was
+      // already coming from it before the change.
+      old = t != null ? t < fixAt : (firstSeen.get(b) ?? Infinity) < fixAt;
+    }
+    if (old) stale += n; else fresh += n;
+  }
+  return { fresh, stale };
+}
 
 export async function kvGet(env, k) {
   const r = await env.DB.prepare("SELECT v FROM kv WHERE k = ?1").bind(k).first();
@@ -60,9 +110,10 @@ export async function ingest(env, deps, body) {
     if (d.kind === "canary") { canary = true; continue; }
     const fp = await fingerprint(d.sig);
     let g = groups.get(fp);
-    if (!g) groups.set(fp, (g = { fp, d, n: 0, who: new Set(), first: null, last: null }));
+    if (!g) groups.set(fp, (g = { fp, d, n: 0, who: new Set(), first: null, last: null, builds: src === "browser" ? new Map() : null }));
     const rep = Number(e.props?.rep) > 0 ? Math.min(Math.floor(Number(e.props.rep)), 500) : 0;
     g.n += 1 + rep;
+    if (g.builds) { const b = buildOf(e); g.builds.set(b, (g.builds.get(b) || 0) + 1 + rep); }
     const who = src === "browser" ? vid : typeof e.who === "string" && WHO.test(e.who) ? e.who : null;
     if (who) g.who.add(who);
     const s = sample(src, e, now);
@@ -157,8 +208,9 @@ export async function record(env, deps, items, opts = {}) {
   for (const g of items) {
     const fp = headOf.get(g.fp) || g.fp;
     const m = merged.get(fp);
-    if (!m) { merged.set(fp, { ...g, fp, who: new Set(g.who) }); continue; }
+    if (!m) { merged.set(fp, { ...g, fp, who: new Set(g.who), builds: g.builds ? new Map(g.builds) : null }); continue; }
     m.n += g.n; g.who.forEach((w) => m.who.add(w)); m.last = g.last;
+    if (g.builds) { m.builds ||= new Map(); for (const [b, n] of g.builds) m.builds.set(b, (m.builds.get(b) || 0) + n); }
   }
   const groups = [...merged.values()];
   const total = groups.reduce((a, g) => a + g.n, 0);
@@ -190,11 +242,30 @@ export async function record(env, deps, items, opts = {}) {
 
   const follow = [];
   const todo = [];
+  let named = false, idsFlow = null;
   for (let i = 0; i < groups.length; i++) {
     const g = groups[i], idx = at[i];
     const row = res[idx.sig].results?.[0];
     const dayRow = res[idx.day].results?.[0] || { hits: g.n, people: 0 };
     if (!row) continue;
+    // For signatures that are (or were) an issue, remember which builds the
+    // reports came from: a fix is judged on the builds that contain it.
+    if (g.builds?.has("") && TRACK_BUILDS.has(row.state)) {
+      // A tab that names no build runs code from before build ids. While
+      // other tabs do name theirs, that makes it an old tab: decided now, at
+      // the time of the report, and filed under OLD_TAB.
+      idsFlow ??= await buildIdsFlow(env, now);
+      if (idsFlow) { g.builds.set(OLD_TAB, (g.builds.get(OLD_TAB) || 0) + g.builds.get("")); g.builds.delete(""); }
+    }
+    if (g.builds && TRACK_BUILDS.has(row.state)) {
+      for (const [b, n] of g.builds) {
+        follow.push(env.DB.prepare("INSERT INTO sig_build (fp, build, first, last, hits) VALUES (?1, ?2, ?3, ?3, ?4) ON CONFLICT(fp, build) DO UPDATE SET last = ?3, hits = hits + ?4").bind(g.fp, b, now, n));
+      }
+    }
+    if (g.builds && !named && [...g.builds.keys()].some((b) => b && b !== OLD_TAB)) {
+      named = true;
+      follow.push(env.DB.prepare("INSERT INTO kv (k, v, t) VALUES ('build_ids', ?1, ?2) ON CONFLICT(k) DO UPDATE SET t = ?2 WHERE kv.t < ?2 - 3600000").bind(JSON.stringify({ since: now }), now));
+    }
     let fresh = 0;
     for (let k = 0; k < idx.who[1]; k++) fresh += res[idx.who[0] + k].meta?.changes ? 1 : 0;
     if (fresh) {
@@ -215,7 +286,13 @@ export async function record(env, deps, items, opts = {}) {
         continue;
       }
     }
-    let verdict = decide(row, day, { now, today, learning: now < learningUntil, deploy: opts.deploy || null });
+    let oldBuildsOnly = false;
+    if (row.state === "fixed" && g.builds?.size) {
+      const fixAt = row.fix_deploy ? (await buildTimes(env, [row.fix_deploy])).get(row.fix_deploy) ?? null : null;
+      const sp = splitByBuild(g.builds, { fixAt: fixAt ?? -Infinity, times: fixAt == null ? new Map() : await buildTimes(env, [...g.builds.keys()]) });
+      oldBuildsOnly = sp.fresh === 0 && sp.stale > 0;
+    }
+    let verdict = decide(row, day, { now, today, learning: now < learningUntil, deploy: opts.deploy || null, oldBuildsOnly });
     const side = verdict.action !== "none" && verdict.action !== "baseline" ? visitorSide(row) : null;
     if (side && !serverAgrees(side, day, await ownEvidence(env, row, now))) {
       verdict = { action: row.state === "watch" ? "baseline" : "none" };
@@ -252,10 +329,11 @@ export async function record(env, deps, items, opts = {}) {
       `UPDATE sig SET state = ?1, issue_id = COALESCE(?2, issue_id), opened_at = COALESCE(opened_at, ?3), alert_people = ?4,
               spike_day = CASE WHEN ?5 = 1 THEN ?6 ELSE spike_day END, fixed_at = CASE WHEN ?7 = 1 THEN NULL ELSE fixed_at END,
               dirty = 0, synced_at = ?3 WHERE fp = ?8`,
-    ).bind(state, sent ? reply.data.id ?? null : null, now, t.day.people, event === "spike" || event === "unmute" ? 1 : 0, today, event === "regress" ? 1 : 0, t.row.fp));
+    ).bind(state, sent ? reply.data.id ?? null : null, now, t.day.people, event === "spike" || event === "unmute" || event === "unpark" ? 1 : 0, today, event === "regress" ? 1 : 0, t.row.fp));
+    if (event === "unpark") set.push(env.DB.prepare("UPDATE sig SET parked_at = NULL, park_hits = NULL, park_people = NULL WHERE fp = ?1").bind(t.row.fp));
     // The judge at the door gets a row for every issue. A surge or a spread
     // of an issue it already knows only asks it to look again now.
-    const fresh = event === "open" || event === "regress" || event === "unmute" || (event === "spike" && t.row.state === "baseline");
+    const fresh = event === "open" || event === "regress" || event === "unmute" || event === "unpark" || (event === "spike" && t.row.state === "baseline");
     set.push(gateTouch(env, { fp: t.row.fp, area: areaOf(t.row), sev: payload.severity, now, people: t.day.people, hits: t.day.hits, fresh, outside: service || null }));
     await env.DB.batch(set);
   }
@@ -379,16 +457,39 @@ export async function applyIssueChanges(env, deps, changes) {
   const now = deps.now();
   const set = [];
   let n = 0;
-  for (const c of (changes || []).slice(0, 50)) {
+  const list = (changes || []).slice(0, 50).filter((c) => LOCAL[c.status] && typeof c.fp === "string");
+  // An issue the agent or the owner works on must have a row with the judge.
+  // One that was ignored when the judge was installed never got one, and came
+  // back as "open" with nobody ever woken for it (issue 21, 27 Nov 2026).
+  const known = new Map();
+  if (list.length) {
+    const marks = list.map((_, i) => `?${i + 1}`).join(",");
+    const r = await env.DB.prepare(`SELECT s.fp, s.sig, s.kind, s.route, s.opened_at, s.first_seen, (SELECT 1 FROM gate g WHERE g.fp = s.fp) AS gated FROM sig s WHERE s.fp IN (${marks})`).bind(...list.map((c) => c.fp)).all();
+    for (const x of r.results || []) known.set(x.fp, x);
+  }
+  for (const c of list) {
     const state = LOCAL[c.status];
-    if (!state || typeof c.fp !== "string") continue;
     n++;
+    const row = known.get(c.fp);
+    if (row && !row.gated && state !== "fixed" && state !== "ignored") {
+      set.push(env.DB.prepare(
+        "INSERT OR IGNORE INTO gate (fp, area, sev, opened, state, status, next_at) VALUES (?1, ?2, ?3, ?4, 'new', ?5, ?4)",
+      ).bind(c.fp, areaOf(row), severityOf(row.kind), now, c.status));
+    }
+    // The commit of the fix names the build that contains it: reports from
+    // builds first seen before that one say nothing about the fix.
+    const fixBuild = shaOf(c.fix_commit) || (BUILD_ID.test(String(c.fix_deploy || "")) ? String(c.fix_deploy).slice(0, 7) : null);
     set.push(env.DB.prepare(
       `UPDATE sig SET state = ?1, issue_id = COALESCE(?2, issue_id),
               fixed_at = CASE WHEN ?1 = 'fixed' THEN COALESCE(?3, ?4) WHEN ?1 = 'open' THEN NULL ELSE fixed_at END,
               fix_deploy = CASE WHEN ?1 = 'fixed' THEN ?5 ELSE fix_deploy END
         WHERE fp = ?6 AND state NOT IN ('alias')`,
-    ).bind(state, c.id ?? null, c.fixed_at ? Date.parse(c.fixed_at) || null : null, now, c.fix_deploy || null, c.fp));
+    ).bind(state, c.id ?? null, c.fixed_at ? Date.parse(c.fixed_at) || null : null, now, fixBuild || c.fix_deploy || null, c.fp));
+    // A park ends when the issue leaves "ignored" or is muted with an end
+    // date instead; it begins in applyParks(), which measures the rate.
+    if (!(state === "ignored" && c.parked === true)) {
+      set.push(env.DB.prepare("UPDATE sig SET parked_at = NULL, park_hits = NULL, park_people = NULL WHERE fp = ?1 AND parked_at IS NOT NULL").bind(c.fp));
+    }
     // Keep the judge in step. Any change to an issue the agent was woken for
     // counts as "picked up", and a wake is picked up as a whole: the other
     // issues from the same start are not "ignored" just because the agent
@@ -411,6 +512,29 @@ export async function applyIssueChanges(env, deps, changes) {
     ).bind(c.status, now, c.fp));
   }
   if (set.length) await env.DB.batch(set);
+  return n;
+}
+
+// Parked issues the main database is still waiting on a rate for. The rate
+// is the busiest of the seven days up to now, from the watcher's own counts;
+// it is stored here (the reopen rule reads it on every report) and sent back
+// so the issue shows it. Asked again every minute until the answer arrives.
+export async function applyParks(env, deps, parks) {
+  const now = deps.now();
+  let n = 0;
+  for (const p of (parks || []).slice(0, 20)) {
+    if (typeof p?.fp !== "string") continue;
+    const row = await env.DB.prepare("SELECT fp, parked_at, park_hits, park_people FROM sig WHERE fp = ?1").bind(p.fp).first();
+    if (!row) continue;
+    let hits = row.park_hits, people = row.park_people;
+    if (!row.parked_at) {
+      const r = await env.DB.prepare("SELECT COALESCE(MAX(hits), 0) h, COALESCE(MAX(people), 0) p FROM sig_day WHERE fp = ?1 AND day >= ?2").bind(p.fp, istDay(now - 6 * 86400_000)).first();
+      hits = r?.h || 0; people = r?.p || 0;
+      await env.DB.prepare("UPDATE sig SET state = 'ignored', parked_at = ?1, park_hits = ?2, park_people = ?3 WHERE fp = ?4 AND state NOT IN ('alias')").bind(now, hits, people, p.fp).run();
+    }
+    const reply = await deps.rpc("ops_park_rate", { fp: p.fp, hits_day: hits || 0, people_day: people || 0 });
+    if (reply.ok && reply.data?.ok !== false) n++;
+  }
   return n;
 }
 

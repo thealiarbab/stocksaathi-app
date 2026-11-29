@@ -43,6 +43,7 @@ const KIND_WORD = { rollback: "put the previous build back", pause_job: "pause a
 export function cannotStart(g, v, now) {
   if (v?.act === "hold" && v.why === "owner_busy") return "you are working in Claude, so the agent is held back";
   if (v?.act === "hold" && v.why === "limit_full") return "Claude's limit is full";
+  if (v?.act === "hold" && v.why === "unpicked") return "the agent was started but did not run, so nothing more is started until a new limit reading arrives";
   if (g.why === "nowake" && now < (g.nextAt || 0)) return "the call that starts the agent was refused";
   if (g.state === "woken" && g.wokenAt && !g.pickedAt && now - g.wokenAt >= 15 * MIN) return "the agent was started but nothing picked the work up";
   return null;
