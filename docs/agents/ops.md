@@ -56,12 +56,32 @@ Read before touching: `edge/ops-watch/`, the `ops_*` SQL functions, `api/_ops.js
   day-keyed HMAC of the IP and of the browser id (cookie `ss_vid`, Path=/api)
   -> `llm_usage.ip_hash/dev_hash` (cleared after 48 h). Blocklist
   `ai_blocks` and lockdown flag `ai_guard_state` are read every 30 s; fails open.
-- pg_cron `ai-watch` (every min) -> `ops_ai_watch()`: score 0-100 vs the
+- pg_cron `ai-watch` -> `ops_ai_watch()`. **Its schedule in the database is
+  `0 */3 * * *` (every 3 h), not every minute as first built; changed by hand
+  before 16 Nov, not in git.** Score 0-100 vs the
   28-day peak (`ai_watch_baseline`, refreshed nightly by `ai-watch-daily`);
   60 at 2x peak. "attack" (also clustered / cookieless) sets a 30-min AI
   lockdown: saved answers served, no new model calls, chat 503 busy.
   Per-caller blocks at 2x the worst real single-caller hour (IP blocks shadow
   until 7 days of data). End a lockdown: `update ai_guard_state set lockdown_until = now();`
+- **Never run `ops_ai_watch()` by hand on live data:** it acts (locks, blocks,
+  mails). A test run on 1 Dec locked the AI and blocked a school for 2 min.
+- Counts tokens sent as well as written (migration `2026-12-01c`): input =
+  input + cache writes + cache reads / 10, with its own per-browser, per-IP and
+  volume thresholds (`ai_watch_baseline.in_*`). `/api/chat` refuses prompts
+  over ~100K estimated tokens (`promptTokenEstimate`), under the model's
+  100K-token price step.
+- **Real shared networks are never IP-blocked** (`2026-12-01e`): 4+ browsers
+  with 3+ calls each on one IP in the hour (a school, an office, a mobile
+  carrier) are left out of the per-IP rules and the clustering signal; each
+  browser is still judged alone. A DPS Varanasi class (26 browsers) tripped
+  both on 1 Dec.
+- A blocked caller that comes back has its real IP saved in `ai_block_ips`
+  (`noteBlockedIp`) for the Vercel firewall; `ai_watch_daily()` blanks it 7
+  days after it was last seen. No one else's IP is written by the app
+  (Supabase Auth still keeps sign-in session IPs in `auth.sessions`).
+- `user_geo_days`: city / state / country per signed-in account per IST day,
+  from Vercel's location headers in `op=ev` (`user_geo_seen`). No IP.
 - During a lockdown the browser may pass Cloudflare Turnstile
   (`js/features/humanCheck.js`, site key in the file, secret = Vercel env
   `TURNSTILE_SECRET`) for a one-hour IP-bound pass (`op=human-check`).

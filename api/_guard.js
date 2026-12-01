@@ -154,3 +154,32 @@ export async function isBlocked(caller) {
   }
   return (!!caller.ip_hash && set.has(caller.ip_hash)) || (!!caller.dev_hash && set.has(caller.dev_hash));
 }
+
+// The real IP of a BLOCKED caller, so the owner can put it in the Vercel
+// firewall (table ai_block_ips; ai_watch_daily() blanks it 7 days after it
+// was last seen). Called only after isBlocked() said yes: nobody else's IP is
+// written anywhere by this file. At most once per IP per 10 min per instance,
+// and never more than 400 ms (a blocked caller can wait).
+const _ipNoted = new Map();
+export async function noteBlockedIp(req, caller) {
+  try {
+    const ip = clientIp(req);
+    const url = env().SUPABASE_URL, key = env().SUPABASE_SERVICE_ROLE_KEY;
+    if (!ip || !url || !key) return;
+    const now = Date.now();
+    if ((_ipNoted.get(ip) || 0) > now - 600_000) return;
+    if (_ipNoted.size > 2000) _ipNoted.clear();
+    _ipNoted.set(ip, now);
+    const byIp = !!caller?.ip_hash && _blocks.set.has(caller.ip_hash);
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 400);
+    try {
+      await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/ai_block_ip_seen`, {
+        method: "POST",
+        headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", Prefer: "return=minimal" },
+        body: JSON.stringify({ p_ip: ip.slice(0, 64), p_key: byIp ? caller.ip_hash : (caller?.dev_hash || null), p_kind: byIp ? "ip" : "dev" }),
+        signal: ctrl.signal,
+      });
+    } finally { clearTimeout(t); }
+  } catch { /* never let this break the refusal */ }
+}

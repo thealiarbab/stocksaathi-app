@@ -33,7 +33,7 @@
 
 import { liveGeminiModel } from "./_models.js";
 import { recordUsage, featureOf, normUsage, tapOpenAiSse } from "./_usage.js";
-import { callerHashes, isBlocked, inLockdown, hasHumanPass } from "./_guard.js";
+import { callerHashes, isBlocked, noteBlockedIp, inLockdown, hasHumanPass } from "./_guard.js";
 import { withOps } from "./_ops.js";
 import {
   messagesEnabled, vertexFallbackEnabled, messagesFetch, toMessagesBody, toChatCompletion, toChatSse,
@@ -547,6 +547,7 @@ async function chatHandler(req) {
   // Abuse blocklist (filled by the database watcher ops_ai_watch). Fails open.
   const caller = await callerHashes(req);
   if (await isBlocked(caller)) {
+    await noteBlockedIp(req, caller);
     return jsonResponse(429, { error: "rate_limited" }, origin);
   }
   // AI lockdown during a detected attack (see _guard.js). Short, then lapses.

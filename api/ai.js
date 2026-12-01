@@ -25,7 +25,7 @@
 
 import { messagesEnabled, vertexFallbackEnabled, messagesFetch, toMessagesBody, textOf, effortFor, MESSAGES_MODEL } from "./_messages.js";
 import { recordUsage as recordUsageRaw, normUsage } from "./_usage.js";
-import { callerHashes, isBlocked, inLockdown, hasHumanPass, humanPassCookie, clientIpOf } from "./_guard.js";
+import { callerHashes, isBlocked, noteBlockedIp, inLockdown, hasHumanPass, humanPassCookie, clientIpOf } from "./_guard.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 // Who is calling (day-keyed hashes, see _guard.js), per request, so every
@@ -1654,7 +1654,10 @@ async function handlerInner(req) {
   const op = new URL(req.url).searchParams.get("op") || "";
   if (!LLM_OPS.has(op)) return guarded(req);
   const caller = await callerHashes(req);
-  if (await isBlocked(caller)) return j(429, { error: "rate_limited" }, req.headers.get("Origin") || "");
+  if (await isBlocked(caller)) {
+    await noteBlockedIp(req, caller);
+    return j(429, { error: "rate_limited" }, req.headers.get("Origin") || "");
+  }
   // During an AI lockdown the op still runs, so saved answers are served;
   // callLlm refuses to start a new paid call.
   const lockdown = (await inLockdown()) && !(await hasHumanPass(req, caller));
@@ -4108,6 +4111,11 @@ async function evVerifyToken(tok) {
   return payload.sub;
 }
 
+function geoOf(req) {
+  const dec = (v) => { try { return decodeURIComponent(v || "").trim().slice(0, 80) || null; } catch { return null; } };
+  return { region: dec(req.headers.get("x-vercel-ip-country-region")), city: dec(req.headers.get("x-vercel-ip-city")) };
+}
+
 async function opEv(req, origin) {
   const none = () => new Response(null, { status: 204, headers: cors(origin) });
   const ua = req.headers.get("User-Agent") || "";
@@ -4148,6 +4156,9 @@ async function opEv(req, origin) {
   // Failures the browser saw (script errors, failed API calls, form errors)
   // also go to the outside watcher, alongside the usual insert.
   const broken = rows.filter((r) => r.kind === "error" || r.kind === "api" || r.kind === "form_error");
+  // City and state of a signed-in account, once per IST day, from Vercel's
+  // own location headers. No IP is stored (table user_geo_days).
+  const geo = uid && rows.some((r) => r.kind === "session_start") ? geoOf(req) : null;
   try {
     await Promise.all([
       sbAdminFetch(`/rest/v1/rpc/ingest_web_events`, {
@@ -4157,6 +4168,11 @@ async function opEv(req, origin) {
       }),
       broken.length ? opsForwardBrowser(vid, broken) : null,
       opsSignupFlow(rows),
+      geo && (geo.city || geo.region) ? sbAdminFetch(`/rest/v1/rpc/user_geo_seen`, {
+        method: "POST",
+        headers: { "Prefer": "return=minimal" },
+        body: JSON.stringify({ p_uid: uid, p_country: cc, p_region: geo.region, p_city: geo.city }),
+      }) : null,
     ]);
   } catch { /* tracking must never break the page */ }
   return none();
