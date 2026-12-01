@@ -36,7 +36,8 @@ import { recordUsage, featureOf, normUsage, tapOpenAiSse } from "./_usage.js";
 import { callerHashes, isBlocked, inLockdown, hasHumanPass } from "./_guard.js";
 import { withOps } from "./_ops.js";
 import {
-  messagesEnabled, messagesFetch, toMessagesBody, toChatCompletion, toChatSse, MESSAGES_MODEL, effortFor,
+  messagesEnabled, vertexFallbackEnabled, messagesFetch, toMessagesBody, toChatCompletion, toChatSse,
+  MESSAGES_MODEL, effortFor,
 } from "./_messages.js";
 
 export const config = { runtime: "edge" };
@@ -80,6 +81,13 @@ export const UPSTREAM_TIMEOUT_MS = Number(globalThis.process?.env?.UPSTREAM_TIME
 // headers on a slow day. 14s + one 9s fallback attempt still lands inside
 // the ~25s edge limit.
 export const MESSAGES_TIMEOUT_MS = Number(globalThis.process?.env?.MESSAGES_TIMEOUT_MS) || 14000;
+// The same model through Vertex (messages_vertex) runs only when the vendor
+// call failed FAST (out of credit, rate limit, outage all answer in about a
+// second). If the lead burned more than 5 s, Vertex is skipped and Gemini
+// gets the time. 5 s + 10 s here + one 9 s Gemini attempt stays inside the
+// ~25 s edge limit.
+export const VERTEX_FALLBACK_TIMEOUT_MS = 10000;
+export const VERTEX_FALLBACK_MAX_START_MS = 5000;
 
 // Per-profile thinking budget. See the block where this is applied for the
 // measurements behind it. Env-overridable so the trade can be retuned
@@ -241,6 +249,15 @@ export function providerDescriptors() {
       enabled: messagesEnabled,
       model: MESSAGES_MODEL(),
     },
+    // Same model, same body, through Vertex. Only when the vendor API leads.
+    messages_vertex: {
+      label: "messages_vertex",
+      kind: "messages",
+      route: "vertex",
+      enabled: vertexFallbackEnabled,
+      model: MESSAGES_MODEL(),
+      timeoutMs: VERTEX_FALLBACK_TIMEOUT_MS,
+    },
     openai: {
       label: "openai",
       enabled: () => !!env.OPENAI_API_KEY,
@@ -301,27 +318,27 @@ export function providerDescriptors() {
 // GPT sits behind it as the escalation for anything Pro can't handle.
 export function chainFor(profile) {
   switch (profile) {
-    // "messages" leads every lane (see providerDescriptors). The Gemini
-    // entries behind it are now the outage fallback, not the primary.
+    // "messages" leads every lane (see providerDescriptors), then the same
+    // model through Vertex ("messages_vertex", only enabled when the vendor
+    // API leads). The Gemini entries behind them are the outage fallback.
     case "chat":
-      // Live-typing coach chat. Leads with the smartest model (see
-      // GEMINI_CHAT above) and degrades to Flash then OpenAI, so a slow or
-      // unavailable Pro costs one fallback hop rather than hanging the
-      // coach. gemini_pro is not repeated here — it is already the lead.
-      return ["messages", "gemini_chat", "gemini_fast", "openai", "cerebras"];
+      // Live-typing coach chat. Gemini degrades to Flash then OpenAI, so a
+      // slow or unavailable model costs one fallback hop rather than hanging
+      // the coach.
+      return ["messages", "messages_vertex", "gemini_chat", "gemini_fast", "openai", "cerebras"];
     case "json":
       // JSON-returning ops (command palette, market-search, report-card,
       // crash-replay). The Gemini fallback leads with 2.5 Flash Lite
       // (non-thinking) — 3.x previews truncate structured JSON via reasoning
       // tokens. The Messages lead avoids that by sizing max_tokens itself.
-      return ["messages", "gemini_json", "gemini_chat", "gemini_fast", "openai"];
+      return ["messages", "messages_vertex", "gemini_json", "gemini_chat", "gemini_fast", "openai"];
     case "fast":
-      return ["messages", "gemini_fast", "cerebras", "gemini_pro", "openai"];
+      return ["messages", "messages_vertex", "gemini_fast", "cerebras", "gemini_pro", "openai"];
     case "creative":
-      return ["messages", "openai", "gemini_pro", "gemini_fast"];
+      return ["messages", "messages_vertex", "openai", "gemini_pro", "gemini_fast"];
     case "reasoning":
     default:
-      return ["messages", "gemini_pro", "openai", "gemini_fast", "cerebras"];
+      return ["messages", "messages_vertex", "gemini_pro", "openai", "gemini_fast", "cerebras"];
   }
 }
 
@@ -419,11 +436,12 @@ export async function callUpstream(desc, payload, ctx = {}) {
 // reasoning_effort the CALLER sent, before the handler filled in the Gemini
 // lane default — that default is tuned for Gemini's scale, not this model's.
 async function callMessagesUpstream(desc, payload, ctx) {
-  const isVertex = globalThis.process?.env?.VERTEX_MESSAGES === "1";
+  const isVertex = desc.route === "vertex" || globalThis.process?.env?.VERTEX_MESSAGES === "1";
   const providerDesc = isVertex
     ? `Anthropic (${desc.model}) via Google Cloud Vertex AI`
     : `Anthropic (${desc.model}) via Anthropic API`;
   const runtimeNote = `\n\n# MODEL RUNTIME\nProvider: ${providerDesc}. Automated fallback: Google Gemini.`;
+  const timeoutMs = desc.timeoutMs || MESSAGES_TIMEOUT_MS;
 
   let payloadForAttempt = payload;
   if (Array.isArray(payload.messages)) {
@@ -445,15 +463,15 @@ async function callMessagesUpstream(desc, payload, ctx) {
   const t0 = performance.now();
   const ctrl = new AbortController();
   let timedOut = false;
-  const killer = setTimeout(() => { timedOut = true; ctrl.abort(); }, MESSAGES_TIMEOUT_MS);
+  const killer = setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs);
   let res;
   try {
-    res = await messagesFetch(body, { signal: ctrl.signal });
+    res = await messagesFetch(body, { signal: ctrl.signal, route: desc.route });
   } catch (e) {
     if (timedOut) {
       const err = new Error("upstream_timeout");
       err.__timeout = true;
-      err.__ms = MESSAGES_TIMEOUT_MS;
+      err.__ms = timeoutMs;
       throw err;
     }
     throw e;
@@ -643,6 +661,12 @@ async function chatHandler(req) {
     ip_hash: caller.ip_hash, dev_hash: caller.dev_hash, ...extra,
   });
   for (const desc of order) {
+    // The Vertex copy of the lead model only gets a turn when the lead
+    // failed fast; otherwise its time goes to Gemini (see the constants).
+    if (desc.route === "vertex" && performance.now() - tReq > VERTEX_FALLBACK_MAX_START_MS) {
+      attempts.push(`${desc.label}:skipped_late`);
+      continue;
+    }
     try {
       const isMessages = desc.kind === "messages";
       const streamThis = wantsStream;

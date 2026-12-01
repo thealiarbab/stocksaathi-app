@@ -106,18 +106,33 @@ export function maxTokensFor() {
 // -----------------------------------------------------------------------------
 function vertexProject() { return env().GEMINI_VERTEX_PROJECT || ""; }
 
-function vertexOn() {
+function vertexReady() {
   const e = env();
-  return e.VERTEX_MESSAGES === "1" && !!vertexProject() && !!(e.VERTEX_SA_KEY || e.GEMINI_API_KEY);
+  return !!vertexProject() && !!(e.VERTEX_SA_KEY || e.GEMINI_API_KEY);
+}
+
+function vertexOn() {
+  return env().VERTEX_MESSAGES === "1" && vertexReady();
 }
 
 export function messagesEnabled() {
   return vertexOn() || !!env().MESSAGES_API_KEY;
 }
 
-function endpoint(stream) {
+// When the vendor API leads (VERTEX_MESSAGES not "1"), the SAME model through
+// Vertex is the first fallback, ahead of Gemini: it covers the monthly credit
+// running out (HTTP 400), a rate limit (429) and a vendor outage, and it keeps
+// the student on the model the prompts are written for. Billed on GCP.
+export function vertexFallbackEnabled() {
+  return !vertexOn() && !!env().MESSAGES_API_KEY && vertexReady();
+}
+
+// route: undefined = the configured lead route; "vertex" = force Vertex (the
+// fallback lane above).
+function endpoint(stream, route) {
   const e = env();
-  if (!vertexOn()) {
+  const useVertex = route === "vertex" ? vertexReady() : vertexOn();
+  if (!useVertex) {
     return { kind: "direct", url: "https://api.anthropic.com/v1/messages" };
   }
   const region = e.VERTEX_MESSAGES_REGION || "global";
@@ -560,8 +575,8 @@ export function toChatSse(upstreamBody, id = "", onDone = null) {
 // The call itself. Returns the raw Response so callers keep their own status
 // handling, timeouts and fallover rules.
 // -----------------------------------------------------------------------------
-export async function messagesFetch(body, { signal } = {}) {
-  const ep = endpoint(!!body.stream);
+export async function messagesFetch(body, { signal, route } = {}) {
+  const ep = endpoint(!!body.stream, route);
   const payload = ep.kind === "vertex"
     ? { anthropic_version: "vertex-2023-10-16", ...body }
     : { model: MESSAGES_MODEL(), ...body };

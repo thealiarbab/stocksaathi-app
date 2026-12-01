@@ -23,7 +23,7 @@
 //   op=command            POST { query, context }         -> { action, response, target?, query?, symbol?, side?, qty? }
 // =============================================================================
 
-import { messagesEnabled, messagesFetch, toMessagesBody, textOf, effortFor, MESSAGES_MODEL } from "./_messages.js";
+import { messagesEnabled, vertexFallbackEnabled, messagesFetch, toMessagesBody, textOf, effortFor, MESSAGES_MODEL } from "./_messages.js";
 import { recordUsage as recordUsageRaw, normUsage } from "./_usage.js";
 import { callerHashes, isBlocked, inLockdown, hasHumanPass, humanPassCookie, clientIpOf } from "./_guard.js";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -217,8 +217,12 @@ async function callLlm({ messages, temperature = 0.4, max_tokens = 400, response
   }
   const env = globalThis.process?.env || {};
   const providers = [];
-  // Leads every profile when configured; Gemini below is the fallback.
-  if (messagesEnabled()) providers.push({ kind: "messages", label: "messages" });
+  // Leads every profile when configured; Gemini below is the fallback. When
+  // the vendor API leads, the same model through Vertex comes next (same
+  // rules as api/chat.js: only if the lead failed within 5 s, 10 s cap).
+  if (messagesEnabled()) providers.push({ kind: "messages", label: "messages", timeoutMs: 14000 });
+  if (vertexFallbackEnabled()) providers.push({ kind: "messages", label: "messages_vertex", route: "vertex", timeoutMs: 10000 });
+  const tCall = performance.now();
 
   // Gemini 2.5 retires on Vertex 20 Oct 2026; liveGeminiModel maps any 2.5
   // ID (env overrides included) to its GA successor. See api/_models.js.
@@ -276,10 +280,11 @@ async function callLlm({ messages, temperature = 0.4, max_tokens = 400, response
   let lastErr = null;
   for (const p of providers) {
     if (p.kind === "messages") {
+      if (p.route === "vertex" && performance.now() - tCall > 5000) continue;
       // Bounded: ai.js has no other timeout, and a stall here must leave
       // the Gemini fallback room inside the ~25s edge limit.
       const ctrl = new AbortController();
-      const killer = setTimeout(() => ctrl.abort(), 14000);
+      const killer = setTimeout(() => ctrl.abort(), p.timeoutMs);
       try {
         const body = toMessagesBody(
           { messages, max_tokens, response_format, reasoning_effort: effort },
@@ -289,12 +294,12 @@ async function callLlm({ messages, temperature = 0.4, max_tokens = 400, response
         // eval must run at the effort it names or the comparison is void.
         if (evalRun) body.output_config = { ...(body.output_config || {}), effort: evalRun.effort };
         const t0 = performance.now();
-        const mRow = { ...usageBase, upstream: "messages", model: MESSAGES_MODEL(), effort: evalRun ? evalRun.effort : effortFor(profile, effort) };
-        const res = await messagesFetch(body, { signal: ctrl.signal });
+        const mRow = { ...usageBase, upstream: p.label, model: MESSAGES_MODEL(), effort: evalRun ? evalRun.effort : effortFor(profile, effort) };
+        const res = await messagesFetch(body, { signal: ctrl.signal, route: p.route });
         if (!res.ok) {
           lastErr = `messages_http_${res.status}`;
           await recordUsage({ ...mRow, ok: false, status: `http_${res.status}`, total_ms: Math.round(performance.now() - t0) });
-          console.log(JSON.stringify({ evt: "ai_upstream", ok: false, upstream: "messages", status: res.status, body: (await res.text().catch(() => "")).slice(0, 300) }));
+          console.log(JSON.stringify({ evt: "ai_upstream", ok: false, upstream: p.label, status: res.status, body: (await res.text().catch(() => "")).slice(0, 300) }));
           continue;
         }
         const data = await res.json();
@@ -311,7 +316,7 @@ async function callLlm({ messages, temperature = 0.4, max_tokens = 400, response
         return text;
       } catch (e) {
         lastErr = ctrl.signal.aborted ? "messages_timeout" : (e?.message || "fetch_failed");
-        await recordUsage({ ...usageBase, upstream: "messages", model: MESSAGES_MODEL(), effort: effortFor(profile, effort), ok: false, status: ctrl.signal.aborted ? "timeout" : "unreachable" });
+        await recordUsage({ ...usageBase, upstream: p.label, model: MESSAGES_MODEL(), effort: effortFor(profile, effort), ok: false, status: ctrl.signal.aborted ? "timeout" : "unreachable" });
         continue;
       } finally {
         clearTimeout(killer);
