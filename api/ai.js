@@ -192,8 +192,8 @@ async function cacheDelete(bucket, cacheKey) {
 
 // -----------------------------------------------------------------------------
 // LLM helper — talks directly to the same upstreams /api/chat supports,
-// WITHOUT doing a /api/chat HTTP hop. Picks Gemini > OpenAI > Groq by
-// availability. Honours a `profile` hint so fast lanes prefer Flash.
+// WITHOUT doing a /api/chat HTTP hop. The Messages-API model leads; Gemini,
+// then OpenAI, follow by availability. Honours a `profile` hint.
 // -----------------------------------------------------------------------------
 // Hinglish mode (Settings): the client adds &lang=hi to every /api/ai call that
 // writes prose for the user. Cached answers are keyed separately per language.
@@ -231,7 +231,6 @@ async function callLlm({ messages, temperature = 0.4, max_tokens = 400, response
   // 3.x successor is asked for minimal thinking, so neither failure returns.
   const geminiJsonModel = liveGeminiModel(env.GEMINI_JSON_MODEL || "gemini-3.1-flash-lite");
   const openaiModel = env.OPENAI_MODEL || "gpt-5.4";
-  const groqModel = env.GROQ_MODEL || "llama-3.3-70b-versatile";
 
   // Route Gemini via Vertex if GEMINI_VERTEX_PROJECT is set (consumes Cloud
   // credits) — else via AI Studio's generativelanguage endpoint. Mumbai
@@ -330,7 +329,7 @@ async function callLlm({ messages, temperature = 0.4, max_tokens = 400, response
         body.reasoning_effort = "high";
       }
       // Vertex AI OpenAI-compat uses x-goog-api-key for API-key auth.
-      // Everything else (OpenAI/Groq/AI Studio/Cerebras) takes Bearer.
+      // Everything else (OpenAI/AI Studio/Cerebras) takes Bearer.
       const isVertex = /aiplatform\.googleapis\.com/.test(p.url);
       const authHeaders = isVertex
         ? { "x-goog-api-key": p.key }

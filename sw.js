@@ -138,7 +138,6 @@ self.addEventListener("fetch", (event) => {
   // requests.
   const externalHosts = [
     "finnhub.io",
-    "api.groq.com",
     "anthropic.com",
     "api.coingecko.com",
     "api.mfapi.in",

@@ -7,7 +7,7 @@
 # Bindings needed at deploy time:
 #   - KV: HEALTH_KV (for the 30 s circuit-breaker)
 #   - vars: all the LLM keys that chat.js + ai.js read via globalThis.process.env
-#           (OPENAI_API_KEY, GEMINI_API_KEY, CEREBRAS_API_KEY, GROQ_API_KEY,
+#           (OPENAI_API_KEY, GEMINI_API_KEY, CEREBRAS_API_KEY, MESSAGES_API_KEY,
 #            SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_ANON_KEY,
 #            optionally OPENAI_MODEL, GEMINI_FAST_MODEL, GEMINI_PRO_MODEL,
 #            PUBLIC_ORIGIN, TEST_IP_ALLOWLIST)

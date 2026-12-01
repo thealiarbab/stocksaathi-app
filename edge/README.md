@@ -24,7 +24,7 @@ npx wrangler kv namespace create HEALTH_KV
 npx wrangler secret put OPENAI_API_KEY
 npx wrangler secret put GEMINI_API_KEY
 npx wrangler secret put CEREBRAS_API_KEY
-npx wrangler secret put GROQ_API_KEY
+npx wrangler secret put MESSAGES_API_KEY
 npx wrangler secret put SUPABASE_URL
 npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
 npx wrangler secret put SUPABASE_ANON_KEY

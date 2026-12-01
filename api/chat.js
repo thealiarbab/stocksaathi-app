@@ -1,27 +1,18 @@
 // =============================================================================
 // /api/chat  —  Edge-runtime LLM proxy, multi-provider.
 //
-// Accepts an OpenAI-compatible chat-completion body. Routes to the right
-// upstream based on an optional `profile` field in the body:
-//   profile: "reasoning"  (default) → OpenAI GPT (smartest + warmest)
-//   profile: "fast"                 → Gemini Flash (instant feel)
-//   profile: "creative"             → OpenAI GPT (humor + prose)
-//   profile: "json"                 → whichever primary is configured, JSON mode
+// Accepts an OpenAI-compatible chat-completion body. The optional `profile`
+// field (chat / fast / json / creative / reasoning) picks a fallback chain in
+// chainFor() below. Every chain starts with the Messages-API model from
+// api/_messages.js (MESSAGES_MODEL, default claude-haiku-5-5; Vertex when
+// VERTEX_MESSAGES=1, else the vendor API with MESSAGES_API_KEY). If it
+// 5xx/429s or times out, the next upstream in the chain gets the turn. The
+// client never sees which upstream answered.
 //
-// For each profile there is a primary, a fallback, and a free-tier floor.
-// If primary 5xx/429s, we silently try fallback. If fallback fails too,
-// we try Groq/Llama (free). The client never sees which upstream answered.
-//
-// Env vars (all optional; missing ones are skipped in the fallback chain):
-//   OPENAI_API_KEY       — primary for reasoning + creative
-//   OPENAI_MODEL         — default "gpt-5.4" (override to stay on a pinned version)
-//   GEMINI_API_KEY       — primary for fast, fallback for reasoning
-//   GEMINI_FAST_MODEL    — default "gemini-3.1-flash"
-//   GEMINI_PRO_MODEL     — default "gemini-3.1-pro"
-//   CEREBRAS_API_KEY     — optional blazing-fast backup serving Llama
-//   CEREBRAS_MODEL       — default "llama3.3-70b"
-//   GROQ_API_KEY         — free-tier floor, always tried last
-//   GROQ_MODEL           — default "llama-3.3-70b-versatile"
+// Fallback env vars (missing keys are skipped in the chain):
+//   GEMINI_API_KEY + GEMINI_VERTEX_PROJECT — Gemini lanes (GEMINI_*_MODEL)
+//   OPENAI_API_KEY       — OpenAI lane, OPENAI_MODEL default "gpt-5.4"
+//   CEREBRAS_API_KEY     — Cerebras lane, CEREBRAS_MODEL default "llama3.3-70b"
 //
 // Safety posture mirrored from the Python endpoint this replaces:
 //   - Origin allowlist (rejects cross-site abuse).
@@ -176,7 +167,6 @@ const GEMINI_CHAT    = liveGeminiModel((globalThis.process?.env?.GEMINI_CHAT_MOD
 // (REASONING_EFFORT.json) to keep the latency of the old lane.
 const GEMINI_JSON    = liveGeminiModel((globalThis.process?.env?.GEMINI_JSON_MODEL) || "gemini-3.1-flash-lite");
 const CEREBRAS_MODEL = (globalThis.process?.env?.CEREBRAS_MODEL)  || "llama3.3-70b";
-const GROQ_MODEL     = (globalThis.process?.env?.GROQ_MODEL)      || "llama-3.3-70b-versatile";
 const PUBLIC_ORIGIN  = ((globalThis.process?.env?.PUBLIC_ORIGIN) || "").replace(/\/$/, "");
 
 // Gemini endpoint resolution. If GEMINI_VERTEX_PROJECT is set, route through
@@ -359,7 +349,7 @@ export async function callUpstream(desc, payload, ctx = {}) {
   }
   // Vertex AI's OpenAI-compat endpoint uses x-goog-api-key for API-key auth,
   // NOT Authorization: Bearer (which is reserved for OAuth access tokens on
-  // that endpoint). Every other upstream (OpenAI, Groq, Cerebras, AI Studio
+  // that endpoint). Every other upstream (OpenAI, Cerebras, AI Studio
   // via generativelanguage.googleapis.com) takes Bearer just fine.
   const isVertex = /aiplatform\.googleapis\.com/.test(desc.url);
   const headers = {
