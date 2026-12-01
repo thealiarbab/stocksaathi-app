@@ -23,7 +23,9 @@ Status, checked against the database: `achievement_settings.rollout = 'all'` (co
   took part in; `_ach_eval` compares with active defs; `_ach_award` inserts,
   then writes `notifications` (category `achievements`; 3+ new at once = ONE
   summary row). pg_cron `achievements-sweep` (*/10) runs `ach_sweep()`:
-  users active since the last run, a full pass after 02:30 IST. Clients call
+  users active since the last run, plus a full pass after 02:30 IST over
+  users active in 14 days, 400 per tick (cursor `achievement_settings.full_cursor`;
+  one statement for all of them ran into the 2-minute limit). Clients call
   `ach_check()` (30 s throttle), `my_achievements()`, `ach_mark_seen()`.
   Scope = `_ach_in_scope()`: admin accounts while rollout = 'owner'.
 - **Rules twin:** `js/achievements/core.js` (catalogue + `deriveFacts`, pure,
