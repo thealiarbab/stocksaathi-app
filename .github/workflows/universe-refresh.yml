@@ -252,7 +252,7 @@ jobs:
       # data so a listing, delisting or index change reaches search engines the
       # same day. A page's sitemap <lastmod> only moves when its HTML changes.
       - name: Regenerate pre-rendered pages
-        run: python3 scripts/prerender.py
+        run: python3 scripts/prerender.py --outputs "$RUNNER_TEMP/prerender-outputs.txt"
 
       - name: Commit if changed
         run: |
@@ -266,7 +266,8 @@ jobs:
           git add -A js/data/
           # Every file prerender.py writes, so the committed pages always match
           # scripts/prerender-state.json (copy counts and replays are data-driven too).
-          git add -A stocks/ crash-replay/ stocks.html crash-replay.html chat.html news.html                      learn-stock-market.html for-students.html app-shell.html 404.html index.html                      sitemap.xml robots.txt js/pageTitles.js scripts/prerender-state.json
+          # The list comes from prerender.py itself (--outputs), never by hand.
+          GIT_LITERAL_PATHSPECS=1 git add -A --pathspec-from-file="$RUNNER_TEMP/prerender-outputs.txt"
           if git diff --cached --quiet; then
             echo "universe unchanged — nothing to commit"
             exit 0

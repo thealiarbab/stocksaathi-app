@@ -32,6 +32,11 @@ Outputs (committed, served by Vercel with cleanUrls):
 Usage:
   python scripts/prerender.py           write everything
   python scripts/prerender.py --check   exit 1 if anything on disk is stale
+  python scripts/prerender.py --outputs FILE
+                                        also write every path this run owns
+                                        (written, unchanged or removed) to FILE,
+                                        one per line, for
+                                        `git add -A --pathspec-from-file=FILE`
 Stdlib only.
 """
 
@@ -1561,6 +1566,12 @@ def main():
         f.write_text(text, encoding="utf-8", newline="\n")
     for f in stale_files:
         f.unlink()
+    if "--outputs" in sys.argv:
+        # The jobs that commit these pages stage exactly this list. A list
+        # kept by hand in the workflows missed /learn when it was added, left
+        # files unstaged, and the weekly dip-stats job failed for a month.
+        owned = sorted(f.relative_to(ROOT).as_posix() for f in list(outputs) + stale_files)
+        Path(sys.argv[sys.argv.index("--outputs") + 1]).write_text("\n".join(owned) + "\n", encoding="utf-8")
     print("pages: %d  changed: %d  removed: %d" % (len(pages), len(changed), len(stale_files)))
 
 
