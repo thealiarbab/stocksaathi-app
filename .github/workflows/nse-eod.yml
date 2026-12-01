@@ -119,3 +119,60 @@ jobs:
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: python3 scripts/market_extras.py
+
+  # NSE's official holiday list -> js/data/nseCalendar.js.
+  #
+  # WHY: the calendar was typed in by hand once a year. The order matcher, the
+  # market badge and the coach all read it, so a forgotten December meant
+  # orders matched on a closed exchange from the first holiday of the new
+  # year, with no error anywhere. NSE publishes next year's list in December;
+  # this job picks it up the day it appears and commits it. It never guesses
+  # a date and refuses to write an answer that looks partial.
+  #
+  # A job of its own: it must not fail the price import, and the price import
+  # must not stop it. On most days it changes nothing.
+  holidays:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sync the calendar with NSE
+        id: sync
+        run: python3 scripts/sync_nse_holidays.py
+
+      - name: Calendar tests
+        run: node scripts/test-nse-calendar.mjs
+
+      - name: Commit if changed
+        id: commit
+        env:
+          SUMMARY: ${{ steps.sync.outputs.summary }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add js/data/nseCalendar.js handlers/match-orders.py
+          if git diff --cached --quiet; then
+            echo "calendar unchanged"
+            exit 0
+          fi
+          git commit -m "chore(data): NSE holiday calendar from the exchange (${SUMMARY})" \
+                     -m "Written by scripts/sync_nse_holidays.py in .github/workflows/nse-eod.yml."
+          git pull --rebase --autostash
+          git push
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+      # The ops collector (edge/ops-watch) bundles the calendar and is deployed
+      # by hand, so it keeps the old dates until the owner redeploys it.
+      - name: Tell the owner the collector needs a redeploy
+        if: steps.commit.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY: ${{ steps.sync.outputs.summary }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "NSE holiday calendar updated (${SUMMARY}): redeploy the ops collector" \
+            --body "The evening job found a change in NSE's official holiday list and committed it. The site, the order matcher and the coach use it from the next deploy by themselves. The ops collector does not: run \`npx wrangler deploy\` in \`edge/ops-watch\` so it stops treating the new holidays as trading days." \
+            || echo "::warning::calendar changed but the reminder issue could not be opened; redeploy edge/ops-watch"

@@ -8,9 +8,12 @@
 // and order matcher must only ever follow NSE's official dates.
 //
 // Sources (26 Nov 2026): choiceindia.com tentative 2027 list and
-// portfoliotrackr.com 2027 estimates; weekday closures only. When the NSE
-// circular is out, move the official dates into nseCalendar.js and delete
-// this file.
+// portfoliotrackr.com 2027 estimates; weekday closures only. When NSE
+// publishes the official list, scripts/sync_nse_holidays.py puts it into
+// nseCalendar.js and the coach stops using this file by itself (see
+// nseExpected2027Section below). It can be deleted after that.
+import { NSE_HOLIDAY_YEARS } from "./nseCalendar.js";
+
 export const NSE_EXPECTED_2027 = Object.freeze([
   ["2027-01-26", "Republic Day"],
   ["2027-03-10", "Id-ul-Fitr (Ramzan Eid)"],
@@ -26,4 +29,12 @@ export const NSE_EXPECTED_2027 = Object.freeze([
 
 export function formatNseExpected2027() {
   return NSE_EXPECTED_2027.map(([d, n]) => `${d}: ${n}`).join("; ");
+}
+
+// The coach brief's "expected 2027" section: `intro` followed by the list
+// above, or nothing at all once NSE's official 2027 list is in
+// nseCalendar.js (the sync job puts it there). No estimate may sit next to
+// the official dates.
+export function nseExpected2027Section(intro) {
+  return NSE_HOLIDAY_YEARS.includes(2027) ? "" : intro + formatNseExpected2027();
 }

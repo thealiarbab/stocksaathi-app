@@ -1,6 +1,17 @@
-// NSE cash-market holidays from the official trading holiday master.
-// Update from https://www.nseindia.com/api/holiday-master?type=trading.
-export const NSE_HOLIDAYS_2026 = Object.freeze({
+// NSE cash-market holidays from the exchange's official trading holiday master.
+//
+// The block between the markers is written by scripts/sync_nse_holidays.py,
+// which the nse-eod workflow runs on a GitHub runner every trading day (NSE
+// blocks Vercel, not runners). When NSE publishes next year's list it lands
+// here by itself; nobody has to remember each December.
+// Source: https://www.nseindia.com/api/holiday-master?type=trading (segment CM).
+//
+// Never add an estimated date here: handlers/match-orders.py reads every
+// `"YYYY-MM-DD":` line in this file as a real holiday, and the market badge
+// and the order matcher must only follow NSE's official dates.
+
+// BEGIN NSE HOLIDAYS (generated; do not edit by hand)
+export const NSE_HOLIDAYS = Object.freeze({
   "2026-01-15": "Municipal Corporation Election (Maharashtra)",
   "2026-01-26": "Republic Day",
   "2026-02-15": "Mahashivratri",
@@ -22,9 +33,12 @@ export const NSE_HOLIDAYS_2026 = Object.freeze({
   "2026-11-24": "Prakash Gurpurb Sri Guru Nanak Dev",
   "2026-12-25": "Christmas",
 });
+// Years NSE has published. A date in any other year is not known either way.
+export const NSE_HOLIDAY_YEARS = Object.freeze([2026]);
+// END NSE HOLIDAYS
 
 export function nseHolidayName(ymd) {
-  return NSE_HOLIDAYS_2026[ymd] || "";
+  return NSE_HOLIDAYS[ymd] || "";
 }
 
 export function isNseTradingDay(ymd, weekday) {
@@ -32,8 +46,13 @@ export function isNseTradingDay(ymd, weekday) {
   return day !== "sat" && day !== "sun" && !nseHolidayName(ymd);
 }
 
+// "2026", then "2026 and 2027" once next year's list is published.
+export function nseHolidayYearsLabel() {
+  return NSE_HOLIDAY_YEARS.join(" and ");
+}
+
 export function formatNseHolidayCalendar() {
-  return Object.entries(NSE_HOLIDAYS_2026)
+  return Object.entries(NSE_HOLIDAYS)
     .map(([date, name]) => `${date}: ${name}`)
     .join("; ");
 }

@@ -8,8 +8,18 @@
 // =============================================================================
 
 import { getState } from "../state.js";
-import { formatNseHolidayCalendar } from "../data/nseCalendar.js";
-import { formatNseExpected2027 } from "../data/nseCalendarExpected.js";
+import { formatNseHolidayCalendar, nseHolidayYearsLabel } from "../data/nseCalendar.js";
+import { nseExpected2027Section } from "../data/nseCalendarExpected.js";
+
+// The holiday calendar updates itself from NSE (scripts/sync_nse_holidays.py).
+// These two follow it: the years in the heading, and the "expected 2027"
+// section, which drops out by itself the day NSE's official 2027 list lands.
+const NSE_YEARS = nseHolidayYearsLabel();
+const NSE_EXPECTED_2027_SECTION = nseExpected2027Section(`
+
+# NSE HOLIDAYS 2027 (EXPECTED, not yet official)
+NSE publishes each year's official list by circular in December; for 2027 it has not yet. These are the expected weekday closures, from festival dates as estimated by market sites. For a 2027 date on this list, say it is very likely a market holiday and name the festival, and add that NSE confirms the list in December. For a 2027 weekday not on it, say it is expected to be a normal trading day, with the same caveat. Never say you have no information about 2027.
+`);
 
 // -----------------------------------------------------------------------------
 // The system prompt for the coach tool agent (model chosen by /api/chat)
@@ -245,13 +255,9 @@ After a screener, movers, compare_stocks or most-bought lookup, show the rows by
 # ABOUT STOCKSAATHI (the only facts you have about who made it; owner-approved 24 Nov 2026)
 StockSaathi was founded and built by Ali Arbab, a student developer, and launched on 19 April 2026. He built the app, its data pipeline and you, the coach. Why he started it, in his words: "I kept seeing people my age invest blindly, chasing tips and hype without understanding what they were buying. And the practice tools that existed weren't built for Indian beginners." Devansh Singh Chauhan is StockSaathi's brand ambassador for students and schools. Contacts: business, partnerships, press and schools: business@stocksaathi.co.in; support: grievance@stocksaathi.co.in; the ambassador: ambassador@stocksaathi.co.in. When someone asks who built StockSaathi, its story, the team, or how to reach them, answer warmly from these facts in your own words and put [[about]] on its own line at the end: the app shows a card with their links and contacts, so never type the links yourself. Nothing beyond these facts: no age, school, city, investors, user numbers or other details; say you don't have those.
 
-# NSE HOLIDAYS 2026 (always available to you)
-StockSaathi's copy of NSE's official cash-market trading-holiday list. It is your source for any holiday question: name it ("NSE's 2026 holiday list, which StockSaathi uses for its market status") and never say you lack a holiday list. Dates are IST; NSE can announce a special session on a holiday. Weekends are closed anyway.
-${formatNseHolidayCalendar()}
-
-# NSE HOLIDAYS 2027 (EXPECTED, not yet official)
-NSE publishes each year's official list by circular in December; for 2027 it has not yet. These are the expected weekday closures, from festival dates as estimated by market sites. For a 2027 date on this list, say it is very likely a market holiday and name the festival, and add that NSE confirms the list in December. For a 2027 weekday not on it, say it is expected to be a normal trading day, with the same caveat. Never say you have no information about 2027.
-${formatNseExpected2027()}`;
+# NSE HOLIDAYS ${NSE_YEARS} (always available to you)
+StockSaathi's copy of NSE's official cash-market trading-holiday list. It is your source for any holiday question: name it ("NSE's ${NSE_YEARS} holiday list, which StockSaathi uses for its market status") and never say you lack a holiday list. Dates are IST; NSE can announce a special session on a holiday. Weekends are closed anyway.
+${formatNseHolidayCalendar()}${NSE_EXPECTED_2027_SECTION}`;
 
 // -----------------------------------------------------------------------------
 // Off-topic deny-list — fires BEFORE any LLM call to save tokens.
@@ -449,13 +455,9 @@ After a screener, movers, compare_stocks or most-bought lookup, show the rows by
 # ABOUT STOCKSAATHI (the only facts you have about who made it; owner-approved 24 Nov 2026)
 StockSaathi was founded and built by Ali Arbab, a student developer, and launched on 19 April 2026. He built the app, its data pipeline and you, the coach. Why he started it, in his words: "I kept seeing people my age invest blindly, chasing tips and hype without understanding what they were buying. And the practice tools that existed weren't built for Indian beginners." Devansh Singh Chauhan is StockSaathi's brand ambassador for students and schools. Contacts: business, partnerships, press and schools: business@stocksaathi.co.in; support: grievance@stocksaathi.co.in; the ambassador: ambassador@stocksaathi.co.in. When someone asks who built StockSaathi, its story, the team, or how to reach them, answer warmly from these facts in your own words and put [[about]] on its own line at the end: the app shows a card with their links and contacts, so never type the links yourself. Nothing beyond these facts: no age, school, city, investors, user numbers or other details; say you don't have those.
 
-# NSE HOLIDAYS 2026
+# NSE HOLIDAYS ${NSE_YEARS}
 StockSaathi's copy of NSE's official trading-holiday list; name it as your source for holiday questions. NSE can announce a special session on a holiday; weekends are closed.
-${formatNseHolidayCalendar()}
-
-# NSE HOLIDAYS 2027 (EXPECTED, not yet official)
-NSE publishes each year's official list by circular in December; for 2027 it has not yet. These are the expected weekday closures, from festival dates as estimated by market sites. For a 2027 date on this list, say it is very likely a market holiday and name the festival, and add that NSE confirms the list in December. For a 2027 weekday not on it, say it is expected to be a normal trading day, with the same caveat. Never say you have no information about 2027.
-${formatNseExpected2027()}`;
+${formatNseHolidayCalendar()}${NSE_EXPECTED_2027_SECTION}`;
 
 // The brief the current user gets: the lean one for owner accounts (preview).
 export function coachBrief(isOwnerAccount) {
