@@ -47,6 +47,42 @@ export const config = { runtime: "edge" };
 // student's chat, and this endpoint pays for every token it forwards.
 const MAX_BODY = 1_000_000;
 
+// Prompt size cap, separate from MAX_BODY: most of a real body's bytes are
+// reasoning blocks (upstream_blocks), which are not billed as prompt, so the
+// byte cap alone let a script send ~250K tokens of plain text per call. That
+// crosses the model's 100K-token price step (5x on input AND output) and the
+// abuse watcher only counted output, so it was never caught (1 Dec 2026).
+// Estimate = UTF-8 bytes of everything the model reads, / 2.5 (English runs
+// ~4.5 bytes a token, so this over-counts; CJK at 3 bytes a token stays
+// under 100K real tokens at the cap). The biggest real prompt in Nov was
+// 38.5K tokens, about 69K by this estimate.
+const PROMPT_EST_CAP = 100_000;
+const IMAGE_EST_TOKENS = 1600;
+const _enc = new TextEncoder();
+export function promptTokenEstimate(payload) {
+  let bytes = 0, images = 0;
+  const add = (v) => {
+    if (v == null) return;
+    if (typeof v === "string") { bytes += _enc.encode(v).length; return; }
+    bytes += _enc.encode(JSON.stringify(v)).length;
+  };
+  for (const m of Array.isArray(payload?.messages) ? payload.messages : []) {
+    if (!m || typeof m !== "object") continue;
+    if (typeof m.content === "string") add(m.content);
+    else if (Array.isArray(m.content)) {
+      for (const part of m.content) {
+        if (part?.type === "image_url" || part?.type === "image") images++;
+        else if (typeof part?.text === "string") add(part.text);
+        else add(part);
+      }
+    }
+    if (m.tool_calls) add(m.tool_calls);
+    // m.upstream_blocks deliberately not counted: replayed reasoning blocks.
+  }
+  if (payload?.tools) add(payload.tools);
+  return Math.round(bytes / 2.5) + images * IMAGE_EST_TOKENS;
+}
+
 // Best-effort flood guard, per instance and per IP. Edge instances are
 // short-lived and regional, so this stops a single burst, not a determined
 // attacker; that needs a rate-limit rule in the Vercel firewall.
@@ -544,6 +580,9 @@ async function chatHandler(req) {
     payload = JSON.parse(raw || "{}");
   } catch {
     return jsonResponse(400, { error: "bad_body" }, origin);
+  }
+  if (promptTokenEstimate(payload) > PROMPT_EST_CAP) {
+    return jsonResponse(413, { error: "prompt_too_long" }, origin);
   }
 
   // Pull + strip the profile hint; upstream providers don't understand it.
