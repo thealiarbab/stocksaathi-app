@@ -52,7 +52,9 @@ function recentlyShown(r) {
     return ts && Date.now() - ts < (ROUNDS[r.bias]?.[0] ?? 24 * H);
   } catch { return false; }
 }
-function markShown(r) {
+// Also called by the stock page when the same warning was shown before the
+// order (the heads-up line): the student saw it, so no repeat after it.
+export function markShown(r) {
   try {
     const seen = JSON.parse(localStorage.getItem(SEEN_KEY) || "{}");
     const now = Date.now();

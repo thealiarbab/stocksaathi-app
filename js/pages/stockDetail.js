@@ -14,19 +14,21 @@ import { attachChartZoom, intervalForScale } from "../components/chartZoom.js";
 import { formatRupees, formatPct, deltaClass, formatQty } from "../money.js";
 import {
   getState, subscribe, applyTrade, recordCoachMessage, genId, addToWatchlist, removeFromWatchlist,
-  getPortfolioValue,
 } from "../state.js";
 import { coach } from "../coach/orchestrator.js";
-import { evaluateDecision, biasFlag } from "../coach/biasDetectors.js";
+import { evaluateDecision, previewDecision, biasFlag } from "../coach/biasDetectors.js";
+import { pickHeadsUp } from "../coach/headsUp.js";
+import { headsUpText, hasHeadsUpCopy } from "../coach/headsUpCopy.js";
 import { primeRealCloses, realBars } from "../data/realCloses.js";
-import { pickNote, showTradeNote } from "../components/tradeNote.js";
+import { pickNote, showTradeNote, markShown } from "../components/tradeNote.js";
+import { logEvent } from "../features/telemetry.js";
+import { isOwner } from "../features/preview.js";
 import { biasCopy } from "../coach/biasCopy.js";
 import { mountQuantitySelector } from "../components/quantitySelector.js";
 import { toast as showToast } from "../components/toast.js";
 import { termHtml } from "../features/aiExplainer.js";
 import { go } from "../navigation.js";
 import { bootTitleFor } from "./staticPage.js";
-import { aiLang } from "../features/aiLang.js";
 import { onBackdropClick } from "../components/backdrop.js";
 import { morphHtml } from "../components/morph.js";
 
@@ -108,6 +110,10 @@ function isRightsEntitlement(inst) {
 }
 
 let _historyAbortCtrl = null;                // cancel a previous in-flight refresh
+// The before-trade heads-up line: keys already logged as shown on this stock
+// page, and the line on screen now (so placing the order can record it).
+let _hu = { symbol: null, shown: new Set(), last: null };
+let _huFrame = 0;
 let _historyPoll = null;                     // setInterval for periodic 1D refresh
 let _hoverDetach = null;                     // cleanup fn returned by attachStockChartHover
 let _wireAbort = null;                       // removes every listener the last draw attached
@@ -316,6 +322,7 @@ export function renderStockDetail(main, params) {
   // Throttled to one row per symbol per minute in track.js, so a
   // re-render or a quick back-and-forth does not inflate the count.
   track("stock_view", symbol, { sector: inst?.sector || null, kind: inst?.kind || null });
+  if (_hu.symbol !== symbol) _hu = { symbol, shown: new Set(), last: null };
   if (!inst) {
     main.innerHTML = `<div class="empty-state"><span class="emoji">🔍</span><h3>Instrument not found</h3><p>Symbol "${symbol}" isn't in the universe.</p><a href="/stocks" class="btn btn-primary">Back</a></div>`;
     return;
@@ -786,6 +793,12 @@ function render(inst, symbol) {
   const curPrice = liveQuote?.pricePaise ?? getPriceAt(symbol, 0);
   const change = liveQuote?.changePct ?? getTodayChange(symbol);
   const dayChangeVal = change == null ? null : Math.round(curPrice * change);
+  // The before-trade line, drawn with the panel so a quote-tick redraw keeps
+  // it as it is. Never from the seeded price: only once a real quote is in.
+  const huPanel = headsUpInPanel() && !priceLoading;
+  const huNow = huPanel ? headsUpFor(inst, symbol, panelOrder(main, inst, curPrice, holding)) : null;
+  if (huPanel) noteHeadsUp(symbol, ui.side, huNow, "panel");
+  const huHtml = huPanel ? headsUpSlotHtml(huNow) : "";
 
   const tfSpec = TF_MAP[ui.timeframe] || TF_MAP["1M"];
   // Pre-Hotfix5: historyLoading was forced to false for MFs because there
@@ -1194,7 +1207,7 @@ function render(inst, symbol) {
               <p>${escapeHtml(_blockReason.get(symbol))}</p>
               ${holding ? `<p class="dim">Your ${formatQty(holding.qty, inst.kind)} stay in your portfolio at the last traded price.</p>` : ""}
               <a href="/stocks" class="btn btn-ghost btn-sm">Browse other stocks</a>
-            </div>` : inst.kind === "MF" ? renderMfInvestBox(inst, symbol, curPrice, holding) : `
+            </div>` : inst.kind === "MF" ? renderMfInvestBox(inst, symbol, curPrice, holding, huHtml) : `
           ${inst.listed === false ? `
             <div class="trade-note-re">
               <strong>Not on StockSaathi's stock list${inst.unlistedSince ? ` since ${escapeHtml(new Date(inst.unlistedSince).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }))}` : ""}.</strong> It dropped out of the NSE / BSE files the app follows (a delisting, a suspension or a move to a restricted segment). It is kept so you can still see what you hold; it trades here only while the exchange still gives a real price.
@@ -1257,6 +1270,7 @@ function render(inst, symbol) {
             ${!ms.open && ui.orderType === "MARKET" && ui.side === "BUY" ? `
               <div class="row"><span class="dim">Held until the fill (+20%)</span><span class="num dim" id="os-hold">${formatRupees(Math.round(ui.qty * curPrice * 1.2))}</span></div>` : ""}
           </div>
+          ${huHtml}
 
           <button class="btn btn-block ${ui.side === "BUY" ? "btn-buy" : "btn-sell"}" id="place-trade-btn"
             ${ui.side === "SELL" && !holding ? "disabled" : ""}>
@@ -1343,6 +1357,7 @@ function render(inst, symbol) {
           if (totalEl) totalEl.textContent = formatRupees(Math.round(qty * curPrice));
           const holdEl = main.querySelector("#os-hold");
           if (holdEl) holdEl.textContent = formatRupees(Math.round(qty * curPrice * 1.2));
+          paintHeadsUp(main, inst, symbol, curPrice);
         },
       });
     }
@@ -1567,6 +1582,7 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
         // current close.
         ui._limitDirty = true;
       }
+      paintHeadsUp(main, inst, symbol, curPrice);
     });
   }
 
@@ -1580,7 +1596,11 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
     }
   });
 
-  if (inst.kind !== "MF") on(main.querySelector(".trade-box"), "pointerdown", () => primeRealCloses(symbol), { once: true });
+  // Real daily bars feed the price-based checks (a spike, a run-up, a panic
+  // sell); until they load those checks are skipped, then the line is redone.
+  if (inst.kind !== "MF") on(main.querySelector(".trade-box"), "pointerdown", () => {
+    primeRealCloses(symbol).then(() => paintHeadsUp(main, inst, symbol, curPrice)).catch(() => {});
+  }, { once: true });
   on(main.querySelector("#place-trade-btn"), "click", async () => {
     if (!getState().isAuthed) { promptSignupToTrade(symbol); return; }
     // Wrap in try/catch so any silent throw inside reviewTrade surfaces
@@ -1612,9 +1632,12 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
       const totalEl = main.querySelector("#mf-amount-display");
       if (unitsEl) unitsEl.textContent = units;
       if (totalEl) totalEl.textContent = `₹${(amount || 0).toLocaleString("en-IN")}`;
+      paintHeadsUp(main, inst, symbol, curPrice);
     };
     on(mfAmt, "input", updateEstimate);
   }
+  const mfRedeem = main.querySelector("#mf-redeem-input");
+  if (mfRedeem) on(mfRedeem, "input", () => paintHeadsUp(main, inst, symbol, curPrice));
 
   // MF Invest button — converts ₹ amount → unit count at current NAV,
   // then routes through the standard reviewTrade flow with that unit count.
@@ -1695,6 +1718,7 @@ async function placeMfOrder(inst, side, units, navPaise, amountPaise) {
     const navDay = res?.nav_from_date
       ? new Date(`${res.nav_from_date}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })
       : null;
+    headsUpPlaced(inst.symbol, side);
     toast({
       kind: "success",
       message: side === "BUY"
@@ -1998,6 +2022,7 @@ async function _reviewTrade(inst, symbol, curPrice, holding) {
         throw e;
       });
       console.log("[AMO] placed", res);
+      headsUpPlaced(symbol, ui.side);
       toast({
         kind: "success",
         message: atOpen
@@ -2085,6 +2110,7 @@ async function _reviewTrade(inst, symbol, curPrice, holding) {
         if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(symbol, ui.side, qty)) return { recovered: true };
         throw e;
       });
+      headsUpPlaced(symbol, ui.side);
       toast({ kind: "success", message: `${ui.side} limit placed: ${formatQty(qty, inst.kind)} ${symbol} @ ₹${limitRupees.toFixed(2)}. Fills automatically when market crosses.` });
       if (!await noteAfterOrder({ symbol, side: ui.side, qty, pricePaise: limitPaise }))
         offerPushLater({ symbol, path: "limit" });
@@ -2122,10 +2148,105 @@ async function _reviewTrade(inst, symbol, curPrice, holding) {
   showConfirm(inst, symbol, curPrice, qty);
 }
 
+// ---- Heads-up: the instant line before a trade (coach/headsUp.js) ---------
+// It replaced the AI trade nudge (1 Dec 2026), which took ~4 s while students
+// tap Confirm after ~1.8 s: 85% were never seen. This is plain maths on the
+// student's own portfolio with the behaviour detectors' own limits: no server
+// call. Owner accounts see it in the buy/sell panel (preview); everyone sees
+// it in the Confirm box.
+const hinglishOn = () => { try { return !!getState()?.settings?.hinglish; } catch { return false; } };
+const headsUpInPanel = () => isOwner() && !!getState()?.isAuthed;
+
+function headsUpFor(inst, symbol, order) {
+  if (!order || !getState()?.isAuthed) return null;
+  try {
+    const { results, facts } = previewDecision({ symbol, ...order });
+    const pick = pickHeadsUp(results, facts, { hasCopy: hasHeadsUpCopy });
+    if (!pick) return null;
+    const name = inst.kind === "MF" ? (inst.name || symbol) : symbol;
+    const text = headsUpText(pick, facts, { name, hi: hinglishOn() });
+    return text ? { ...pick, text } : null;
+  } catch (e) {
+    console.warn("[heads-up]", e);
+    return null;
+  }
+}
+
+// The order the buy/sell panel describes right now. A field the student is
+// typing in wins; otherwise the value the panel draws (a redraw resets
+// unfocused fields to it).
+function panelOrder(main, inst, curPrice, holding) {
+  const side = ui.side;
+  if (inst.kind === "MF") {
+    const nav = curPrice > 0 ? curPrice : 0;
+    if (!nav) return null;
+    const input = main?.querySelector?.(side === "BUY" ? "#mf-amount-input" : "#mf-redeem-input");
+    const fallback = side === "BUY" ? (holding ? 1000 : 5000) : (holding ? Math.floor(holding.qty * nav / 100) : 0);
+    const amount = input && input === document.activeElement ? parseFloat(input.value || "0") : fallback;
+    if (!(amount > 0)) return null;
+    return { side, qty: +(amount * 100 / nav).toFixed(4), pricePaise: nav };
+  }
+  const qty = qtySelectorHandle?.get?.() ?? ui.qty;
+  const limit = ui.orderType === "LIMIT" ? Math.round(parseFloat(ui.limitPrice) * 100) : 0;
+  const price = limit > 0 ? limit : curPrice;
+  if (!(qty > 0) || !(price > 0)) return null;
+  const atOpenBuy = !marketStatus().open && ui.orderType !== "LIMIT" && side === "BUY";
+  return { side, qty, pricePaise: price, holdPaise: atOpenBuy ? Math.round(qty * price * 1.2) : null };
+}
+
+// Remember the line on screen; log each distinct line once per stock page.
+function noteHeadsUp(symbol, side, hu, where) {
+  if (!hu) { if (_hu.last?.where === where) _hu.last = null; return; }
+  _hu.last = { key: hu.key, severity: hu.severity, result: hu.result, symbol, side, where };
+  const k = `${where}|${side}|${hu.key}`;
+  if (_hu.shown.has(k)) return;
+  _hu.shown.add(k);
+  logEvent("trade_headsup", symbol, { action: "shown", key: hu.key, sev: hu.severity, side, where });
+}
+
+function headsUpSlotHtml(hu, id = "os-headsup") {
+  return `<div id="${id}" class="trade-nudge-slot${hu ? ` sev-${hu.severity}` : ""}" aria-live="polite"${hu ? "" : " hidden"}>
+    <span class="pf-digest-label">Saathi</span>
+    <span class="trade-nudge-body">${hu ? escapeHtml(hu.text) : ""}</span>
+  </div>`;
+}
+
+// Patch the panel line in place after the student changes the order (never
+// a redraw: only the line's class and text change).
+function paintHeadsUp(main, inst, symbol, curPrice) {
+  cancelAnimationFrame(_huFrame);
+  _huFrame = requestAnimationFrame(() => {
+    const el = main?.querySelector?.("#os-headsup");
+    if (!el) return;
+    const order = panelOrder(main, inst, curPrice, getState().holdings?.[symbol]);
+    const hu = headsUpFor(inst, symbol, order);
+    noteHeadsUp(symbol, ui.side, hu, "panel");
+    if (!hu) { if (!el.hidden) el.hidden = true; return; }
+    const cls = `trade-nudge-slot sev-${hu.severity}`;
+    if (el.className !== cls) el.className = cls;
+    const body = el.querySelector(".trade-nudge-body");
+    if (body && body.textContent !== hu.text) body.textContent = hu.text;
+    if (el.hidden) el.hidden = false;
+  });
+}
+
+// An order went in while a line was showing for it: record that, and if the
+// line was a behaviour warning, the after-trade note skips the same warning
+// (the student just read it). It is still saved on the trade (bias_flags).
+function headsUpPlaced(symbol, side) {
+  const last = _hu.last;
+  if (!last || last.symbol !== symbol || last.side !== side) return;
+  if (last.result) { try { markShown(last.result); } catch {} }
+  logEvent("trade_headsup", symbol, { action: "placed", key: last.key, sev: last.severity, side, where: last.where });
+  _hu.last = null;
+}
+
 function showConfirm(inst, symbol, curPrice, qty) {
   const modalRoot = document.getElementById("modal-root");
   const total = Math.round(qty * curPrice);
   const side = ui.side;
+  const hu = headsUpFor(inst, symbol, { side, qty, pricePaise: curPrice });
+  noteHeadsUp(symbol, side, hu, "confirm");
 
   modalRoot.innerHTML = `
     <div class="modal-overlay" id="confirm-overlay" role="dialog" aria-modal="true">
@@ -2159,10 +2280,7 @@ function showConfirm(inst, symbol, curPrice, qty) {
               </div>
             </div>
           </div>
-          <div id="trade-nudge-slot" class="trade-nudge-slot loading">
-            <span class="pf-digest-label">Saathi</span>
-            <span class="trade-nudge-body dim">looking at your portfolio…</span>
-          </div>
+          ${hu ? headsUpSlotHtml(hu, "trade-nudge-slot") : ""}
           <p class="text-xs dim" style="text-align: center;">Virtual money. Executes at the live price when you confirm (about ${formatRupees(curPrice)}). Coach reflection follows.</p>
         </div>
         <div class="modal-foot">
@@ -2178,6 +2296,7 @@ function showConfirm(inst, symbol, curPrice, qty) {
   track("trade_modal", symbol, { action: "open", side });
   const dismiss = (how) => {
     track("trade_modal", symbol, { action: how, side });
+    if (hu) logEvent("trade_headsup", symbol, { action: "cancelled", key: hu.key, sev: hu.severity, side, where: "confirm" });
     orderEnd("cancelled", { at: "confirm_" + how });
     close();
   };
@@ -2185,71 +2304,13 @@ function showConfirm(inst, symbol, curPrice, qty) {
   modalRoot.querySelector("#cancel-btn").addEventListener("click", () => dismiss("cancel"));
   modalRoot.querySelector("#confirm-btn").addEventListener("click", () => {
     track("trade_modal", symbol, { action: "confirm", side });
+    headsUpPlaced(symbol, side);
     close();
     executeTrade(inst, side, qty, curPrice);
   });
   setTimeout(() => modalRoot.querySelector("#confirm-btn")?.focus(), 50);
-  // Fire the pre-trade AI nudge in parallel — doesn't block the confirm button.
-  fetchTradeNudge(modalRoot, inst, symbol, side, qty, curPrice).catch(() => {});
 }
 
-async function fetchTradeNudge(modalRoot, inst, symbol, side, qty, curPricePaise) {
-  const state = getState();
-  const portfolioPaise = getPortfolioValue ? getPortfolioValue(state) : 0;
-  const holding = state.holdings?.[symbol];
-  const existingAvgRupees = holding ? holding.avgCostPaise / 100 : null;
-  const existingPlPct = holding ? (curPricePaise - holding.avgCostPaise) / holding.avgCostPaise : null;
-  // Sector allocation
-  let sectorValue = 0;
-  if (inst?.sector) {
-    for (const [sym, h] of Object.entries(state.holdings || {})) {
-      const si = getInstrument(sym);
-      if (si?.sector === inst.sector) {
-        sectorValue += h.qty * (h.avgCostPaise || 0);
-      }
-    }
-  }
-  const totalTradeCountInSymbol = (state.transactions || []).filter(t => t.symbol === symbol).length;
-
-  try {
-    const res = await fetch("/api/ai?op=trade-nudge" + aiLang(), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: side,
-        symbol,
-        name: inst?.name || "",
-        sector: inst?.sector || "",
-        qty,
-        priceRupees: curPricePaise / 100,
-        portfolio: {
-          totalRupees: portfolioPaise / 100,
-          cashRupees: state.portfolio.cashPaise / 100,
-          existingQty: holding?.qty || 0,
-          existingAvgRupees,
-          existingPlPct,
-          tradeCountInSymbol: totalTradeCountInSymbol,
-          totalTradeCount: (state.transactions || []).length,
-          sectorAllocPct: portfolioPaise ? (sectorValue / portfolioPaise) * 100 : 0,
-        },
-      }),
-    });
-    if (!res.ok) throw new Error("http_" + res.status);
-    const d = await res.json();
-    if (!d?.nudge) throw new Error("no_nudge");
-    const slot = modalRoot.querySelector("#trade-nudge-slot");
-    if (slot) {
-      slot.classList.remove("loading");
-      slot.classList.add(`sev-${d.severity || "neutral"}`);
-      slot.querySelector(".trade-nudge-body")?.classList?.remove("dim");
-      slot.querySelector(".trade-nudge-body").textContent = d.nudge;
-    }
-  } catch {
-    // Modal might already be closed; silently ignore.
-    const slot = modalRoot.querySelector("#trade-nudge-slot");
-    if (slot) slot.remove();
-  }
-}
 
 async function executeTrade(inst, side, qty, pricePaise) {
   // Market order: the server books its own latest quote (apply_trade), so
@@ -2701,7 +2762,7 @@ function _synthMfDayOverDayOhlc(rawOhlc) {
   return out;
 }
 
-function renderMfInvestBox(inst, symbol, curNavPaise, holding) {
+function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
   // Hotfix46a: short-circuit the entire invest UI for terminated funds.
   // The 'Invest' button on a wound-up scheme is a footgun — user can
   // click, it'd queue an order, but no AMFI feed will ever process it.
@@ -2819,6 +2880,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding) {
         <div class="row"><span>Approx units</span><span class="num dim" id="mf-units-estimate">${approxUnits}</span></div>
         <div class="row total"><span>Investment</span><span class="num" id="mf-amount-display">₹${defaultAmount.toLocaleString("en-IN")}</span></div>
       </div>
+      ${huHtml}
       <button class="btn btn-block btn-buy" id="mf-invest-btn">${holding ? "Invest More" : "Invest"}</button>
       <div class="dim text-xs center" style="margin-top: var(--sp-3); line-height: 1.5;">
         Virtual money · Units allotted at day-end NAV · No intraday price · Settlement T+1 to T+3
@@ -2833,6 +2895,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding) {
           Money credited T+1 (liquid) to T+3 (equity) business days.
         </div>
       </div>
+      ${huHtml}
       <button class="btn btn-block btn-sell" id="mf-redeem-btn">Redeem</button>
       <div class="dim text-xs center" style="margin-top: var(--sp-3); line-height: 1.5;">
         Virtual money · Redemption at day-end NAV · No intraday exit

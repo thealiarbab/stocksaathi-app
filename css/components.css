@@ -735,6 +735,8 @@
 .trade-nudge-slot.sev-warn { border-left-color: var(--warning, var(--negative)); background: var(--negative-soft); }
 .trade-nudge-slot.sev-note { border-left-color: var(--brand); }
 .trade-nudge-slot .trade-nudge-body { flex: 1; }
+/* display:flex above would otherwise beat the hidden attribute */
+.trade-nudge-slot[hidden] { display: none; }
 
 /* Nav 'Ask' button that opens the Command-K palette */
 .nav-cmdk-btn {

@@ -3956,6 +3956,7 @@ const EV_KINDS = new Set([
   "outbound", "copy", "net", "install", "visibility", "share", "media", "coach",
   "achievement",
   "bias_note",   // after-trade note: shown / opened / dismissed / ask (tradeNote.js)
+  "trade_headsup", // before-trade line: shown / placed / cancelled (stockDetail.js, coach/headsUp.js)
   "heard",       // how-did-you-hear card: shown / more / other_text (heardPopup.js)
   "recovered",   // a stylesheet that failed and then loaded, or was fixed by a reload (loadWatch.js)
   "report_card", // the card page: story:open / story:N / send:open / send:share / send:save / part:<key> / how

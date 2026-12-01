@@ -12,6 +12,7 @@ import { getState, getRealPricePaise, getReservedCashPaise } from "../state.js";
 import { getInstrument } from "../data/universe.js";
 import { realBars } from "../data/realCloses.js";
 import { evaluateTrade, ALL_DETECTORS } from "./biasCore.js";
+import { decisionFacts } from "./headsUp.js";
 
 export { ALL_DETECTORS };
 
@@ -75,6 +76,16 @@ export function runDetectors(ctx) {
  * copy of state.
  */
 export function evaluateDecision({ symbol, side, qty, pricePaise }, state = getState()) {
+  return previewDecision({ symbol, side, qty, pricePaise }, state).results;
+}
+
+/**
+ * The same evaluation plus plain facts about the order (coach/headsUp.js),
+ * for the instant line in the buy/sell panel and the Confirm box.
+ * holdPaise: cash the order sets aside when it is not qty x price (an
+ * at-the-open buy holds 20% extra).
+ */
+export function previewDecision({ symbol, side, qty, pricePaise, holdPaise = null }, state = getState()) {
   const before = state.holdings?.[symbol] || null;
   const after = { ...(state.holdings || {}) };
   const value = Math.round(qty * pricePaise);
@@ -85,8 +96,16 @@ export function evaluateDecision({ symbol, side, qty, pricePaise }, state = getS
     const q = before.qty - Math.min(qty, before.qty);
     if (q > 1e-9) after[symbol] = { ...before, qty: q }; else delete after[symbol];
   }
-  const cash = (state.portfolio?.cashPaise || 0) + getReservedCashPaise(state) + (side === "BUY" ? -value : value);
-  return runDetectors(biasContext({ trade: { symbol, side, qty, pricePaise }, holdingBefore: before, holdingsAfter: after, cashAfterPaise: cash, state }));
+  const reserved = getReservedCashPaise(state);
+  const cash = (state.portfolio?.cashPaise || 0) + reserved + (side === "BUY" ? -value : value);
+  const ctx = biasContext({ trade: { symbol, side, qty, pricePaise }, holdingBefore: before, holdingsAfter: after, cashAfterPaise: cash, state });
+  const facts = decisionFacts({
+    side, kind: ctx.kind, symbol, qty, pricePaise, holdPaise,
+    before, positionsAfter: ctx.portfolio.positions,
+    cashPaise: state.portfolio?.cashPaise || 0, reservedPaise: reserved,
+    tradeCount: (state.transactions || []).length,
+  });
+  return { results: runDetectors(ctx), facts };
 }
 
 /** The compact form stored on the trade (transactions.bias_flags). */

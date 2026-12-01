@@ -87,6 +87,10 @@ jobs:
       - name: Behaviour detectors — biasCore regression suite
         run: node scripts/test-bias-core.mjs
 
+      # The instant before-trade line: order facts, which line wins, no advice words.
+      - name: Before-trade heads-up line
+        run: node scripts/test-headsup.mjs
+
       # A stylesheet failure is reported only when the page did not recover
       # from it, and every failure a tab reports names the tab's build.
       - name: Telemetry — held stylesheet failures and build ids

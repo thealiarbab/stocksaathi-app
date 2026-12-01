@@ -5,7 +5,7 @@ Vanilla-JS SPA + Python serverless (Vercel) + Postgres (Supabase). Virtual-money
 ## Commands
 - Rebuild the static pages after changing copy, data shape or the template: `python scripts/build_landing.py` (home body + FAQ JSON-LD, source `partials/landing.html`), then `python scripts/prerender.py` (every other page, `sitemap.xml`, `robots.txt`, `js/pageTitles.js`; content pages from `partials/pages/`). `scripts/smoke.cmd` fails if either is stale.
 - Pre-push gate: `scripts\smoke.cmd` (from PowerShell: `cmd /c scripts\smoke.cmd`). Local server that mirrors `vercel.json` + `.vercelignore`, headless Chromium. Run it once per batch of commits, right before the push, not after every commit. Commit fixes as you go, push the batch when a piece of work is done; a fix users are hurt by goes alone. If smoke fails, `git bisect` or re-run on each commit. Docs-only pushes skip it.
-- Fast checks (Node, seconds each): `node scripts/test-bias-core.mjs`, `node scripts/test-report-card.mjs`, `node scripts/test-achievements.mjs`, `node scripts/check-no-select.mjs`, `node scripts/check-agents-md.mjs`.
+- Fast checks (Node, seconds each): `node scripts/test-bias-core.mjs`, `node scripts/test-headsup.mjs`, `node scripts/test-report-card.mjs`, `node scripts/test-achievements.mjs`, `node scripts/check-no-select.mjs`, `node scripts/check-agents-md.mjs`.
 - Ops collector: `npm test` in `edge/ops-watch`.
 - Test the bundle locally: `node build/bundle.mjs`, then `scripts\smoke.cmd` (it detects the bundle), then undo with `git checkout -- "*.html" sw.js` and delete `assets/`.
 - Before the first commit in any session: `git config user.name "Ali Arbab"` and `git config user.email "ali@aliarbab2009.com"`. Before pushing: `git log -1 --format='%an <%ae> | %cn <%ce>'`.

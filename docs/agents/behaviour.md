@@ -30,3 +30,25 @@ Read before touching: `js/coach/bias*.js`, `js/components/tradeNote.js`.
   (`transactions.bias_flags`). Copy: `js/coach/biasCopy.js` (reflection
   only, never advice). The owner floated "grey out the screen" with the
   note: NOT built, confirm with him first.
+
+## Before-trade heads-up line (1 Dec 2026)
+
+- Replaced the AI trade nudge in the Confirm box: it took ~4 s while
+  students tap Confirm after ~1.8 s, so 85% (1,464 of 1,720 in 2 days) were
+  paid for and never seen. Now one instant line, no AI, no server call.
+- `previewDecision()` (biasDetectors.js) = `evaluateDecision()` plus plain
+  facts from `decisionFacts()` (`js/coach/headsUp.js`, pure). `pickHeadsUp()`:
+  a detector at `NOTE_THRESHOLD` (warning) > free cash under 10% after a buy
+  > first trade ever > a fact line. cash_low / first_trade exist only here,
+  never in `bias_flags`, so the report card is unchanged. Wording:
+  `js/coach/headsUpCopy.js` ("would", not "you did"; English + Hinglish).
+  Test: `scripts/test-headsup.mjs` (includes a no-advice-words check).
+- Shown in the Confirm box for everyone, and under "Estimated cost" in the
+  buy/sell panel (stocks and funds, every order type) for owner accounts
+  first (`isOwner()`). Drawn with the panel on redraw, patched in place on
+  quantity / limit price / fund amount input.
+- An at-the-open buy holds 20% extra: that hold counts as cash set aside.
+- No repeat: when an order goes in while a detector warning was showing,
+  `markShown()` (tradeNote.js) stops the same after-trade note.
+- Telemetry: web_events kind `trade_headsup` (shown / placed / cancelled,
+  with key and where = panel | confirm).
