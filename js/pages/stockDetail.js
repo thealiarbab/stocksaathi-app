@@ -796,7 +796,7 @@ function render(inst, symbol) {
   // The before-trade line, drawn with the panel so a quote-tick redraw keeps
   // it as it is. Never from the seeded price: only once a real quote is in.
   const huPanel = headsUpInPanel() && !priceLoading;
-  const huNow = huPanel ? headsUpFor(inst, symbol, panelOrder(main, inst, curPrice, holding)) : null;
+  const huNow = huPanel ? headsUpFor(inst, symbol, panelOrder(main, inst, curPrice, holding, { fromUi: true })) : null;
   if (huPanel) noteHeadsUp(symbol, ui.side, huNow, "panel");
   const huHtml = huPanel ? headsUpSlotHtml(huNow) : "";
 
@@ -1364,6 +1364,8 @@ function render(inst, symbol) {
   } catch (e) {
     console.error("[stockDetail] mountQuantitySelector failed (trade button still works):", e);
   }
+  // The new quantity box may have clamped the quantity (e.g. to what is held).
+  if (huPanel) paintHeadsUp(main, inst, symbol, curPrice);
 }
 
 function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessionWindow) {
@@ -2178,7 +2180,9 @@ function headsUpFor(inst, symbol, order) {
 // The order the buy/sell panel describes right now. A field the student is
 // typing in wins; otherwise the value the panel draws (a redraw resets
 // unfocused fields to it).
-function panelOrder(main, inst, curPrice, holding) {
+// fromUi: a redraw is drawing the panel from `ui`; the quantity box on screen
+// may still be the old one (e.g. the Buy box's 42 after a switch to Sell).
+function panelOrder(main, inst, curPrice, holding, { fromUi = false } = {}) {
   const side = ui.side;
   if (inst.kind === "MF") {
     const nav = curPrice > 0 ? curPrice : 0;
@@ -2189,7 +2193,7 @@ function panelOrder(main, inst, curPrice, holding) {
     if (!(amount > 0)) return null;
     return { side, qty: +(amount * 100 / nav).toFixed(4), pricePaise: nav };
   }
-  const qty = qtySelectorHandle?.get?.() ?? ui.qty;
+  const qty = fromUi ? ui.qty : (qtySelectorHandle?.get?.() ?? ui.qty);
   const limit = ui.orderType === "LIMIT" ? Math.round(parseFloat(ui.limitPrice) * 100) : 0;
   const price = limit > 0 ? limit : curPrice;
   if (!(qty > 0) || !(price > 0)) return null;
