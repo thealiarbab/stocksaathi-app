@@ -8,6 +8,7 @@ once every five minutes. pg_cron job 13 remains disabled.
 import hmac
 import json
 import os
+import time
 from http.server import BaseHTTPRequestHandler
 
 from _supa_http import request as supabase_request
@@ -93,7 +94,16 @@ class handler(BaseHTTPRequestHandler):
             # atomically replaces the snapshot. Cap network wait below the
             # Python function's configured 60-second maximum.
             refresh_code = None
+            # Market hours (Mon-Fri 08:30-16:30 IST): serve the saved snapshot.
+            # The live rebuild costs seconds of DB time per view and starved
+            # the Micro database at the 1 Dec open; the cron job refreshes it
+            # outside these hours.
+            _ist = time.gmtime(time.time() + 19800)
+            _mins = _ist.tm_hour * 60 + _ist.tm_min
+            _market = _ist.tm_wday < 5 and 510 <= _mins < 990
             try:
+                if _market:
+                    raise RuntimeError("market_hours_skip")
                 status, raw = supabase_request(
                     "POST",
                     "/rest/v1/rpc/refresh_admin_signup_stats",
