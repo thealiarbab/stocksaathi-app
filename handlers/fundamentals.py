@@ -68,19 +68,31 @@ CACHE_TTL_MS = int(os.environ.get("FUNDAMENTALS_CACHE_TTL_MS", str(24 * 60 * 60 
 STALE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 
-def _yahoo_anon_fetch(url, timeout=6):
+def _yahoo_anon_fetch(url, timeout=6, status=None):
     """Anonymous fetch (no crumb). Used by tier 4 (v8/chart) which doesn't
     require a crumb, and as a last-ditch fallback for v7/v10 if the crumb
-    helper is unavailable."""
+    helper is unavailable.
+
+    `status` (optional dict): "failed" is set on a real failure (timeout,
+    connection, 429, 5xx); a 404 means Yahoo has no such symbol and is not
+    a failure. Same split as handlers/history.py."""
     req = urllib.request.Request(url, headers={
         "User-Agent": UA,
         "Accept": "application/json,text/plain,*/*",
         "Accept-Language": "en-US,en;q=0.9",
     })
+    if status is not None:
+        status["tried"] = True
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        if status is not None and e.code != 404:
+            status["failed"] = True
+        return None
     except Exception:
+        if status is not None:
+            status["failed"] = True
         return None
 
 
@@ -358,9 +370,9 @@ def fetch_tickertape(symbol):
 
 
 # ── Tier 4: Yahoo /v8/chart (anonymous, last-resort) ────────────────────────
-def fetch_v8_chart(ticker):
+def fetch_v8_chart(ticker, status=None):
     for base in V8_HOSTS:
-        data = _yahoo_anon_fetch(f"{base}/{url_quote(ticker, safe='.')}?interval=1d&range=1y")
+        data = _yahoo_anon_fetch(f"{base}/{url_quote(ticker, safe='.')}?interval=1d&range=1y", status=status)
         if not data:
             continue
         res = ((data.get("chart") or {}).get("result") or [None])[0]
@@ -511,7 +523,8 @@ def fetch_fundamentals(symbol, *, allow_cache=True, write_back=True):
     r = fetch_tickertape(symbol)
     r = _merge(r, fetch_v10(ticker))
     r = _merge(r, fetch_v7(ticker))
-    r = _merge(r, fetch_v8_chart(ticker))
+    v8 = {}   # did Yahoo answer "no such symbol", or really fail?
+    r = _merge(r, fetch_v8_chart(ticker, v8))
 
     # BSE / SME fallback. Yahoo lists non-NSE scrips under ".BO", so for a
     # BSE-only or SME symbol every Yahoo tier above queries a ticker that does
@@ -531,7 +544,7 @@ def fetch_fundamentals(symbol, *, allow_cache=True, write_back=True):
         alt_ticker = f"{symbol}.BO"
         alt = _merge(r, fetch_v10(alt_ticker))
         alt = _merge(alt, fetch_v7(alt_ticker))
-        alt = _merge(alt, fetch_v8_chart(alt_ticker))
+        alt = _merge(alt, fetch_v8_chart(alt_ticker, v8))
         if any(t.startswith("yahoo") for t in ((alt or {}).get("source_tiers") or [])):
             r, ticker = alt, alt_ticker
 
@@ -549,6 +562,13 @@ def fetch_fundamentals(symbol, *, allow_cache=True, write_back=True):
                 old["stale"] = True
                 _normalize_dividend_yield(old)
                 return old
+        # Yahoo answered 404 for every ticker and host tried, and nothing
+        # else carries it either: the symbol has no data (rights
+        # entitlements, some SME and tiny BSE listings, renamed stocks).
+        # That is a 404, as /api/history and /api/quote answer; 502 stays
+        # for real upstream failures.
+        if v8.get("tried") and not v8.get("failed"):
+            return {"error": "no_data"}
         return {"error": "all_sources_failed"}
 
     # Apply unit normalization BEFORE writing back to cache so the next read
@@ -578,7 +598,7 @@ class handler(BaseHTTPRequestHandler):
             return
         data = fetch_fundamentals(symbol, allow_cache=not nocache)
         if data.get("error"):
-            self._json(502, {"ok": False, **data})
+            self._json(404 if data["error"] == "no_data" else 502, {"ok": False, **data})
             return
         self._json(200, {"ok": True, **data})
 

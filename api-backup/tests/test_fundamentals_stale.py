@@ -42,3 +42,48 @@ def test_no_row_still_502(monkeypatch):
 def test_refresh_cron_sees_failure(monkeypatch):
     _all_fail(monkeypatch, lambda age: ROW)
     assert fund.fetch_fundamentals("ABC", allow_cache=False) == {"error": "all_sources_failed"}
+
+
+# A symbol Yahoo answers 404 for (on .NS and .BO) and nothing else carries
+# has no data: 404 no_data, as /api/history answers. Real failures keep 502.
+import io
+import urllib.error
+
+
+def _v8_raises(monkeypatch, exc_for):
+    for name in ("fetch_tickertape", "fetch_v10", "fetch_v7"):
+        monkeypatch.setattr(fund, name, lambda *a, **k: None)
+    monkeypatch.setattr(fund, "write_cache", lambda s, d: None)
+    monkeypatch.setattr(fund, "read_cache", lambda s, max_age_ms=None: None)
+    calls = []
+
+    def fake_urlopen(req, timeout=None):
+        calls.append(req.full_url)
+        raise exc_for(req.full_url)
+    monkeypatch.setattr(fund.urllib.request, "urlopen", fake_urlopen)
+    return calls
+
+
+def _http(code):
+    return lambda url: urllib.error.HTTPError(url, code, "x", {}, io.BytesIO(b""))
+
+
+def test_yahoo_404_everywhere_is_no_data(monkeypatch):
+    calls = _v8_raises(monkeypatch, _http(404))
+    assert fund.fetch_fundamentals("ABC-RE") == {"error": "no_data"}
+    assert any("ABC-RE.NS" in u for u in calls) and any("ABC-RE.BO" in u for u in calls)
+
+
+def test_yahoo_5xx_stays_502(monkeypatch):
+    _v8_raises(monkeypatch, _http(503))
+    assert fund.fetch_fundamentals("ABC") == {"error": "all_sources_failed"}
+
+
+def test_yahoo_timeout_stays_502(monkeypatch):
+    _v8_raises(monkeypatch, lambda url: TimeoutError("timed out"))
+    assert fund.fetch_fundamentals("ABC") == {"error": "all_sources_failed"}
+
+
+def test_one_host_fails_stays_502(monkeypatch):
+    _v8_raises(monkeypatch, lambda url: (TimeoutError("t") if "query2" in url else _http(404)(url)))
+    assert fund.fetch_fundamentals("ABC") == {"error": "all_sources_failed"}
