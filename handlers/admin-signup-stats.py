@@ -3,7 +3,9 @@
 This runs through the shared Python API entrypoint (60 s max duration), not
 /api/ai's Edge runtime: the full historical aggregation can take ~22 seconds.
 The browser calls this only while the Signups tab is visible, no more than
-once every five minutes. pg_cron job 13 remains disabled.
+once every five minutes. pg_cron job 13 (signup-stats-cache) rebuilds the
+snapshot every 30 min outside market hours. In market hours the full rebuild
+is skipped and admin_signup_stats_light() keeps the signup numbers current.
 """
 import hmac
 import json
@@ -136,6 +138,30 @@ class handler(BaseHTTPRequestHandler):
             if not isinstance(data, dict) or not isinstance(data.get("totals"), dict):
                 _send(self, 502, {"error": "signup_cache_empty"}, origin)
                 return
+
+            # Market hours: the snapshot can be hours old. Every signup number
+            # (cards, series, records, recent list) comes from the light
+            # function (~0.3 s, profiles + auth.users only) and replaces the
+            # snapshot's; only traded/coached/returned and the 90-day activity
+            # series stay from the snapshot, dated by activityAt.
+            if _market:
+                try:
+                    lstatus, lraw = supabase_request(
+                        "POST",
+                        "/rest/v1/rpc/admin_signup_stats_light",
+                        body=b"{}",
+                        headers=headers,
+                        timeout=8.0,
+                    )
+                    light = json.loads(lraw.decode("utf-8")) if 200 <= lstatus < 300 else None
+                    if isinstance(light, dict) and isinstance(light.get("totals"), dict):
+                        totals = {**data["totals"], **light["totals"]}
+                        data["activityAt"] = data.get("computedAt")
+                        data.update(light)
+                        data["totals"] = totals
+                        data["computedAt"] = light.get("now")
+                except Exception as exc:
+                    print("[admin-signup-stats] light_failed", type(exc).__name__, flush=True)
 
             # -1 means another scheduled analytics refresh owns the advisory
             # lock. A failed/timeout refresh also serves the last committed

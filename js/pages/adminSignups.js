@@ -399,7 +399,7 @@ function paint() {
       ${allDaysTable(days)}
     </div>
 
-    <div class="dim text-xs" style="margin:12px 0 24px">Stats worked out ${new Date(st.statsAt).toLocaleTimeString("en-IN")} · first signup ${fmtInstant(s.totals.firstAt)} · latest ${fmtInstant(s.totals.lastAt)} (${ago(s.totals.lastAt)}) · <a href="#" id="sg-reload">reload now</a></div>
+    <div class="dim text-xs" style="margin:12px 0 24px">Stats worked out ${new Date(st.statsAt).toLocaleTimeString("en-IN")}${s.activityAt ? ` (activity and traded/coached/returned from ${new Date(s.activityAt).toLocaleTimeString("en-IN")}, rebuilt after market hours)` : ""} · first signup ${fmtInstant(s.totals.firstAt)} · latest ${fmtInstant(s.totals.lastAt)} (${ago(s.totals.lastAt)}) · <a href="#" id="sg-reload">reload now</a></div>
   </div>`;
 
   paintLive(0);
