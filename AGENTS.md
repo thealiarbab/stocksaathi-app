@@ -48,26 +48,24 @@ still needs his approval for a history rewrite.
   `handlers/_yahoo_price.py::pick_price`, never the meta field directly.
 - **Never show or trade an invented price.** `marketData.js`'s synthetic walk is
   for charts only; `place_limit_order` refuses symbols the server cannot price.
-- **LLM lead (switch-on pending):** `api/_messages.js` puts a Messages-API model
-  (`MESSAGES_MODEL`, default `claude-haiku-5-5`) at the head of EVERY chain in
-  `api/chat.js` and `api/ai.js`, translating to/from the OpenAI shape the
-  callers use. Off until `VERTEX_MESSAGES=1` (same Vertex project/billing; auth
-  `VERTEX_SA_KEY` service-account JSON, else `GEMINI_API_KEY`) or
-  `MESSAGES_API_KEY` is set. Effort per lane/op lives in `_messages.js` and on
-  each `callLlm` call. Gemini below becomes the fallback. Tool turns carry an
-  opaque `upstream_blocks` field the client must echo (reasoning blocks).
-  When it goes live, privacy.html's processor list must be updated.
-- **LLM:** Google **Vertex AI** Gemini, proxied via `api/chat.js` (Edge). Project
-  `gen-lang-client-0129344832`. Profiles: `chat`/`fast` -> `gemini-3-flash-preview`,
-  `reasoning` -> `gemini-3.1-pro-preview`, `json` -> `gemini-3.1-flash-lite`
-  (minimal reasoning). Gemini 2.5 retired on Vertex 2026-10-20; `api/_models.js`
-  maps any 2.5 ID, env overrides included, to its GA successor.
-  **Groq is deliberately excluded** from the provider list (`api/chat.js:240`).
-  The chains look 4-deep but only `GEMINI_API_KEY` is set, so every profile is
-  effectively 2 Gemini models on ONE vendor - `OPENAI_API_KEY` and
-  `CEREBRAS_API_KEY` are unset (verified 2026-09-14 via `X-Chat-Attempts`).
-  A Vertex outage takes the coach, command palette, crash replay and report
-  card down together, with no fallback.
+- **LLM (live since 20 Oct 2026):** `api/_messages.js` puts a Messages-API
+  model (`MESSAGES_MODEL`, default `claude-haiku-5-5`) at the head of EVERY
+  chain in `api/chat.js` and `api/ai.js`, translating to/from the OpenAI shape
+  the callers use. Route: `VERTEX_MESSAGES=1` = through Vertex (project
+  `gen-lang-client-0129344832`, billed on GCP; auth `VERTEX_SA_KEY`, else
+  `GEMINI_API_KEY`); any other value with `MESSAGES_API_KEY` set = the vendor's
+  own API. Effort per lane/op lives in `_messages.js` and on each `callLlm`
+  call. Tool turns carry an opaque `upstream_blocks` field the client must
+  echo (reasoning blocks). privacy.html's processor list must name whichever
+  route is live.
+- **Fallbacks:** Vertex Gemini lanes (`chat`/`fast` -> `gemini-3-flash-preview`,
+  `reasoning` -> `gemini-3.1-pro-preview`, `json` -> `gemini-3.1-flash-lite`);
+  `api/_models.js` maps retired Gemini IDs to their successors. OpenAI and
+  Cerebras sit in the chains but their keys were unset when last checked
+  (2026-09-14), and no November call reached them.
+  **Groq/Llama is deliberately excluded** (owner's order): never add it back,
+  on the server or in the browser. The browser never calls a model vendor
+  itself; the old own-key path was removed 1 Dec 2026.
 
 ## Workflow rules
 - **SHIP TO PRODUCTION, EVERY TASK, NO WAITING.** Commit straight to `main`
