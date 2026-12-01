@@ -2155,7 +2155,10 @@ async function _reviewTrade(inst, symbol, curPrice, holding) {
 // call. Owner accounts see it in the buy/sell panel (preview); everyone sees
 // it in the Confirm box.
 const hinglishOn = () => { try { return !!getState()?.settings?.hinglish; } catch { return false; } };
-const headsUpInPanel = () => isOwner() && !!getState()?.isAuthed;
+// A browser can opt in for QA with localStorage "ss.preview.headsup" = "1"
+// (it only shows a line on the page; nothing the server protects).
+const headsUpQa = () => { try { return localStorage.getItem("ss.preview.headsup") === "1"; } catch { return false; } };
+const headsUpInPanel = () => (isOwner() || headsUpQa()) && !!getState()?.isAuthed;
 
 function headsUpFor(inst, symbol, order) {
   if (!order || !getState()?.isAuthed) return null;
