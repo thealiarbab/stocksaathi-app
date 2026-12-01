@@ -75,19 +75,35 @@ export async function fetchDigest(userId, payload) {
     }
   } catch {}
 
-  const res = await fetch("/api/ai?op=portfolio-digest" + aiLang(), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
-  if (!data.narrative) throw new Error("no_narrative");
-
+  // One digest in flight per student (1 Dec 2026): 741 of 3,842 digest
+  // requests in 3 days came from the same tab within 15 s of the previous
+  // one, when the portfolio page was opened again (back from a stock, the
+  // redirect after an order) while the first was still being written. The
+  // page's own "loading" flag dies with the page, so the new page asked and
+  // paid again. A later page now waits for the request already running.
+  const flight = `${userId}|${aiLang()}`;
+  if (_inflight && _inflight.key === flight) return _inflight.promise;
+  const promise = (async () => {
+    const res = await fetch("/api/ai?op=portfolio-digest" + aiLang(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data.narrative) throw new Error("no_narrative");
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify({
+        userId, dayKey: dayKey(), basis: basisOf(payload), lang: aiLang(), data, savedAt: Date.now(),
+      }));
+    } catch {}
+    return data;
+  })();
+  _inflight = { key: flight, promise };
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({
-      userId, dayKey: dayKey(), basis: basisOf(payload), lang: aiLang(), data, savedAt: Date.now(),
-    }));
-  } catch {}
-  return data;
+    return await promise;
+  } finally {
+    if (_inflight?.promise === promise) _inflight = null;
+  }
 }
+let _inflight = null;
