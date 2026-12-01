@@ -164,6 +164,22 @@ function cachePut(bucket, cacheKey, display, payload) {
     body: JSON.stringify({ bucket, cache_key: cacheKey, display_key: display || null, payload }),
   }).catch(() => {});
 }
+// Atomic "I am writing this" marker: true for the first caller only. On any
+// error it answers true, so a broken claim never blocks a card.
+async function cacheClaim(bucket, cacheKey) {
+  if (EVAL.getStore()) return true;
+  try {
+    const res = await supabaseReq("/rest/v1/ai_response_cache?on_conflict=bucket,cache_key", {
+      method: "POST",
+      serviceRole: true,
+      prefer: "resolution=ignore-duplicates,return=representation",
+      body: JSON.stringify({ bucket, cache_key: cacheKey, display_key: null, payload: { at: Date.now() } }),
+    });
+    if (!res.ok) return true;
+    const rows = await res.json();
+    return Array.isArray(rows) && rows.length > 0;
+  } catch { return true; }
+}
 // AWAITED variant — used on cache-poisoning recovery where we must
 // guarantee the good value lands BEFORE we return to the caller, so
 // the next request from anyone gets the good value, not the poison.
@@ -1117,6 +1133,16 @@ async function opReportCard(req, origin) {
   const rcKey = `v1_${Array.from(rcDig.slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("")}`;
   const rcHit = await cacheGet("report_card", rcKey);
   if (rcHit?.narrative) return j(200, { ...rcHit, source: "cache" }, origin);
+  // A second request for the same card while the first is still being written
+  // (a reload, a second tab) waits for that answer instead of paying again: 88
+  // of 820 calls in a week came 0.5-8 s after an identical one that took 5-11 s.
+  if (!(await cacheClaim("report_card_claim", `${rcKey}_${Math.floor(Date.now() / 30000)}`))) {
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const late = await cacheGet("report_card", rcKey);
+      if (late?.narrative) return j(200, { ...late, source: "cache" }, origin);
+    }
+  }
   try {
     const text = await callLlm({ op: "report-card", hinglish: hinglishOf(req),
       messages: [{ role: "system", content: SYSTEM_REPORT }, { role: "user", content: userMsg }],
