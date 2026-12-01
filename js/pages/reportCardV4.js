@@ -149,7 +149,11 @@ export function renderReportCardV4(main) {
     loadWeeks(uid).then((w) => { if (w) weeks = w; }),
   ]).then(() => { if (!alive) return; ready = true; render(); askAi(); });
   setTimeout(show, 3000);
-  setTimeout(() => { show(); askAi(); }, 8000);
+  // The AI is asked when every input has settled (above). This late call only
+  // covers an input that never settles; at 8 s it often asked with half the
+  // data, and the full-data visit then paid for a second, different card.
+  setTimeout(show, 8000);
+  setTimeout(askAi, 20000);
   import("../achievements/ui.js").then((m) => {
     if (!alive) return;
     achUi = m;

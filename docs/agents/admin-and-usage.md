@@ -16,6 +16,23 @@ tab. Any new LLM call site must record a row the same way.
 `MESSAGES_EFFORT_FORCE` (Vercel env, low..max) overrides every lane and caller
 effort for A/B runs; unset to restore the per-op settings.
 
+## AI cost audit (1 Dec 2026)
+
+- Week to 1 Dec, priced at the vendor rate card: $19.50. Digest 7.94, coach
+  2.77, trade-nudge 2.40 (removed), market-mood 2.28, stock-why 1.67
+  (removed), news-tldr 1.61, report-card 0.78. The ledger matched the Console
+  within 3% (no unlogged callers). No retries, no max_tokens cut-offs, no
+  abusive devices; the coach is 73% cache reads.
+- Leaks fixed: digest (15-min reuse, session-day key, server cache bucket
+  `digest` keyed by a full hash of the coarse portfolio, unpriced holdings kept
+  at cost instead of dropped: `features/digestRules.js`); market-mood (v3 key
+  = session + 30-min slot, no client numbers); report-card (server cache
+  `report_card` by prompt hash; AI asked when inputs settle, 20 s fallback);
+  news takes no longer aborted on scroll-out; stock-why / trade-nudge ops 410.
+- Re-check with `llm_usage`: calls per feature per day, and repeats per
+  `dev_hash` within N minutes (window `lag(ts)`); the browser side is
+  `web_events` kind `api` with `props.st` ("left page" = answer never seen).
+
 ## Admin analytics + uptime alerts (2026-10-24)
 
 - /a tabs: **Growth** (`admin_growth()`: D1/D7/D30 per sign-up week, time to

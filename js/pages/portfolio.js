@@ -375,6 +375,10 @@ export function renderPortfolio(main) {
 
   async function refreshAiDigest() {
     if (aiDigestLoading) return;
+    // Fund NAVs first: a fund missing from one request and present in the
+    // next made the saved digest "not fit" and paid for a new one each time.
+    try { await ensureMfUniverseLoaded(); } catch {}
+    if (cancelled) return;
     const state = getState();
     const userId = state.user?.id || "anon";
     const holdings = Object.entries(state.holdings).map(([sym, h]) => {
@@ -390,6 +394,11 @@ export function renderPortfolio(main) {
       if (curPx == null && sym.startsWith("MF_") && inst && typeof inst.nav === "number" && inst.nav > 0) {
         curPx = Math.round(inst.nav * 100);
       }
+      // No real price yet: keep the holding at its cost (0% P/L, no day move)
+      // instead of dropping it. Dropping it changed the holdings list between
+      // visits, so the saved digest stopped fitting and a new one was paid for.
+      const priced = curPx != null;
+      if (!priced) curPx = h.avgCostPaise > 0 ? h.avgCostPaise : null;
       if (curPx == null) return null;
       return {
         symbol: sym,
@@ -398,7 +407,7 @@ export function renderPortfolio(main) {
         qty: h.qty,
         avgRupees: h.avgCostPaise / 100,
         curRupees: curPx / 100,
-        dayPct: (quote && quote.source !== "synthetic" && Number.isFinite(quote.changePct) ? quote.changePct : 0) * 100,
+        dayPct: (priced && quote && quote.source !== "synthetic" && Number.isFinite(quote.changePct) ? quote.changePct : 0) * 100,
         plPct: h.avgCostPaise > 0 ? (curPx - h.avgCostPaise) / h.avgCostPaise : 0,
       };
     }).filter(Boolean);

@@ -751,6 +751,24 @@ async function opPortfolioDigest(req, origin) {
       ? `Holdings: none yet.`
       : `Holdings:\n${holdings.map(h => `  ${h.symbol} (${h.name}, ${h.sector}) — ${h.qty} units, avg ₹${Number(h.avgRupees).toFixed(2)}, now ₹${Number(h.curRupees).toFixed(2)}, day ${h.dayPct >= 0 ? "+" : ""}${Number(h.dayPct).toFixed(2)}%, P/L ${h.plPct >= 0 ? "+" : ""}${(Number(h.plPct) * 100).toFixed(2)}%`).join("\n")}`,
   ].join("\n");
+  // Server cache (1 Dec 2026): one digest per portfolio per trading session.
+  // A quarter of digest requests ended with the student leaving before the
+  // answer arrived, so it was never saved on the phone and the next visit
+  // paid for the same paragraph again. The key is the portfolio at a coarse
+  // grain (quantities exact, moves to 0.1%, money to ₹100), so small price
+  // ticks between two visits do not count as a new portfolio.
+  const r1 = (x) => Math.round((Number(x) || 0) * 10) / 10;
+  const canon = [
+    lastSessionIst().ymd, hinglishOf(req) ? "hi" : "en",
+    Math.round((Number(body.totalRupees) || 0) / 100), r1(body.deltaPct), Math.round((Number(body.cashRupees) || 0) / 100),
+    ...holdings.map((h) => `${String(h.symbol)}:${Number(h.qty) || 0}:${r1(h.dayPct)}:${r1((Number(h.plPct) || 0) * 100)}`).sort(),
+  ].join("|");
+  // Full-length hash (sha12 above cuts its input at 400 characters, which a
+  // 15-holding portfolio passes).
+  const dig = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canon)));
+  const key = `v1_${Array.from(dig.slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+  const hit = await cacheGet("digest", key);
+  if (hit?.narrative) return j(200, { ...hit, source: "cache" }, origin);
   try {
     const text = await callLlm({ op: "portfolio-digest", hinglish: hinglishOf(req),
       messages: [{ role: "system", content: SYSTEM_PORTFOLIO }, { role: "user", content: userMsg }],
@@ -761,6 +779,7 @@ async function opPortfolioDigest(req, origin) {
     const narrative = typeof parsed.narrative === "string" ? parsed.narrative.trim().slice(0, 800) : "";
     const mood = ["up", "down", "flat", "empty"].includes(parsed.mood) ? parsed.mood : (holdings.length === 0 ? "empty" : body.deltaPct > 1 ? "up" : body.deltaPct < -1 ? "down" : "flat");
     if (!narrative) return j(502, { error: "no_narrative" }, origin);
+    await cachePutAwait("digest", key, "digest", { narrative, mood });
     return j(200, { narrative, mood }, origin);
   } catch (e) {
     return j(502, { error: "generation_failed", detail: String(e.message).slice(0, 120) }, origin);
@@ -926,7 +945,14 @@ async function opMarketMood(req, origin) {
   const session = lastSessionIst();
   const istMin = (() => { const d = new Date(Date.now() + 5.5 * 3_600_000); return d.getUTCHours() * 60 + d.getUTCMinutes(); })();
   const slot = session.isToday && istMin >= 555 && istMin < 930 ? `s${Math.floor((istMin - 555) / 30)}` : "c";
-  const key = `v2_${session.ymd}_${session.isToday ? "t" : "p"}_${slot}_${sig}` + (hinglishOf(req) ? "_hi" : "");
+  // v3 (1 Dec 2026): one narrative per 30-minute slot (and one after the
+  // close), shared by everyone. v2 also put each sector's move in the key,
+  // but the sectors are computed on each phone from whatever quotes it had
+  // loaded, so nearly every visitor got their own key: 2,514 model calls in a
+  // week where 99 slots existed, 42% of them after the close. The first
+  // caller of a slot writes it (the client waits for 60+ quotes first).
+  void sig;
+  const key = `v3_${session.ymd}_${session.isToday ? "t" : "p"}_${slot}` + (hinglishOf(req) ? "_hi" : "");
   const hit = await cacheGet("market_mood", key);
   if (hit?.narrative) return j(200, { ...hit, source: "cache" }, origin);
 
@@ -1083,6 +1109,14 @@ async function opReportCard(req, origin) {
     `Bias flags raised: ${(body.biasFlags || []).length ? (body.biasFlags || []).join(", ") : "none"}`,
     ...(card.length ? ["", "Report card on screen:", ...card] : []),
   ].join("\n");
+  // Server cache (1 Dec 2026): the same card text (same week, language and
+  // numbers) is written once. 104 of 486 report-card calls in a week came
+  // within 10 minutes of the same device's previous one, and the phone's own
+  // copy is lost when the page is left before the answer arrives.
+  const rcDig = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${hinglishOf(req) ? "hi" : "en"}|${userMsg}`)));
+  const rcKey = `v1_${Array.from(rcDig.slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+  const rcHit = await cacheGet("report_card", rcKey);
+  if (rcHit?.narrative) return j(200, { ...rcHit, source: "cache" }, origin);
   try {
     const text = await callLlm({ op: "report-card", hinglish: hinglishOf(req),
       messages: [{ role: "system", content: SYSTEM_REPORT }, { role: "user", content: userMsg }],
@@ -1094,6 +1128,7 @@ async function opReportCard(req, origin) {
     const strengths = Array.isArray(parsed.strengths) ? parsed.strengths.filter(x => typeof x === "string").slice(0, 5).map(x => x.slice(0, 120)) : [];
     const watchouts = Array.isArray(parsed.watchouts) ? parsed.watchouts.filter(x => typeof x === "string").slice(0, 5).map(x => x.slice(0, 120)) : [];
     if (!narrative) return j(502, { error: "no_narrative" }, origin);
+    await cachePutAwait("report_card", rcKey, "report-card", { narrative, strengths, watchouts });
     return j(200, { narrative, strengths, watchouts }, origin);
   } catch (e) {
     return j(502, { error: "generation_failed", detail: String(e.message).slice(0, 120) }, origin);
@@ -1716,9 +1751,10 @@ async function route(req) {
       case "explain":             return await opExplain(req, origin, url);
       case "news-tldr":           if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opNewsTldr(req, origin);
       case "portfolio-digest":    if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opPortfolioDigest(req, origin);
-      case "stock-why":           if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opStockWhy(req, origin);
+      // Removed 1 Dec 2026 (no caller): tabs loaded before then get 410, no model call.
+      case "stock-why":           return j(410, { error: "gone" }, origin);
       case "chat-title":          if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opChatTitle(req, origin);
-      case "trade-nudge":         if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opTradeNudge(req, origin);
+      case "trade-nudge":         return j(410, { error: "gone" }, origin);
       case "market-mood":         if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opMarketMood(req, origin);
       case "market-search":       if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opMarketSearch(req, origin);
       case "report-card":         if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opReportCard(req, origin);

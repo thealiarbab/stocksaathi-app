@@ -260,11 +260,10 @@ function render(main) {
         // Splice from the queue if it's still waiting.
         const qIdx = aiQueue.findIndex(j => j.hk === hk);
         if (qIdx >= 0) aiQueue.splice(qIdx, 1);
-        // Abort in-flight fetch.
-        const ctrl = aborters.get(hk);
-        if (ctrl) { try { ctrl.abort(); } catch {} aborters.delete(hk); }
-        // Reset state so re-entry can re-queue cleanly.
-        if (aiTags.get(hk)?.loading) aiTags.set(hk, {});
+        // A take already being written is left to finish (1 Dec 2026): the
+        // server keeps generating after a browser abort and bills it, and
+        // scrolling back re-queued the same article, so one card could pay
+        // twice (~170 duplicate takes a week). It is stored when it lands.
       }
     }
   }, { rootMargin: "0px", threshold: [0, 0.25, 0.5] });

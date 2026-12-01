@@ -5,6 +5,7 @@
 // =============================================================================
 
 import { aiLang } from "./aiLang.js";
+import { sessionKey, savedDigestUsable } from "./digestRules.js";
 
 const CACHE_KEY = "ss.portfolioDigest.v1";   // old entries have no basis: one regeneration, then reused
 
@@ -29,14 +30,7 @@ function writeCache(userId, data) {
   } catch {}
 }
 
-function dayKey() {
-  // IST-day bucket so "today's digest" always matches the trading day the
-  // user actually sees at market open/close, not the UTC midnight flip.
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
-  }).formatToParts(new Date()).reduce((a, p) => (a[p.type] = p.value, a), {});
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
+const dayKey = () => sessionKey();   // rules: features/digestRules.js
 
 // When is a saved digest still right? Compare against the numbers it was
 // WRITTEN FROM, not rounded buckets. Until 31 Oct this rounded every
@@ -75,8 +69,7 @@ export async function fetchDigest(userId, payload) {
     const raw = localStorage.getItem(CACHE_KEY);
     if (raw) {
       const obj = JSON.parse(raw);
-      if (obj && obj.userId === userId && obj.dayKey === dayKey() && (obj.lang ?? "") === aiLang()
-          && digestStillFits(obj.basis, payload)) {
+      if (savedDigestUsable(obj, { userId, day: dayKey(), lang: aiLang(), fits: (b) => digestStillFits(b, payload) })) {
         return obj.data;
       }
     }

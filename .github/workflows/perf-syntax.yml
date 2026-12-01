@@ -91,6 +91,10 @@ jobs:
       - name: Before-trade heads-up line
         run: node scripts/test-headsup.mjs
 
+      # Portfolio digest reuse: 15-minute minimum, trading-session day.
+      - name: Portfolio digest reuse rules
+        run: node scripts/test-digest-reuse.mjs
+
       # A stylesheet failure is reported only when the page did not recover
       # from it, and every failure a tab reports names the tab's build.
       - name: Telemetry — held stylesheet failures and build ids

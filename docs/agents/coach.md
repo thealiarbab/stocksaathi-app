@@ -34,10 +34,10 @@ Read before touching: `js/coach/`, `js/pages/chat.js`, `js/components/coachPanel
   same chat (keyed by the chat's first student message). Misses show under
   Console > Caching and as `messages_cache_miss` lines in the Vercel log.
   The small `/api/ai` ops are below the minimum cacheable size and skip it.
-- **No caller since 1 Dec 2026:** `/api/ai` ops `stock-why` (the stock page
-  card was removed: 91% of its notes said there was no clear reason) and
-  `trade-nudge` (replaced by the instant heads-up line, see behaviour.md).
-  The server ops still answer; remove them once no old tab calls them.
+- **Removed 1 Dec 2026:** `/api/ai` ops `stock-why` (the stock page card:
+  91% of its notes said there was no clear reason) and `trade-nudge`
+  (replaced by the instant heads-up line, see behaviour.md) answer 410 with
+  no model call. Cost audit and cache keys: admin-and-usage.md.
 - **Fallbacks:** Vertex Gemini lanes (`chat`/`fast` -> `gemini-3-flash-preview`,
   `reasoning` -> `gemini-3.1-pro-preview`, `json` -> `gemini-3.1-flash-lite`);
   `api/_models.js` maps retired Gemini IDs to their successors. OpenAI and
