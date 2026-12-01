@@ -26,7 +26,12 @@ still needs his approval for a history rewrite.
   from `partials/pages/`). `scripts/smoke.cmd` fails if either is stale.
   Claims in any public copy must be in `docs/seo-plan.md` §2.
 - **Pre-push gate:** `scripts\smoke.cmd` (local server that mirrors
-  `vercel.json` + `.vercelignore`, headless Chromium). Anchor `.vercelignore`
+  `vercel.json` + `.vercelignore`, headless Chromium). Run it ONCE per batch
+  of commits, right before the push, not after every commit (owner's call,
+  1 Dec 2026: 272 runs cost 5.4 h in Nov). Commit fixes as you go, push the
+  batch when a piece of work is done; a fix users are hurt by goes alone.
+  If smoke fails, `git bisect` or re-run on each commit. Docs-only pushes
+  skip it. Anchor `.vercelignore`
   directories with a leading `/`: an unanchored `db/` once removed `js/db/`
   from production.
 - **Backend:** Vercel Python serverless functions in `api/*.py` — pinned to `bom1` (Mumbai) via `vercel.json` `regions`, next to the Supabase DB (`ap-south-1`). They defaulted to `iad1` (US East) until 2026-10-19, which put two ocean crossings on every quote.
