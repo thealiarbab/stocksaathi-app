@@ -1,0 +1,178 @@
+# Coach (Saathi) and LLM routing
+
+Notes for coding agents. If this file and the code disagree, the code wins: fix this file.
+
+Read before touching: `js/coach/`, `js/pages/chat.js`, `js/components/coachPanel.js`, `js/features/chatCards.js`, `api/chat.js`, `api/ai.js`, `api/_messages.js`.
+
+## LLM routing
+
+- **LLM (live since 20 Oct 2026):** `api/_messages.js` puts a Messages-API
+  model (`MESSAGES_MODEL`, default `claude-haiku-5-5`) at the head of EVERY
+  chain in `api/chat.js` and `api/ai.js`, translating to/from the OpenAI shape
+  the callers use. Route: `VERTEX_MESSAGES=1` = through Vertex (project
+  `gen-lang-client-0129344832`, billed on GCP; auth `VERTEX_SA_KEY`, else
+  `GEMINI_API_KEY`); any other value with `MESSAGES_API_KEY` set = the vendor's
+  own API. **Live route since 1 Dec 2026: the vendor API** (`VERTEX_MESSAGES=0`,
+  `MESSAGES_API_KEY` = key `stocksaathi-coach` in the Console org linked to
+  the owner's Max plan, which carries $100/month of credits; Start tier,
+  Haiku 5.5 400K output tokens/min). Vercel project is
+  `stocksaathi`, not the stale `.vercel` link `stock-saathi-jtmn`.
+- **Second lane, same model on Vertex (`messages_vertex`):** when the vendor
+  API leads, every chain tries `claude-haiku-5-5` through Vertex next, before
+  any Gemini lane. It runs only if the lead failed within 5 s (credit gone =
+  HTTP 400, rate limit 429, outage 5xx all answer in about a second) and gets
+  10 s; a slower failure goes straight to Gemini so the ~25 s edge limit
+  holds. Rows in `llm_usage` carry `upstream = 'messages_vertex'`.
+  Effort per lane/op lives in `_messages.js` and on each `callLlm`
+  call. Tool turns carry an opaque `upstream_blocks` field the client must
+  echo (reasoning blocks). privacy.html's processor list must name whichever
+  route is live.
+- **Fallbacks:** Vertex Gemini lanes (`chat`/`fast` -> `gemini-3-flash-preview`,
+  `reasoning` -> `gemini-3.1-pro-preview`, `json` -> `gemini-3.1-flash-lite`);
+  `api/_models.js` maps retired Gemini IDs to their successors. OpenAI and
+  Cerebras sit in the chains but their keys were unset when last checked
+  (2026-09-14), and no November call reached them.
+  **Groq/Llama is deliberately excluded** (owner's order): never add it back,
+  on the server or in the browser. The browser never calls a model vendor
+  itself; the old own-key path was removed 1 Dec 2026.
+
+## Coach: how it is wired since 24 Nov 2026 (read before touching it)
+
+Root cause of the old "you pasted the block" / retracted-facts bugs: code
+second-guessed the model (keyword routing, facts glued onto the student's
+message, a 5,000-word rulebook, reply checkers that rerun the turn). Rules:
+
+- **One lane.** Every /chat and pop-up turn goes to the tool agent
+  (`runAgent`, profile `fast`); the model decides what to look up. Never
+  route by keywords again (`needsLiveData` is dead on these paths).
+- **Facts are a system message.** `api/_messages.js` moves everything from
+  `# RUNTIME FACTS` on into a mid-conversation `role: "system"` message right
+  after the student's question (same place on every tool hop, so caching and
+  replayed thinking blocks stay valid). Never append facts to the user's text.
+- **Static facts live in the fixed prompt** (NSE holiday list, About facts):
+  never gate what the model sees on words in the question.
+- **Briefs:** `SYSTEM_PROMPT` (old, ~5,000 words) for everyone;
+  `SYSTEM_PROMPT_LEAN` (~1,000 words) for owner accounts (`isOwner()`) until
+  the owner rolls it out. Fix a lesson as a principle or a fact, not as one
+  more "never" rule, and prefer a replay test over a reply checker.
+- **Tools** (`js/coach/agent.js`): the nine lookups plus `screen_stocks`
+  (RPC `coach_screen_stocks_v2`, whole-market ranking over
+  `fundamentals_cache`; every row carries price and day move, so a ranking is
+  ONE lookup; sector words mapped by `_coach_sector_pattern`),
+  `get_market_movers` (RPC `coach_market_movers`, NSE end-of-day file) and
+  `read_chart`.
+- **More lookups (24 Nov, matched against the GR-1 recon screenshots):**
+  `get_index` (Yahoo index symbols through `/api/history`, which now accepts
+  `^NSEI`-style tickers), `read_chart` also returns RSI 14, MACD, the 200-day
+  average and the 52-week range and reads an index by name,
+  `get_corporate_actions` (`/api/history?...&events=1`), `get_mutual_fund`
+  (RPC `coach_mf_lookup` + `/api/mf-history`), `compare_stocks` (RPC
+  `coach_fundamentals_batch`: up to 25 companies in one call with each
+  sector's median P/E), `get_profit_and_loss` (from state: booked and paper
+  profit, first in first out, value over time) and
+  `get_popular_on_stocksaathi` (RPC `coach_platform_popular`, counts only).
+  Since the second pass against all 28 GR-1 screenshots (24 Nov):
+  `get_fii_dii` (RPC `coach_fii_dii`) and `get_ipo_calendar` (RPC
+  `coach_ipo_calendar`), both fed by `scripts/market_extras.py`, which the
+  `nse-eod` workflow runs on a GitHub runner (NSE blocks Vercel) and posts to
+  `/api/admin-ingest-eod` with `kind: "market_extras"` (migration
+  `2026-11-24j`; FII/DII history starts 23 Nov 2026, one row a session);
+  `estimate_charges_and_tax` (in the browser: STT, exchange and SEBI fees,
+  stamp duty, GST, depository fee and capital gains tax on the student's own
+  trades, FY 2026-27 rates in `REAL_COSTS`; re-check them after each Budget).
+  `get_user_portfolio` also returns money put in, each holding's share, the
+  split by sector and totals; `get_profit_and_loss` also returns the same
+  money in the Nifty 50 (`benchmarkPl`) and, after 90 days, the yearly rate
+  (XIRR). Still not built: option chains (the site has no F&O), price alerts
+  and SIPs (the site has neither feature).
+- **Cards the model can ask for:** `[[chart]]`, `[[compare]]`, `[[table]]`,
+  `[[about]]`, `[[holdings]]` (the student's holdings with a total and the
+  sector split; needs `get_user_portfolio` in the same turn) and
+  `[[ask: one | two]]` (up to three follow-up questions shown as buttons
+  under the newest reply; `m.next`) and `[[journey]]` (the account's value over time, from `state.portfolioHistory`, with a dashed line for the same buys and sells made in the Nifty 50; `warmJourney()` fetches the closes ahead of time). Up to three cards per reply: `m.card` is the first and `m.cards` the rest (the pop-up shows them all too, plus the follow-up buttons; share pages show the first only). The long cards fold down to their title (`data-card-fold`).
+- **Chat page layout:** the thread scrolls across the whole pane and the text
+  column is centred inside it with padding (never put `max-width` on
+  `#chat-messages` again: that put the scrollbar mid-page and killed the
+  wheel in the margins). The wheel is forwarded from the top bar and the
+  composer; a letter typed with nothing focused starts a message; Page
+  Up/Down, Home and End move the thread.
+  A new lookup needs: the definition and executor in `agent.js`, a label,
+  source line and receipt in `thoughtSteps.js`, a mention in BOTH prompts
+  (`persona.js` lean brief, `turnSystem.js` tool section) and a replay case.
+- **Replay test set** (`js/coach/replay.js`, card in admin > Coach): real
+  failures replayed against the live model with the exact system prompt from
+  `js/coach/turnSystem.js`, before any reply checker. Run it before and after
+  any change to the prompt, the tools or the facts. `useLeanBrief()` in
+  `js/features/preview.js` decides who gets the short brief; on 24 Nov the
+  long rulebook passed 20 of 20 and the short brief 17 of 20, so it stays
+  owner-only. A case with `hinglish: true` on its turn runs with the Hinglish
+  switch on (passed into `runtimeFacts` and `turnLangNote`).
+- **Reply checkers removed on /chat (24 Nov):** the per-turn "discovery"
+  instruction (a keyword gate) and the reruns for an offer to look something
+  up, a promise to fetch and a list without prices are gone; the list cases
+  passed twice on the replay set without them. The Hinglish rerun in
+  `finishReply` went the same day (8 of 8 first answers in casual Hinglish
+  with the switch on). Still there: `scrubAdvice`, and the checks on the
+  no-lookups fallback path and in the pop-up (`coachPanel.js`). Do not add
+  one back: add the failing chat to the replay set and fix what the model is
+  given.
+- **Rupee fields reach the model with two decimals.** `capToolResult` in
+  `agent.js` pads every numeric `*_inr` value in a lookup result
+  (`1351` -> `1351.00`), because JSON drops trailing zeros and the reply then
+  dropped the paise. Name a new rupee field `something_inr`.
+- **Repaints change only what differs.** `js/components/morph.js`
+  (`morphHtml`) replaces `innerHTML =` for the chat message list and the chat
+  sidebar, and a background sync refreshes those in place instead of
+  rebuilding the page. The portfolio and stock pages use it for the whole
+  page (`morphHtml(main, html, { syncInputs: true })`): there, every listener
+  a draw attaches goes through a local `on(el, type, fn)` tied to an
+  AbortController that the next draw aborts, so a kept node never holds two
+  copies. A new per-draw listener on those pages must use `on()`. Use it wherever a list repaints on a timer or a sync
+  and its listeners are delegated; a card with the same `data-card` that has
+  been drawn is kept as it is.
+- **Rankings are a table card, never typed rows.** Screener and movers
+  results carry `how_to_show`; the model writes `[[table]]` and
+  `js/features/chatCards.js` draws the rows it fetched (`rememberTable` ->
+  `extractChartMarker` -> `tableHtml`: sortable, folds after 8 rows, each row
+  opens the stock). `cardRecord(m.card)` puts the shown rows back into the
+  history in the lookup-record tag, so follow-ups and the figure check see
+  them. Replies may also use markdown tables (`renderMarkdown`, kept in sync
+  in `chat.js` and `coachPanel.js`).
+- **Thinking row** (`js/components/thoughtSteps.js`, GR-1 inspired): the
+  server streams thinking summaries (`thinking.display: "summarized"` ->
+  `delta.reasoning_content`); steps show the value they fetched; more than
+  three steps fold into one row; `m.trace` is saved on the message for
+  display only and is never sent to the model. The live block is patched in
+  place (`paintLiveTrace`), never redrawn.
+- **Chat page:** `/chat/<id>` links, AI titles (`/api/ai?op=chat-title`),
+  select-and-quote (`m.quote`), resizable sidebar, `[[about]]` card
+  (`chatCards.js`; all links live in the card, the model never types one).
+- **Fundamentals fetcher:** `_tickertape.lookup_sid` matches the exact ticker
+  only. A loose first-hit fallback once stored another company's numbers
+  under 121 symbols.
+- **Coach pop-up = the /chat view in a box** (`coachPanel.js` mounts `chat.js` with `{ embedded: true }` into `#coach-embed`; the flat panel code below the `return` in its `render()` no longer runs). Inside it `chat.js` is a guest: page-wide listeners must check `embedded`/`_embedded` (keys only while focus is inside the box, never steal focus), and anything that asks "is it narrow" uses `hostWidth()` in JS and `@container coach (...)` in CSS, never the window width (the box is 300 to 820px on any screen). The round launcher shows on every width and hides only while the pop-up is docked open (>= 1280px).
+- **Coach bar charts and activity lists** (`chatCards.js`): `[[bars NAME]]`, `[[bars]]`, `[[orders]]`, `[[trades]]`. The app builds them from rows the account lookups hand over (`rememberActivity` from `get_trade_history`, `get_profit_and_loss`, `get_limit_orders`; `rememberHoldings`), so no number in a card is typed by the model. Booked profit is ONE figure everywhere: `computeTradeStats` (average cost). The screener is `coach_screen_stocks_v3`: sort `net_profit` = market value / P/E in Rs crore, up to 100 rows, one row per company name, EPS and profit rankings drop rows whose EPS and P/E disagree.
+
+## Coach chat (ChatGPT-style; live for everyone since 19 Oct)
+
+- Conversations are documents in `chat_threads` (`doc.messages`, full branch
+  tree); `coach_messages` stays a flat per-turn log for analytics. The chat page
+  overlays the cloud copy after the coach_messages rebuild (`syncFromCloud`).
+- Branching: `js/features/chatBranches.js` (`vers`/`vi` on a branch point).
+  Messages moved off screen are tombstoned in `session.pruned` so the
+  cross-tab merge in chatSessions.js cannot bring them back.
+- Slash commands and cards: `js/features/chatCards.js` (/chart /compare
+  /whatif /portfolio /explain /help); real exchange data only.
+- Share links: `chat_shares` + `get_shared_chat()`, public page `/share/<id>`
+  (`js/pages/sharedChat.js`, vercel rewrite). Feedback: `chat_feedback`.
+- Message order: `js/features/chatOrder.js` (nextTs / byTurn /
+  repairTurnOrder). logChatTurn writes question then reply, sequentially, with
+  the client ts in `payload.ts`; the boot rebuild orders by it. A chat rebuilt
+  from coach_messages is `fromLog` and never overwrites chat_threads.
+- Charts in answers: the model writes `[[chart SYM 6m]]` / `[[compare A B 1y]]`
+  (CHART_TOOL_NOTE, preview only); `extractChartMarker` turns it into a card.
+- Projects: `chat_projects` (migration `2026-10-19e`) + `chat_threads.folder`;
+  `js/features/chatProjects.js`. Project instructions go into the prompt.
+- The coach pop-up (coachPanel.js) has commands, cards, the guide, copy,
+  feedback, regenerate/edit of the last turn (tombstones: ss.coachchat.pruned.v1).
+- No read-aloud (removed 19 Oct at the owner's request; do not add TTS back).

@@ -100,6 +100,11 @@ jobs:
       - name: No native select
         run: node scripts/check-no-select.mjs
 
+      # AGENTS.md stays small (some tools stop reading at 32 KB) and every
+      # file path it or docs/agents/ names still exists.
+      - name: Agent docs small and true
+        run: node scripts/check-agents-md.mjs
+
       # The report card score: edge cases (no trades, only buys, all evens,
       # one huge position, all cash, a split in the price history), the rules
       # it is built on, and every sentence in English and Hinglish.
