@@ -54,7 +54,12 @@ still needs his approval for a history rewrite.
   the callers use. Route: `VERTEX_MESSAGES=1` = through Vertex (project
   `gen-lang-client-0129344832`, billed on GCP; auth `VERTEX_SA_KEY`, else
   `GEMINI_API_KEY`); any other value with `MESSAGES_API_KEY` set = the vendor's
-  own API. Effort per lane/op lives in `_messages.js` and on each `callLlm`
+  own API. **Live route since 1 Dec 2026: the vendor API** (`VERTEX_MESSAGES=0`,
+  `MESSAGES_API_KEY` = key `stocksaathi-coach` in the Console org linked to
+  the owner's Max plan, which carries $100/month of credits; Evaluation tier,
+  Haiku 5.5 80K output tokens/min, a 429 falls to Gemini). Vercel project is
+  `stocksaathi`, not the stale `.vercel` link `stock-saathi-jtmn`.
+  Effort per lane/op lives in `_messages.js` and on each `callLlm`
   call. Tool turns carry an opaque `upstream_blocks` field the client must
   echo (reasoning blocks). privacy.html's processor list must name whichever
   route is live.
