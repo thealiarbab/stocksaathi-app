@@ -33,7 +33,7 @@
 
 import { liveGeminiModel } from "./_models.js";
 import { recordUsage, featureOf, normUsage, tapOpenAiSse } from "./_usage.js";
-import { callerHashes, isBlocked, noteBlockedIp, inLockdown, hasHumanPass } from "./_guard.js";
+import { callerHashes, isBlocked, noteBlockedIp, lockedOutBy, hasHumanPass } from "./_guard.js";
 import { withOps } from "./_ops.js";
 import {
   messagesEnabled, vertexFallbackEnabled, messagesFetch, toMessagesBody, toChatCompletion, toChatSse,
@@ -552,7 +552,8 @@ async function chatHandler(req) {
   }
   // AI lockdown during a detected attack (see _guard.js). Short, then lapses.
   // A caller that passed the Turnstile check (human pass cookie) is let through.
-  if (await inLockdown() && !(await hasHumanPass(req, caller))) {
+  // Covers logged-out callers only; signed-in students are limited per account.
+  if (await lockedOutBy(caller) && !(await hasHumanPass(req, caller))) {
     return jsonResponse(503, { error: "busy", challenge: true, message: "Saathi is very busy right now. Please try again in a few minutes." }, origin);
   }
 
@@ -698,7 +699,7 @@ async function chatHandler(req) {
   const usageRow = (desc, extra) => ({
     route: "chat", op: profile, feature, profile, upstream: desc.label, model: desc.model,
     effort: effortSent(desc), tools: toolCount, attempt: attempts.length,
-    ip_hash: caller.ip_hash, dev_hash: caller.dev_hash, ...extra,
+    ip_hash: caller.ip_hash, dev_hash: caller.dev_hash, acct_hash: caller.acct_hash, ...extra,
   });
   for (const desc of order) {
     // The Vertex copy of the lead model only gets a turn when the lead

@@ -48,7 +48,7 @@ const COLS = [
   "route", "op", "feature", "profile", "upstream", "model", "effort", "ok", "status",
   "stream", "tools", "input_tokens", "output_tokens", "reasoning_tokens",
   "cache_read_tokens", "cache_write_tokens", "ttft_ms", "total_ms", "stop_reason",
-  "attempt", "region", "ip_hash", "dev_hash",
+  "attempt", "region", "ip_hash", "dev_hash", "acct_hash",
 ];
 
 function clean(row) {

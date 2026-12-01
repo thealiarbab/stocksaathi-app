@@ -75,7 +75,15 @@ Read before touching: `edge/ops-watch/`, the `ops_*` SQL functions, `api/_ops.js
   with 3+ calls each on one IP in the hour (a school, an office, a mobile
   carrier) are left out of the per-IP rules and the clustering signal; each
   browser is still judged alone. A DPS Varanasi class (26 browsers) tripped
-  both on 1 Dec.
+  both on 1 Dec. Since `2026-12-01f` such a network also needs 3+ signed-in
+  accounts on it (once any row in the hour carries an account).
+- **Signed-in accounts** (`2026-12-01f`): the app sets cookie `ss_at` (the
+  access token, Path=/api) in `js/db/supabase.js`; `_guard.js` verifies it and
+  tags rows with `acct_hash` (HMAC of the user id, FIXED key, so a block
+  follows the account across days; cleared after 48 h). Per-account blocks
+  use the per-browser lines (kind 'dev', reason "account ..."). **A lockdown
+  covers logged-out callers only** (`lockedOutBy`): one abuser must not take
+  the AI away from every signed-in student.
 - A blocked caller that comes back has its real IP saved in `ai_block_ips`
   (`noteBlockedIp`) for the Vercel firewall; `ai_watch_daily()` blanks it 7
   days after it was last seen. No one else's IP is written by the app

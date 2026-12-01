@@ -25,7 +25,7 @@
 
 import { messagesEnabled, vertexFallbackEnabled, messagesFetch, toMessagesBody, textOf, effortFor, MESSAGES_MODEL } from "./_messages.js";
 import { recordUsage as recordUsageRaw, normUsage } from "./_usage.js";
-import { callerHashes, isBlocked, noteBlockedIp, inLockdown, hasHumanPass, humanPassCookie, clientIpOf } from "./_guard.js";
+import { callerHashes, isBlocked, noteBlockedIp, lockedOutBy, hasHumanPass, humanPassCookie, clientIpOf } from "./_guard.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 // Who is calling (day-keyed hashes, see _guard.js), per request, so every
@@ -47,7 +47,7 @@ const EVAL = new AsyncLocalStorage();
 const EVAL_EFFORTS = new Set(["low", "medium", "high"]);
 function recordUsage(row) {
   const who = CALLER.getStore();
-  if (who) row = { ...row, ip_hash: who.ip_hash, dev_hash: who.dev_hash };
+  if (who) row = { ...row, ip_hash: who.ip_hash, dev_hash: who.dev_hash, acct_hash: who.acct_hash };
   const ev = EVAL.getStore();
   if (ev) {
     row = { ...row, feature: `eval:${ev.effort}:${row.feature || row.op || ""}` };
@@ -1660,7 +1660,8 @@ async function handlerInner(req) {
   }
   // During an AI lockdown the op still runs, so saved answers are served;
   // callLlm refuses to start a new paid call.
-  const lockdown = (await inLockdown()) && !(await hasHumanPass(req, caller));
+  // Covers logged-out callers only; signed-in students are limited per account.
+  const lockdown = (await lockedOutBy(caller)) && !(await hasHumanPass(req, caller));
   const store = { ...caller, lockdown, refused: false };
   const res = await CALLER.run(store, () => guarded(req));
   // The op needed a fresh model call and the lockdown refused it: tell the

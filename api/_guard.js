@@ -55,18 +55,88 @@ function browserId(req) {
   return m ? m[1] : "";
 }
 
-/** { ip_hash, dev_hash } for this request; either may be null. Never throws. */
+// ---- Signed-in account ---------------------------------------------------------
+// The app sets cookie ss_at (Path=/api) to the student's access token
+// (js/db/supabase.js). A valid token makes the caller "signed in":
+//   - acct_hash: HMAC of the user id with a FIXED key (not day-keyed), so an
+//     abusing account's block follows it across days, browsers and networks.
+//     Never the id itself; llm_usage drops it after 48 h with the others.
+//   - an AI lockdown covers logged-out callers only (see inLockdown callers).
+//   - the watcher counts a shared network (school) as real only with 3+
+//     signed-in accounts on it.
+let _acctKey = null;
+async function acctKey() {
+  if (_acctKey) return _acctKey;
+  const secret = env().SUPABASE_SERVICE_ROLE_KEY || env().CRON_SECRET || "";
+  if (!secret) return null;
+  _acctKey = await crypto.subtle.importKey(
+    "raw", enc.encode(`ai-guard-acct|${secret}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return _acctKey;
+}
+function b64urlBytes(s) {
+  const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+}
+const _tokCache = new Map();
+let _jwks = null, _jwksAt = 0;
+/** The user id of a valid Supabase access token, else null. Never throws. */
+export async function verifyAccessToken(tok) {
+  try {
+    if (!tok || typeof tok !== "string" || tok.length > 4096) return null;
+    const hit = _tokCache.get(tok);
+    if (hit) return hit.exp * 1000 > Date.now() ? hit.uid : null;
+    const parts = tok.split(".");
+    if (parts.length !== 3) return null;
+    const header = JSON.parse(new TextDecoder().decode(b64urlBytes(parts[0])));
+    const payload = JSON.parse(new TextDecoder().decode(b64urlBytes(parts[1])));
+    if (!payload?.sub || !payload.exp || payload.exp * 1000 < Date.now()) return null;
+    if (payload.role && payload.role !== "authenticated") return null;
+    const e = env();
+    const data = enc.encode(`${parts[0]}.${parts[1]}`);
+    const sig = b64urlBytes(parts[2]);
+    let ok = false;
+    if (header.alg === "HS256" && e.SUPABASE_JWT_SECRET) {
+      const key = await crypto.subtle.importKey("raw", enc.encode(e.SUPABASE_JWT_SECRET),
+        { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+      ok = await crypto.subtle.verify("HMAC", key, sig, data);
+    } else if ((header.alg === "ES256" || header.alg === "RS256") && e.SUPABASE_URL) {
+      if (!_jwks || Date.now() - _jwksAt > 3600_000) {
+        const r = await fetch(`${e.SUPABASE_URL.replace(/\/$/, "")}/auth/v1/.well-known/jwks.json`);
+        if (r.ok) { _jwks = (await r.json()).keys || []; _jwksAt = Date.now(); }
+      }
+      const jwk = (_jwks || []).find((k) => k.kid === header.kid) || (_jwks || [])[0];
+      if (jwk) {
+        const algo = header.alg === "ES256" ? { name: "ECDSA", namedCurve: "P-256" } : { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+        const key = await crypto.subtle.importKey("jwk", jwk, algo, false, ["verify"]);
+        ok = await crypto.subtle.verify(header.alg === "ES256" ? { name: "ECDSA", hash: "SHA-256" } : algo, key, sig, data);
+      }
+    }
+    if (!ok) return null;
+    if (_tokCache.size > 5000) _tokCache.clear();
+    _tokCache.set(tok, { uid: payload.sub, exp: payload.exp });
+    return payload.sub;
+  } catch { return null; }
+}
+function accessToken(req) {
+  const m = /(?:^|;\s*)ss_at=([A-Za-z0-9_\-.]{20,4096})/.exec(req.headers.get("cookie") || "");
+  return m ? m[1] : "";
+}
+
+/** { ip_hash, dev_hash, acct_hash } for this request; any may be null. Never throws. */
 export async function callerHashes(req) {
   try {
     const key = await dayKey();
-    if (!key) return { ip_hash: null, dev_hash: null };
+    if (!key) return { ip_hash: null, dev_hash: null, acct_hash: null };
     const ip = clientIp(req), dev = browserId(req);
+    const uid = await verifyAccessToken(accessToken(req));
+    const ak = uid ? await acctKey() : null;
     return {
       ip_hash: ip ? await h16(key, `ip:${ip}`) : null,
       dev_hash: dev ? await h16(key, `dev:${dev}`) : null,
+      acct_hash: uid && ak ? await h16(ak, `acct:${uid}`) : null,
     };
   } catch {
-    return { ip_hash: null, dev_hash: null };
+    return { ip_hash: null, dev_hash: null, acct_hash: null };
   }
 }
 
@@ -144,15 +214,26 @@ export async function inLockdown() {
   return b.lockUntil > Date.now();
 }
 
-/** True when this caller's IP or browser hash is on the active blocklist. */
+/**
+ * True while the lockdown applies to THIS caller. A lockdown covers logged-out
+ * traffic only: one abuser must not be able to take the AI away from every
+ * signed-in student. Signed-in callers are limited per account instead.
+ */
+export async function lockedOutBy(caller) {
+  if (caller?.acct_hash) return false;
+  return inLockdown();
+}
+
+/** True when this caller's IP, browser or account hash is on the active blocklist. */
 export async function isBlocked(caller) {
-  if (!caller?.ip_hash && !caller?.dev_hash) return false;
+  if (!caller?.ip_hash && !caller?.dev_hash && !caller?.acct_hash) return false;
   let set = _blocks.set;
   if (Date.now() - _blocks.at > BLOCKS_TTL_MS) {
     if (!_blocks.p) _blocks.p = loadBlocks();
     set = await _blocks.p;
   }
-  return (!!caller.ip_hash && set.has(caller.ip_hash)) || (!!caller.dev_hash && set.has(caller.dev_hash));
+  return (!!caller.ip_hash && set.has(caller.ip_hash)) || (!!caller.dev_hash && set.has(caller.dev_hash))
+    || (!!caller.acct_hash && set.has(caller.acct_hash));
 }
 
 // The real IP of a BLOCKED caller, so the owner can put it in the Vercel
@@ -171,13 +252,14 @@ export async function noteBlockedIp(req, caller) {
     if (_ipNoted.size > 2000) _ipNoted.clear();
     _ipNoted.set(ip, now);
     const byIp = !!caller?.ip_hash && _blocks.set.has(caller.ip_hash);
+    const byAcct = !byIp && !!caller?.acct_hash && _blocks.set.has(caller.acct_hash);
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 400);
     try {
       await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/ai_block_ip_seen`, {
         method: "POST",
         headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", Prefer: "return=minimal" },
-        body: JSON.stringify({ p_ip: ip.slice(0, 64), p_key: byIp ? caller.ip_hash : (caller?.dev_hash || null), p_kind: byIp ? "ip" : "dev" }),
+        body: JSON.stringify({ p_ip: ip.slice(0, 64), p_key: byIp ? caller.ip_hash : byAcct ? caller.acct_hash : (caller?.dev_hash || null), p_kind: byIp ? "ip" : byAcct ? "acct" : "dev" }),
         signal: ctrl.signal,
       });
     } finally { clearTimeout(t); }

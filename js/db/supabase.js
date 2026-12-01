@@ -196,7 +196,28 @@ async function createSb() {
     },
     global: { headers: { "x-application-name": "stocksaathi" }, fetch: sbFetch },
   });
+  syncApiAuthCookie(_client);
   return _client;
+}
+
+// The AI endpoints (/api/chat, /api/ai) tell a signed-in student from an
+// anonymous caller by this cookie: the access token, sent only to /api/*.
+// A signed-in student keeps AI answers during an abuse lockdown (which then
+// covers logged-out traffic only) and is limited per account instead. The
+// token already sits in localStorage, so this adds no new exposure.
+function setApiAuthCookie(token) {
+  try {
+    document.cookie = token
+      ? `ss_at=${token}; Path=/api; Max-Age=3600; Secure; SameSite=Strict`
+      : "ss_at=; Path=/api; Max-Age=0; Secure; SameSite=Strict";
+  } catch { /* cookies off: the student is treated as logged out */ }
+}
+function syncApiAuthCookie(client) {
+  try {
+    client.auth.onAuthStateChange((event, session) => {
+      setApiAuthCookie(event === "SIGNED_OUT" ? null : session?.access_token || null);
+    });
+  } catch { /* never block the app on this */ }
 }
 
 /**
