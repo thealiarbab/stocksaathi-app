@@ -4111,6 +4111,18 @@ async function evVerifyToken(tok) {
   return payload.sub;
 }
 
+// One location write per account per IST day per instance; the table's
+// primary key drops the rest.
+const geoSeen = new Set();
+function geoOnce(uid) {
+  const day = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  const k = `${uid}|${day}`;
+  if (geoSeen.has(k)) return false;
+  if (geoSeen.size > 20000) geoSeen.clear();
+  geoSeen.add(k);
+  return true;
+}
+
 function geoOf(req) {
   const dec = (v) => { try { return decodeURIComponent(v || "").trim().slice(0, 80) || null; } catch { return null; } };
   return { region: dec(req.headers.get("x-vercel-ip-country-region")), city: dec(req.headers.get("x-vercel-ip-city")) };
@@ -4158,7 +4170,7 @@ async function opEv(req, origin) {
   const broken = rows.filter((r) => r.kind === "error" || r.kind === "api" || r.kind === "form_error");
   // City and state of a signed-in account, once per IST day, from Vercel's
   // own location headers. No IP is stored (table user_geo_days).
-  const geo = uid && rows.some((r) => r.kind === "session_start") ? geoOf(req) : null;
+  const geo = uid && geoOnce(uid) ? geoOf(req) : null;
   try {
     await Promise.all([
       sbAdminFetch(`/rest/v1/rpc/ingest_web_events`, {
