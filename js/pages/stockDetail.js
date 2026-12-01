@@ -107,8 +107,6 @@ function isRightsEntitlement(inst) {
   return /-RE\d*$/.test(inst?.symbol || "") || inst?.series === "R";
 }
 
-let _stockWhyKey = null;                     // "SYMBOL_day" — prevents refire on live-quote refresh
-let _stockWhyLast = null;                    // last explanation rendered for this mount
 let _historyAbortCtrl = null;                // cancel a previous in-flight refresh
 let _historyPoll = null;                     // setInterval for periodic 1D refresh
 let _hoverDetach = null;                     // cleanup fn returned by attachStockChartHover
@@ -318,11 +316,6 @@ export function renderStockDetail(main, params) {
   // Throttled to one row per symbol per minute in track.js, so a
   // re-render or a quick back-and-forth does not inflate the count.
   track("stock_view", symbol, { sector: inst?.sector || null, kind: inst?.kind || null });
-  // Reset the per-mount AI-why memo whenever the viewed symbol changes.
-  if (_stockWhyKey && !_stockWhyKey.startsWith(symbol + "_")) {
-    _stockWhyKey = null;
-    _stockWhyLast = null;
-  }
   if (!inst) {
     main.innerHTML = `<div class="empty-state"><span class="emoji">🔍</span><h3>Instrument not found</h3><p>Symbol "${symbol}" isn't in the universe.</p><a href="/stocks" class="btn btn-primary">Back</a></div>`;
     return;
@@ -1166,13 +1159,6 @@ function render(inst, symbol) {
         </div>
         </div>
 
-        <div class="card stock-why-card" id="stock-why-card" data-nosnippet style="margin-top: var(--sp-4);">
-          <div class="card-head">
-            <h3><span class="pf-digest-label">Saathi</span> Why is this moving today?</h3>
-          </div>
-          <div id="stock-why-body" class="muted">Reading today's news + price action…</div>
-        </div>
-
         ${inst.kind !== "MF" ? renderOrderBook(symbol, curPrice) : ""}
 
         <div class="card" style="margin-top: var(--sp-4);">
@@ -1318,38 +1304,9 @@ function render(inst, symbol) {
   else main.innerHTML = html;
   if (main.firstElementChild) { main.firstElementChild.__drawnHtml = html; main.firstElementChild.__drawnFor = symbol; }
 
-  // Paint the cached Saathi take if we already generated one this mount
-  const whyBody = main.querySelector("#stock-why-body");
-  if (whyBody) {
-    if (_stockWhyLast) {
-      whyBody.classList.remove("muted");
-      whyBody.textContent = _stockWhyLast;
-    } else {
-      // Fire once per (symbol, day) at module scope. Gate on liveQuote
-      // (or MF — they use stable inst.nav) so we never feed the LLM a
-      // synthetic getPriceAt() price or a null changePct. Pre-fix when
-      // liveQuote was null at first render the explainer fired with
-      // curPrice = 162910 paise (₹1629.10 from prices.js synthetic walk
-      // for MTNL) and changePct = 0, producing the LLM output "MTNL at
-      // ₹1629.10 is flat today (+0.00%)" while the actual values were
-      // ₹30.61 / -3.65%. Worse, the bogus answer got persisted to the
-      // ai_response_cache table keyed on (sym, dir, day). Gating
-      // prevents the bad answer from being generated in the first
-      // place.
-      // Funds wait for the NAV history: without it the change is unknown
-      // and the card read "MF_120716 closed at +0.00%".
-      const haveRealPrice = inst.kind === "MF" ? mfChange != null : liveQuote != null;
-      if (haveRealPrice) {
-        const dk = nowIstDayKey();
-        const key = `${symbol}_${dk}`;
-        if (_stockWhyKey !== key) {
-          _stockWhyKey = key;
-          fetchStockWhy(main, symbol, inst, curPrice, inst.kind === "MF" ? mfChange : (liveQuote?.changePct ?? 0),
-            inst.kind === "MF" ? fmtNavDate(inst.nav_date || (history.length ? navDayKey(history[history.length - 1].t) : null)) : null);
-        }
-      }
-    }
-  }
+  // The "Why is this moving today?" card was removed: 91% of its AI notes
+  // (2,452 of 2,691 in the week to 1 Dec 2026) said there was no clear news
+  // reason for the move, so students paid a 5 s wait for filler.
 
   // Attach the trade-button + every other click handler FIRST, before
   // the optional side-effects below. Previously mountQuantitySelector ran
@@ -1391,67 +1348,6 @@ function render(inst, symbol) {
     }
   } catch (e) {
     console.error("[stockDetail] mountQuantitySelector failed (trade button still works):", e);
-  }
-}
-
-function nowIstDayKey() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
-  }).formatToParts(new Date()).reduce((a, p) => (a[p.type] = p.value, a), {});
-  return `${parts.year}-${parts.month}-${parts.day}`;
-}
-
-async function fetchStockWhy(main, symbol, inst, curPricePaise, changePct, navDate = null) {
-  // Abort-controller timeout so a slow Gemini response doesn't leave
-  // the card stuck on "Reading today's news + price action…" forever.
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 15000);
-  try {
-    // Pull a few recent news items for this symbol to give the model
-    // real grounding instead of speculation.
-    const { getNews } = await import("../data/news.js");
-    let newsItems = [];
-    try {
-      newsItems = await getNews({ limit: 10, filterSymbols: [symbol] });
-    } catch {}
-    if (!newsItems || newsItems.length === 0) {
-      try { newsItems = await getNews({ limit: 6 }); } catch {}
-    }
-    const payload = {
-      symbol,
-      name: inst?.name || symbol,
-      sector: inst?.sector || "",
-      kind: inst?.kind === "MF" ? "MF" : "EQUITY",
-      navDate,
-      pricePaise: curPricePaise,
-      changePct: (changePct || 0) * 100,
-      newsItems: (newsItems || []).slice(0, 8).map(n => ({ headline: n.headline, source: n.source })),
-    };
-    const r = await fetch("/api/ai?op=stock-why" + aiLang(), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: ctrl.signal,
-    });
-    clearTimeout(timer);
-    if (!r.ok) throw new Error(`http_${r.status}`);
-    const d = await r.json();
-    if (!d?.explanation) throw new Error("no_explanation");
-    _stockWhyLast = d.explanation;
-    const el = main?.querySelector("#stock-why-body");
-    if (el) {
-      el.classList.remove("muted");
-      el.textContent = d.explanation;
-    }
-  } catch (e) {
-    clearTimeout(timer);
-    console.warn("[stock-why] failed:", e?.name || e?.message || e);
-    _stockWhyLast = null;
-    const el = main?.querySelector("#stock-why-body");
-    if (el) {
-      el.classList.add("dim");
-      el.textContent = "Couldn't read today's drivers right now. Refresh the page in a bit to retry.";
-    }
   }
 }
 
