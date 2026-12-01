@@ -1,10 +1,7 @@
 // =============================================================================
-// AGENT — Real LLM with tool-use. Groq-first (free + fast), BYO-key fallback.
-//
-// Groq Llama 3.3 70B: 500+ tokens/sec, free tier generous enough for 100-user
-// pitch demos, OpenAI-compatible tool-use API. User's own key (if set in
-// Settings) goes direct to Groq; otherwise we go through /api/chat which the
-// backend proxies using GROQ_API_KEY env var.
+// AGENT — Real LLM with tool-use. Every call goes through /api/chat, which
+// picks the model server-side (see the chains in api/chat.js). The browser
+// never calls a model vendor directly.
 // =============================================================================
 
 import { sb } from "../db/supabase.js";
@@ -17,12 +14,7 @@ import { computeTradeStats } from "../data/tradeStats.js";
 import { SYSTEM_PROMPT, NO_TOOLS_NOTE } from "./persona.js";
 import { normalizeLookupProvenance } from "./lookupProvenance.js";
 
-const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const BACKEND_URL = "/api/chat";
-// MODEL here is a client-side hint only — /api/chat overrides it with the
-// actual Gemini model based on the profile. Kept short so it still works
-// if someone sets their own Groq key (legacy "bring your own key" path).
-const MODEL = "llama-3.3-70b-versatile";
 // NO OUTPUT CAP. We do not send max_tokens at all, so each upstream uses its
 // own full output window.
 //
@@ -1608,14 +1600,15 @@ function noteChatModel(res) {
   if (m) _lastChatModel = m;
 }
 
-async function callLLM({ apiKey, system, messages, tools, profile = "fast", reasoningEffort, onText, onReasoning, signal }) {
+async function callLLM({ system, messages, tools, profile = "fast", reasoningEffort, onText, onReasoning, signal }) {
   // Convert chat history (role/content string) to OpenAI format
   const openaiMessages = [
     { role: "system", content: system },
     ...messages,
   ];
+  // No `model` field: /api/chat chooses the model for the profile and
+  // overwrites any value sent here.
   const body = {
-    model: MODEL,
     temperature: 0.5,
     messages: openaiMessages,
     ...(tools ? { tools, tool_choice: "auto" } : {}),
@@ -1655,30 +1648,7 @@ async function callLLM({ apiKey, system, messages, tools, profile = "fast", reas
   // left to emit.
   if (reasoningEffort) body.reasoning_effort = reasoningEffort;
 
-  // If user has their own Groq key → direct call (fastest path)
-  if (apiKey) {
-    try {
-      const res = await fetch(GROQ_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify(body),
-        signal,
-      });
-      if (!res.ok) {
-        console.warn("Groq direct HTTP", res.status);
-        return null;
-      }
-      return await res.json();
-    } catch (e) {
-      if (!signal?.aborted) console.warn("Groq direct failed:", e);
-      return null;
-    }
-  }
-
-  // Otherwise go through our backend proxy. With onText the reply streams:
+  // Through our backend proxy. With onText the reply streams:
   // text is shown as it arrives and tool calls are rebuilt from the chunks.
   if (onText) { body.stream = true; body.stream_tools = true; }
   try {
@@ -1814,7 +1784,7 @@ function waitForSignal(promise, signal) {
   });
 }
 
-export async function runAgent({ apiKey, system, messages, onStep, onText, onReasoning, profile = "fast", signal }) {
+export async function runAgent({ system, messages, onStep, onText, onReasoning, profile = "fast", signal }) {
   let loops = 0;
   const conv = messages.map(m => ({ ...m }));
 
@@ -1829,7 +1799,7 @@ export async function runAgent({ apiKey, system, messages, onStep, onText, onRea
     if (signal?.aborted) return null;
     loops++;
     const resp = await callLLM({
-      apiKey, system, messages: conv, tools: TOOLS, profile,
+      system, messages: conv, tools: TOOLS, profile,
       reasoningEffort: lastTurnRanTools ? "minimal" : undefined,
       onText,
       onReasoning,
@@ -1958,7 +1928,7 @@ export async function runAgent({ apiKey, system, messages, onStep, onText, onRea
   // answering from whatever the tools did return.
   try {
     conv.push({ role: "user", content: "[app] No more lookups are possible this turn. Answer the question now using only what the tools returned above. If something could not be found, say so plainly in one sentence. Do not mention tools." });
-    const last = await callLLM({ apiKey, system, messages: conv, tools: undefined, profile, reasoningEffort: "minimal", signal });
+    const last = await callLLM({ system, messages: conv, tools: undefined, profile, reasoningEffort: "minimal", signal });
     const text = stripToolCallScaffolding(String(last?.choices?.[0]?.message?.content || "")).trim();
     if (text) return text;
   } catch (e) { console.warn("Agent: final answer failed:", e?.message || e); }
@@ -1970,7 +1940,7 @@ export { TOOLS };
 // -----------------------------------------------------------------------------
 // Streaming chat — no tools, pipes tokens through as they arrive.
 // Pairs with the /api/chat SSE passthrough. Caller provides onToken(delta)
-// and gets each new chunk of assistant text as Gemini produces it. First
+// and gets each new chunk of assistant text as the model produces it. First
 // token typically arrives in ~300ms, making the coach feel instantaneous
 // even if total generation takes 1–2s.
 //
@@ -1979,7 +1949,6 @@ export { TOOLS };
 // -----------------------------------------------------------------------------
 export async function streamChat({ system, messages, profile = "chat", onToken, signal }) {
   const body = {
-    model: MODEL,
     temperature: 0.5,
     messages: [
       { role: "system", content: system },

@@ -2243,7 +2243,6 @@ async function sendAndReply(userText) {
     });
     try {
       replyText = await runAgent({
-        apiKey: state.settings.llmApiKey || null,
         system,
         messages,
         profile: "fast",
@@ -2510,7 +2509,6 @@ ${runtimeFacts(marketStatus(), userText)}
 # THIS TURN
 The user asked for data. Call the tools and answer with real numbers. Do NOT ask permission.`;
       const esc = await withDeadline(runAgent({
-        apiKey: getState().settings.llmApiKey || null,
         system: sysT, messages, profile: "fast",
         onStep: collectLookupStep,
       }), 12_000);
@@ -2528,7 +2526,6 @@ ${runtimeFacts(marketStatus(), userText)}
 # TONE
 Keep replies conversational and short by default (1–3 sentences).`;
       const retry = await withDeadline(runAgent({
-        apiKey: getState().settings.llmApiKey || null,
         system: sys, messages, profile: "fast",
         onStep: collectLookupStep,
       }), 12_000);
@@ -2554,7 +2551,6 @@ ${dossier}` + (await prefetchNewsBlock(userText)) + `
 # THIS TURN
 Your earlier draft stated prices, moves or events that were not looked up. Call the tool for every figure you give (get_stock_price for a price or today's move, get_market_news for news), or leave the figure out.` + turnLang;
         const redo = await withDeadline(runAgent({
-          apiKey: getState().settings.llmApiKey || null,
           system: toolSys, messages, profile: "fast",
           onStep: collectLookupStep,
         }), 12_000).catch(() => null);

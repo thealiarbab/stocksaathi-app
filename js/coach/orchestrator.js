@@ -1,9 +1,7 @@
 // =============================================================================
 // ORCHESTRATOR — Receives an event + context, runs bias detectors, selects
-// the right template, optionally augments via LLM, filters output, and
-// returns a coach message ready to be persisted and rendered.
-//
-// Deterministic layer ALWAYS runs first. The LLM is optional flavor.
+// the right template, filters output, and returns a coach message ready to
+// be persisted and rendered. No model call happens here.
 // =============================================================================
 
 import { runDetectors, biasContext } from "./biasDetectors.js";
@@ -13,7 +11,6 @@ import { filterOutput, safeFallback } from "./outputFilter.js";
 import { getInstrument } from "../data/universe.js";
 import { getReservedCashPaise } from "../state.js";
 import { getState } from "../state.js";
-import { callExternalLlm } from "./llmBridge.js";
 import { primeRealCloses } from "../data/realCloses.js";
 
 /**
@@ -97,28 +94,7 @@ export async function coach(event) {
     payload = filtered.payload;
   }
 
-  // 2. Optional LLM augmentation — ONLY if API key provided.
-  // Fire-and-forget; does not block the primary render.
-  let model = "template";
-  if (s.settings.llmApiKey) {
-    try {
-      const llmText = await callExternalLlm(s.settings.llmApiKey, {
-        event, tick, biases, analog, payload,
-      });
-      if (llmText) {
-        const filteredLlm = filterOutput({
-          ...payload,
-          reflection: llmText,
-        });
-        if (filteredLlm.ok) {
-          payload = filteredLlm.payload;
-          model = "llm";
-        }
-      }
-    } catch (e) {
-      console.warn("LLM augment failed (ok, used template):", e);
-    }
-  }
+  const model = "template";
 
   // Build the coach message
   return {

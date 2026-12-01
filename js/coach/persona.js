@@ -12,7 +12,7 @@ import { formatNseHolidayCalendar } from "../data/nseCalendar.js";
 import { formatNseExpected2027 } from "../data/nseCalendarExpected.js";
 
 // -----------------------------------------------------------------------------
-// The system prompt (used with Groq Llama 3.3 70B tool-use)
+// The system prompt for the coach tool agent (model chosen by /api/chat)
 // -----------------------------------------------------------------------------
 export const SYSTEM_PROMPT = `# ROLE
 
@@ -345,7 +345,7 @@ export function offTopicRedirect(text) {
 
 // -----------------------------------------------------------------------------
 // Offline / no-LLM fallback templates — kept broad enough to handle common
-// questions when the agent loop can't reach Groq.
+// questions when the agent loop cannot reach /api/chat.
 // -----------------------------------------------------------------------------
 export const TEMPLATES = [
   { m: /mutual fund\b|mf\b|sip\b|systematic investment/i, r: () => "A mutual fund pools many investors' money into one basket a manager runs. An SIP just auto-invests a fixed amount monthly. One ₹500 SIP can give you exposure to 50+ companies. Expense ratio is what the fund charges annually (0.2%-2%). Index funds are the lowest-fee entry point for most people." },

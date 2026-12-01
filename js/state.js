@@ -45,7 +45,6 @@ const GLOBAL_SETTINGS_DEFAULTS = {
   hinglish: false,
   coachPanelOpen: false,  // Closed by default; user opens via FAB. Prevents
                           // mobile overlay from blocking signup/CTAs.
-  llmApiKey: "",
   finnhubKey: "",
   emailjs: { serviceId: "", templateId: "", publicKey: "" },
 };
@@ -132,12 +131,14 @@ function readSettings() {
     const raw = localStorage.getItem(GLOBAL_SETTINGS_KEY);
     if (!raw) return { ...GLOBAL_SETTINGS_DEFAULTS };
     const parsed = JSON.parse(raw);
-    // Migrate legacy field name to the current one; write-back happens on the
-    // next setSetting() call so old key drops from storage naturally.
-    if (parsed && parsed.anthropicKey && !parsed.llmApiKey) {
-      parsed.llmApiKey = parsed.anthropicKey;
+    // A model API key typed into the old Settings box (removed April 2026)
+    // may still sit here. Nothing reads it any more: wipe it from storage now
+    // rather than leave a secret lying around.
+    if (parsed && ("llmApiKey" in parsed || "anthropicKey" in parsed)) {
+      delete parsed.llmApiKey;
+      delete parsed.anthropicKey;
+      try { localStorage.setItem(GLOBAL_SETTINGS_KEY, JSON.stringify(parsed)); } catch {}
     }
-    delete parsed.anthropicKey;
     return { ...GLOBAL_SETTINGS_DEFAULTS, ...parsed };
   } catch { return { ...GLOBAL_SETTINGS_DEFAULTS }; }
 }

@@ -284,7 +284,7 @@ export async function runReplay({ lean = false, only = null, onCase = null, sign
       let raw = "", error = "";
       try {
         raw = (await runAgent({
-          apiKey: null, system, messages, profile: "fast", signal,
+          system, messages, profile: "fast", signal,
           onStep: (st) => {
             if (st?.action === "tool_calls") tools.push(...(st.tools || []));
             if (st?.action === "tool_results") { prov.push(...normalizeLookupProvenance(st.lookups)); rememberTable(st.lookups); }
