@@ -36,7 +36,7 @@ import { recordUsage, featureOf, normUsage, tapOpenAiSse } from "./_usage.js";
 import { callerHashes, isBlocked, noteBlockedIp, lockedOutBy, hasHumanPass } from "./_guard.js";
 import { withOps } from "./_ops.js";
 import {
-  messagesEnabled, vertexFallbackEnabled, messagesFetch, toMessagesBody, toChatCompletion, toChatSse,
+  messagesEnabled, vertexFallbackEnabled, messagesFetch, toMessagesBody, toChatCompletion, toChatSse, prevMsgIdOf,
   MESSAGES_MODEL, effortFor,
 } from "./_messages.js";
 
@@ -496,6 +496,9 @@ async function callMessagesUpstream(desc, payload, ctx) {
     { ...payloadForAttempt, reasoning_effort: ctx.callerEffort },
     { profile: ctx.profile, stream: !!ctx.stream },
   );
+  // Every chat call opts in (null = nothing to compare yet); messagesFetch
+  // drops it on the Vertex route.
+  body.diagnostics = { previous_message_id: ctx.prevMsgId || null };
   const t0 = performance.now();
   const ctrl = new AbortController();
   let timedOut = false;
@@ -595,6 +598,10 @@ async function chatHandler(req) {
   // reassembles tool_calls from the stream itself.
   const streamTools = payload.stream_tools === true;
   delete payload.stream_tools;
+  // The coach names the vendor reply id of its previous call in this chat;
+  // the Messages upstream turns it into a cache-diagnostics comparison.
+  const prevMsgId = prevMsgIdOf(payload.prev_msg_id);
+  delete payload.prev_msg_id;
   const feature = featureOf(req);
 
   // Output budget. Tools are passed through — the coach agent needs
@@ -711,7 +718,7 @@ async function chatHandler(req) {
     try {
       const isMessages = desc.kind === "messages";
       const streamThis = wantsStream;
-      const r = await callUpstream(desc, payload, { profile, stream: streamThis, callerEffort });
+      const r = await callUpstream(desc, payload, { profile, stream: streamThis, callerEffort, prevMsgId });
       // The Messages upstream answers in its own shape. Translate it here so
       // everything below this point (headers, timing, passthrough) is shared.
       //   - refusal on a non-streaming call: a decline from this model's

@@ -1600,7 +1600,25 @@ function noteChatModel(res) {
   if (m) _lastChatModel = m;
 }
 
-async function callLLM({ system, messages, tools, profile = "fast", reasoningEffort, onText, onReasoning, signal }) {
+// Cache diagnostics: each coach call names the vendor reply id of the
+// previous call in the same chat, so the API can say what changed when the
+// prompt cache misses (Console > Caching). A chat is keyed by its first
+// student message; the ids are only useful for a few minutes anyway.
+const lastReplyIdByChat = new Map();
+function chatKeyOf(messages) {
+  const first = messages.find((m) => m?.role === "user");
+  const c = first?.content;
+  const text = typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => p?.text || "").join("") : "";
+  return text.slice(0, 160);
+}
+function rememberReplyId(key, id) {
+  if (!key || typeof id !== "string" || !id) return;
+  lastReplyIdByChat.delete(key);
+  lastReplyIdByChat.set(key, id);
+  if (lastReplyIdByChat.size > 20) lastReplyIdByChat.delete(lastReplyIdByChat.keys().next().value);
+}
+
+async function callLLM({ system, messages, tools, profile = "fast", reasoningEffort, onText, onReasoning, signal, prevMsgId }) {
   // Convert chat history (role/content string) to OpenAI format
   const openaiMessages = [
     { role: "system", content: system },
@@ -1647,6 +1665,7 @@ async function callLLM({ system, messages, tools, profile = "fast", reasoningEff
   // So: keep the budget where the decision is, drop it where only prose is
   // left to emit.
   if (reasoningEffort) body.reasoning_effort = reasoningEffort;
+  if (prevMsgId) body.prev_msg_id = prevMsgId;
 
   // Through our backend proxy. With onText the reply streams:
   // text is shown as it arrives and tool calls are rebuilt from the chunks.
@@ -1680,7 +1699,7 @@ async function callLLM({ system, messages, tools, profile = "fast", reasoningEff
 async function readToolStream(res, onText, signal, onReasoning) {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
-  let buffer = "", text = "", finish = null, usage = null, upstreamBlocks = null;
+  let buffer = "", text = "", finish = null, usage = null, upstreamBlocks = null, upstreamMsgId = null;
   const calls = [];
   const cancelReader = () => { reader.cancel().catch((e) => console.warn("tool stream cancel:", e)); };
   const onAbort = () => cancelReader();
@@ -1715,6 +1734,7 @@ async function readToolStream(res, onText, signal, onReasoning) {
         }
         const d = ch.delta || {};
         if (Array.isArray(d.upstream_blocks)) upstreamBlocks = d.upstream_blocks;
+        if (typeof d.upstream_msg_id === "string") upstreamMsgId = d.upstream_msg_id;
         for (const tc of d.tool_calls || []) {
           const i = Number.isInteger(tc.index) ? tc.index : calls.length;
           const cur = calls[i] || (calls[i] = { type: "function", function: { name: "", arguments: "" } });
@@ -1754,6 +1774,7 @@ async function readToolStream(res, onText, signal, onReasoning) {
       finish_reason: finish || (tool_calls.length ? "tool_calls" : "stop"),
     }],
     usage,
+    ...(upstreamMsgId ? { upstream_msg_id: upstreamMsgId } : {}),
   };
 }
 
@@ -1798,14 +1819,17 @@ export async function runAgent({ system, messages, onStep, onText, onReasoning, 
   while (loops < MAX_TOOL_LOOPS) {
     if (signal?.aborted) return null;
     loops++;
+    const chatKey = chatKeyOf(conv);
     const resp = await callLLM({
       system, messages: conv, tools: TOOLS, profile,
       reasoningEffort: lastTurnRanTools ? "minimal" : undefined,
       onText,
       onReasoning,
       signal,
+      prevMsgId: lastReplyIdByChat.get(chatKey),
     });
     if (signal?.aborted) return null;
+    rememberReplyId(chatKey, resp?.upstream_msg_id);
     if (!resp) {
       console.warn("LLM unreachable (attempt", loops, ")");
       return null;

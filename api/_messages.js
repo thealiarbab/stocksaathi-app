@@ -409,6 +409,22 @@ export function textOf(msg) {
   return (msg?.content || []).filter((b) => b?.type === "text").map((b) => b.text).join("");
 }
 
+// A cache miss the API traced to a changed request (system, tools, messages,
+// model) goes to the Vercel log; the Console's Caching page shows the totals.
+function logDiagnostics(d) {
+  const r = d?.cache_miss_reason;
+  if (!r?.type) return;
+  try {
+    console.log(JSON.stringify({ evt: "messages_cache_miss", reason: r.type, missed_tokens: r.cache_missed_input_tokens ?? null }));
+  } catch {}
+}
+
+// Only a vendor reply id is worth naming; anything else (a Gemini id, junk
+// from the client) opts in without a comparison.
+export function prevMsgIdOf(v) {
+  return typeof v === "string" && /^msg_[A-Za-z0-9_-]{8,120}$/.test(v) ? v : null;
+}
+
 export function toChatCompletion(msg) {
   const blocks = Array.isArray(msg?.content) ? msg.content : [];
   const toolUses = blocks.filter((b) => b?.type === "tool_use");
@@ -425,8 +441,10 @@ export function toChatCompletion(msg) {
   }
   const u = msg?.usage || {};
   const prompt = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+  logDiagnostics(msg?.diagnostics);
   return {
     id: msg?.id || "",
+    upstream_msg_id: msg?.id || undefined,
     object: "chat.completion",
     model: msg?.model || MESSAGES_MODEL(),
     choices: [{ index: 0, message, finish_reason: FINISH[msg?.stop_reason] || "stop" }],
@@ -468,6 +486,10 @@ export function toChatSse(upstreamBody, id = "", onDone = null) {
 
     if (ev.type === "message_start") {
       if (ev.message?.usage) savedUsage = { ...ev.message.usage };
+      // The reply id goes to the client, which names it on its next call in
+      // the same chat (cache diagnostics compare the two requests).
+      if (ev.message?.id) controller.enqueue(chunk({ upstream_msg_id: ev.message.id }));
+      logDiagnostics(ev.message?.diagnostics);
     } else if (ev.type === "content_block_start") {
       const cb = ev.content_block || {};
       if (cb.type === "tool_use") blocks[ev.index] = { type: "tool_use", id: cb.id, name: cb.name, input: {}, _json: "" };
@@ -577,6 +599,14 @@ export function toChatSse(upstreamBody, id = "", onDone = null) {
 // -----------------------------------------------------------------------------
 export async function messagesFetch(body, { signal, route } = {}) {
   const ep = endpoint(!!body.stream, route);
+  // Cache diagnostics (beta) exist on the vendor API only: the request names
+  // the previous reply and the API reports where the prompt prefix changed
+  // (shown under Caching in the Console). Vertex gets the body without it.
+  const diagnose = ep.kind === "direct" && body.diagnostics !== undefined;
+  if (!diagnose && body.diagnostics !== undefined) {
+    const { diagnostics, ...rest } = body;
+    body = rest;
+  }
   const payload = ep.kind === "vertex"
     ? { anthropic_version: "vertex-2023-10-16", ...body }
     : { model: MESSAGES_MODEL(), ...body };
@@ -586,6 +616,7 @@ export async function messagesFetch(body, { signal, route } = {}) {
       "Content-Type": "application/json",
       "User-Agent": "StockSaathi-Edge/1.0",
       ...(await authHeaders(ep.kind)),
+      ...(diagnose ? { "anthropic-beta": "cache-diagnosis-2026-04-07" } : {}),
     },
     body: JSON.stringify(payload),
     signal,

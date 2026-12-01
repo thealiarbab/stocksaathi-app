@@ -27,6 +27,13 @@ Read before touching: `js/coach/`, `js/pages/chat.js`, `js/components/coachPanel
   call. Tool turns carry an opaque `upstream_blocks` field the client must
   echo (reasoning blocks). privacy.html's processor list must name whichever
   route is live.
+- **Cache diagnostics (vendor API only, beta `cache-diagnosis-2026-04-07`):**
+  every `/api/chat` Messages call sends `diagnostics.previous_message_id`.
+  The server streams the reply id to the client as `upstream_msg_id`;
+  `js/coach/agent.js` sends it back as `prev_msg_id` on the next call in the
+  same chat (keyed by the chat's first student message). Misses show under
+  Console > Caching and as `messages_cache_miss` lines in the Vercel log.
+  The small `/api/ai` ops are below the minimum cacheable size and skip it.
 - **Fallbacks:** Vertex Gemini lanes (`chat`/`fast` -> `gemini-3-flash-preview`,
   `reasoning` -> `gemini-3.1-pro-preview`, `json` -> `gemini-3.1-flash-lite`);
   `api/_models.js` maps retired Gemini IDs to their successors. OpenAI and
