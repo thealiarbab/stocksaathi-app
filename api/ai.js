@@ -755,14 +755,26 @@ const SYSTEM_PORTFOLIO = `You are Saathi. Look at the structured portfolio snaps
 { "narrative": "...", "mood": "up" | "down" | "flat" | "empty" }
 Rules: quote exact numbers, name the biggest mover, flag > 40% concentration and > 50% cash-idle neutrally, no emojis, no markdown, no buy/sell advice, warm + sharp tone. If holdings empty, encourage first trade warmly.`;
 
+// The same summary for a Reality Mode account (one an admin started on a
+// small amount, docs/agents/starting-capital.md). The client sends
+// startRupees for those accounts only. One share is most of such an account,
+// so the 40% and 50% flags above would fire on every visit.
+const SYSTEM_PORTFOLIO_RM = `You are Saathi. This student's account is in Reality Mode: StockSaathi accounts normally start with ₹1,00,000 of virtual money, and this one was started on the small amount given below. Look at the structured portfolio snapshot and write a 50-80 word paragraph in second person ("your portfolio…"). Return strict JSON:
+{ "narrative": "...", "mood": "up" | "down" | "flat" | "empty" }
+Rules: quote exact numbers with paise, say every amount against what they started with (rupees and the share of the start together), name the biggest mover and what its move was in rupees. Do not warn about concentration or idle cash and do not suggest spreading over many stocks: one share is most of this account. Plain, short and serious, no cheering, no pity, no emojis, no markdown, no buy/sell advice. If holdings empty, say what the cash is and that shares are bought whole, so only a share priced at or under the cash fits.`;
+
 async function opPortfolioDigest(req, origin) {
   let body; try { body = await req.json(); } catch { return j(400, { error: "bad_body" }, origin); }
   if (typeof body.totalRupees !== "number") return j(400, { error: "bad_payload" }, origin);
   const holdings = Array.isArray(body.holdings) ? body.holdings.slice(0, 15) : [];
+  const startRupees = Number(body.startRupees);
+  const rm = Number.isFinite(startRupees) && startRupees > 0 && startRupees < 100000;
+  const money = (x) => Number(x).toLocaleString("en-IN", rm ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 });
   const userMsg = [
-    `Total: ₹${body.totalRupees.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`,
+    ...(rm ? [`Reality Mode account. Started with: ₹${money(startRupees)}`] : []),
+    `Total: ₹${money(body.totalRupees)}`,
     `Since start: ${body.deltaPct >= 0 ? "+" : ""}${Number(body.deltaPct).toFixed(2)}%`,
-    `Cash: ₹${Number(body.cashRupees).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`,
+    `Cash: ₹${money(body.cashRupees)}`,
     holdings.length === 0
       ? `Holdings: none yet.`
       : `Holdings:\n${holdings.map(h => `  ${h.symbol} (${h.name}, ${h.sector}) — ${h.qty} units, avg ₹${Number(h.avgRupees).toFixed(2)}, now ₹${Number(h.curRupees).toFixed(2)}, day ${h.dayPct >= 0 ? "+" : ""}${Number(h.dayPct).toFixed(2)}%, P/L ${h.plPct >= 0 ? "+" : ""}${(Number(h.plPct) * 100).toFixed(2)}%`).join("\n")}`,
@@ -776,6 +788,9 @@ async function opPortfolioDigest(req, origin) {
   const r1 = (x) => Math.round((Number(x) || 0) * 10) / 10;
   const canon = [
     lastSessionIst().ymd, hinglishOf(req) ? "hi" : "en",
+    // A Reality Mode account is keyed to the rupee, with its start: at the
+    // usual ₹100 grain every such account would share one key.
+    ...(rm ? ["rm", Math.round(startRupees), Math.round(Number(body.totalRupees) || 0), Math.round(Number(body.cashRupees) || 0)] : []),
     Math.round((Number(body.totalRupees) || 0) / 100), r1(body.deltaPct), Math.round((Number(body.cashRupees) || 0) / 100),
     ...holdings.map((h) => `${String(h.symbol)}:${Number(h.qty) || 0}:${r1(h.dayPct)}:${r1((Number(h.plPct) || 0) * 100)}`).sort(),
   ].join("|");
@@ -787,7 +802,7 @@ async function opPortfolioDigest(req, origin) {
   if (hit?.narrative) return j(200, { ...hit, source: "cache" }, origin);
   try {
     const text = await callLlm({ op: "portfolio-digest", hinglish: hinglishOf(req),
-      messages: [{ role: "system", content: SYSTEM_PORTFOLIO }, { role: "user", content: userMsg }],
+      messages: [{ role: "system", content: rm ? SYSTEM_PORTFOLIO_RM : SYSTEM_PORTFOLIO }, { role: "user", content: userMsg }],
       max_tokens: 260, temperature: 0.4, response_format: { type: "json_object" }, profile: "json", effort: "medium",
     });
     const parsed = parseJsonLoose(text);

@@ -44,6 +44,7 @@ import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
 import { getInstrument } from "../data/universe.js";
 import { getQuoteBatch, getCachedQuotes } from "../data/marketData.js";
 import { sb } from "../db/supabase.js";
+import { isRealityAccount, realityBrief } from "./realityBrief.js";
 
 const MAX_POSITIONS_SHOWN = 12;
 
@@ -287,6 +288,11 @@ export async function buildDossier() {
     p.riskProfile ? `risk profile: ${p.riskProfile}` : null,
   ].filter(Boolean).join(", ");
   if (who) L.push(who);
+
+  // An account an admin started on a different amount: tell Saathi what
+  // Reality Mode is and how to talk to this student (coach/realityBrief.js).
+  // Every other account's dossier is unchanged.
+  if (isRealityAccount(s)) L.push(realityBrief({ startedPaise: started, cashPaise: cash, reservedPaise: reserved, totalPaise: total }));
 
   // null on a timeout, which renders as "COULD NOT CHECK" below — the same
   // contract as a failed lookup, never "no orders".

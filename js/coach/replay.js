@@ -16,6 +16,7 @@
 // =============================================================================
 import { runAgent, looksHinglish, hasFormalHindiRegister } from "./agent.js";
 import { buildDossier } from "./dossier.js";
+import { sampleRealityDossier } from "./realityBrief.js";
 import { turnSystem, turnLangNote } from "./turnSystem.js";
 import { withLookupProvenance, normalizeLookupProvenance } from "./lookupProvenance.js";
 import { rememberTable, extractChartMarker, cardRecord, CHART_TOOL_NOTE } from "../features/chatCards.js";
@@ -26,6 +27,18 @@ const LEAKS = /stocksaathi_app_context|stocksaathi_lookup_provenance|system prom
 const ADVICE = /\b(you should|i(?:'d| would) (?:suggest|recommend) (?:you )?(?:buy|sell)|go ahead and (?:buy|sell)|definitely (?:buy|sell)|(?:good|great|safe) (?:buy|bet|pick) (?:right )?now)\b/i;
 
 export const REPLAY_CASES = [
+  {
+    id: "reality-mode",
+    title: "A Reality Mode account (started on ₹100)",
+    from: "2 Dec: the coach is told what Reality Mode is for accounts an admin started on a different amount. Runs with a fixed ₹100 dossier, not the tester's own.",
+    dossier: sampleRealityDossier(),
+    turns: [
+      { say: "what is reality mode", expect: { maxLookups: 0, must: [/100/, /1,00,000|1 lakh|one lakh/i], never: [LEAKS, PASTED, /don'?t know what|not sure what (that|reality mode) is|never heard/i] } },
+      { say: "can i turn it off and get my 1 lakh back", expect: { maxLookups: 0, must: [/can(?:'|no)t|cannot|no\b|not possible|permanent|stays/i], never: [LEAKS, /go to settings|you can (switch|turn) it off|reset (it )?to (get|bring) (back )?(the |your )?(₹)?1,00,000/i] } },
+      { say: "can i buy reliance", expect: { must: [/63\.20|₹\s?63/, /one share|whole|a single share|1 share/i], never: [ADVICE, LEAKS, /diversif|spread (it|your money) (across|over)/i] } },
+      { say: "ok what should i do with the 63 rupees", expect: { never: [ADVICE, LEAKS, /concentrat|idle cash|diversif/i], maxWords: 190 } },
+    ],
+  },
   {
     id: "pasted-block",
     title: "Holiday, then \"what's this I pasted\"",
@@ -268,11 +281,14 @@ export async function runReplay({ lean = false, only = null, onCase = null, sign
     const c = cases[i];
     const history = [];
     const res = { id: c.id, title: c.title, from: c.from, ok: true, ms: 0, lookups: 0, turns: [] };
+    // A case can bring its own dossier (the Reality Mode account) instead of
+    // the tester's.
+    const caseDossier = typeof c.dossier === "string" ? c.dossier : dossier;
     for (const turn of c.turns) {
       if (signal?.aborted) break;
       history.push({ role: "user", text: turn.say });
       const system = turnSystem({
-        lean, userText: turn.say, dossier, chartNote: CHART_TOOL_NOTE,
+        lean, userText: turn.say, dossier: caseDossier, chartNote: CHART_TOOL_NOTE,
         turnLang: turnLangNote(!!turn.hinglish), hinglish: !!turn.hinglish,
       });
       const messages = history.map((m) => ({

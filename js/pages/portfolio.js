@@ -434,6 +434,9 @@ export function renderPortfolio(main) {
       cashRupees: state.portfolio.cashPaise / 100,
       holdings,
     };
+    // A Reality Mode account: the summary is told what it started with, so it
+    // drops the warnings written for ₹1,00,000 (api/ai.js, SYSTEM_PORTFOLIO_RM).
+    if (state.portfolio.realityMode || state.portfolio.revealPending) payload.startRupees = state.portfolio.startingCashPaise / 100;
     aiDigestLoading = true;
     render();
     try {
