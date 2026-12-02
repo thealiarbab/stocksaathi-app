@@ -393,8 +393,8 @@ function renderSelector(main) {
     <div class="card" style="margin-top: var(--sp-8); text-align: center;">
       <h3 style="margin-bottom: var(--sp-2);">Tip</h3>
       <p class="muted">
-        The COVID 2020 replay is the most visceral — 35% drop in 33 days.
-        The held portfolio recovers entirely within 5 months. The panic-seller sits on cash for the whole rally.
+        In the COVID 2020 replay the Nifty 50 falls 37.2% in 33 days, from 19 February to 23 March 2020.
+        It was back at its 19 February level on 6 November 2020, about seven and a half months after the bottom.
       </p>
     </div>
   `;
