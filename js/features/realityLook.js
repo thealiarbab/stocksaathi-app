@@ -1,40 +1,45 @@
 // =============================================================================
-// REALITY MODE LOOK: who gets the "armed" look (css/components.css, html.rm-on).
+// REALITY MODE LOOK: who gets the themed app (css/components.css, html.rm-on).
 //
 //   1. An account an admin started on a different amount, once it has seen
-//      the reveal (state.portfolio.realityMode).
-//   2. An owner account, so the owner can see the look on his own portfolio.
-//      That is the LOOK only: no balance, flag or database row changes.
-//      /portfolio?rm=off hides it on this device, ?rm=on brings it back.
-//      Tapping the badge plays the reveal as a preview (js/app.js).
+//      the reveal (state.portfolio.realityMode). Always on, no switch.
+//   2. An owner account that switched it on with the Reality Mode button on
+//      its own portfolio page. Switching on plays the reveal as a preview and
+//      then themes the app; the same button switches it off. That is the LOOK
+//      only: no balance, flag or database row changes, and the choice is kept
+//      in this browser (localStorage).
 // Nobody else is affected by anything in this file.
 // =============================================================================
 
-import { getState } from "../state.js";
+import { getState, setSettings } from "../state.js";
 
 const KEY = "ss.rm.owner.v1";
 
-let _hidden = null;
-function ownerHidden() {
-  if (_hidden === null) {
-    try {
-      const q = new URLSearchParams(location.search).get("rm");
-      if (q === "off" || q === "on") localStorage.setItem(KEY, q);
-      _hidden = localStorage.getItem(KEY) === "off";
-    } catch { _hidden = false; }
+let _on = null;
+function ownerOn() {
+  if (_on === null) {
+    try { _on = localStorage.getItem(KEY) === "on"; } catch { _on = false; }
   }
-  return _hidden;
+  return _on;
 }
 
-/** True when an owner is looking at the look on an account that is not really in Reality Mode. */
-export function rmOwnerPreview(s = getState()) {
-  return !!(s?.isAuthed && s.user?.isAdmin && !s.portfolio?.realityMode && !ownerHidden());
+/** Owner switch: on or off, kept on this device. Every page redraws. */
+export function setOwnerRm(on) {
+  _on = !!on;
+  try { localStorage.setItem(KEY, _on ? "on" : "off"); } catch {}
+  applyRmLook();
+  try { setSettings({}); } catch {}
+}
+
+/** True when this account gets the switch: an owner whose account is not really in Reality Mode. */
+export function rmOwnerSwitch(s = getState()) {
+  return !!(s?.isAuthed && s.user?.isAdmin && !s.portfolio?.realityMode);
 }
 
 /** True when this account shows the look. */
 export function rmLookOn(s = getState()) {
   if (!s?.isAuthed) return false;
-  return !!s.portfolio?.realityMode || rmOwnerPreview(s);
+  return !!s.portfolio?.realityMode || (rmOwnerSwitch(s) && ownerOn());
 }
 
 /** Put the look on <html>. Cheap: called on every state change. */

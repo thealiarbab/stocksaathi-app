@@ -235,7 +235,7 @@ function showPreviewDock({ fromPaise, toPaise, reduced }) {
  *   preview               owner preview: nothing is saved, the bar offers a replay
  *   reduced               force the reduced-motion version on or off (null = ask the system)
  */
-export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, preview = false, reduced = null } = {}) {
+export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, preview = false, reduced = null, dock = true } = {}) {
   if (_active) return _active.promise;
   ensureStyle();
   _dock?.remove();
@@ -575,7 +575,7 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
       resolvePromise(result);
       // Owner preview: leave a small control on the page, so the next run is
       // one tap away after Start trading, Esc or a move to another page.
-      if (preview && !replaying) showPreviewDock({ fromPaise, toPaise, reduced: reduce });
+      if (preview && dock && !replaying) showPreviewDock({ fromPaise, toPaise, reduced: reduce });
     };
     if (result === "left" || reduce) { done(); return; }
     // A timer takes it down, not the animation's finish event: that event
@@ -611,7 +611,7 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
   function replay(nextReduced) {
     replaying = true;
     close("left");
-    setTimeout(() => playCapitalReveal({ fromPaise, toPaise, preview, reduced: nextReduced }), 0);
+    setTimeout(() => playCapitalReveal({ fromPaise, toPaise, preview, reduced: nextReduced, dock }), 0);
   }
 
   // ---- go ------------------------------------------------------------------
@@ -649,22 +649,23 @@ async function markSeen() {
   }
 }
 
-// Owner preview from the badge on the owner's own portfolio page: the reveal
-// to ₹100, nothing saved. The server is asked is_admin() first, so the tap
+// The owner's Reality Mode button on the portfolio page: the reveal to ₹100,
+// nothing saved. Resolves "done" when the card was closed by its button. The server is asked is_admin() first, so the tap
 // does nothing on any other account.
 let _ownerOk = null;
 export async function ownerPreview() {
-  if (_active) return;
+  if (_active) return null;
   try {
     if (_ownerOk === null) {
       const client = await sb();
       const { data } = client ? await client.rpc("is_admin") : { data: false };
       _ownerOk = data === true;
     }
-    if (_ownerOk) await playCapitalReveal({ toPaise: 10000, preview: true });
+    if (_ownerOk) return await playCapitalReveal({ toPaise: 10000, preview: true, dock: false });
   } catch (e) {
     console.warn("[reveal] preview skipped:", e?.message || e);
   }
+  return null;
 }
 
 // Wait for a visible tab with no other card or sheet up (the "How did you

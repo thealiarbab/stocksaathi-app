@@ -22,7 +22,7 @@ import { upgradeLegacyHash } from "./navigation.js";
 import { ensureCoachStyles, ensureStylesheet, reloadForNewBuild } from "./features/styles.js";
 import { toast } from "./components/toast.js";
 import { captureOpen } from "./features/openTracking.js";
-import { applyRmLook, rmOwnerPreview } from "./features/realityLook.js";
+import { applyRmLook, rmOwnerSwitch, rmLookOn, setOwnerRm } from "./features/realityLook.js";
 
 // Old "#/…" links (bookmarks, shared URLs, emails sent before clean URLs) →
 // clean path, before anything reads the URL. Runs ahead of the Supabase
@@ -228,11 +228,15 @@ setTimeout(() => {
   revealCheck();
   subscribe(revealCheck);
   window.addEventListener("ss:navigate", () => setTimeout(revealCheck, 250));
-  // Owner preview: the badge on the owner's own portfolio plays the reveal.
+  // Owner accounts: the Reality Mode button on the owner's own portfolio.
   // Nothing is saved (preview), and the server is asked is_admin() first.
   document.addEventListener("click", (e) => {
-    if (!e.target.closest?.("[data-rm-play]") || !rmOwnerPreview()) return;
-    import("./features/capitalReveal.js").then((m) => m.ownerPreview()).catch(() => {});
+    if (!e.target.closest?.("[data-rm-toggle]") || !rmOwnerSwitch()) return;
+    // The button is a switch: off plays the reveal and then themes the app,
+    // on switches the theme off again.
+    if (rmLookOn()) { setOwnerRm(false); return; }
+    import("./features/capitalReveal.js").then((m) => m.ownerPreview())
+      .then((result) => { if (result === "done") setOwnerRm(true); }).catch(() => {});
   });
 }, 900);
 

@@ -33,7 +33,7 @@ import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
 import { pickPricePaise, valueHolding } from "../data/valuation.js";
 import { openPickSheet } from "../components/pickSheet.js";
 import { morphHtml } from "../components/morph.js";
-import { rmOwnerPreview } from "../features/realityLook.js";
+import { rmOwnerSwitch, rmLookOn } from "../features/realityLook.js";
 
 let newsItems = [];
 let quoteCache = {};
@@ -595,9 +595,11 @@ export function renderPortfolio(main) {
           <div class="dim text-xs uppercase" style="margin-bottom: 6px;">
             ${escapeHtml(state.user.displayName || state.user.username || "Your")} portfolio
           </div>
-          <div class="pf-value tabular">${formatRupees(pfValue)}${rmOwnerPreview(state)
-            ? `<button type="button" class="pill pill-red rm-badge" data-rm-play title="Owner preview: only owner accounts see this. Tap to play the reveal. Nothing is saved."><span class="pill-dot"></span>Reality Mode</button>`
-            : state.portfolio.realityMode ? `<span class="pill pill-red rm-badge" title="This account started with ${formatRupees(state.portfolio.startingCashPaise)}, not the usual ₹1,00,000."><span class="pill-dot"></span>Reality Mode</span>` : ""}</div>
+          <div class="pf-value tabular">${formatRupees(pfValue)}${rmOwnerSwitch(state)
+            ? (rmLookOn(state)
+              ? `<button type="button" class="pill pill-red rm-badge" data-rm-toggle aria-pressed="true" title="Reality Mode is on for you, on this device. Tap to switch it off. Only owner accounts have this button."><span class="pill-dot"></span>Reality Mode on</button>`
+              : `<button type="button" class="pill rm-badge rm-off" data-rm-toggle aria-pressed="false" title="Plays the reveal, then switches the Reality Mode look on for you, on this device. Nothing is saved and your balance does not change. Only owner accounts have this button."><span class="pill-dot"></span>Enter Reality Mode</button>`)
+            :state.portfolio.realityMode ? `<span class="pill pill-red rm-badge" title="This account started with ${formatRupees(state.portfolio.startingCashPaise)}, not the usual ₹1,00,000."><span class="pill-dot"></span>Reality Mode</span>` : ""}</div>
           <div class="pf-delta tabular ${deltaClass(deltaPaise)}">
             ${formatRupees(deltaPaise, { sign: true })} (${formatPct(returnPct, { sign: true })}) since start${unpriced ? `<span class="pf-unpriced" title="No live price yet for ${unpriced} holding${unpriced === 1 ? "" : "s"}: counted at what you paid until one arrives."> · ${unpriced} without a price yet</span>` : ""}
           </div>

@@ -1627,18 +1627,46 @@ table.compare { min-width: 560px; }
    (js/features/capitalReveal.js; js/app.js puts rm-on on <html>). Nobody
    else gets any of this. The look is a warning lamp: one red, hard edges, a
    glow kept tight to the line that makes it, and no colour wash. */
-html.rm-on { --rm: #F03E3E; }
+html.rm-on {
+  --rm: #F03E3E;
+  /* Every button, link, active tab and focus ring that was brand green is
+     red here. Gains keep their own green (--positive), losses their own red. */
+  --brand: #F03E3E;
+  --brand-dark: #C92A2A;
+  --brand-soft: rgba(240, 62, 62, 0.12);
+  --brand-ring: rgba(240, 62, 62, 0.3);
+  --sh-brand: 0 3px 0 #8A1F1F;
+}
+/* Dark around the lamps: the page drops close to black and every edge is a
+   dull red line. Flat colours only. */
+html.rm-on[data-theme="dark"] {
+  --bg: #050506;
+  --bg-soft: #0B0B0E;
+  --bg-subtle: #111115;
+  --surface: #0D0D11;
+  --surface-elev: #131318;
+  --border: #2E1B1E;
+  --border-strong: #55262A;
+}
+html.rm-on[data-theme="light"] {
+  --brand: #C92A2A;
+  --brand-dark: #A51111;
+  --brand-soft: #FDECEC;
+  --brand-ring: rgba(201, 42, 42, 0.25);
+  --border: #E9D5D5;
+  --border-strong: #D9B4B4;
+}
 /* A lamp line across the very top of the app while the account is in it. */
 html.rm-on body::after {
   content: "";
   position: fixed;
   left: 0; right: 0; top: 0;
-  height: 2px;
+  height: 3px;
   z-index: 950;
   /* A lamp strip: a pale core, then light that falls off fast with a faint
      tail (three stacked shadows, not one blur). */
-  background: #FF8A75;
-  box-shadow: 0 0 2px #FFB9A8, 0 0 8px 1px rgba(240, 62, 62, 0.8), 0 0 20px 2px rgba(240, 62, 62, 0.3);
+  background: #FFB9A8;
+  box-shadow: 0 0 2px #FFB9A8, 0 0 8px 1px #FF5A48, 0 0 18px 2px rgba(240, 62, 62, 0.7), 0 0 44px 4px rgba(240, 62, 62, 0.28);
   pointer-events: none;
 }
 /* On a light page the halo would smear into a pink band: keep it to the line. */
@@ -1681,9 +1709,53 @@ html.rm-on[data-theme="light"] body::after { background: #F03E3E; box-shadow: 0 
   animation: rmLamp 2s ease-in-out infinite alternate;
 }
 button.rm-badge { -webkit-appearance: none; appearance: none; line-height: 1.4; cursor: pointer; }
+/* Off: the same sign with the power cut. Dull red paint, a dark lens, no light. */
+.rm-badge.rm-off, [data-theme="light"] .rm-badge.rm-off {
+  border-color: rgba(240, 62, 62, 0.5);
+  background: rgba(240, 62, 62, 0.05);
+  box-shadow: none;
+  color: rgba(240, 62, 62, 0.85);
+  text-shadow: none;
+}
+.rm-badge.rm-off .pill-dot { background: #4A1414; box-shadow: 0 0 0 1px #2A0B0B, inset 0 1px 1px rgba(255, 255, 255, 0.14); animation: none; }
+.rm-badge.rm-off:hover { border-color: #F03E3E; color: #F03E3E; }
 button.rm-badge:focus-visible { outline: 2px solid #FFCDC2; outline-offset: 2px; }
 @keyframes rmLamp { from { opacity: 1; } to { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) { .rm-badge .pill-dot { animation: none; } }
+/* The portfolio head becomes the armed panel from the reveal card: a red
+   edge, a lamp strip let into its top, and that lamp's light on the panel
+   just below it. The gradient runs to the lamp, one hue, and stops. */
+html.rm-on .portfolio-hero {
+  position: relative;
+  padding: 22px 20px 18px;
+  border: 1px solid rgba(240, 62, 62, 0.55);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+}
+html.rm-on .portfolio-hero::before {
+  content: "";
+  position: absolute;
+  left: 14%; right: 14%; top: -1px;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: #FFB9A8;
+  box-shadow: 0 0 2px #FFB9A8, 0 0 7px 1px #FF5A48, 0 2px 16px 2px rgba(240, 62, 62, 0.6), 0 6px 34px 4px rgba(240, 62, 62, 0.26);
+  pointer-events: none;
+}
+html.rm-on .portfolio-hero::after {
+  content: "";
+  position: absolute;
+  left: 4%; right: 4%; top: 1px;
+  height: 84px;
+  background: radial-gradient(ellipse 56% 100% at 50% 0, rgba(240, 62, 62, 0.16), rgba(240, 62, 62, 0.05) 55%, transparent 80%);
+  pointer-events: none;
+}
+html.rm-on .portfolio-hero > * { position: relative; z-index: 1; }
+html.rm-on[data-theme="light"] .portfolio-hero::before { background: #F03E3E; box-shadow: 0 0 4px rgba(240, 62, 62, 0.55); }
+html.rm-on[data-theme="light"] .portfolio-hero::after { display: none; }
+/* Every tile on the page takes the red edge; small labels go to stencil type. */
+html.rm-on .portfolio-stats .stat-tile { border-color: var(--border-strong); }
+html.rm-on .portfolio-stats .stat-tile .l { font-family: var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; }
 /* The cash tile carries the same red line: it is the number that matters here. */
 html.rm-on .portfolio-stats .stat-tile:first-child { border-color: rgba(240, 62, 62, 0.65); }
 html.rm-on .portfolio-stats .stat-tile:first-child .l { color: var(--rm); }
