@@ -215,6 +215,8 @@ setTimeout(() => {
 // (?preview=capital-reveal, owner accounts; checked again on the server).
 const revealCheck = () => {
   const s = getState();
+  // The quiet "armed" look for an account in Reality Mode (css: html.rm-on).
+  document.documentElement.classList.toggle("rm-on", !!(s?.isAuthed && s.portfolio?.realityMode));
   if (!s?.user?.id) return;
   const preview = /[?&]preview=capital-reveal(?:&|$)/.test(location.search);
   if (preview ? !s.user.isAdmin : !(s.portfolio?.revealPending === true && /^\/portfolio\/?$/.test(location.pathname))) return;

@@ -55,8 +55,24 @@ const COPY = {
 const CSS = `
 .cr-overlay{position:fixed;inset:0;z-index:1100;display:grid;place-items:center;
   padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));
-  background:rgba(4,6,10,.74);touch-action:none;opacity:0;-webkit-tap-highlight-color:transparent}
-.cr-stack{display:flex;flex-direction:column;align-items:center;width:100%;max-width:420px}
+  background:rgba(4,6,10,.74);touch-action:none;opacity:0;-webkit-tap-highlight-color:transparent;--rm:#F03E3E}
+.cr-dim{position:absolute;inset:0;background:#030406;opacity:0;pointer-events:none}
+.cr-stack{position:relative;display:flex;flex-direction:column;align-items:center;width:100%;max-width:420px}
+.cr-wrap{position:relative;width:100%}
+/* The "armed" look, switched on after the stamp lands. Every glow here is
+   built the way a real lamp shows up to an eye or a camera
+   (docs/agents/starting-capital.md has the rules and their sources): a source
+   that is the brightest thing and paler than its own halo, light that falls
+   off fast near it with a long faint tail (stacked shadows, never one blur),
+   a little of it landing on the surface beside it, dark around it, and only
+   three sources: the lit sign, its LED, and the strip along the top.
+   Everything else is unlit paint. */
+.cr-edge{position:absolute;inset:-1px;border-radius:calc(var(--r-xl) + 1px);border:1px solid rgba(240,62,62,.5);opacity:0;pointer-events:none}
+.cr-lamp{position:absolute;left:16%;right:16%;top:0;height:2px;border-radius:0 0 2px 2px;background:#FFB9A8;
+  box-shadow:0 0 2px #FFB9A8,0 0 7px 1px #FF5A48,0 2px 16px 2px rgba(240,62,62,.6),0 6px 34px 4px rgba(240,62,62,.26);opacity:0;pointer-events:none}
+.cr-lamp::after{content:"";position:absolute;left:-22%;right:-22%;top:2px;height:96px;
+  background:radial-gradient(ellipse 58% 100% at 50% 0,rgba(240,62,62,.17),rgba(240,62,62,.05) 55%,transparent 80%)}
+@keyframes crBreathe{from{opacity:1}to{opacity:.5}}
 .cr-card{position:relative;width:100%;padding:26px 22px 22px;border-radius:var(--r-xl);
   background:var(--surface-elev,var(--surface));border:1px solid var(--border);box-shadow:var(--sh-lg);
   text-align:center;overflow:hidden;opacity:0;will-change:transform,opacity}
@@ -73,18 +89,36 @@ const CSS = `
 .cr-crack{position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;transform:scaleY(0);transform-origin:50% 0;
   color:var(--surface-elev,var(--surface));pointer-events:none}
 .cr-new,.cr-flash{position:absolute;inset:0;display:flex;justify-content:center;align-items:baseline;opacity:0;pointer-events:none}
-.cr-flash{color:var(--negative)}
+.cr-flash{color:var(--rm)}
 .cr-count{position:relative;height:1.5em;margin-top:6px;font-family:var(--font-mono);font-size:var(--text-md);font-weight:600;
   line-height:1.5;color:var(--text-dim);font-variant-numeric:tabular-nums;contain:layout paint}
 .cr-count span{position:absolute;inset:0}
 .cr-was{opacity:0}
 .cr-stamp-wrap{position:relative;display:grid;place-items:center;height:46px;margin-top:14px}
-.cr-stamp{display:inline-block;padding:6px 14px;border:2px solid var(--negative);border-radius:8px;color:var(--negative);
+.cr-stamp{position:relative;display:inline-flex;align-items:center;gap:9px;padding:6px 14px;border:2px solid rgba(240,62,62,.5);border-radius:8px;
+  color:rgba(240,62,62,.72);background:rgba(240,62,62,.05);
   font-family:var(--font-mono);font-size:var(--text-md);font-weight:800;letter-spacing:.16em;text-transform:uppercase;line-height:1.3;
   transform:rotate(-5deg);opacity:0;will-change:transform,opacity}
+/* The sign lands unlit: a dark lens and dull red letters. */
+.cr-stamp i{flex:none;width:8px;height:8px;border-radius:50%;background:#4A1414;box-shadow:0 0 0 1px #2A0B0B,inset 0 1px 1px rgba(255,255,255,.14)}
+/* Then it is switched on. The lit copy sits exactly over the unlit one, so
+   switching on is one opacity change. */
+.cr-on{position:absolute;inset:-2px;display:flex;align-items:center;justify-content:center;gap:9px;padding:6px 14px;
+  border:2px solid #FF8A75;border-radius:8px;background:rgba(240,62,62,.14);color:#FFCDC2;
+  text-shadow:0 0 1px #FFE1DA,0 0 5px #FF5A48,0 0 12px rgba(240,62,62,.75),0 0 26px rgba(240,62,62,.35);
+  box-shadow:0 0 2px #FFB9A8,0 0 7px rgba(255,90,72,.9),0 0 18px rgba(240,62,62,.5),0 0 40px rgba(240,62,62,.2),
+    inset 0 0 2px #FFB9A8,inset 0 0 10px rgba(240,62,62,.5);
+  opacity:0;pointer-events:none}
+.cr-on i{background:radial-gradient(circle at 38% 32%,#FFE9E2 0,#FF8A75 26%,#F03E3E 58%,#B01E1E 100%);
+  box-shadow:0 0 0 1px #5A1010,0 0 3px 1px #FF6A55,0 0 9px 2px rgba(240,62,62,.8),0 0 20px 4px rgba(240,62,62,.35)}
+.cr-was s{text-decoration-color:var(--rm);text-decoration-thickness:2px}
 .cr-sub{position:relative;margin:12px 0 0;font-size:var(--text-md);line-height:1.5;color:var(--text-muted);opacity:0}
 .cr-go{position:relative;width:100%;min-height:46px;margin-top:18px;opacity:0;visibility:hidden;
   transition-property:background-color,border-color,color,transform}
+.cr-card .cr-go,.cr-card .cr-go:hover:not(:disabled){background:var(--rm);border-color:var(--rm);color:#fff;box-shadow:0 3px 0 #8a1f1f}
+.cr-card .cr-go:hover:not(:disabled){background:#d93434}
+.cr-card .cr-go:active{transform:translateY(2px);box-shadow:0 1px 0 #8a1f1f}
+.cr-card .cr-go:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .cr-skip{min-height:40px;margin-top:10px;padding:8px 20px;background:rgba(4,6,10,.6);border:1px solid rgba(255,255,255,.2);
   border-radius:var(--r-full);color:rgba(255,255,255,.82);font:inherit;font-size:var(--text-sm);font-weight:600;cursor:pointer}
 .cr-skip:hover{color:#fff;border-color:rgba(255,255,255,.4)}
@@ -104,7 +138,10 @@ const CSS = `
 .cr-overlay.cr-final{opacity:1}
 .cr-final .cr-card{opacity:1}
 .cr-final .cr-row{visibility:hidden}
-.cr-final .cr-new,.cr-final .cr-was,.cr-final .cr-stamp,.cr-final .cr-sub{opacity:1}
+.cr-final .cr-new,.cr-final .cr-was,.cr-final .cr-stamp,.cr-final .cr-sub,.cr-final .cr-edge,.cr-final .cr-lamp,.cr-final .cr-on{opacity:1}
+.cr-final .cr-dim{opacity:.5}
+.cr-armed .cr-tape{--green:var(--rm);--red:var(--rm);opacity:.15}
+.cr-final:not(.cr-reduce) .cr-on i{animation:crBreathe 2s ease-in-out infinite alternate}
 .cr-final .cr-tick{opacity:0}
 .cr-final .cr-go{opacity:1;visibility:visible}
 .cr-final .cr-skip{visibility:hidden}
@@ -216,6 +253,7 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
   overlay.setAttribute("role", "dialog");
   overlay.setAttribute("aria-modal", "true");
   overlay.setAttribute("aria-labelledby", "cr-title");
+  overlay.setAttribute("data-theme", "dark");   // a lamp needs dark around it: the card is the dark sheet on either theme
   const rowHtml = chars
     ? chars.map((c) => `<span class="cr-ch" data-role="${c.role}">${esc(c.ch)}${c.role === "fall" ? CRACK : ""}</span>`).join("")
     : `<span class="cr-ch">${esc(fromStr)}</span>`;
@@ -223,8 +261,11 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
     ${preview ? `<div class="cr-preview"><b>Preview</b><span>nothing is saved</span>
       <button type="button" class="cr-replay">Replay</button>
       <button type="button" class="cr-motion" aria-pressed="${reduce}">Reduced motion</button></div>` : ""}
+    <div class="cr-dim" aria-hidden="true"></div>
     <div class="cr-stack">
+    <div class="cr-wrap">
     <div class="cr-card" tabindex="-1">
+      <div class="cr-lamp" aria-hidden="true"></div>
       <div class="cr-tape">${tapeSvg()}</div>
       <h2 class="sr-only" id="cr-title">${esc(COPY.label)}</h2>
       <div class="cr-kicker" aria-hidden="true">${esc(COPY.kicker)}</div>
@@ -233,10 +274,12 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
         <div class="cr-new">${esc(toStr)}</div>
         <div class="cr-flash">${esc(toStr)}</div>
       </div>
-      <div class="cr-count" aria-hidden="true"><span class="cr-tick">${esc(inr(fromRupees))}</span><span class="cr-was">was ${esc(inr(fromRupees))}</span></div>
-      <div class="cr-stamp-wrap" aria-hidden="true"><span class="cr-stamp">${esc(COPY.stamp)}</span></div>
+      <div class="cr-count" aria-hidden="true"><span class="cr-tick">${esc(inr(fromRupees))}</span><span class="cr-was">was <s>${esc(inr(fromRupees))}</s></span></div>
+      <div class="cr-stamp-wrap" aria-hidden="true"><span class="cr-stamp"><i></i>${esc(COPY.stamp)}<span class="cr-on"><i></i>${esc(COPY.stamp)}</span></span></div>
       <p class="cr-sub">${esc(COPY.sub)}</p>
       <button type="button" class="btn btn-primary cr-go">${esc(COPY.go)}</button>
+    </div>
+    <div class="cr-edge" aria-hidden="true"></div>
     </div>
     <button type="button" class="cr-skip">${esc(COPY.skip)}</button>
     </div>
@@ -245,6 +288,7 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
   const $ = (sel) => overlay.querySelector(sel);
   const card = $(".cr-card"), row = $(".cr-row"), numNew = $(".cr-new"), flash = $(".cr-flash");
   const tick = $(".cr-tick"), was = $(".cr-was"), stamp = $(".cr-stamp"), sub = $(".cr-sub"), goBtn = $(".cr-go");
+  const edge = $(".cr-edge"), lamp = $(".cr-lamp"), dim = $(".cr-dim"), lit = $(".cr-on");
   const live = overlay.querySelector("[aria-live]");
   const charEls = chars ? [...row.children].map((el, i) => ({ el, ...chars[i] })) : [];
 
@@ -457,7 +501,23 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
     anim(sub, [{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 260 });
     goBtn.style.visibility = "visible";
     anim(goBtn, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: 420 });
-    at(700, () => finish(false));
+    // The sign lands unlit. A beat later the room dims and the power comes
+    // on: the strip along the top snaps on the way an LED does (no fade), and
+    // the sign catches like a tube, dropping out twice before it holds. Only
+    // the sign stutters; a real one never has every lamp flicker together.
+    const armAt = reduce ? 200 : 520;
+    at(armAt, () => overlay.classList.add("cr-armed"));
+    anim(dim, [{ opacity: 0 }, { opacity: 0.5 }], { duration: 380, delay: Math.max(0, armAt - 200), easing: "ease-out" });
+    anim(edge, [{ opacity: 0 }, { opacity: 1 }], { duration: reduce ? 260 : 30, delay: armAt, easing: "linear" });
+    anim(lamp, [{ opacity: 0 }, { opacity: 1 }], { duration: reduce ? 260 : 30, delay: armAt, easing: "linear" });
+    if (reduce) anim(lit, [{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: armAt, easing: "linear" });
+    else anim(lit, [
+      { opacity: 0, offset: 0 }, { opacity: 1, offset: 0.03 },
+      { opacity: 1, offset: 0.2 }, { opacity: 0.12, offset: 0.215 }, { opacity: 0.12, offset: 0.25 }, { opacity: 1, offset: 0.265 },
+      { opacity: 1, offset: 0.54 }, { opacity: 0.3, offset: 0.555 }, { opacity: 0.3, offset: 0.58 }, { opacity: 1, offset: 0.595 },
+      { opacity: 1, offset: 1 },
+    ], { duration: 820, delay: armAt, easing: "linear" });
+    at(reduce ? 800 : 1500, () => finish(false));
   }
 
   // No falling digits (reduced motion, or an amount that is not the old one
@@ -481,7 +541,7 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
     timers.clear();
     if (rafId) cancelAnimationFrame(rafId);
     rafId = 0;
-    overlay.classList.add("cr-final");
+    overlay.classList.add("cr-final", "cr-armed");
     for (const a of anims) { try { a.cancel(); } catch {} }
     anims.length = 0;
     goBtn.style.visibility = "";
