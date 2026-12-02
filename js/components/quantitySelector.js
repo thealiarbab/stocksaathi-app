@@ -15,8 +15,14 @@ import { formatQty, formatRupees } from "../money.js";
  *   pricePaise: number,
  *   cashPaise: number,
  *   holdingQty: number,
+ *   explainShort?: boolean  signed-in accounts only (a visitor has no cash of their own)
+ *   priceNote?: string   said after the price when cash does not cover one
+ *                        share (e.g. the 20% held on an at-the-open order)
  *   onChange: (qty) => void
  * }
+ * The handle also has short(): true when cash does not cover one whole share
+ * (BUY, stocks and ETFs). The box then says so in words, with a link to the
+ * stocks the cash can buy, instead of a stepper stuck on 0.
  */
 export function mountQuantitySelector(container, opts) {
   const state = {
@@ -33,6 +39,25 @@ export function mountQuantitySelector(container, opts) {
     if (opts.side === "SELL") return opts.holdingQty;
     if (opts.pricePaise <= 0) return 0;
     return Math.floor((opts.cashPaise / opts.pricePaise) * 100) / 100;
+  }
+
+  // Shares are bought whole. Cash that does not cover one share used to leave
+  // the stepper on 0 with no reason given, and the order then failed with
+  // "Enter a valid quantity."
+  const short = !!opts.explainShort && opts.side === "BUY" && opts.kind !== "MF" && opts.pricePaise > 0 && maxQty < min;
+  if (short) state.qty = 0;
+
+  function renderShort() {
+    const cash = Math.max(0, Math.floor(opts.cashPaise || 0));
+    const cashRupees = Math.floor(cash / 100);
+    container.innerHTML = `
+      <label class="label">Quantity</label>
+      <div class="info-msg qty-short" role="status">
+        <strong>One share needs ${formatRupees(opts.pricePaise, { showDecimals: true })}</strong>${opts.priceNote ? ` ${opts.priceNote}` : ""}.
+        You have ${formatRupees(cash, { showDecimals: true })} in cash, and shares are bought whole.
+        ${cashRupees >= 1 ? `<a class="qty-short-link" href="/stocks?q=${encodeURIComponent(`under ${cashRupees}`)}">See stocks under ₹${cashRupees.toLocaleString("en-IN")}</a>` : ""}
+      </div>
+    `;
   }
 
   function clamp(v) {
@@ -53,6 +78,7 @@ export function mountQuantitySelector(container, opts) {
   }
 
   function render() {
+    if (short) { renderShort(); return; }
     const pct100 = maxQty > 0 ? (state.qty / maxQty) * 100 : 0;
     const pctPreset = pct100 >= 99 ? 100 : pct100 >= 74 ? 75 : pct100 >= 49 ? 50 : pct100 >= 24 ? 25 : 0;
 
@@ -129,7 +155,8 @@ export function mountQuantitySelector(container, opts) {
 
   return {
     get: () => state.qty,
-    set: (v) => setQty(v),
+    set: (v) => { if (!short) setQty(v); },
+    short: () => short,
     destroy: () => { container.innerHTML = ""; },
   };
 }

@@ -1347,6 +1347,9 @@ function render(inst, symbol) {
         pricePaise: !marketStatus().open && ui.orderType !== "LIMIT" && ui.side === "BUY" && inst.kind !== "MF"
           ? Math.round(curPrice * 1.2) : curPrice,
         cashPaise: state.portfolio?.cashPaise ?? 0,
+        explainShort: !!state.isAuthed,
+        priceNote: !marketStatus().open && ui.orderType !== "LIMIT" && ui.side === "BUY" && inst.kind !== "MF"
+          ? "set aside (the price plus 20%, held until the order fills at the open)" : "",
         holdingQty: holding?.qty || 0,
         initialQty: ui.qty,
         onChange: (qty) => {
@@ -1960,6 +1963,12 @@ async function reviewTrade(inst, symbol, curPrice, holding) {
 
 async function _reviewTrade(inst, symbol, curPrice, holding) {
   const qty = qtySelectorHandle?.get?.() ?? ui.qty;
+  // Cash does not cover one whole share: say that, not "Enter a valid quantity."
+  if (ui.side === "BUY" && qtySelectorHandle?.short?.()) {
+    const cashPaise = getState().portfolio?.cashPaise || 0;
+    toast({ kind: "info", duration: 6000, message: `One share of ${symbol} is ${formatRupees(curPrice, { showDecimals: true })} and you have ${formatRupees(cashPaise, { showDecimals: true })} in cash. Shares are bought whole, so pick one priced under your cash.` });
+    return;
+  }
   if (!qty || qty <= 0) { toast({ kind: "error", message: "Enter a valid quantity." }); return; }
   if (ui.side === "SELL" && (!holding || holding.qty < qty - 1e-9)) {
     toast({ kind: "error", message: `You only hold ${holding?.qty || 0}.` });
@@ -2828,8 +2837,14 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
 
   // Initial amount default: ₹5000 first investment, ₹1000 if user already holds
   // (typical "additional purchase" amount).
-  const defaultAmount = holding ? 1000 : 5000;
-  const minInitial = 500;
+  // An account whose whole starting amount (set per account on the server) is
+  // smaller than these suggestions is offered what it has: a ₹100 account
+  // was pre-filled ₹5,000 and told the minimum was ₹500.
+  const pfNow = getState().portfolio || {};
+  const smallStart = Number(pfNow.startingCashPaise) > 0 && Number(pfNow.startingCashPaise) < 500000;
+  const cashRupeesNow = Math.floor((Number(pfNow.cashPaise) || 0) / 100);
+  const defaultAmount = smallStart ? Math.max(0, Math.min(holding ? 1000 : 5000, cashRupeesNow)) : (holding ? 1000 : 5000);
+  const minInitial = smallStart ? Math.max(1, Math.min(500, cashRupeesNow)) : 500;
 
   // Holding card (only when user holds the fund).
   const holdingHtml = holding ? (() => {

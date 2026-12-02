@@ -177,9 +177,25 @@ const RISK_KEYWORDS = {
   moderate: "med", balanced: "med", "medium risk": "med",
 };
 
+// An account on a small starting amount (Reality Mode) gets one more chip in
+// the Popular row: the stocks its cash can buy one share of.
+function cashChipHtml() {
+  const pf = getState()?.portfolio;
+  if (!pf || !(pf.realityMode || pf.revealPending)) return "";
+  const rupees = Math.floor((Number(pf.cashPaise) || 0) / 100);
+  if (rupees < 1) return "";
+  return `<a class="popular-chip popular-chip-cash" href="/stocks?q=${encodeURIComponent(`under ${rupees}`)}" title="Stocks your cash can buy one share of">Under ₹${rupees.toLocaleString("en-IN")}</a>`;
+}
+
 export function renderStocks(main) {
   let cancelled = false;
   if (!_sortChosen) filter.sort = "marketCap";
+  // /stocks?q=under 100 opens the list already searched: the order box links
+  // here when cash does not cover one share.
+  try {
+    const urlQ = new URLSearchParams(location.search).get("q");
+    if (urlQ && urlQ.trim()) { filter.q = urlQ.trim().slice(0, 80); filter.kind = "EQUITY"; filter.sector = "all"; }
+  } catch {}
   let pollUnsub = null;
   // One-shot flag — first batch of viewport-visible symbols triggers an
   // immediate getQuoteBatch so users see prices instantly. Subsequent
@@ -1072,6 +1088,7 @@ export function renderStocks(main) {
         ${!filter.q ? `
           <div class="popular-row" aria-label="Popular stocks">
             <span class="popular-label">Popular</span>
+            ${cashChipHtml()}
             ${POPULAR_SYMBOLS.map(sym => getInstrument(sym)).filter(Boolean).map(i =>
               `<a class="popular-chip" href="/stocks/${encodeURIComponent(i.symbol)}" title="${escapeAttr(i.name || i.symbol)}">${escapeHtml(i.symbol)}</a>`).join("")}
           </div>` : ""}
