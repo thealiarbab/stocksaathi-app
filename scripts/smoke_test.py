@@ -299,6 +299,10 @@ def main():
             page.goto(BASE + "/news", wait_until="networkidle")
             page.locator(".brand-logo").first.click()        # logged out → href="/"
             page.wait_for_timeout(1000)
+            # Dated, dismissible notices ([data-transient], e.g. the memorial
+            # banner) ship hidden and only JS shows them, so a crawler never
+            # indexes a one-week message. They are not page content.
+            page.evaluate("document.querySelectorAll('#main [data-transient]').forEach(e => e.remove())")
             app_txt = " ".join(page.inner_text("#main").split())
             checks.append(("crawler text == SPA text on /", static_txt == app_txt and len(static_txt) > 1500))
             # "teens aged 13": the teen signal must survive the students-and-beginners positioning (2 Nov).
