@@ -22,6 +22,7 @@ import { upgradeLegacyHash } from "./navigation.js";
 import { ensureCoachStyles, ensureStylesheet, reloadForNewBuild } from "./features/styles.js";
 import { toast } from "./components/toast.js";
 import { captureOpen } from "./features/openTracking.js";
+import { applyRmLook, rmOwnerPreview } from "./features/realityLook.js";
 
 // Old "#/…" links (bookmarks, shared URLs, emails sent before clean URLs) →
 // clean path, before anything reads the URL. Runs ahead of the Supabase
@@ -216,7 +217,8 @@ setTimeout(() => {
 const revealCheck = () => {
   const s = getState();
   // The quiet "armed" look for an account in Reality Mode (css: html.rm-on).
-  document.documentElement.classList.toggle("rm-on", !!(s?.isAuthed && s.portfolio?.realityMode));
+  // Owner accounts get the look too, to see it (js/features/realityLook.js).
+  applyRmLook(s);
   if (!s?.user?.id) return;
   const preview = /[?&]preview=capital-reveal(?:&|$)/.test(location.search);
   if (preview ? !s.user.isAdmin : !(s.portfolio?.revealPending === true && /^\/portfolio\/?$/.test(location.pathname))) return;
@@ -226,6 +228,12 @@ setTimeout(() => {
   revealCheck();
   subscribe(revealCheck);
   window.addEventListener("ss:navigate", () => setTimeout(revealCheck, 250));
+  // Owner preview: the badge on the owner's own portfolio plays the reveal.
+  // Nothing is saved (preview), and the server is asked is_admin() first.
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest?.("[data-rm-play]") || !rmOwnerPreview()) return;
+    import("./features/capitalReveal.js").then((m) => m.ownerPreview()).catch(() => {});
+  });
 }, 900);
 
 // Reactively sync theme

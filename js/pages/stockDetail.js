@@ -31,6 +31,7 @@ import { go } from "../navigation.js";
 import { bootTitleFor } from "./staticPage.js";
 import { onBackdropClick } from "../components/backdrop.js";
 import { morphHtml } from "../components/morph.js";
+import { rmLookOn } from "../features/realityLook.js";
 
 // Timeframe → Yahoo range/interval. Granularity tuned to match Groww/
 // Zerodha density at every TF the user lives in (1D, 1W, 1M).
@@ -1347,7 +1348,9 @@ function render(inst, symbol) {
         pricePaise: !marketStatus().open && ui.orderType !== "LIMIT" && ui.side === "BUY" && inst.kind !== "MF"
           ? Math.round(curPrice * 1.2) : curPrice,
         cashPaise: state.portfolio?.cashPaise ?? 0,
-        explainShort: !!state.isAuthed,
+        // Reality Mode accounts (and an owner looking at the look) only:
+        // every other account keeps the order box it had.
+        explainShort: !!state.isAuthed && (rmLookOn(state) || state.portfolio?.revealPending === true),
         priceNote: !marketStatus().open && ui.orderType !== "LIMIT" && ui.side === "BUY" && inst.kind !== "MF"
           ? "set aside (the price plus 20%, held until the order fills at the open)" : "",
         holdingQty: holding?.qty || 0,

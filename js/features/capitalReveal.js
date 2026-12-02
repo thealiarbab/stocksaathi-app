@@ -649,6 +649,24 @@ async function markSeen() {
   }
 }
 
+// Owner preview from the badge on the owner's own portfolio page: the reveal
+// to ₹100, nothing saved. The server is asked is_admin() first, so the tap
+// does nothing on any other account.
+let _ownerOk = null;
+export async function ownerPreview() {
+  if (_active) return;
+  try {
+    if (_ownerOk === null) {
+      const client = await sb();
+      const { data } = client ? await client.rpc("is_admin") : { data: false };
+      _ownerOk = data === true;
+    }
+    if (_ownerOk) await playCapitalReveal({ toPaise: 10000, preview: true });
+  } catch (e) {
+    console.warn("[reveal] preview skipped:", e?.message || e);
+  }
+}
+
 // Wait for a visible tab with no other card or sheet up (the "How did you
 // hear" card, a notice, the achievements sheet). false = the moment passed.
 async function clearScreen(stillWanted) {
