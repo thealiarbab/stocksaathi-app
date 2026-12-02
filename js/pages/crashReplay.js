@@ -12,6 +12,21 @@ import { recordCoachMessage, setState, getState } from "../state.js";
 import { navigate } from "../router.js";
 import { generateCustomCrash, existingScenarioForQuery } from "../features/customCrash.js";
 import { track } from "../features/track.js";
+import { BUFFETT_CARDS, BUFFETT_ARTICLE } from "../data/buffettCards.js";
+
+// "What Buffett did" card; same markup as scripts/prerender.py buffett_card_html().
+function buffettCardHtml(id) {
+  const c = BUFFETT_CARDS[id];
+  if (!c) return "";
+  const src = c.sources.map(s => `<a href="${escapeAttr(s.url)}" rel="noopener" target="_blank">${escapeHtml(s.name)}</a>`).join(" · ");
+  return `<aside class="card buffett-card" aria-label="What Buffett did">
+    <h2 class="buffett-card-h">What Buffett did</h2>
+    <ul class="buffett-card-moves">${c.moves.map(m => `<li>${escapeHtml(m)}</li>`).join("")}</ul>
+    <p class="buffett-card-india">${escapeHtml(c.india)}</p>
+    <p class="buffett-card-src">Sources: ${src}</p>
+    <p class="buffett-card-link"><a href="${BUFFETT_ARTICLE}">What Warren Buffett taught about investing →</a></p>
+  </aside>`;
+}
 
 // Featured replays — canonical phrasings that scripts/pregen-crashes.mjs
 // has populated into the cross-user cache. Clicking any of these calls
@@ -753,6 +768,8 @@ function renderReplay(main, scenario) {
         ${renderKeyMomentsTimeline(scenario)}
       </div>
     </details>
+
+    ${buffettCardHtml(scenario.id)}
 
     <div class="grid two-col" style="gap: var(--sp-4); margin-top: var(--sp-6);">
       <div class="card">

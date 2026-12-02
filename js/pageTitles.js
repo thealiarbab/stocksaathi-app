@@ -52,6 +52,7 @@ export const PAGE_TITLES = {
   "/learn/stocks-that-never-recovered": "Indian Stocks Below Their Peak: What the Data Shows",
   "/learn/t-plus-1-settlement": "T+1 Settlement in India Explained, With Worked Examples",
   "/learn/teach-teenager-stock-market": "How to Teach Your Teenager About the Stock Market Safely",
+  "/learn/warren-buffett-investing-lessons": "What Warren Buffett taught about investing (1930–2026)",
   "/learn/what-is-a-demat-account": "What Is a Demat Account? Meaning, Uses and How It Works",
   "/learn/what-is-a-market-correction": "What Is a Market Correction? Meaning and Examples in India",
   "/learn/what-is-a-share": "What Is a Share? A Plain-English Guide With Indian Examples",

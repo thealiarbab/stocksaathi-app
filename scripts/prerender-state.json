@@ -1,7 +1,7 @@
 {
  "/": {
-  "hash": "195ad9ea17b9e7d0",
-  "lastmod": "2026-11-08"
+  "hash": "06958dcfac6f5f5b",
+  "lastmod": "2026-12-02"
  },
  "/404": {
   "hash": "da835969150bbc10",
@@ -28,16 +28,16 @@
   "lastmod": "2026-10-24"
  },
  "/crash-replay/COVID_2020": {
-  "hash": "b4f02a20484040f0",
-  "lastmod": "2026-11-02"
+  "hash": "0286086af56ea6d5",
+  "lastmod": "2026-12-02"
  },
  "/crash-replay/DEMO_2016": {
   "hash": "8143e94bfd6c590a",
-  "lastmod": "2026-11-02"
+  "lastmod": "2026-12-02"
  },
  "/crash-replay/GFC_2008": {
-  "hash": "70b35e4ea303a99b",
-  "lastmod": "2026-11-02"
+  "hash": "d017c90f090d714f",
+  "lastmod": "2026-12-02"
  },
  "/for-students": {
   "hash": "81c80a3897e99bcc",
@@ -48,8 +48,8 @@
   "lastmod": "2026-11-02"
  },
  "/learn": {
-  "hash": "27c0df555ef0fb4d",
-  "lastmod": "2026-11-07"
+  "hash": "69949d13aa80c878",
+  "lastmod": "2026-12-02"
  },
  "/learn-stock-market": {
   "hash": "731a5b569e7a3b8a",
@@ -210,6 +210,10 @@
  "/learn/teach-teenager-stock-market": {
   "hash": "dc8b1160e9ed6e10",
   "lastmod": "2026-11-07"
+ },
+ "/learn/warren-buffett-investing-lessons": {
+  "hash": "3d28b1790c1e9a1c",
+  "lastmod": "2026-12-02"
  },
  "/learn/what-is-a-demat-account": {
   "hash": "7c4b9bfe6ea4ac33",

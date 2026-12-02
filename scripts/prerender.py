@@ -867,6 +867,29 @@ def crash_hub_main(crashes):
 </article>"""
 
 
+def buffett_cards():
+    """js/data/buffettCards.js -> {crash id: card}. Strict JSON between markers."""
+    src = (ROOT / "js" / "data" / "buffettCards.js").read_text(encoding="utf-8")
+    return json.loads(src.split("/*json:start*/", 1)[1].split("/*json:end*/", 1)[0])
+
+
+def buffett_card_html(cid):
+    """The "What Buffett did" card; same markup as crashReplay.js buffettCardHtml()."""
+    c = buffett_cards().get(cid)
+    if not c:
+        return ""
+    moves = "".join("<li>%s</li>" % e(m) for m in c["moves"])
+    src = " · ".join('<a href="%s" rel="noopener" target="_blank">%s</a>' % (e(s["url"]), e(s["name"])) for s in c["sources"])
+    return f"""
+  <aside class="card buffett-card" aria-label="What Buffett did">
+    <h2 class="buffett-card-h">What Buffett did</h2>
+    <ul class="buffett-card-moves">{moves}</ul>
+    <p class="buffett-card-india">{e(c["india"])}</p>
+    <p class="buffett-card-src">Sources: {src}</p>
+    <p class="buffett-card-link"><a href="/learn/warren-buffett-investing-lessons">What Warren Buffett taught about investing →</a></p>
+  </aside>"""
+
+
 def crash_main(c, others):
     delta = c["finalDelta"]
     # In rupees, not as a percentage of the loser's value: "-145.6%" read as
@@ -898,7 +921,7 @@ def crash_main(c, others):
   <p class="muted">Every step of the replay is a real daily closing level of the Nifty 50.</p>
   <dl class="stat-list">{dl}</dl>
   <h2>What happened, day by day</h2>
-  <ol class="timeline">{tl}</ol>
+  <ol class="timeline">{tl}</ol>{buffett_card_html(c["id"])}
   <h2>What this replay shows</h2>
   <p>
     Crashes feel endless from the inside, and the urge to sell is strongest near the bottom. Replaying one lets

@@ -5851,3 +5851,35 @@ a.pill:hover, a.pill:focus-visible { text-decoration: underline; text-underline-
 .tries-text { margin-top: 6px; font-size: var(--text-xs); color: var(--text-muted); }
 .tries-low .tries-text, .tries-locked .tries-text { color: var(--red); }
 .tries-clock { font-variant-numeric: tabular-nums; }
+
+/* ===================== MEMORIAL BANNER (home, until 9 Dec 2026) ===================== */
+.memorial-banner {
+  display: flex; align-items: center; gap: var(--sp-3);
+  max-width: 920px; margin: var(--sp-4) auto 0; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4);
+  background: var(--brand-soft); border: 1px solid var(--border); border-left: 3px solid var(--brand);
+  border-radius: var(--r-md); font-size: var(--text-sm); line-height: 1.5; color: var(--text);
+}
+.memorial-banner[hidden] { display: none; }
+.memorial-banner-text { margin: 0; flex: 1; }
+.memorial-banner-text a { color: var(--brand-dark); font-weight: 600; white-space: nowrap; }
+[data-theme="dark"] .memorial-banner-text a { color: var(--brand); }
+.memorial-banner-close {
+  flex: none; width: 32px; height: 32px; border: 0; border-radius: var(--r-sm); background: transparent;
+  color: var(--text-muted); font-size: 20px; line-height: 1; cursor: pointer;
+}
+.memorial-banner-close:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+@media (max-width: 640px) {
+  .memorial-banner { margin: var(--sp-3) var(--sp-3) 0; }
+  .memorial-banner-text a { white-space: normal; }
+}
+
+/* ===================== "WHAT BUFFETT DID" CARD (crash replays) ===================== */
+.buffett-card { margin: var(--sp-6) 0; border-left: 3px solid var(--brand); }
+.buffett-card .buffett-card-h { font-size: var(--text-lg); margin: 0 0 var(--sp-2); }
+.buffett-card-moves { padding-left: 1.2em; display: grid; gap: var(--sp-2); margin: 0 0 var(--sp-3); font-size: var(--text-md); line-height: 1.6; }
+.buffett-card-india { margin: 0 0 var(--sp-3); font-size: var(--text-md); line-height: 1.6; }
+.buffett-card-src { margin: 0 0 var(--sp-2); font-size: var(--text-xs); color: var(--text-muted); }
+.buffett-card-link { margin: 0; font-size: var(--text-md); font-weight: 600; }
+
+/* "Try it on StockSaathi" lines inside /learn guides */
+.try-line { padding: var(--sp-3) var(--sp-4); background: var(--brand-soft); border-radius: var(--r-md); font-size: var(--text-md); line-height: 1.6; }

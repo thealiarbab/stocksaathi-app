@@ -19,6 +19,11 @@ export const NAV_EVENT = "ss:navigate";
 // whatever was under the drawer.
 let _lastUrl = typeof location !== "undefined" ? location.pathname + location.search : "";
 
+// Pages the SPA never swaps in or out: moving into or out of one is a full
+// page load. They carry no ads (ga.js NO_ADS), and an in-app move would keep
+// the ad script and its auto-placed units from the previous page.
+const FULL_LOAD = /^\/learn\/warren-buffett-investing-lessons\/?$/;
+
 function announce() {
   _lastUrl = location.pathname + location.search;
   setTimeout(() => window.dispatchEvent(new Event(NAV_EVENT)), 0);
@@ -76,6 +81,10 @@ export function go(path, { replace = false } = {}) {
   if (!target.startsWith("/")) target = "/" + target;
   const here = location.pathname + location.search;
   if (target === here) return;
+  if (FULL_LOAD.test(location.pathname) || FULL_LOAD.test(target.split(/[?#]/)[0])) {
+    if (replace) location.replace(target); else location.assign(target);
+    return;
+  }
   // Before the URL changes, so no GA hit can carry an admin slug.
   window.ssGa?.guard(target);
   if (replace) history.replaceState(null, "", target);
@@ -99,6 +108,10 @@ export function installNavigation(isAppPath) {
 
   window.addEventListener("popstate", () => {
     if (location.pathname + location.search === _lastUrl) return;
+    if (FULL_LOAD.test(location.pathname) || FULL_LOAD.test(_lastUrl.split("?")[0])) {
+      location.reload();
+      return;
+    }
     announce();
   });
 

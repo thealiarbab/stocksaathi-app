@@ -2,7 +2,7 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://stocksaathi.co.in/</loc>
-    <lastmod>2026-11-08</lastmod>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <image:image><image:loc>https://stocksaathi.co.in/images/og-image-v2.png</image:loc><image:title>StockSaathi: Invest virtually. Learn for real. A free stock market simulator for Indian teens, beside a chart of the COVID-19 crash replay: ₹1,00,000 held finished at ₹1,02,764, sold on day 3 at ₹97,295.</image:title></image:image>
@@ -2567,19 +2567,19 @@
   </url>
   <url>
     <loc>https://stocksaathi.co.in/crash-replay/COVID_2020</loc>
-    <lastmod>2026-11-02</lastmod>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://stocksaathi.co.in/crash-replay/GFC_2008</loc>
-    <lastmod>2026-11-02</lastmod>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://stocksaathi.co.in/crash-replay/DEMO_2016</loc>
-    <lastmod>2026-11-02</lastmod>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.8</priority>
   </url>
@@ -2848,6 +2848,12 @@
     <priority>0.7</priority>
   </url>
   <url>
+    <loc>https://stocksaathi.co.in/learn/warren-buffett-investing-lessons</loc>
+    <lastmod>2026-12-02</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
     <loc>https://stocksaathi.co.in/learn/what-is-a-demat-account</loc>
     <lastmod>2026-11-07</lastmod>
     <changefreq>monthly</changefreq>
@@ -2879,7 +2885,7 @@
   </url>
   <url>
     <loc>https://stocksaathi.co.in/learn</loc>
-    <lastmod>2026-11-07</lastmod>
+    <lastmod>2026-12-02</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>

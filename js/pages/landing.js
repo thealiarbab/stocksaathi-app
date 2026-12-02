@@ -8,6 +8,7 @@
 
 import { getState, subscribe } from "../state.js";
 import { LANDING_HTML, CTA_PLACEHOLDER } from "./landingContent.js";
+import { mountMemorialBanner } from "../features/memorialBanner.js";
 
 // Hero CTA differs by auth state:
 //   logged-in + onboarded → "Open portfolio" / "Try Time Travel"
@@ -35,6 +36,7 @@ export function renderLanding(main) {
   let lastOnboarded = state.user.onboarded;
 
   main.innerHTML = LANDING_HTML.replace(CTA_PLACEHOLDER, ctaRowHtml(lastAuthed, lastOnboarded));
+  mountMemorialBanner(main);
   // Mid-page sign-up buttons (baked into the HTML) are for visitors only.
   const signupCtas = () => main.querySelectorAll("[data-signup-cta]").forEach((el) => { el.hidden = !!lastAuthed; });
   signupCtas();

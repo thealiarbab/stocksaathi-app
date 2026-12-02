@@ -88,6 +88,10 @@ window.ssAfterLoad = function (fn) {
   // script on a screen with no content of ours (Google's rule for ads on
   // screens without publisher content). Same rule for every visitor.
   var SIGNED_IN_ONLY = { "/portfolio": 1 };
+  // Pages that never carry ads, whatever list above they fall under. The
+  // Buffett remembrance is one. navigation.js (FULL_LOAD) does a full page
+  // load into and out of these, so no ad script is ever on the page.
+  var NO_ADS = { "/learn/warren-buffett-investing-lessons": 1 };
   function signedIn() {
     try {
       var raw = window.localStorage.getItem("ss.sb.session.v1");
@@ -98,6 +102,7 @@ window.ssAfterLoad = function (fn) {
   }
   window.ssAdsAllowed = function (path) {
     path = String(path || "/").replace(/\/+$/, "") || "/";
+    if (NO_ADS[path]) return false;
     if (SIGNED_IN_ONLY[path] && !signedIn()) return false;
     if (EXACT[path]) return true;
     for (var i = 0; i < PREFIX.length; i++) {
