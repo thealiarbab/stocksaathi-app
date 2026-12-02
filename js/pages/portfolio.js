@@ -594,7 +594,7 @@ export function renderPortfolio(main) {
           <div class="dim text-xs uppercase" style="margin-bottom: 6px;">
             ${escapeHtml(state.user.displayName || state.user.username || "Your")} portfolio
           </div>
-          <div class="pf-value tabular">${formatRupees(pfValue)}</div>
+          <div class="pf-value tabular">${formatRupees(pfValue)}${state.portfolio.realityMode ? `<span class="pill pill-red rm-badge" title="This account started with ${formatRupees(state.portfolio.startingCashPaise)}, not the usual ₹1,00,000."><span class="pill-dot"></span>Reality Mode</span>` : ""}</div>
           <div class="pf-delta tabular ${deltaClass(deltaPaise)}">
             ${formatRupees(deltaPaise, { sign: true })} (${formatPct(returnPct, { sign: true })}) since start${unpriced ? `<span class="pf-unpriced" title="No live price yet for ${unpriced} holding${unpriced === 1 ? "" : "s"}: counted at what you paid until one arrives."> · ${unpriced} without a price yet</span>` : ""}
           </div>

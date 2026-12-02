@@ -194,6 +194,9 @@ const heardCheck = () => {
   if (!new URLSearchParams(location.search).has("heard_debug")) {
     if (!/^\/portfolio\/?$/.test(location.pathname)) return true;
     if (u.heardFrom || u.heardBackfillShownAt || !u.onboarded) return true;
+    // One card at a time: the starting-capital reveal has the screen (or is
+    // about to). This ask waits for a later visit to the page.
+    if (getState().portfolio?.revealPending || document.querySelector(".cr-overlay")) return true;
   }
   import("./components/heardPopup.js").then((m) => m.heardOnRoute()).catch(() => {});
   return true;
@@ -202,6 +205,26 @@ setTimeout(() => {
   if (!heardCheck()) { const off = subscribe(() => { if (heardCheck()) off(); }); }
   window.addEventListener("ss:navigate", () => setTimeout(heardCheck, 700));
 }, 1800);
+
+// Starting-capital reveal ("Reality Mode", 2 Dec): an admin can start ONE
+// account on a different amount (set_starting_capital on the server); that
+// account then sees a one-time reveal on /portfolio. The flag arrives with
+// the portfolio row the app loads anyway, so this costs every other account
+// two property reads per state change and no request. The reveal's code
+// loads only for an account with a pending reveal, or for the owner preview
+// (?preview=capital-reveal, owner accounts; checked again on the server).
+const revealCheck = () => {
+  const s = getState();
+  if (!s?.user?.id) return;
+  const preview = /[?&]preview=capital-reveal(?:&|$)/.test(location.search);
+  if (preview ? !s.user.isAdmin : !(s.portfolio?.revealPending === true && /^\/portfolio\/?$/.test(location.pathname))) return;
+  import("./features/capitalReveal.js").then((m) => m.revealOnRoute()).catch(() => {});
+};
+setTimeout(() => {
+  revealCheck();
+  subscribe(revealCheck);
+  window.addEventListener("ss:navigate", () => setTimeout(revealCheck, 250));
+}, 900);
 
 // Reactively sync theme
 subscribe((s) => {

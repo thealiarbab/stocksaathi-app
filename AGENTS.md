@@ -83,6 +83,7 @@ Read the matching file before changing that part of the code. Each holds the rul
 | `edge/ops-watch/`, `ops_*` SQL, `api/_guard.js`, AI lockdown | `docs/agents/ops.md` |
 | A new LLM call, `api/_usage.js`, the `/a` admin tabs, uptime alerts, new event kinds | `docs/agents/admin-and-usage.md` |
 | Bell, web push, user notices, the "How did you hear" card | `docs/agents/notifications.md` |
+| An account's starting amount, `set_starting_capital`, `js/features/capitalReveal.js` (Reality Mode) | `docs/agents/starting-capital.md` |
 | `edge/front-door/`, `api-backup/`, a new Edge function | `docs/agents/failover.md` |
 | Why a rule here exists (dates, incidents, measurements) | `docs/agents/background.md` |
 

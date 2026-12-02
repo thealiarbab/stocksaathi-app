@@ -1623,6 +1623,20 @@ table.compare { min-width: 560px; }
   margin-top: 6px;
   font-weight: 600;
 }
+/* "Reality Mode" next to the balance: an account an admin started on a
+   different amount (js/features/capitalReveal.js). Nobody else has it. */
+.rm-badge {
+  position: relative;
+  top: -0.3em;
+  margin-left: 10px;
+  vertical-align: middle;
+  font-family: var(--font-sans);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+/* The order box when cash does not cover one whole share. */
+.qty-short { line-height: 1.5; font-weight: 500; }
+.qty-short-link { display: inline-block; margin-top: 4px; font-weight: 700; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .pf-split {
   display: flex;
   flex-wrap: wrap;
