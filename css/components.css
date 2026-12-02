@@ -1786,6 +1786,12 @@ html.rm-on .portfolio-hero > * { position: relative; z-index: 1; }
   text-transform: uppercase;
 }
 .rm-band-fact { padding: 4px 0; }
+/* Phone: the sentence drops under the word, so it takes the panel's inset
+   instead of sitting flush on the left edge. */
+@media (max-width: 520px) {
+  .rm-band { padding-right: 0; }
+  .rm-band-fact { flex-basis: 100%; padding: 2px 14px 7px; }
+}
 html.rm-on[data-theme="light"] .portfolio-hero::before { background: #F03E3E; box-shadow: 0 0 4px rgba(240, 62, 62, 0.55); }
 html.rm-on[data-theme="light"] .portfolio-hero::after { display: none; }
 /* Every tile on the page takes the red edge; small labels go to stencil type. */

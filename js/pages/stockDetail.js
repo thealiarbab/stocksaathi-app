@@ -2848,6 +2848,10 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
   const cashRupeesNow = Math.floor((Number(pfNow.cashPaise) || 0) / 100);
   const defaultAmount = smallStart ? Math.max(0, Math.min(holding ? 1000 : 5000, cashRupeesNow)) : (holding ? 1000 : 5000);
   const minInitial = smallStart ? Math.max(1, Math.min(500, cashRupeesNow)) : 500;
+  // The same account adding to a fund it holds: the usual 100 rupee floor is
+  // more than it may have left.
+  const minMore = smallStart ? Math.max(1, Math.min(100, cashRupeesNow)) : 100;
+  const amtStep = smallStart ? 1 : 100;
 
   // Holding card (only when user holds the fund).
   const holdingHtml = holding ? (() => {
@@ -2894,10 +2898,10 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
     ${ui.side === "BUY" ? `
       <div style="margin-bottom: var(--sp-3);">
         <label class="label" for="mf-amount-input">Amount (₹)</label>
-        <input class="input" id="mf-amount-input" type="number" min="${holding ? 100 : minInitial}" step="100"
-          value="${defaultAmount}" placeholder="min ₹${holding ? 100 : minInitial}" inputmode="decimal" />
+        <input class="input" id="mf-amount-input" type="number" min="${holding ? minMore : minInitial}" step="${amtStep}"
+          value="${defaultAmount}" placeholder="min ₹${holding ? minMore : minInitial}" inputmode="decimal" />
         <div class="dim text-xs" style="margin-top: 4px;">
-          ${holding ? "Min ₹100 additional purchase." : `Min ₹${minInitial} first investment, ₹100 additional.`}
+          ${holding ? `Min ₹${minMore} additional purchase.` : `Min ₹${minInitial} first investment, ₹${minMore} additional.`}
         </div>
       </div>
       <div class="order-summary">
@@ -2913,7 +2917,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
     ` : `
       <div style="margin-bottom: var(--sp-3);">
         <label class="label" for="mf-redeem-input">Redeem amount (₹)</label>
-        <input class="input" id="mf-redeem-input" type="number" min="100" step="100"
+        <input class="input" id="mf-redeem-input" type="number" min="${smallStart ? 1 : 100}" step="${amtStep}"
           value="${holding && curNavPaise ? Math.floor(holding.qty * curNavPaise / 100) : 0}" inputmode="decimal" />
         <div class="dim text-xs" style="margin-top: 4px; line-height: 1.5;">
           ${/equity|elss|small cap|mid cap|flexi cap|focused/i.test(cat) ? "1% exit load if redeemed within 1 year. " : ""}

@@ -262,6 +262,11 @@ export function detectConcentration(ctx) {
   if (trade?.side !== "BUY" || isBasket(ctx.kind) || !portfolio) return null;
   const pos = portfolio.positions?.[trade.symbol];
   if (!pos) return null;
+  // A Reality Mode account (one started on a small amount) buying its first
+  // single share: shares are bought whole, so the buy could not have been
+  // smaller, and one share of most stocks is over 40% of such an account.
+  // The note stays for two or more shares and for adding to a holding.
+  if (ctx.reality && trade.qty === 1 && !ctx.holdingBefore) return null;
   let total = portfolio.cashPaise || 0;
   for (const p of Object.values(portfolio.positions || {})) total += posValue(p);
   if (total <= 0) return null;

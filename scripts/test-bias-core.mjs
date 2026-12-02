@@ -116,6 +116,11 @@ const ctx = (o) => ({ kind: "STOCK", sector: "Banking", indexBars: null, history
   ok("concentration: the buy that takes one stock to 50%", c && c.evidence.concentration_pct === 50);
   ok("concentration: a small top-up of an already big position stays quiet",
     core.detectConcentration(ctx({ trade: buy("A", 1, 1000, t), portfolio: { cashPaise: 40000, positions: { A: pos(60, 1000) } } })) === null);
+  const one = { trade: buy("A", 1, 6000, t), portfolio: { cashPaise: 4000, positions: { A: pos(1, 6000) } } };
+  ok("concentration: one share at 60% still notes on an ordinary account", core.detectConcentration(ctx(one)) !== null);
+  ok("concentration: a Reality Mode account's first single share stays quiet", core.detectConcentration(ctx({ ...one, reality: true })) === null);
+  ok("concentration: a Reality Mode account buying several shares is still noted",
+    core.detectConcentration(ctx({ reality: true, trade: buy("A", 6, 1000, t), portfolio: { cashPaise: 4000, positions: { A: pos(6, 1000) } } })) !== null);
   ok("concentration: a SELL never warns about concentration",
     core.detectConcentration(ctx({ trade: sell("A", 1, 1000, t), portfolio: { cashPaise: 0, positions: { A: pos(60, 1000) } } })) === null);
   ok("concentration: an index ETF is a basket",

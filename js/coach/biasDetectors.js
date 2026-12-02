@@ -13,6 +13,7 @@ import { getInstrument } from "../data/universe.js";
 import { realBars } from "../data/realCloses.js";
 import { evaluateTrade, ALL_DETECTORS } from "./biasCore.js";
 import { decisionFacts } from "./headsUp.js";
+import { isRealityAccount } from "./realityBrief.js";
 
 export { ALL_DETECTORS };
 
@@ -56,6 +57,7 @@ export function biasContext({ trade, holdingBefore, holdingsAfter, cashAfterPais
   return {
     trade: { ...trade, at },
     kind: kindOf(trade.symbol),
+    reality: isRealityAccount(state),
     sector: getInstrument(trade.symbol)?.sector || null,
     bars: realBars(trade.symbol),
     indexBars: null,

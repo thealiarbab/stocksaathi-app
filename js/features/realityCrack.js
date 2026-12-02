@@ -152,15 +152,16 @@ export function installRavines() {
     ["4n+3", "right bottom", ravineUrl({ w: 110, h: 70, seed: 303, cuts: [{ corner: "br", deg: 18, len: 88, mouth: 14 }] })],
     ["4n", "right top", ravineUrl({ w: 100, h: 90, seed: 404, cuts: [{ corner: "tr", deg: 52, len: 84, mouth: 13 }] })],
   ];
-  const card = [
-    ["odd", "right bottom", ravineUrl({ w: 280, h: 130, seed: 505, cuts: [{ corner: "br", deg: 15, len: 230, mouth: 22 }] })],
-    ["even", "right top", ravineUrl({ w: 200, h: 170, seed: 606, cuts: [{ corner: "tr", deg: 48, len: 180, mouth: 20 }] })],
-  ];
+  // Ordinary panels (main .card) get no ravine. The image sits under the
+  // panel's content, and a chart drawn as SVG is see-through: on 3 Dec the
+  // ravine ran across the price line on the stock page and the portfolio
+  // chart, over table rows and over the Settings form. A short one kept to
+  // the bottom padding was mostly covered by the rows and left a stray
+  // sliver. The header and the tiles have empty corners by design.
   const s = document.createElement("style");
   s.id = "rmc-style";
   s.textContent = `html.rm-on .portfolio-hero{background-image:${hero.join(",")};${at("right bottom,right top")}}\n`
-    + tile.map(([n, pos, url]) => `html.rm-on .portfolio-stats .stat-tile:nth-child(${n}){background-image:${url};${at(pos)}}`).join("\n") + "\n"
-    + card.map(([n, pos, url]) => `html.rm-on main .card:nth-of-type(${n}){background-image:${url};${at(pos)}}`).join("\n")
-    + `\n@media print{html.rm-on .portfolio-hero,html.rm-on .portfolio-stats .stat-tile,html.rm-on main .card{background-image:none}}`;
+    + tile.map(([n, pos, url]) => `html.rm-on .portfolio-stats .stat-tile:nth-child(${n}){background-image:${url};${at(pos)}}`).join("\n")
+    + `\n@media print{html.rm-on .portfolio-hero,html.rm-on .portfolio-stats .stat-tile{background-image:none}}`;
   document.head.appendChild(s);
 }
