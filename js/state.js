@@ -13,6 +13,10 @@ import { currentUser } from "./auth/accounts.js";
 import { dbApplyTrade, dbAddWatchlist, dbRemoveWatchlist, dbAddCoachMessage, handleSessionLost } from "./db/sync.js";
 import { sb } from "./db/supabase.js";
 
+// The default an account starts with. One account can be given a different
+// amount on the server (portfolios.starting_cash_paise); once the first sync
+// lands, state.portfolio.startingCashPaise is that account's own figure and
+// every page reads it from there.
 const STARTING_CASH_PAISE = 1_00_00_000;
 const VERSION = 3;
 
@@ -589,13 +593,19 @@ export function getHoldingPLPct(symbol, state = getState()) {
 }
 
 export function resetCurrentPortfolio() {
-  setState(s => ({
-    ...s,
-    portfolio: { cashPaise: STARTING_CASH_PAISE, startingCashPaise: STARTING_CASH_PAISE },
-    holdings: {}, transactions: [],
-    coachMessages: [],
-    demo: { crashReplayCompleted: [], firstTradeDone: false },
-  }));
+  setState(s => {
+    // Back to what THIS account started with (reset_my_portfolio does the
+    // same on the server), not to the default.
+    const own = Number(s.portfolio?.startingCashPaise);
+    const start = own > 0 ? own : STARTING_CASH_PAISE;
+    return {
+      ...s,
+      portfolio: { ...s.portfolio, cashPaise: start, startingCashPaise: start, reservedCashPaise: 0 },
+      holdings: {}, transactions: [],
+      coachMessages: [],
+      demo: { crashReplayCompleted: [], firstTradeDone: false },
+    };
+  });
 }
 
 // Multi-tab safety: only adopt another tab's state if it was persisted LATER

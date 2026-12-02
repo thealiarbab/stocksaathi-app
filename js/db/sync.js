@@ -157,7 +157,13 @@ export async function loadAllFromDb() {
       ? (state.portfolio?.reservedCashPaise || 0)
       : (held?.data || []).reduce((sum, o) => sum + (Number(o.reserved_cash) || 0), 0);
     const nextPortfolio = pf.data
-      ? { cashPaise: Number(pf.data.cash_paise), startingCashPaise: Number(pf.data.starting_cash_paise), reservedCashPaise }
+      ? {
+          cashPaise: Number(pf.data.cash_paise), startingCashPaise: Number(pf.data.starting_cash_paise), reservedCashPaise,
+          // Starting-capital reveal (features/capitalReveal.js): pending = play
+          // it once on /portfolio; realityMode = it was seen, show the badge.
+          revealPending: pf.data.capital_reveal_pending === true,
+          realityMode: !!pf.data.capital_reveal_seen_at,
+        }
       : state.portfolio;
 
     const nextHoldings = {};

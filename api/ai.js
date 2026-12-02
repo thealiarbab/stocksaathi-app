@@ -5008,7 +5008,7 @@ async function opSignupCount(req, origin) {
       onboarded: p.onboarded,
       createdAt: p.created_at,
       cashRupees: portByUser[p.id] ? Math.round((portByUser[p.id].cash_paise || 0) / 100) : null,
-      startingCashRupees: portByUser[p.id] ? Math.round((portByUser[p.id].starting_cash_paise || 100000) / 100) : 100000,
+      startingCashRupees: portByUser[p.id] ? Math.round((portByUser[p.id].starting_cash_paise || 10000000) / 100) : 100000,
       tradeCount: tradeCountByUser[p.id] || 0,
       lastActive: portByUser[p.id]?.updated_at || p.created_at,
     }));
