@@ -1794,6 +1794,40 @@ html.rm-on .portfolio-stats .stat-tile .l { font-family: var(--font-mono); lette
 /* The cash tile carries the same red line: it is the number that matters here. */
 html.rm-on .portfolio-stats .stat-tile:first-child { border-color: rgba(240, 62, 62, 0.65); }
 html.rm-on .portfolio-stats .stat-tile:first-child .l { color: var(--rm); }
+/* No green left in the furniture. Green stays only where it is a number's
+   meaning: a gain, a price going up, a chart, a bullish tag, the Buy side.
+   Status dots, "done" ticks, success notes and mood tags are not numbers, so
+   here they are bone white or the mode's red. */
+html.rm-on { --rm-bone: #E8E2DC; }
+html.rm-on[data-theme="light"] { --rm-bone: #3A3432; }
+html.rm-on .market-status .dot,
+html.rm-on .data-badge .dot:not(.preopen),
+html.rm-on .assemble-bar.assemble-done .assemble-dot { background: var(--rm); animation: none; }
+html.rm-on .tail-indicator.live { background: rgba(240, 62, 62, 0.12); color: var(--rm); animation: none; }
+html.rm-on .market-mood-card.mood-cold { border-top-color: var(--border-strong); }
+html.rm-on .mood-pill.mood-cold,
+html.rm-on .mood-indicator.calm,
+html.rm-on .risk-pill.low { background: var(--bg-subtle); color: var(--rm-bone); }
+html.rm-on .mood-indicator.euphoric { color: var(--rm-bone); }
+html.rm-on .pf-digest-card.mood-up::before { background: var(--rm-bone); }
+html.rm-on .toast.success { border-left-color: var(--rm-bone); }
+html.rm-on .modal-icon.success,
+html.rm-on .success-msg { background: var(--bg-subtle); color: var(--rm-bone); }
+html.rm-on .onboard-step.done .dot,
+html.rm-on .gen-flow-node[data-state="done"] .gen-flow-dot,
+html.rm-on .gen-stage-row[data-state="done"] .gen-stage-icon { background: var(--rm-bone); border-color: var(--rm-bone); color: #0D0D11; }
+html.rm-on .gen-flow-node[data-state="done"] .gen-flow-label,
+html.rm-on .gen-stage-row[data-state="done"] { color: var(--rm-bone); }
+html.rm-on .gen-flow-link::after,
+html.rm-on .generating-stage .gen-progress-bar { background: var(--rm); }
+html.rm-on .notice-good { --n-accent: var(--rm-bone); --n-soft: var(--bg-subtle); }
+html.rm-on .nb-ico.nb-orders { background: var(--bg-subtle); color: var(--rm-bone); }
+html.rm-on .rc-facts li.tone-good::before { background: var(--rm-bone); }
+html.rm-on .ts-step.is-done .ts-tick,
+html.rm-on .ts-fold .ts-tick,
+html.rm-on .ts-batch-head .ts-tick,
+html.rm-on .ss-copy .ss-copy-b { color: var(--rm-bone); }
+html.rm-on .ts-pill.is-done { color: var(--rm-bone); background: var(--bg-subtle); }
 /* The order box when cash does not cover one whole share. */
 .qty-short { line-height: 1.5; font-weight: 500; }
 .qty-short-link { display: inline-block; margin-top: 4px; font-weight: 700; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
