@@ -83,6 +83,11 @@ jobs:
       - name: Quote fetch terminates for unpriced symbols
         run: node scripts/test-quote-loop.mjs
 
+      # One portfolio total everywhere: the nav, the drawer and the page value
+      # holdings by the same rule (the 2 Dec drawer-at-cost bug).
+      - name: Portfolio valuation — one rule for every total
+        run: node scripts/test-valuation.mjs
+
       # The behaviour detectors, on the real trades that broke the old ones.
       - name: Behaviour detectors — biasCore regression suite
         run: node scripts/test-bias-core.mjs

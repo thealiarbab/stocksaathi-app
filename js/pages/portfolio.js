@@ -30,6 +30,7 @@ import { stockChart, attachStockChartHover } from "../components/charts.js";
 import { attachChartZoom } from "../components/chartZoom.js";
 import { fetchDigest, cachedDigest } from "../features/portfolioDigest.js";
 import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
+import { pickPricePaise, valueHolding } from "../data/valuation.js";
 import { openPickSheet } from "../components/pickSheet.js";
 import { morphHtml } from "../components/morph.js";
 
@@ -389,11 +390,13 @@ export function renderPortfolio(main) {
       // before AMFI loads. Skip pending MFs from the digest entirely;
       // the prompt asks for "your portfolio's holdings" which is fine
       // to be partial — the AI will simply describe what we know.
-      // Real prices only: the AI must not narrate a chart walk.
-      let curPx = quote && quote.source !== "synthetic" ? quote.pricePaise : null;
-      if (curPx == null && sym.startsWith("MF_") && inst && typeof inst.nav === "number" && inst.nav > 0) {
-        curPx = Math.round(inst.nav * 100);
-      }
+      // Real prices only: the AI must not narrate a chart walk. Same rule and
+      // order as the hero total (pickPricePaise), so the digest's total is
+      // the page's.
+      const isMf = sym.startsWith("MF_") || inst?.kind === "MF";
+      const navPaise = isMf && inst && !inst._stub && typeof inst.nav === "number" && inst.nav > 0
+        ? Math.round(inst.nav * 100) : null;
+      let curPx = pickPricePaise([getCachedQuotes([sym])[sym], quote], navPaise);
       // No real price yet: keep the holding at its cost (0% P/L, no day move)
       // instead of dropping it. Dropping it changed the holdings list between
       // visits, so the saved digest stopped fitting and a new one was paid for.
@@ -418,7 +421,10 @@ export function renderPortfolio(main) {
     // (inst.price=null), making the AI digest narrate fake numbers.
     let holdingsRupees = 0;
     for (const h of holdings) holdingsRupees += h.qty * h.curRupees;
-    const totalRupees = state.portfolio.cashPaise / 100 + holdingsRupees;
+    // Cash held for pending BUY orders is part of the total, as in the hero.
+    const reservedPaise = pendingOrders.reduce(
+      (sum, o) => sum + (o.side === "BUY" ? Number(o.reserved_cash || 0) : 0), 0);
+    const totalRupees = (state.portfolio.cashPaise + reservedPaise) / 100 + holdingsRupees;
     // Return on the money put in (cash from outside a trade is not profit).
     const deltaPct = getReturnSummary(state).pct * 100;
     const payload = {
@@ -469,35 +475,23 @@ export function renderPortfolio(main) {
         const isMf = inst.kind === "MF" || sym.startsWith("MF_");
         const isBareStub = inst._stub === true;
 
-        let curPx = quote?.pricePaise ?? null;
-        let priceReady = curPx != null;
-        if (!priceReady) {
-          if (isMf) {
-            // Only trust inst.nav when AMFI universe has loaded
-            // (the bare-stub path leaves nav undefined). Synthetic walk
-            // for MFs is never acceptable here.
-            if (!isBareStub && typeof inst.nav === "number" && inst.nav > 0) {
-              curPx = Math.round(inst.nav * 100);
-              priceReady = true;
-            }
-          } else {
-            // Equity / ETF with no quote yet: the newest real price this
-            // device has seen (stale is still real). Never the seeded walk:
-            // it used to stand in here as "a believable price line" and went
-            // straight into the total and the P&L.
-            const seen = getCachedQuotes([sym])[sym];
-            if (seen && seen.source !== "synthetic" && seen.pricePaise > 0) {
-              curPx = seen.pricePaise;
-              priceReady = true;
-            }
-          }
-        }
+        // The price comes from pickPricePaise (data/valuation.js), the same
+        // rule the nav, the drawer, the coach and the report card use through
+        // state.js. The app-wide cache first (the newest real price this
+        // device has, stale or not: that is what the others read), then this
+        // page's own copy, then a fund's NAV. Only trust inst.nav when the
+        // AMFI universe has loaded (the bare-stub path leaves nav undefined).
+        // Never the seeded walk: it used to stand in here as "a believable
+        // price line" and went straight into the total and the P&L.
+        const navPaise = isMf && !isBareStub && typeof inst.nav === "number" && inst.nav > 0
+          ? Math.round(inst.nav * 100) : null;
+        const curPx = pickPricePaise([getCachedQuotes([sym])[sym], quote], navPaise);
+        const priceReady = curPx != null;
 
         // No real price at all: valued at what was paid (atCost), so the
         // total stays whole without an invented number. Shown as such.
         const atCost = !priceReady;
-        const value = priceReady ? Math.round(h.qty * curPx) : Math.round(h.qty * h.avgCostPaise);
-        const pl = priceReady ? Math.round((curPx - h.avgCostPaise) * h.qty) : null;
+        const { valuePaise: value, plPaise: pl } = valueHolding(h, curPx);
         const plPct = priceReady && h.avgCostPaise > 0
           ? (curPx - h.avgCostPaise) / h.avgCostPaise
           : null;

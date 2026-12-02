@@ -2,10 +2,11 @@
 // NAV — StockSaathi top navigation, auth-aware + mobile drawer.
 // =============================================================================
 
-import { getState, subscribe, setSetting, setSettings, resolvedTheme } from "../state.js";
+import { getState, subscribe, setSetting, setSettings, resolvedTheme, getPortfolioValue } from "../state.js";
 import { logoutAccount } from "../auth/accounts.js";
 import { formatRupees } from "../money.js";
 import { marketStatus } from "../data/prices.js";
+import { onQuotesUpdated, getQuoteBatch } from "../data/marketData.js";
 import { navigate, currentRoute } from "../router.js";
 import { switchUser } from "../state.js";
 
@@ -80,9 +81,16 @@ export function mountNav() {
   document.fonts?.ready?.then(fitNav).catch(() => {});
   // (Set up above the first render: render() calls fitNav.)
   render();
+  // The portfolio figure (top bar pill and drawer card) is patched in place:
+  // a trade, a price or a fund NAV arriving changes one text node, never the
+  // whole bar. Prices do not go through state, so they have their own hook.
   subscribe((state) => {
     if (navStateKey(state) !== lastStateKey) render();
+    else patchPortfolioValue();
   });
+  onQuotesUpdated(patchPortfolioValue);
+  window.addEventListener("ss:universe-loaded", patchPortfolioValue);
+  window.addEventListener("ss:mf-universe-loaded", patchPortfolioValue);
   window.addEventListener("ss:navigate", updateActiveLinks);
 
   // Click-outside closes user dropdown
@@ -119,7 +127,7 @@ export function mountNav() {
     const topLinks = state.isAuthed
       ? allLinks.filter(l => DESKTOP_TOP_AUTH.includes(l.route))
       : allLinks;
-    const pfValue = state.isAuthed ? (state.portfolio.cashPaise + computeHoldingsValue(state)) : 0;
+    const pfValue = state.isAuthed ? getPortfolioValue(state) : 0;
     const ms = marketStatus();
 
     // Mobile bottom nav — 5 primary destinations (or 4 + a menu button).
@@ -236,7 +244,7 @@ export function mountNav() {
             </div>
             <div class="nav-cash" aria-label="Portfolio value">
               <span class="label">Portfolio</span>
-              <span class="val tabular">${formatRupees(pfValue, { compact: true })}</span>
+              <span class="val tabular" data-pf-value>${formatRupees(pfValue, { compact: true })}</span>
             </div>
             <span id="nav-bell-slot" class="nav-bell-slot"></span>
             <div class="dropdown" id="user-dd">
@@ -393,10 +401,21 @@ function navStateKey(state) {
     state.user?.displayName,
     state.user?.username,
     state.user?.isAdmin,      // owners get the Achievements menu item
-    state.portfolio?.cashPaise,
-    computeHoldingsValue(state),
+    // Not the portfolio value: that is patched in place (patchPortfolioValue).
     resolvedTheme(state.settings),
   ]);
+}
+
+// The portfolio figure in the top bar and the drawer: the same total as the
+// portfolio page (getPortfolioValue: cash + holdings at real prices + cash
+// held for pending orders). Rewrites the text only when it changed.
+function patchPortfolioValue() {
+  const state = getState();
+  if (!state.isAuthed) return;
+  const text = formatRupees(getPortfolioValue(state), { compact: true });
+  for (const el of document.querySelectorAll("[data-pf-value]")) {
+    if (el.textContent !== text) el.textContent = text;
+  }
 }
 
 function renderDrawer(state, allLinks, active, pfValue, ms) {
@@ -415,7 +434,7 @@ function renderDrawer(state, allLinks, active, pfValue, ms) {
     ${state.isAuthed ? `
       <div class="drawer-stat">
         <div class="muted text-xs" style="text-transform: uppercase; letter-spacing: 0.05em;">Portfolio</div>
-        <div class="val">${formatRupees(pfValue, { compact: true })}</div>
+        <div class="val" data-pf-value>${formatRupees(pfValue, { compact: true })}</div>
         <div class="text-xs ${ms.open ? "up" : "muted"}" style="margin-top: 4px;">
           ${ms.open ? "● NSE open" : ms.state === "pre-open" ? "◐ NSE pre-open" : "○ NSE closed"} · ${ms.istDate} · ${ms.istTime}
           ${ms.state !== "open" && ms.nextOpenLabel ? `<br><span class="dim">${ms.nextOpenLabel}</span>` : ""}
@@ -493,6 +512,11 @@ function openDrawer() {
   drawer.classList.add("open");
   drawer.setAttribute("aria-hidden", "false");
   document.body.classList.add("scroll-lock");
+  // Opened from a page that never asked for the holdings' prices: ask once.
+  // What comes back lands in the quote cache and patches the figure.
+  const st = getState();
+  const syms = st.isAuthed ? Object.keys(st.holdings || {}) : [];
+  if (syms.length) getQuoteBatch(syms).catch(() => {});
 }
 function closeDrawer() {
   const drawer = document.getElementById("nav-drawer");
@@ -505,14 +529,6 @@ function closeDrawer() {
 // ---------------------------------------------------------------------------
 // Utilities
 // ---------------------------------------------------------------------------
-function computeHoldingsValue(state) {
-  let total = 0;
-  for (const [sym, h] of Object.entries(state.holdings || {})) {
-    total += Math.round(h.qty * h.avgCostPaise);
-  }
-  return total;
-}
-
 function initials(name) {
   if (!name) return "S";
   const parts = String(name).trim().split(/\s+/);

@@ -15,7 +15,7 @@
 
 import { getHistory, getQuoteBatch } from "../data/marketData.js";
 import { getInstrument, STOCKS } from "../data/universe.js";
-import { getState } from "../state.js";
+import { getState, getRealPricePaise, getPortfolioValue, getReservedCashPaise } from "../state.js";
 import { niftyCloses, cachedNiftyCloses } from "../data/indexCloses.js";
 import { glossaryLookup } from "../data/glossary.js";
 
@@ -182,29 +182,38 @@ export async function runCommand(raw) {
     if (!hs.length) return { text: L(`You hold no stocks yet. Cash: ${rs(st.portfolio?.cashPaise || 0)}.`, `Abhi koi stock nahi hai. Cash: ${rs(st.portfolio?.cashPaise || 0)}.`) };
     // Prices the app already has come back at once; a slow feed is not
     // waited on for more than 4 s (unpriced rows show "—", never a guess).
-    const quotes = await Promise.race([
+    await Promise.race([
       getQuoteBatch(hs.map(([s]) => s)).catch(() => ({})),
       new Promise((r) => setTimeout(() => r({}), 4000)),
     ]);
+    // The same price and the same total as the portfolio page: the newest
+    // real price the app has (old is still real), a fund's NAV, else none.
     const rows = hs.map(([sym, h]) => {
-      const q = quotes?.[sym];
-      const px = q && q.source !== "synthetic" ? (q.pricePaise ?? null) : null;   // never an invented price
+      const px = getRealPricePaise(sym);   // never an invented price
       const value = px != null ? h.qty * px : null;
       return { sym, qty: h.qty, avg: h.avgCostPaise, px, value, pl: px != null ? (px - h.avgCostPaise) * h.qty : null };
     }).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
     const invested = rows.reduce((n, r) => n + (r.value ?? 0), 0);
     const pl = rows.reduce((n, r) => n + (r.pl ?? 0), 0);
     const cash = st.portfolio?.cashPaise || 0;
+    const reserved = getReservedCashPaise(st);
+    // Holdings with no price at all count at what was paid, as on the page.
+    const atCost = rows.reduce((n, r) => n + (r.px == null ? r.qty * (r.avg || 0) : 0), 0);
+    const total = getPortfolioValue(st);
     const missing = rows.filter((r) => r.px == null).map((r) => r.sym);
-    const card = { type: "portfolio", at: Date.now(), cash, invested, pl, missing, rows: rows.slice(0, 8) };
+    const card = { type: "portfolio", at: Date.now(), cash, invested, pl, missing, total, reserved, rows: rows.slice(0, 8) };
+    const extra = (en) => [
+      missing.length ? (en ? `${rs(atCost)} at cost for ${missing.length} with no price yet` : `${rs(atCost)} cost par, ${missing.length} ka price nahi mila`) : "",
+      reserved > 0 ? (en ? `${rs(reserved)} held for pending orders` : `${rs(reserved)} pending orders ke liye rakha`) : "",
+    ].filter(Boolean).map((s) => `, ${s}`).join("");
     return {
       card,
       text: missing.length === rows.length
         ? L(`Portfolio: ${rows.length} holding${rows.length === 1 ? "" : "s"} and ${rs(cash)} cash. Live prices weren't available just now, so no value is shown.`,
             `Portfolio: ${rows.length} holdings aur ${rs(cash)} cash. Live price abhi nahi mila, isliye value nahi dikha rahe.`)
-        : L(`Portfolio: ${rs(invested + cash)} total (${rs(invested)} in ${rows.length - missing.length} priced holding${rows.length - missing.length === 1 ? "" : "s"}, ${rs(cash)} cash). On paper ${pl >= 0 ? "profit" : "loss"}: ${rs(Math.abs(pl))}.` +
+        : L(`Portfolio: ${rs(total)} total (${rs(invested)} in ${rows.length - missing.length} priced holding${rows.length - missing.length === 1 ? "" : "s"}${extra(true)}, ${rs(cash)} cash). On paper ${pl >= 0 ? "profit" : "loss"}: ${rs(Math.abs(pl))}.` +
             (missing.length ? ` No live price for ${missing.join(", ")}.` : ""),
-            `Portfolio: kul ${rs(invested + cash)} (${rs(invested)} stocks mein, ${rs(cash)} cash). On paper ${pl >= 0 ? "profit" : "loss"}: ${rs(Math.abs(pl))}.` +
+            `Portfolio: kul ${rs(total)} (${rs(invested)} stocks mein${extra(false)}, ${rs(cash)} cash). On paper ${pl >= 0 ? "profit" : "loss"}: ${rs(Math.abs(pl))}.` +
             (missing.length ? ` ${missing.join(", ")} ka live price nahi mila.` : "")),
     };
   }
@@ -348,7 +357,8 @@ function whatifHtml(c) {
 }
 
 function portfolioHtml(c) {
-  const total = c.invested + c.cash;
+  // c.total: the portfolio page's figure (cards saved before 2 Dec 2026 lack it).
+  const total = Number.isFinite(c.total) ? c.total : c.invested + c.cash;
   const rows = (c.rows || []).map((r) => `<div class="ss-pf-row"><a href="/stocks/${encodeURIComponent(r.sym)}">${esc(r.sym)}</a>
       <div class="ss-wi-bar"><i style="width:${r.value && total ? Math.max(3, r.value / total * 100).toFixed(1) : 0}%"></i></div>
       <span class="${(r.pl ?? 0) >= 0 ? "up" : "down"}">${r.pl == null ? "—" : (r.pl >= 0 ? "+" : "−") + rs(Math.abs(r.pl))}</span></div>`).join("");

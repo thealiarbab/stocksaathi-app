@@ -485,45 +485,31 @@ import { getPriceAt } from "./data/prices.js";
 // (Tier-2 rows leave inst.price=null; the real price arrives there).
 import { getCachedQuotes } from "./data/marketData.js";
 import { computeTradeStats, returnSummary } from "./data/tradeStats.js";
+import { pickPricePaise, valueHoldings, accountValuePaise } from "./data/valuation.js";
 
-// The price a holding is valued at: a real quote (the newest the app has,
-// stale or not), a fund's NAV, else null. It used to fall back to the seeded
-// chart walk (getPriceAt), which put invented prices into the portfolio
-// total, the nav badge and the return. A holding with no real price is now
-// counted at what was paid for it (see getHoldingsValue): neutral, not made up.
-function _bestKnownPxPaise(sym) {
-  const cached = getCachedQuotes([sym])[sym];
-  if (cached && cached.source !== "synthetic" && Number.isFinite(cached.pricePaise) && cached.pricePaise > 0) {
-    return cached.pricePaise;
-  }
-  return getRealPricePaise(sym);
+// A fund's published NAV (from the fund list), else null. Never the chart walk:
+// getPriceAt returns null for a fund whose NAV has not loaded.
+function _navPaise(sym) {
+  if (!String(sym).startsWith("MF_")) return null;
+  const px = getPriceAt(sym, 0);
+  return Number.isFinite(px) && px > 0 ? px : null;
 }
 
-// Real price only: a cached live quote, or a fund's NAV. null when neither
-// exists. Never the seeded walk, so anything that JUDGES a user (coach bias
+// The price a holding is valued at, for every total in the app: the newest
+// real quote the app has (stale, hours old or an end-of-day row: all real),
+// else a fund's NAV, else null. The rule itself is pickPricePaise in
+// data/valuation.js, which the portfolio page uses too, so the nav, the
+// drawer, the coach and the report card cannot drift from the page again.
+// Never the seeded walk, so anything that JUDGES a user (coach bias
 // detectors, report card) can't be fed an invented number (D3).
 export function getRealPricePaise(sym) {
-  const cached = getCachedQuotes([sym])[sym];
-  if (cached && Number.isFinite(cached.pricePaise) && cached.pricePaise > 0 && cached.source !== "synthetic") {
-    return cached.pricePaise;
-  }
-  if (String(sym).startsWith("MF_")) {
-    const px = getPriceAt(sym, 0);
-    return Number.isFinite(px) && px > 0 ? px : null;
-  }
-  return null;
+  return pickPricePaise([getCachedQuotes([sym])[sym]], _navPaise(sym));
 }
+const _bestKnownPxPaise = getRealPricePaise;
 
+/** Holdings at real prices; a holding with no real price at all counts at cost. */
 export function getHoldingsValue(state = getState()) {
-  let total = 0;
-  for (const [sym, h] of Object.entries(state.holdings)) {
-    const px = _bestKnownPxPaise(sym);
-    // No real price yet: count it at cost. 0 would read as a loss of the
-    // whole position; an invented price is worse.
-    const at = Number.isFinite(px) ? px : Number(h.avgCostPaise) || 0;
-    if (Number.isFinite(at)) total += Math.round(h.qty * at);
-  }
-  return total;
+  return valueHoldings(state.holdings, _bestKnownPxPaise).valuePaise;
 }
 /**
  * Total portfolio value: free cash + holdings + cash reserved against
@@ -544,7 +530,11 @@ export function getReservedCashPaise(state = getState()) {
 }
 
 export function getPortfolioValue(state = getState()) {
-  return state.portfolio.cashPaise + getHoldingsValue(state) + getReservedCashPaise(state);
+  return accountValuePaise({
+    cashPaise: state.portfolio.cashPaise,
+    holdingsPaise: getHoldingsValue(state),
+    reservedPaise: getReservedCashPaise(state),
+  });
 }
 
 /**
@@ -563,17 +553,12 @@ export function setReservedCashPaise(paise) {
  * trade is capital, not profit.
  */
 export function getReturnSummary(state = getState()) {
-  let paper = 0;
-  for (const [sym, h] of Object.entries(state.holdings || {})) {
-    const px = _bestKnownPxPaise(sym);
-    if (Number.isFinite(px)) paper += Math.round((px - h.avgCostPaise) * h.qty);
-  }
   return returnSummary({
     cashPaise: state.portfolio.cashPaise,
     reservedPaise: getReservedCashPaise(state),
     startingCashPaise: state.portfolio.startingCashPaise,
     stats: computeTradeStats(state.transactions || []),
-    paperPaise: paper,
+    paperPaise: valueHoldings(state.holdings, _bestKnownPxPaise).paperPaise,
   });
 }
 export function getPortfolioReturnPct(state = getState()) {

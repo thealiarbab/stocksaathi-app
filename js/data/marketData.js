@@ -150,6 +150,24 @@ function persistSoon() {
   }, 800);
 }
 
+// Prices do not pass through state.js, so anything that shows a value built
+// from the cache (the nav's portfolio figure) listens here. Called at most
+// once per batch of writes, after a real price lands.
+const _quoteListeners = new Set();
+let _quoteNotifyQueued = false;
+export function onQuotesUpdated(fn) {
+  _quoteListeners.add(fn);
+  return () => _quoteListeners.delete(fn);
+}
+function _quotesUpdated() {
+  if (_quoteNotifyQueued || !_quoteListeners.size) return;
+  _quoteNotifyQueued = true;
+  Promise.resolve().then(() => {
+    _quoteNotifyQueued = false;
+    for (const fn of [..._quoteListeners]) { try { fn(); } catch {} }
+  });
+}
+
 // Synchronous read of whatever is already in memory (incl. localStorage-loaded
 // stale entries). Used by pages to prefill their first render instantly.
 export function getCachedQuotes(symbols) {
@@ -307,6 +325,7 @@ export async function getQuote(symbol, opts = {}) {
   if (inst.kind === "MF") {
     const q = synthMFQuote(symbol, inst);
     _quoteCache.set(symbol, { data: q, ts: Date.now() });
+    if (q) _quotesUpdated();
     return q;
   }
 
@@ -338,6 +357,7 @@ export async function getQuote(symbol, opts = {}) {
     _quoteCache.set(symbol, { data: apiQuote, ts: Date.now() });
     _touchQuote(symbol);
     persistSoon();
+    _quotesUpdated();
     return apiQuote;
   }
 
@@ -348,14 +368,25 @@ export async function getQuote(symbol, opts = {}) {
     _quoteCache.set(symbol, { data: fallback, ts: Date.now() });
     _touchQuote(symbol);
     persistSoon();
+    _quotesUpdated();
     return fallback;
   }
 
-  // 3. Synthetic last resort — marked stale so UI can flag it
+  // 3. Nothing priced it this time. A real price already in the cache stays:
+  // an old real price is still a price, and writing the chart walk over it
+  // turned every total that reads the cache back to "at cost" (and was saved
+  // to localStorage that way). It is marked stale so the UI can say so.
+  _noPriceUntil.set(symbol, Date.now() + NO_PRICE_TTL_MS);
+  const prev = _quoteCache.get(symbol);
+  if (prev?.data && prev.data.source !== "synthetic" && prev.data.pricePaise > 0) {
+    if (!prev.data.stale) prev.data = { ...prev.data, stale: true };
+    return prev.data;
+  }
+  // No real price ever seen: the synthetic entry, marked stale, so the UI can
+  // flag it. It is a chart walk, never a price.
   const synth = synthQuote(symbol);
   _quoteCache.set(symbol, { data: synth, ts: Date.now() });
   _touchQuote(symbol);
-  _noPriceUntil.set(symbol, Date.now() + NO_PRICE_TTL_MS);
   return synth;
 }
 
@@ -444,7 +475,7 @@ async function _getQuoteBatchInner(symbols) {
           }
         }
       }
-      if (any) persistSoon();
+      if (any) { persistSoon(); _quotesUpdated(); }
     }
   }
 
@@ -484,7 +515,7 @@ async function _getQuoteBatchInner(symbols) {
         }
       }
     }
-    if (any) persistSoon();
+    if (any) { persistSoon(); _quotesUpdated(); }
   }
 
   // Fill any remaining misses one by one (usually empty). fromBatch: these
