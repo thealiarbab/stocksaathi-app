@@ -109,6 +109,8 @@ const CSS = `
 .cr-final .cr-go{opacity:1;visibility:visible}
 .cr-final .cr-skip{visibility:hidden}
 @media (max-width:480px){.cr-preview span{display:none}}
+.cr-preview.cr-dock{position:fixed;left:12px;top:auto;bottom:calc(84px + env(safe-area-inset-bottom));transform:none;z-index:1090;box-shadow:var(--sh-md)}
+@media (min-width:900px){.cr-preview.cr-dock{bottom:16px}}
 .cr-final .cr-tape svg,.cr-reduce .cr-tape svg{animation:none}
 `;
 
@@ -166,6 +168,29 @@ const CRACK = `<svg class="cr-crack" viewBox="0 0 20 40" preserveAspectRatio="no
 let _active = null;          // the reveal on screen: { promise, close }
 let _seenThisSession = false;
 
+// Owner preview only. When a preview run closes, this bar stays on the page
+// (bottom left, above the tab bar on phones) until its × is pressed or the
+// page reloads, and it survives moving to another page. Nothing here is
+// reachable by an account that is not an owner: only a preview run makes it.
+let _dock = null;
+function showPreviewDock({ fromPaise, toPaise, reduced }) {
+  _dock?.remove();
+  const el = document.createElement("div");
+  el.className = "cr-preview cr-dock";
+  el.innerHTML = `<b>Preview</b>
+    <button type="button" data-a="replay">Replay reveal</button>
+    <button type="button" data-a="motion" aria-pressed="${!!reduced}">Reduced motion</button>
+    <button type="button" data-a="x" aria-label="Remove the preview control">×</button>`;
+  el.addEventListener("click", (e) => {
+    const a = e.target.closest("button")?.dataset.a;
+    if (!a) return;
+    if (a === "x") { el.remove(); _dock = null; return; }
+    playCapitalReveal({ fromPaise, toPaise, preview: true, reduced: a === "motion" ? !reduced : !!reduced });
+  });
+  document.body.appendChild(el);
+  _dock = el;
+}
+
 /**
  * Play the reveal. Resolves "done" when the user closes the final card,
  * "left" if they navigated away first.
@@ -176,6 +201,8 @@ let _seenThisSession = false;
 export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, preview = false, reduced = null } = {}) {
   if (_active) return _active.promise;
   ensureStyle();
+  _dock?.remove();
+  _dock = null;
 
   let reduce = false;
   try { reduce = reduced == null ? window.matchMedia("(prefers-reduced-motion: reduce)").matches : !!reduced; } catch {}
@@ -486,6 +513,9 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
       if (result !== "left") { try { prevFocus?.focus?.({ preventScroll: true }); } catch {} }
       _active = null;
       resolvePromise(result);
+      // Owner preview: leave a small control on the page, so the next run is
+      // one tap away after Start trading, Esc or a move to another page.
+      if (preview && !replaying) showPreviewDock({ fromPaise, toPaise, reduced: reduce });
     };
     if (result === "left" || reduce) { done(); return; }
     // A timer takes it down, not the animation's finish event: that event
@@ -517,7 +547,9 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
     if (e.target.closest(".cr-motion")) { replay(!reduce); return; }
     if (!isFinal) finish(true);            // a tap anywhere skips to the final card
   });
+  let replaying = false;
   function replay(nextReduced) {
+    replaying = true;
     close("left");
     setTimeout(() => playCapitalReveal({ fromPaise, toPaise, preview, reduced: nextReduced }), 0);
   }
