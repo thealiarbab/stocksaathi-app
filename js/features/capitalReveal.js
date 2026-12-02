@@ -46,7 +46,8 @@ const COPY = {
   label: "Your starting balance has changed",
   kicker: "Your balance",
   stamp: "Reality Mode",
-  sub: "Small money, real lessons. Every rupee counts now.",
+  // A plain statement of the fact, not a slogan (the owner threw one out).
+  sub: "This is all the money in your account now.",
   go: "Start trading",
   skip: "Skip",
 };
