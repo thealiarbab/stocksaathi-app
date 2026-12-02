@@ -80,6 +80,8 @@ const CSS = `
 .cr-tape{position:absolute;inset:0;overflow:hidden;pointer-events:none;opacity:.13}
 .cr-tape svg{position:absolute;left:0;top:14%;width:200%;height:58%;animation:crTape 22s linear infinite;will-change:transform}
 @keyframes crTape{to{transform:translate3d(-50%,0,0)}}
+.cr-ravine{position:absolute;inset:0;background-repeat:no-repeat;background-position:left bottom,right top;opacity:0;pointer-events:none}
+.cr-final .cr-ravine{opacity:1}
 .cr-kicker{position:relative;font-size:var(--text-xs);font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted)}
 .cr-num{position:relative;display:flex;justify-content:center;align-items:baseline;height:1.2em;margin-top:12px;
   font-family:var(--font-mono);font-weight:700;font-size:clamp(2.5rem,13vw,4.25rem);line-height:1.2;letter-spacing:-.02em;
@@ -267,6 +269,7 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
     <div class="cr-card" tabindex="-1">
       <div class="cr-lamp" aria-hidden="true"></div>
       <div class="cr-tape">${tapeSvg()}</div>
+      <div class="cr-ravine" aria-hidden="true"></div><div class="cr-ravine cr-ravine-lit" aria-hidden="true"></div>
       <h2 class="sr-only" id="cr-title">${esc(COPY.label)}</h2>
       <div class="cr-kicker" aria-hidden="true">${esc(COPY.kicker)}</div>
       <div class="cr-num" aria-hidden="true">
@@ -289,6 +292,7 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
   const card = $(".cr-card"), row = $(".cr-row"), numNew = $(".cr-new"), flash = $(".cr-flash");
   const tick = $(".cr-tick"), was = $(".cr-was"), stamp = $(".cr-stamp"), sub = $(".cr-sub"), goBtn = $(".cr-go");
   const edge = $(".cr-edge"), lamp = $(".cr-lamp"), dim = $(".cr-dim"), lit = $(".cr-on");
+  const ravine = $(".cr-ravine"), ravineLit = $(".cr-ravine-lit");
   const live = overlay.querySelector("[aria-live]");
   const charEls = chars ? [...row.children].map((el, i) => ({ el, ...chars[i] })) : [];
 
@@ -327,6 +331,12 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
   let canvasDirty = false;
   const counter = { on: false, t0: 0, ms: 1350, shown: fromRupees };
   let gravity = 2600;          // set from the drop height, so the fall takes the same time on any screen
+  // The ravines the stamp splits into the card (realityCrack.js). Fetched
+  // while the card slides in, long before the stamp lands.
+  import("./realityCrack.js").then((m) => {
+    ravine.style.backgroundImage = m.cardRavines(false);
+    ravineLit.style.backgroundImage = m.cardRavines(true);
+  }).catch(() => {});
 
   function ensureLayers() {
     if (fallLayer) return;
@@ -507,6 +517,10 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
     // the sign stutters; a real one never has every lamp flicker together.
     const armAt = reduce ? 200 : 520;
     at(armAt, () => overlay.classList.add("cr-armed"));
+    // The stamp hits and the card splits at two corners: dark gaps first,
+    // lit from inside when the power comes on.
+    anim(ravine, [{ opacity: 0 }, { opacity: 1 }], { duration: reduce ? 260 : 40, delay: reduce ? 0 : 240, easing: "linear" });
+    anim(ravineLit, [{ opacity: 0 }, { opacity: 1 }], { duration: reduce ? 260 : 30, delay: armAt, easing: "linear" });
     anim(dim, [{ opacity: 0 }, { opacity: 0.5 }], { duration: 380, delay: Math.max(0, armAt - 200), easing: "ease-out" });
     anim(edge, [{ opacity: 0 }, { opacity: 1 }], { duration: reduce ? 260 : 30, delay: armAt, easing: "linear" });
     anim(lamp, [{ opacity: 0 }, { opacity: 1 }], { duration: reduce ? 260 : 30, delay: armAt, easing: "linear" });

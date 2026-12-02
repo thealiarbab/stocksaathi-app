@@ -1636,6 +1636,13 @@ html.rm-on {
   --brand-soft: rgba(240, 62, 62, 0.12);
   --brand-ring: rgba(240, 62, 62, 0.3);
   --sh-brand: 0 3px 0 #8A1F1F;
+  /* Hard corners everywhere: nothing here is soft. */
+  --r-sm: 2px;
+  --r-md: 2px;
+  --r-lg: 3px;
+  --r-xl: 3px;
+  --r-2xl: 3px;
+  --r-full: 2px;
 }
 /* Dark around the lamps: the page drops close to black and every edge is a
    dull red line. Flat colours only. */
@@ -1751,6 +1758,34 @@ html.rm-on .portfolio-hero::after {
   pointer-events: none;
 }
 html.rm-on .portfolio-hero > * { position: relative; z-index: 1; }
+/* The band across the head of the panel, set like the header of a danger
+   sign: solid red, white capitals, then one plain sentence of fact. */
+.rm-band {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin: -22px -20px 4px;
+  padding: 0 14px 0 0;
+  border-bottom: 1px solid rgba(240, 62, 62, 0.55);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+.rm-band-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  background: #C92A2A;
+  color: #fff;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.rm-band-fact { padding: 4px 0; }
 html.rm-on[data-theme="light"] .portfolio-hero::before { background: #F03E3E; box-shadow: 0 0 4px rgba(240, 62, 62, 0.55); }
 html.rm-on[data-theme="light"] .portfolio-hero::after { display: none; }
 /* Every tile on the page takes the red edge; small labels go to stencil type. */

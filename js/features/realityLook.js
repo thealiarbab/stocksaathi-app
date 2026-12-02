@@ -15,7 +15,7 @@ import { getState, setSettings } from "../state.js";
 
 const KEY = "ss.rm.owner.v1";
 
-let _on = null;
+let _on = null, _ravines = false;
 function ownerOn() {
   if (_on === null) {
     try { _on = localStorage.getItem(KEY) === "on"; } catch { _on = false; }
@@ -47,4 +47,10 @@ export function applyRmLook(s = getState()) {
   const root = document.documentElement;
   const on = rmLookOn(s);
   if (root.classList.contains("rm-on") !== on) root.classList.toggle("rm-on", on);
+  // The ravines split into the panels (js/features/realityCrack.js): loaded
+  // only for an account that shows the look, so nobody else downloads it.
+  // Its styles all sit under html.rm-on, so switching off needs nothing.
+  if (!on || _ravines) return;
+  _ravines = true;
+  import("./realityCrack.js").then((m) => m.installRavines()).catch(() => { _ravines = false; });
 }

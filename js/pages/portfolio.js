@@ -591,6 +591,9 @@ export function renderPortfolio(main) {
 
     const html = `
       <div class="portfolio-hero">
+        ${rmLookOn(state) ? `<div class="rm-band"><span class="rm-band-word"><svg viewBox="0 0 24 22" width="15" height="14" aria-hidden="true"><path d="M12 1 23 21H1Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="miter"/><path d="M12 8v6M12 16.6v1.6" stroke="currentColor" stroke-width="2.4"/></svg>Reality Mode</span><span class="rm-band-fact">${rmOwnerSwitch(state)
+          ? "Owner preview. Your balance is not changed."
+          : `Started with ${formatRupees(state.portfolio.startingCashPaise)}. Cash left: ${formatRupees(state.portfolio.cashPaise, { showDecimals: true })}.`}</span></div>` : ""}
         <div>
           <div class="dim text-xs uppercase" style="margin-bottom: 6px;">
             ${escapeHtml(state.user.displayName || state.user.username || "Your")} portfolio
