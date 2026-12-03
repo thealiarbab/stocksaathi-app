@@ -5,33 +5,29 @@
 
 import { getInstrument, canonicalSymbol, ensureMfUniverseLoaded, ensureUniverseLoaded } from "../data/universe.js";
 import { track } from "../features/track.js";
-import { getQuote, getHistory, getMfHistory, subscribeToQuotes, quoteAge, getFundamentals, getFreshCachedQuote } from "../data/marketData.js";
-import { placeLimitOrder, listPendingOrders } from "../features/limitOrders.js";
+import { getQuote, getHistory, getMfHistory, subscribeToQuotes, getFundamentals, getFreshCachedQuote } from "../data/marketData.js";
 import { buildOrderBook, buildRecentTrades } from "../data/orderBook.js";
-import { getSeries, getCloses, getPriceAt, getTodayChange, marketStatus } from "../data/prices.js";
-import { candleChart, lineChart, stockChart, attachStockChartHover } from "../components/charts.js";
+import { getPriceAt, getTodayChange, marketStatus } from "../data/prices.js";
+import { lineChart, stockChart, attachStockChartHover } from "../components/charts.js";
 import { attachChartZoom, intervalForScale } from "../components/chartZoom.js";
 import { formatRupees, formatPct, deltaClass, formatQty } from "../money.js";
-import {
-  getState, subscribe, applyTrade, recordCoachMessage, genId, addToWatchlist, removeFromWatchlist,
-} from "../state.js";
+import { getState, subscribe, recordCoachMessage, addToWatchlist, removeFromWatchlist } from "../state.js";
 import { coach } from "../coach/orchestrator.js";
-import { evaluateDecision, previewDecision, biasFlag } from "../coach/biasDetectors.js";
-import { pickHeadsUp } from "../coach/headsUp.js";
-import { headsUpText, hasHeadsUpCopy } from "../coach/headsUpCopy.js";
-import { primeRealCloses, realBars } from "../data/realCloses.js";
-import { pickNote, showTradeNote, markShown } from "../components/tradeNote.js";
-import { logEvent } from "../features/telemetry.js";
-import { isOwner } from "../features/preview.js";
-import { biasCopy } from "../coach/biasCopy.js";
+import { primeRealCloses } from "../data/realCloses.js";
 import { mountQuantitySelector } from "../components/quantitySelector.js";
-import { toast as showToast } from "../components/toast.js";
 import { termHtml } from "../features/aiExplainer.js";
 import { go } from "../navigation.js";
 import { bootTitleFor } from "./staticPage.js";
 import { onBackdropClick } from "../components/backdrop.js";
 import { morphHtml } from "../components/morph.js";
 import { rmLookOn } from "../features/realityLook.js";
+import { headsUpInPanel, headsUpFor, panelOrder, noteHeadsUp, headsUpSlotHtml, paintHeadsUp, resetHeadsUp } from "./stock/headsUp.js";
+import { escapeHtml, escapeAttr } from "./stock/html.js";
+import { _tradeBusy, placeMfOrder, orderStart, toast, promptSignupToTrade, openWhen, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw } from "./stock/orderFlow.js";
+import { ui, qtySelectorHandle, setUi, setQtySelectorHandle } from "./stock/store.js";
+
+// The order code (./stock/orderFlow.js) redraws this page through render().
+setOrderRedraw(render);
 
 // Timeframe → Yahoo range/interval. Granularity tuned to match Groww/
 // Zerodha density at every TF the user lives in (1D, 1W, 1M).
@@ -67,31 +63,14 @@ const TF_MAP = {
 };
 const TF_ORDER = ["1D", "1W", "1M", "3M", "6M", "YTD", "1Y", "5Y", "MAX", "CUSTOM"];
 
-let ui = {
-  side: "BUY", qty: 1,
-  timeframe: "1M",
-  chartMode: "candle",   // "candle" | "area"
-  orderType: "MARKET", limitPrice: 0,
-  // Zoom state — only meaningful on the 1D intraday chart. scale=1 means
-  // the whole session (09:15-15:30 IST) is visible. scale>1 zooms in,
-  // centered on centerMs. manualPan=true once the user has explicitly
-  // panned horizontally; disables the sticky-right-edge auto-follow.
-  zoom: { scale: 1, centerMs: null, manualPan: false },
-  // When zoomed in, overrides TF_MAP[timeframe].interval with a finer
-  // granularity ("5m" default → "2m" → "1m" as scale climbs). null =
-  // use the timeframe's default interval.
-  interval: null,
-};
 let liveQuote = null;
 let liveHistory = null;
 let liveFundamentals = null;
-let qtySelectorHandle = null;
 // What the order button and the Refresh button are doing right now. The page
 // template reads these, so a redraw in the middle of a request (every 12 s
 // price poll) draws the same busy button instead of wiping it back to idle.
 // It used to wipe it: the button looked free again while the request ran, and
 // people tapped it over and over (931 angry taps on Refresh, week to 3 Dec 2026).
-let _tradeBusy = null;                      // label on #place-trade-btn while an order is being checked or sent
 let _refresh = { busy: false, note: "" };   // note = the result, shown beside the button for a few seconds
 let _cancelToken = { cancelled: false };    // shared per-mount token
 // Why a stock cannot be traded (suspended, delisted, an expired rights
@@ -118,10 +97,6 @@ function isRightsEntitlement(inst) {
 }
 
 let _historyAbortCtrl = null;                // cancel a previous in-flight refresh
-// The before-trade heads-up line: keys already logged as shown on this stock
-// page, and the line on screen now (so placing the order can record it).
-let _hu = { symbol: null, shown: new Set(), last: null };
-let _huFrame = 0;
 let _historyPoll = null;                     // setInterval for periodic 1D refresh
 let _hoverDetach = null;                     // cleanup fn returned by attachStockChartHover
 let _wireAbort = null;                       // removes every listener the last draw attached
@@ -129,34 +104,6 @@ let _zoomDetach = null;                      // cleanup fn returned by attachCha
 let _gestureActive = false;                  // true while a zoom/pan gesture is in flight
 let _prevLastDataMs = null;                  // tracked for sticky-right-edge logic in refreshHistory
 
-async function withRequestTimeout(promiseFactory, { timeoutMs, timeoutMessage }) {
-  let timer = null;
-  try {
-    return await Promise.race([
-      promiseFactory(),
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(timeoutMessage)), timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
-// A placeLimitOrder that timed out may still have landed: the RPC can commit
-// after the browser gave up on it. Look before telling the user it failed,
-// so they neither re-place a duplicate nor think a real order vanished.
-async function orderLandedAfterTimeout(symbol, side, qty) {
-  try {
-    const list = await listPendingOrders();
-    const since = Date.now() - 2 * 60_000;
-    return Array.isArray(list) && list.some(o =>
-      o.symbol === symbol && o.side === side && Math.abs(Number(o.qty) - qty) < 1e-6
-      && new Date(o.created_at).getTime() >= since);
-  } catch { return false; }
-}
-const ORDER_TIMEOUT_MS = 30_000;
-const ORDER_TIMEOUT_MSG = "The server didn't answer in time, so we couldn't confirm this order. Check pending orders on your Portfolio before placing it again.";
 
 // Compute today's IST market session boundaries (09:15 → 15:30) as ms
 // timestamps. Using an explicit "+05:30" offset string makes this work
@@ -330,7 +277,7 @@ export function renderStockDetail(main, params) {
   // Throttled to one row per symbol per minute in track.js, so a
   // re-render or a quick back-and-forth does not inflate the count.
   track("stock_view", symbol, { sector: inst?.sector || null, kind: inst?.kind || null });
-  if (_hu.symbol !== symbol) _hu = { symbol, shown: new Set(), last: null };
+  resetHeadsUp(symbol);
   if (!inst) {
     main.innerHTML = `<div class="empty-state"><span class="emoji">🔍</span><h3>Instrument not found</h3><p>Symbol "${symbol}" isn't in the universe.</p><a href="/stocks" class="btn btn-primary">Back</a></div>`;
     return;
@@ -398,7 +345,7 @@ export function renderStockDetail(main, params) {
     }).catch(() => {});
   }
 
-  ui = {
+  setUi({
     side: "BUY",
     qty: inst.kind === "MF" ? 0.5 : 1,
     timeframe: "1M",
@@ -407,15 +354,15 @@ export function renderStockDetail(main, params) {
     orderType: "MARKET", limitPrice: 0,
     zoom: { scale: 1, centerMs: null, manualPan: false },
     interval: null,
-  };
+  });
   _prevLastDataMs = null;
   _gestureActive = false;
   liveQuote = null;
   liveHistory = null;
   liveFundamentals = null;
   qtySelectorHandle?.destroy?.();
-  qtySelectorHandle = null;
-  _tradeBusy = null;
+  setQtySelectorHandle(null);
+  clearTradeBusy();
   _refresh = { busy: false, note: "" };
 
   // Prefill liveQuote ONLY if the cache entry is fresh. This avoids the
@@ -1374,7 +1321,7 @@ function render(inst, symbol) {
         qtySelectorHandle.update(qtyOpts);
       } else {
         qtySelectorHandle?.destroy?.();
-        qtySelectorHandle = mountQuantitySelector(qtyContainer, qtyOpts);
+        setQtySelectorHandle(mountQuantitySelector(qtyContainer, qtyOpts));
       }
     }
   } catch (e) {
@@ -1720,734 +1667,8 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
   });
 }
 
-// Fund buys and redemptions are orders at any hour: units are allotted at
-// the NAV for the day the order counts for (cut-off 15:00 IST, 13:30 for
-// liquid funds), like at a real AMC. They used to go through the share
-// path, where apply_trade has no fund price, so they only ever worked
-// after hours, and then as a price limit on the NAV.
-async function placeMfOrder(inst, side, units, navPaise, amountPaise) {
-  if (_tradeInFlight) { orderEnd("ignored_in_flight"); return; }
-  _tradeInFlight = true;
-  const btn = document.getElementById(side === "BUY" ? "mf-invest-btn" : "mf-redeem-btn");
-  const label = btn?.textContent;
-  if (btn) { btn.disabled = true; btn.textContent = "Placing…"; }
-  try {
-    const res = await withRequestTimeout(
-      () => placeLimitOrder({ symbol: inst.symbol, side, qty: units, limitPricePaise: navPaise, orderType: "MF" }),
-      { timeoutMs: 25_000, timeoutMessage: "The order timed out. Check your connection and try again." },
-    );
-    const navDay = res?.nav_from_date
-      ? new Date(`${res.nav_from_date}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })
-      : null;
-    headsUpPlaced(inst.symbol, side);
-    toast({
-      kind: "success",
-      message: side === "BUY"
-        ? `Order placed: ${formatRupees(amountPaise)} into ${inst.name}. Units are allotted at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`
-        : `Redemption placed: ${formatQty(units, "MF")} units. Paid out at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`,
-      duration: 7000,
-    });
-    try {
-      const { loadAllFromDb } = await import("../db/sync.js");
-      await loadAllFromDb();
-    } catch {}
-    go("/portfolio");
-    offerPushLater({ symbol: inst.symbol, path: "mf" });
-  } catch (e) {
-    console.error("[mf-order]", e);
-    toast({ kind: "error", message: e?.message || "Couldn't place the fund order.", duration: 6000 });
-    if (btn) { btn.disabled = false; btn.textContent = label; }
-  } finally {
-    _tradeInFlight = false;
-  }
-}
-
-// ── Order telemetry (O13) ─────────────────────────────────────────────
-// Every order attempt and how it ended, in user_events, so "I press review
-// buy and nothing happens" (dhanu0407, 13 Oct) or an order that never
-// reached the server (shlokmulay, 13 Oct) can be traced. Nearly every way
-// an attempt ends already shows a toast, so the module's toast() closes the
-// open attempt: an error toast as outcome "error" with the message the user
-// saw, a success toast as "ok". The rest (cancelled in the confirm box,
-// held at the panic pause, a tap ignored while another order was in
-// flight) are recorded where they happen.
-let _orderAttempt = null;   // { symbol, side, path, t0 }
-
-function orderPath(inst) {
-  if (inst?.kind === "MF") return "mf";
-  if (!marketStatus().open) return ui.orderType === "LIMIT" ? "amo_limit" : "amo_open";
-  return ui.orderType === "LIMIT" ? "limit" : "market";
-}
-
-function orderStart(symbol, props) {
-  if (_orderAttempt) orderEnd("superseded");
-  _orderAttempt = { symbol, side: props.side, path: props.path, t0: Date.now() };
-  track("order_submit", symbol, props);
-}
-
-function orderEnd(outcome, extra = {}) {
-  const a = _orderAttempt;
-  if (!a) return;
-  _orderAttempt = null;
-  track("order_result", a.symbol, {
-    outcome, ok: outcome === "ok", side: a.side, path: a.path, ms: Date.now() - a.t0, ...extra,
-  });
-}
-
-function toast(opts) {
-  if (_orderAttempt && opts?.kind === "error") orderEnd("error", { error: String(opts.message || "").slice(0, 200) });
-  else if (_orderAttempt && opts?.kind === "success") orderEnd("ok");
-  return showToast(opts);
-}
-
-// After an order that fills later (AMO / limit): Saathi's quiet note when the
-// decision fits a behaviour pattern (option C, 24 Oct: it replaced the pause
-// that stopped panic sells before they went through). Runs after the order
-// is placed, so it never delays it. Returns whether a note was shown.
-async function noteAfterOrder({ symbol, side, qty, pricePaise }) {
-  try {
-    await Promise.race([primeRealCloses(symbol), new Promise((r) => setTimeout(r, 4000))]);
-    const biases = evaluateDecision({ symbol, side, qty, pricePaise });
-    const note = pickNote(biases);
-    if (!note) return false;
-    showTradeNote(note, { name: symbol });
-    recordCoachMessage({
-      id: genId(), ts: Date.now(), eventType: side, triggerSymbol: symbol, model: "template",
-      payload: { reflection: biasCopy(note, { name: symbol }).note, historical_context: null, warning_level: "caution", suggested_q: biasCopy(note).question, citations: [`${note.bias}: ${Math.round(note.severity * 100)}% conf`] },
-      biases,
-    });
-    return true;
-  } catch (e) {
-    console.warn("[bias] note after order failed:", e);
-    return false;
-  }
-}
-
-// After an order that fills later: offer alerts once the next page has drawn
-// (features/pushAsk.js decides whether to ask at all).
-function offerPushLater(o) {
-  setTimeout(() => { import("../features/pushAsk.js").then((m) => m.offerPushAfterOrder(o)).catch(() => {}); }, 700);
-}
-
-// In-app choice box (O14). The native confirm() it replaces can be
-// dismissed by a mobile WebView with no input at all. Resolves "ok" for the
-// primary button, "cancel" for the other, "dismiss" for a tap outside / Esc.
-function askChoice({ title, body, okLabel, cancelLabel }) {
-  return new Promise((resolve) => {
-    const modalRoot = document.getElementById("modal-root");
-    if (!modalRoot) { resolve("dismiss"); return; }
-    modalRoot.innerHTML = `
-      <div class="modal-overlay" id="choice-overlay" role="dialog" aria-modal="true" aria-labelledby="choice-title">
-        <div class="modal" style="max-width: 420px;">
-          <div class="modal-head">
-            <div class="modal-icon warn" aria-hidden="true">!</div>
-            <div><h2 id="choice-title">${escapeHtml(title)}</h2></div>
-          </div>
-          <div class="modal-body"><p style="margin:0;">${escapeHtml(body)}</p></div>
-          <div class="modal-foot">
-            <button class="btn btn-outline" id="choice-cancel">${escapeHtml(cancelLabel)}</button>
-            <button class="btn btn-primary" id="choice-ok">${escapeHtml(okLabel)}</button>
-          </div>
-        </div>
-      </div>`;
-    const overlay = modalRoot.querySelector("#choice-overlay");
-    const done = (v) => {
-      document.removeEventListener("keydown", onKey);
-      modalRoot.innerHTML = "";
-      resolve(v);
-    };
-    const onKey = (e) => { if (e.key === "Escape") done("dismiss"); };
-    document.addEventListener("keydown", onKey);
-    onBackdropClick(overlay, () => done("dismiss"));
-    modalRoot.querySelector("#choice-cancel").addEventListener("click", () => done("cancel"));
-    modalRoot.querySelector("#choice-ok").addEventListener("click", () => done("ok"));
-    setTimeout(() => modalRoot.querySelector("#choice-ok")?.focus(), 50);
-  });
-}
-
-// A visitor who is not signed in used to get "Your session expired, please
-// refresh the page and sign in again" from the order RPC, which reads as a
-// fault to someone who never had an account.
-async function promptSignupToTrade(symbol) {
-  track("order_result", symbol, { outcome: "signed_out", ok: false, path: orderPath(getInstrument(symbol)) });
-  const pick = await askChoice({
-    title: "Sign up to place orders",
-    body: "Trading here uses virtual money: a free account starts you with ₹1,00,000 to practise with. Sign up, or log in if you already have an account.",
-    okLabel: "Sign up free",
-    cancelLabel: "Log in",
-  });
-  if (pick === "ok") go("/register");
-  else if (pick === "cancel") go("/login");
-}
-
-// One trade at a time, whichever button started it. reviewTrade disables
-// #place-trade-btn to block double taps, but the mutual-fund Invest/Redeem
-// buttons call it too and that element does not exist on a fund page — so a
-// double tap there placed two orders. Found 2026-09-27: two identical
-// Rs 10,000 liquid-fund orders from one user, created 50 ms apart.
-let _tradeInFlight = false;
-
-// "Opens Tue 9:15 AM" -> "Tue 9:15 AM", for use inside a sentence.
-function openWhen(ms) {
-  return (ms?.nextOpenLabel || "").replace(/^Opens\s+/i, "") || "the next open";
-}
-
-// The widest NSE price band. place_limit_order refuses limits outside it.
-const LIMIT_BAND = 0.2;
-function limitBandError(limitPaise, refPaise) {
-  if (!(refPaise > 0)) return null;
-  const lo = Math.round(refPaise * (1 - LIMIT_BAND));
-  const hi = Math.round(refPaise * (1 + LIMIT_BAND));
-  if (limitPaise >= lo && limitPaise <= hi) return null;
-  return `Limit must be within 20% of the last price (${formatRupees(lo)} – ${formatRupees(hi)}).`;
-}
-
-// Shares already promised to queued SELL orders. null = couldn't load them;
-// the server checks again either way.
-async function queuedSellQty(symbol) {
-  const orders = await listPendingOrders().catch(() => null);
-  if (!Array.isArray(orders)) return null;
-  return orders
-    .filter(o => o.symbol === symbol && o.side === "SELL")
-    .reduce((sum, o) => sum + Number(o.qty || 0), 0);
-}
-
-// The price a market order will book, and whether it is live. apply_trade
-// books the server's quote_cache row, which /api/live-quote keeps within 5 s
-// of Yahoo during market hours and which this page's own 12 s poll keeps
-// warm. So the quote the page already holds is the one the server has, and
-// fetching again is only needed when it is older than 20 s.
-//
-// Until 19 Oct this always called /api/live-quote with nocache=1 (a forced
-// Yahoo round trip from Mumbai) BEFORE the confirm box, again at execute,
-// with a fake 400-900 ms "exchange latency" wait between. Measured over 7
-// days: market orders took 5.7 s median (11.6 s p90) against 0.47 s for the
-// one-RPC after-hours path, and 335 users cancelled while waiting.
-// "live" mirrors the server's rule: not the exchange's previous-close row,
-// and from a trade made today (IST).
-const _istDay = (ms) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(ms));
-async function freshTradeQuote(inst, { force = false } = {}) {
-  const wire = inst.exchange === "BSE" && !inst.symbol.includes(".") ? `${inst.symbol}.BO` : inst.symbol;
-  const held = force ? null : (getFreshCachedQuote(inst.symbol, 20_000) || getFreshCachedQuote(wire, 20_000));
-  if (held && held.source !== "synthetic" && held.pricePaise > 0 && held.ts) {
-    return {
-      pricePaise: held.pricePaise,
-      live: held.source !== "nse_eod" && _istDay(held.ts) === _istDay(Date.now()),
-    };
-  }
-  // Bounded: while this awaits, _tradeInFlight is set and every further tap
-  // on Buy is ignored. 8 s, then the order goes on without a fresh quote
-  // (the server checks the price again either way). Cache-first: a row the
-  // server refreshed in the last 5 s is as fresh as Yahoo gets.
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 8000);
-  try {
-    // force: the server said its copy is over a minute old (apply_trade's
-    // rule), so skip every cache and ask the source.
-    const r = await fetch(`/api/live-quote?symbols=${encodeURIComponent(wire)}${force ? "&nocache=1" : ""}`, { cache: "no-store", signal: ctrl.signal });
-    const d = await r.json();
-    const q = d?.quotes?.[wire];
-    if (!q || !(q.price > 0)) return null;
-    return {
-      pricePaise: Math.round(q.price * 100),
-      live: q.source !== "nse_eod" && !!q.ts_ms && _istDay(q.ts_ms) === _istDay(Date.now()),
-    };
-  } catch { return null; }
-  finally { clearTimeout(timer); }
-}
-
-async function reviewTrade(inst, symbol, curPrice, holding) {
-  if (_tradeInFlight) {
-    console.warn("[trade] ignored a second submit while one is in flight");
-    track("order_result", symbol, { outcome: "ignored_in_flight", ok: false, side: ui.side, path: orderPath(inst) });
-    return;
-  }
-  _tradeInFlight = true;
-  // Busy from the first tap until this returns: the checks below can wait on
-  // the network for several seconds before anything else shows.
-  setTradeBusy("Checking…");
-  orderStart(symbol, {
-    side: ui.side, path: orderPath(inst),
-    qty: qtySelectorHandle?.get?.() ?? ui.qty,
-    price_paise: curPrice || null,
-    limit_paise: ui.orderType === "LIMIT" && parseFloat(ui.limitPrice) > 0 ? Math.round(parseFloat(ui.limitPrice) * 100) : null,
-    market_open: !!marketStatus().open,
-  });
-  try {
-    return await _reviewTrade(inst, symbol, curPrice, holding);
-  } finally {
-    _tradeInFlight = false;
-    setTradeBusy(null);
-  }
-}
-
-// The words on the order button when nothing is in flight.
-function tradeBtnLabel() {
-  const buy = ui.side === "BUY";
-  if (!marketStatus().open) return ui.orderType === "LIMIT" ? `Queue ${buy ? "buy" : "sell"} limit` : `Queue ${buy ? "buy" : "sell"} at open`;
-  return ui.orderType === "LIMIT" ? `Place ${buy ? "Buy" : "Sell"} limit` : `Review ${buy ? "Buy" : "Sell"} order`;
-}
-
-// Show (label) or clear (null) the order button's busy state. The button is
-// changed on the spot, and the page template draws the same thing from
-// _tradeBusy, so a redraw while the order is in flight cannot undo it. The
-// fund page has no such button; then only the flag is kept.
-function setTradeBusy(label) {
-  _tradeBusy = label || null;
-  const btn = document.getElementById("place-trade-btn");
-  if (!btn) return;
-  if (_tradeBusy) {
-    btn.disabled = true;
-    btn.setAttribute("data-busy", "");
-    btn.textContent = _tradeBusy;
-  } else {
-    btn.removeAttribute("data-busy");
-    btn.disabled = false;
-    btn.textContent = tradeBtnLabel();
-  }
-}
-
-async function _reviewTrade(inst, symbol, curPrice, holding) {
-  const qty = qtySelectorHandle?.get?.() ?? ui.qty;
-  // Cash does not cover one whole share: say that, not "Enter a valid quantity."
-  if (ui.side === "BUY" && qtySelectorHandle?.short?.()) {
-    const cashPaise = getState().portfolio?.cashPaise || 0;
-    toast({ kind: "info", duration: 6000, message: `One share of ${symbol} is ${formatRupees(curPrice, { showDecimals: true })} and you have ${formatRupees(cashPaise, { showDecimals: true })} in cash. Shares are bought whole, so pick one priced under your cash.` });
-    return;
-  }
-  if (!qty || qty <= 0) { toast({ kind: "error", message: "Enter a valid quantity." }); return; }
-  if (ui.side === "SELL" && (!holding || holding.qty < qty - 1e-9)) {
-    toast({ kind: "error", message: `You only hold ${holding?.qty || 0}.` });
-    return;
-  }
-  if (ui.side === "SELL" && inst.kind !== "MF") {
-    const queued = await queuedSellQty(symbol);
-    if (queued > 0 && holding.qty - queued < qty - 1e-9) {
-      toast({ kind: "error", message: `You hold ${formatQty(holding.qty, inst.kind)} but ${formatQty(queued, inst.kind)} are already queued to sell. Cancel that order first.`, duration: 6000 });
-      return;
-    }
-  }
 
 
-  // ---- After-hours AMO path --------------------------------------------
-  // Mirror Groww: when NSE is closed, we never call apply_trade — we queue
-  // the order as a limit at the last-shown price, and the existing
-  // limit-order matcher fills it at the first tick after market open
-  // (which is mathematically the same as an AMO fill at the opening price).
-  // This also sidesteps the apply_trade RPC hang that happens out-of-hours.
-  const ms = marketStatus();
-  if (!ms.open) {
-    // Market tab = fill at the first live price after the open; Limit tab =
-    // an AMO at the user's price.
-    const atOpen = ui.orderType !== "LIMIT";
-    const fallbackRupees = curPrice / 100;
-    const limitRupees = !atOpen && Number.isFinite(parseFloat(ui.limitPrice)) && parseFloat(ui.limitPrice) > 0
-      ? parseFloat(ui.limitPrice)
-      : fallbackRupees;
-    const limitPaise = Math.round(limitRupees * 100);
-    if (!Number.isFinite(limitPaise) || limitPaise <= 0) {
-      toast({ kind: "error", message: "Couldn't read the AMO price. Edit the limit price field and try again." });
-      return;
-    }
-    const amoBand = inst.kind === "MF" || atOpen ? null : limitBandError(limitPaise, curPrice);
-    if (amoBand) { toast({ kind: "error", message: amoBand, duration: 6000 }); return; }
-    const holdPaise = Math.round(qty * limitPaise * (atOpen ? 1.2 : 1));
-    if (ui.side === "BUY" && holdPaise > (getState().portfolio?.cashPaise || 0)) {
-      toast({ kind: "error", message: atOpen
-        ? `Not enough cash. The price can open higher tomorrow, so this order needs ${formatRupees(holdPaise, { showDecimals: true })} (20% more than now) set aside until it fills; you get the rest back. Buy fewer shares, or choose Limit and set your own price.`
-        : "Not enough cash to reserve for this AMO.", duration: 6000 });
-      return;
-    }
-    // The button says what is happening while the order is sent. reviewTrade
-    // clears it when this returns, whichever way it ends.
-    setTradeBusy("Queuing your order…");
-    try {
-      console.log("[AMO] placing", { symbol, side: ui.side, qty, limitPaise });
-      // Generous 25 s timeout. Supabase cold-start + edge-function
-      // routing from India to an EU/US region can legitimately take
-      // 8-15 s the first time in a session; 12 s was too tight and
-      // made successful AMOs look like failures. At 25 s anything
-      // that hasn't come back is genuinely broken.
-      const res = await withRequestTimeout(
-        () => placeLimitOrder({ symbol, side: ui.side, qty, limitPricePaise: limitPaise, orderType: atOpen ? "AMO_MARKET" : "LIMIT" }),
-        { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
-      ).catch(async (e) => {
-        if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(symbol, ui.side, qty)) return { recovered: true };
-        throw e;
-      });
-      console.log("[AMO] placed", res);
-      headsUpPlaced(symbol, ui.side);
-      toast({
-        kind: "success",
-        message: atOpen
-          ? `Queued: ${ui.side} ${formatQty(qty, inst.kind)} ${symbol} at the open (${openWhen(ms)}).`
-          : `AMO queued: ${ui.side} ${formatQty(qty, inst.kind)} ${symbol} @ ₹${limitRupees.toFixed(2)}. Fills from the open (${openWhen(ms)}) once the price gets there.`,
-        duration: 5000,
-      });
-      // Refresh local state from DB so the user sees the cash reservation
-      // reflected in the UI (portfolio cashPaise drops by the reserve
-      // amount). Without this, the page still shows full cash and the
-      // user thinks nothing happened. Best-effort — don't block the nav.
-      try {
-        const { loadAllFromDb } = await import("../db/sync.js");
-        await loadAllFromDb();
-      } catch (syncErr) {
-        console.warn("[AMO] post-queue sync failed (non-critical):", syncErr);
-      }
-      // Navigate to portfolio so the queued order is visible in the
-      // "Pending limit orders" card — gives the user concrete evidence
-      // the AMO landed, not just a toast.
-      go("/portfolio");
-      if (!await noteAfterOrder({ symbol, side: ui.side, qty, pricePaise: atOpen ? curPrice : limitPaise }))
-        offerPushLater({ symbol, path: "amo", when: openWhen(ms) });
-    } catch (e) {
-      console.error("[AMO] placeLimitOrder failed:", e);
-      toast({
-        kind: "error",
-        message: e?.message || "Could not queue AMO. Check console for details.",
-        duration: 6000,
-      });
-    }
-    return;
-  }
-
-  // ---- Limit order path — DB RPC reserves cash and records order --------
-  if (ui.orderType === "LIMIT") {
-    const limitRupees = parseFloat(ui.limitPrice);
-    if (!Number.isFinite(limitRupees) || limitRupees <= 0) {
-      toast({ kind: "error", message: "Enter a valid limit price." });
-      return;
-    }
-    const limitPaise = Math.round(limitRupees * 100);
-    const band = inst.kind === "MF" ? null : limitBandError(limitPaise, curPrice);
-    if (band) { toast({ kind: "error", message: band, duration: 6000 }); return; }
-    console.info("[limit] click fired", { symbol, side: ui.side, qty, limitRupees, limitPaise, curPrice });
-    // Basic UX sanity: BUY limit above current price or SELL limit below
-    // current price would fire immediately — still valid, but warn once.
-    const wouldFireNow =
-      (ui.side === "BUY" && curPrice <= limitPaise) ||
-      (ui.side === "SELL" && curPrice >= limitPaise);
-    if (wouldFireNow) {
-      // An in-app box, not the native confirm() (O14): a mobile WebView can
-      // dismiss confirm() with no input at all, which read as a dead button.
-      const ok = "ok" === await askChoice({
-        title: "Limit is past the market price",
-        body: `Your ${ui.side === "BUY" ? "buy" : "sell"} limit of ₹${limitRupees.toFixed(2)} is already ${ui.side === "BUY" ? "above" : "below"} the market (${formatRupees(curPrice)}), so it will fill straight away at about the market price.`,
-        okLabel: "Place anyway",
-        cancelLabel: "Edit price",
-      });
-      if (!ok) {
-        orderEnd("cancelled", { at: "limit_past_market" });
-        const input = document.getElementById("limit-price-input");
-        if (input) { input.focus(); input.select?.(); }
-        return;
-      }
-    }
-    // Mirror AMO's 25-s Promise.race timeout pattern. The LIMIT path
-    // previously did a bare `await placeLimitOrder(...)` with no
-    // timeout, and placeLimitOrder calls a Supabase RPC that is KNOWN
-    // to hang indefinitely when the session has silently expired (see
-    // the comment block at features/limitOrders.js:62-64). With no
-    // timeout, the await never resolves, no success toast fires, no
-    // catch runs — button permanently stuck at "Processing…".
-    // The 25-s race guarantees one of three toasts: success, explicit
-    // error, or timeout-error.
-    setTradeBusy("Placing your limit order…");
-    try {
-      await withRequestTimeout(
-        () => placeLimitOrder({ symbol, side: ui.side, qty, limitPricePaise: limitPaise }),
-        { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
-      ).catch(async (e) => {
-        if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(symbol, ui.side, qty)) return { recovered: true };
-        throw e;
-      });
-      headsUpPlaced(symbol, ui.side);
-      toast({ kind: "success", message: `${ui.side} limit placed: ${formatQty(qty, inst.kind)} ${symbol} @ ₹${limitRupees.toFixed(2)}. Fills automatically when market crosses.` });
-      if (!await noteAfterOrder({ symbol, side: ui.side, qty, pricePaise: limitPaise }))
-        offerPushLater({ symbol, path: "limit" });
-    } catch (e) {
-      console.error("[limit] placeLimitOrder failed:", e);
-      toast({ kind: "error", message: e?.message || "Could not place limit order." });
-    }
-    return;
-  }
-
-  // ---- Market order path — existing flow --------------------------------
-  // Market orders book the server's latest price, so there must be a live
-  // one. Stocks with no feed today (mostly SME) can only take limit orders.
-  const fresh = await freshTradeQuote(inst);
-  if (fresh && !fresh.live) {
-    // Do the switch for them. The old toast said "Switch to Limit" and
-    // stayed up for 7 s, so a user who did switch saw it sitting over the
-    // Limit tab and read it as the Limit order failing too.
-    ui.orderType = "LIMIT";
-    ui.limitPrice = (fresh.pricePaise / 100).toFixed(2);
-    render(inst, symbol);
-    toast({ kind: "info", message: `${symbol} hasn't traded yet today, so there's no live price for a market order. Switched to Limit at the last price (₹${ui.limitPrice}). Check the price, then place it.`, duration: 7000 });
-    return;
-  }
-  if (fresh) curPrice = fresh.pricePaise;
-  if (ui.side === "BUY" && Math.round(qty * curPrice) > getState().portfolio.cashPaise) {
-    toast({ kind: "error", message: "Not enough cash." });
-    return;
-  }
-
-  showConfirm(inst, symbol, curPrice, qty);
-}
-
-// ---- Heads-up: the instant line before a trade (coach/headsUp.js) ---------
-// It replaced the AI trade nudge (1 Dec 2026), which took ~4 s while students
-// tap Confirm after ~1.8 s: 85% were never seen. This is plain maths on the
-// student's own portfolio with the behaviour detectors' own limits: no server
-// call. Owner accounts see it in the buy/sell panel (preview); everyone sees
-// it in the Confirm box.
-const hinglishOn = () => { try { return !!getState()?.settings?.hinglish; } catch { return false; } };
-// A browser can opt in for QA with localStorage "ss.preview.headsup" = "1"
-// (it only shows a line on the page; nothing the server protects).
-const headsUpQa = () => { try { return localStorage.getItem("ss.preview.headsup") === "1"; } catch { return false; } };
-const headsUpInPanel = () => (isOwner() || headsUpQa()) && !!getState()?.isAuthed;
-
-function headsUpFor(inst, symbol, order) {
-  if (!order || !getState()?.isAuthed) return null;
-  try {
-    const { results, facts } = previewDecision({ symbol, ...order });
-    const pick = pickHeadsUp(results, facts, { hasCopy: hasHeadsUpCopy });
-    if (!pick) return null;
-    const name = inst.kind === "MF" ? (inst.name || symbol) : symbol;
-    const text = headsUpText(pick, facts, { name, hi: hinglishOn() });
-    return text ? { ...pick, text } : null;
-  } catch (e) {
-    console.warn("[heads-up]", e);
-    return null;
-  }
-}
-
-// The order the buy/sell panel describes right now. A field the student is
-// typing in wins; otherwise the value the panel draws (a redraw resets
-// unfocused fields to it).
-// fromUi: a redraw is drawing the panel from `ui`; the quantity box on screen
-// may still be the old one (e.g. the Buy box's 42 after a switch to Sell).
-function panelOrder(main, inst, curPrice, holding, { fromUi = false } = {}) {
-  const side = ui.side;
-  if (inst.kind === "MF") {
-    const nav = curPrice > 0 ? curPrice : 0;
-    if (!nav) return null;
-    const input = main?.querySelector?.(side === "BUY" ? "#mf-amount-input" : "#mf-redeem-input");
-    const fallback = side === "BUY" ? (holding ? 1000 : 5000) : (holding ? Math.floor(holding.qty * nav / 100) : 0);
-    const amount = input && input === document.activeElement ? parseFloat(input.value || "0") : fallback;
-    if (!(amount > 0)) return null;
-    return { side, qty: +(amount * 100 / nav).toFixed(4), pricePaise: nav };
-  }
-  const qty = fromUi ? ui.qty : (qtySelectorHandle?.get?.() ?? ui.qty);
-  const limit = ui.orderType === "LIMIT" ? Math.round(parseFloat(ui.limitPrice) * 100) : 0;
-  const price = limit > 0 ? limit : curPrice;
-  if (!(qty > 0) || !(price > 0)) return null;
-  const atOpenBuy = !marketStatus().open && ui.orderType !== "LIMIT" && side === "BUY";
-  return { side, qty, pricePaise: price, holdPaise: atOpenBuy ? Math.round(qty * price * 1.2) : null };
-}
-
-// Remember the line on screen; log each distinct line once per stock page.
-function noteHeadsUp(symbol, side, hu, where) {
-  if (!hu) { if (_hu.last?.where === where) _hu.last = null; return; }
-  _hu.last = { key: hu.key, severity: hu.severity, result: hu.result, symbol, side, where };
-  const k = `${where}|${side}|${hu.key}`;
-  if (_hu.shown.has(k)) return;
-  _hu.shown.add(k);
-  logEvent("trade_headsup", symbol, { action: "shown", key: hu.key, sev: hu.severity, side, where });
-}
-
-function headsUpSlotHtml(hu, id = "os-headsup") {
-  return `<div id="${id}" class="trade-nudge-slot${hu ? ` sev-${hu.severity}` : ""}" aria-live="polite"${hu ? "" : " hidden"}>
-    <span class="pf-digest-label">Saathi</span>
-    <span class="trade-nudge-body">${hu ? escapeHtml(hu.text) : ""}</span>
-  </div>`;
-}
-
-// Patch the panel line in place after the student changes the order (never
-// a redraw: only the line's class and text change).
-function paintHeadsUp(main, inst, symbol, curPrice) {
-  cancelAnimationFrame(_huFrame);
-  _huFrame = requestAnimationFrame(() => {
-    const el = main?.querySelector?.("#os-headsup");
-    if (!el) return;
-    const order = panelOrder(main, inst, curPrice, getState().holdings?.[symbol]);
-    const hu = headsUpFor(inst, symbol, order);
-    noteHeadsUp(symbol, ui.side, hu, "panel");
-    if (!hu) { if (!el.hidden) el.hidden = true; return; }
-    const cls = `trade-nudge-slot sev-${hu.severity}`;
-    if (el.className !== cls) el.className = cls;
-    const body = el.querySelector(".trade-nudge-body");
-    if (body && body.textContent !== hu.text) body.textContent = hu.text;
-    if (el.hidden) el.hidden = false;
-  });
-}
-
-// An order went in while a line was showing for it: record that, and if the
-// line was a behaviour warning, the after-trade note skips the same warning
-// (the student just read it). It is still saved on the trade (bias_flags).
-function headsUpPlaced(symbol, side) {
-  const last = _hu.last;
-  if (!last || last.symbol !== symbol || last.side !== side) return;
-  if (last.result) { try { markShown(last.result); } catch {} }
-  logEvent("trade_headsup", symbol, { action: "placed", key: last.key, sev: last.severity, side, where: last.where });
-  _hu.last = null;
-}
-
-function showConfirm(inst, symbol, curPrice, qty) {
-  const modalRoot = document.getElementById("modal-root");
-  const total = Math.round(qty * curPrice);
-  const side = ui.side;
-  const hu = headsUpFor(inst, symbol, { side, qty, pricePaise: curPrice });
-  noteHeadsUp(symbol, side, hu, "confirm");
-
-  modalRoot.innerHTML = `
-    <div class="modal-overlay" id="confirm-overlay" role="dialog" aria-modal="true">
-      <div class="modal" style="max-width: 440px;">
-        <div class="modal-head">
-          <div class="modal-icon ${side === "BUY" ? "success" : "warn"}">${side === "BUY" ? "✓" : "↓"}</div>
-          <div>
-            <div class="text-xs uppercase font-bold" style="color: ${side === "BUY" ? "var(--positive)" : "var(--negative)"};">${side} order</div>
-            <h2>Confirm your ${side.toLowerCase()}</h2>
-          </div>
-        </div>
-        <div class="modal-body">
-          <div class="intervention-data">
-            <div class="flex items-center justify-between">
-              <div>
-                <div class="dim text-xs uppercase">Instrument</div>
-                <div class="font-semi" style="color: var(--text-strong);">${escapeHtml(inst.name)}</div>
-                <div class="dim text-xs">${symbol}</div>
-              </div>
-              <div class="right">
-                <div class="dim text-xs uppercase">Qty × Price</div>
-                <div class="font-mono font-bold" style="color: var(--text-strong);">${formatQty(qty, inst.kind)} × ${formatRupees(curPrice)}</div>
-              </div>
-            </div>
-            <div style="margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--border);">
-              <div class="flex items-center justify-between">
-                <span class="dim text-xs uppercase">${side === "BUY" ? "Total cost" : "Total proceeds"}</span>
-                <span class="font-mono font-bold" style="font-size: var(--text-xl); color: ${side === "BUY" ? "var(--negative)" : "var(--positive)"};">
-                  ≈ ${side === "BUY" ? "−" : "+"}${formatRupees(total)}
-                </span>
-              </div>
-            </div>
-          </div>
-          ${hu ? headsUpSlotHtml(hu, "trade-nudge-slot") : ""}
-          <p class="text-xs dim" style="text-align: center;">Virtual money. Executes at the live price when you confirm (about ${formatRupees(curPrice)}). Coach reflection follows.</p>
-        </div>
-        <div class="modal-foot">
-          <button class="btn btn-outline" id="cancel-btn">Cancel</button>
-          <button class="btn ${side === "BUY" ? "btn-buy" : "btn-sell"}" id="confirm-btn">Confirm ${side}</button>
-        </div>
-      </div>
-    </div>
-  `;
-
-  const overlay = modalRoot.querySelector("#confirm-overlay");
-  const close = () => { modalRoot.innerHTML = ""; };
-  track("trade_modal", symbol, { action: "open", side });
-  const dismiss = (how) => {
-    track("trade_modal", symbol, { action: how, side });
-    if (hu) logEvent("trade_headsup", symbol, { action: "cancelled", key: hu.key, sev: hu.severity, side, where: "confirm" });
-    orderEnd("cancelled", { at: "confirm_" + how });
-    close();
-  };
-  onBackdropClick(overlay, () => dismiss("backdrop"));
-  modalRoot.querySelector("#cancel-btn").addEventListener("click", () => dismiss("cancel"));
-  modalRoot.querySelector("#confirm-btn").addEventListener("click", () => {
-    track("trade_modal", symbol, { action: "confirm", side });
-    headsUpPlaced(symbol, side);
-    close();
-    executeTrade(inst, side, qty, curPrice);
-  });
-  setTimeout(() => modalRoot.querySelector("#confirm-btn")?.focus(), 50);
-}
-
-
-async function executeTrade(inst, side, qty, pricePaise) {
-  // Market order: the server books its own latest quote (apply_trade), so
-  // the toast and the coach use the price it returns, not the screen's.
-  // dbApplyTrade re-asks the server when a call is slow; say so, so nobody
-  // taps again thinking it froze.
-  const onSlow = () => toast({ kind: "info", message: "Slow connection, still placing your order. Don't tap again.", duration: 5000 });
-  window.addEventListener("ss:trade-slow", onSlow);
-  try {
-    // Key is generated ONCE at call time — deterministic for this click
-    // intent. If the RPC times out and any internal layer retries, the
-    // same key dedupes on the server. Math.random() used to be in here,
-    // which defeated idempotency entirely.
-    const clickTs = Date.now();
-    const idempotencyKey = `${clickTs}_${inst.symbol}_${side}_${qty}`;
-
-    toast({ kind: "info", message: `Placing ${side.toLowerCase()} order…`, duration: 900 });
-
-    // The price may have ticked while the confirm box was open. Free when
-    // the page's quote is under 20 s old (see freshTradeQuote); otherwise
-    // this also refreshes the server row apply_trade books from.
-    let fillPrice = pricePaise;
-    const fresh = await freshTradeQuote(inst);
-    if (fresh) fillPrice = fresh.pricePaise;
-
-    // Guard: if we reached here with no valid price (Tier-2 imported stock
-    // with no seed series AND no live upstream), refuse the trade rather
-    // than debit NaN from cash. This is the B3 NaN-fillPrice fix.
-    if (!Number.isFinite(fillPrice) || fillPrice <= 0) {
-      toast({ kind: "error", message: "No live price available right now — try again in a moment." });
-      return;
-    }
-
-    // The coach's detectors need the portfolio as it was BEFORE this trade
-    // (state is replaced, never mutated, so this snapshot stays as it is).
-    const before = getState();
-    const holdingBefore = before.holdings[inst.symbol];
-    // Judged at the moment of the decision, at the price the user accepted.
-    // Real bars are usually loaded by now (trade box touch); if not, the
-    // check runs after the fill instead and the trade carries no flags.
-    let biases = realBars(inst.symbol) || inst.kind === "MF"
-      ? evaluateDecision({ symbol: inst.symbol, side, qty, pricePaise: fillPrice }, before) : null;
-    const place = () => applyTrade({
-      symbol: inst.symbol, side, qty, pricePaise: fillPrice, idempotencyKey,
-      biasFlags: (biases || []).map(biasFlag),
-    });
-    let txn;
-    try {
-      txn = await place();
-    } catch (e) {
-      // The server's price is over a minute old (nobody has had this stock
-      // open lately): refresh it once and place the same order again. The
-      // idempotency key makes a double booking impossible.
-      if (!/more than a minute old/.test(String(e?.message || ""))) throw e;
-      const again = await freshTradeQuote(inst, { force: true });
-      if (again?.pricePaise > 0) fillPrice = again.pricePaise;
-      txn = await place();
-    }
-    const bookedPaise = Number(txn?.pricePaise) > 0 ? txn.pricePaise : fillPrice;
-    const movedText = txn?.priceAdjusted
-      ? ` (price moved from ${formatRupees(txn.shownPaise)})`
-      : "";
-    toast({
-      kind: "success",
-      message: `Filled: ${side === "BUY" ? "Bought" : "Sold"} ${formatQty(qty, inst.kind)} ${inst.symbol} @ ${formatRupees(bookedPaise)}${movedText}`,
-      duration: 4500,
-    });
-
-    const state = getState();
-    const isFirstTrade = state.transactions.length === 1;
-    if (!biases) {
-      await Promise.race([primeRealCloses(inst.symbol), new Promise((r) => setTimeout(r, 4000))]);
-      biases = evaluateDecision({ symbol: inst.symbol, side, qty, pricePaise: bookedPaise }, before);
-    }
-    const msg = await coach({ type: side, symbol: inst.symbol, qty, pricePaise: bookedPaise, txnId: txn?.id, isFirstTrade, holdingBefore, biases });
-    recordCoachMessage(msg);
-    const note = pickNote(biases);
-    if (note) showTradeNote(note, { name: inst.symbol });
-  } catch (e) {
-    toast({ kind: "error", message: e.message || "Trade failed" });
-    console.error(e);
-  } finally {
-    window.removeEventListener("ss:trade-slow", onSlow);
-  }
-}
 
 // Source-aware "as of HH:MM:SS" line shown beneath the price block.
 // liveQuote.ts is in MILLISECONDS (mirrors Date.now()) — confirmed in
@@ -3047,5 +2268,3 @@ function renderOrderBook(symbol, curPrice) {
     </div>
   `;
 }
-function escapeHtml(s) { const d = document.createElement("div"); d.textContent = String(s ?? ""); return d.innerHTML; }
-function escapeAttr(s) { return String(s ?? "").replace(/"/g, "&quot;").replace(/</g, "&lt;"); }
