@@ -86,6 +86,13 @@ let liveQuote = null;
 let liveHistory = null;
 let liveFundamentals = null;
 let qtySelectorHandle = null;
+// What the order button and the Refresh button are doing right now. The page
+// template reads these, so a redraw in the middle of a request (every 12 s
+// price poll) draws the same busy button instead of wiping it back to idle.
+// It used to wipe it: the button looked free again while the request ran, and
+// people tapped it over and over (931 angry taps on Refresh, week to 3 Dec 2026).
+let _tradeBusy = null;                      // label on #place-trade-btn while an order is being checked or sent
+let _refresh = { busy: false, note: "" };   // note = the result, shown beside the button for a few seconds
 let _cancelToken = { cancelled: false };    // shared per-mount token
 // Why a stock cannot be traded (suspended, delisted, an expired rights
 // entitlement), from the database's instrument_status, or null. The database
@@ -408,6 +415,8 @@ export function renderStockDetail(main, params) {
   liveFundamentals = null;
   qtySelectorHandle?.destroy?.();
   qtySelectorHandle = null;
+  _tradeBusy = null;
+  _refresh = { busy: false, note: "" };
 
   // Prefill liveQuote ONLY if the cache entry is fresh. This avoids the
   // "flash of stale price" bug where the page used to paint inst.price
@@ -1262,7 +1271,7 @@ function render(inst, symbol) {
             <div class="info-msg" style="margin-bottom: var(--sp-3); font-size: var(--text-xs);">You don't hold this. Buy some first.</div>
           ` : "")}
 
-          <div id="qty-container"></div>
+          <div id="qty-container" data-keep></div>
 
           <div class="order-summary">
             <div class="row"><span>Price</span><span class="num">${formatRupees(curPrice)}</span></div>
@@ -1274,14 +1283,8 @@ function render(inst, symbol) {
           ${huHtml}
 
           <button class="btn btn-block ${ui.side === "BUY" ? "btn-buy" : "btn-sell"}" id="place-trade-btn"
-            ${ui.side === "SELL" && !holding ? "disabled" : ""}>
-            ${!ms.open
-              ? (ui.orderType === "LIMIT"
-                  ? `Queue ${ui.side === "BUY" ? "buy" : "sell"} limit`
-                  : `Queue ${ui.side === "BUY" ? "buy" : "sell"} at open`)
-              : ui.orderType === "LIMIT"
-                ? `Place ${ui.side === "BUY" ? "Buy" : "Sell"} limit`
-                : `Review ${ui.side === "BUY" ? "Buy" : "Sell"} order`}
+            ${_tradeBusy ? "disabled data-busy" : (ui.side === "SELL" && !holding ? "disabled" : "")}>
+            ${_tradeBusy ? escapeHtml(_tradeBusy) : tradeBtnLabel()}
           </button>
 
           ${ui.side === "SELL" && !holding ? `
@@ -1337,8 +1340,7 @@ function render(inst, symbol) {
   try {
     const qtyContainer = main.querySelector("#qty-container");
     if (qtyContainer) {
-      qtySelectorHandle?.destroy?.();
-      qtySelectorHandle = mountQuantitySelector(qtyContainer, {
+      const qtyOpts = {
         side: ui.side,
         kind: inst.kind,
         // An at-the-open buy holds 120% of the price (place_limit_order,
@@ -1365,7 +1367,15 @@ function render(inst, symbol) {
           if (holdEl) holdEl.textContent = formatRupees(Math.round(qty * curPrice * 1.2));
           paintHeadsUp(main, inst, symbol, curPrice);
         },
-      });
+      };
+      // The box survives redraws (data-keep): give it the new numbers. Build
+      // a new one only when the page has made a new, empty container.
+      if (qtySelectorHandle?.el === qtyContainer && qtyContainer.firstChild) {
+        qtySelectorHandle.update(qtyOpts);
+      } else {
+        qtySelectorHandle?.destroy?.();
+        qtySelectorHandle = mountQuantitySelector(qtyContainer, qtyOpts);
+      }
     }
   } catch (e) {
     console.error("[stockDetail] mountQuantitySelector failed (trade button still works):", e);
@@ -1431,33 +1441,36 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
   // noticeably behind real-time (e.g. Yahoo's free feed is officially
   // 15-min delayed but in practice often only 1-2 min).
   on(main.querySelector("#price-refresh-btn"), "click", async () => {
-    const btn = main.querySelector("#price-refresh-btn");
-    if (btn) { btn.disabled = true; btn.textContent = "Refreshing…"; }
-    // Always say what happened: 249 repeated taps in a week came from the
-    // price not visibly changing, mostly while the market was closed.
+    if (_refresh.busy) return;
+    const page = _cancelToken;              // set when this stock page opened
+    _refresh = { busy: true, note: "" };
+    render(inst, symbol);                   // the button now reads "Refreshing…" and stays so across redraws
+    // Always say what happened, and say it beside the price, where the
+    // student is looking: the old answer was a toast at the bottom of the
+    // screen, and the button was tapped again and again.
     const before = liveQuote?.pricePaise;
+    let note = "";
     try {
       const fresh = await getQuote(symbol, { bustCache: true });
       if (fresh && fresh.source !== "synthetic") {
-        liveQuote = fresh;
-        render(inst, symbol);
-        const at = fresh.ts ? new Date(fresh.ts).toLocaleString("en-IN", { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
-        const moved = before != null && fresh.pricePaise !== before;
-        toast({ kind: "info", duration: 4000, message: !marketStatus().open
-          ? `Market is closed, so the price won't change until it opens. Last price ${formatRupees(fresh.pricePaise, { showDecimals: true })}.`
-          : moved ? `Updated: ${formatRupees(fresh.pricePaise, { showDecimals: true })}.` : `Up to date: ${formatRupees(fresh.pricePaise, { showDecimals: true })}${at ? `, last checked ${at}` : ""}.` });
+        if (!page.cancelled) liveQuote = fresh;
+        const price = formatRupees(fresh.pricePaise, { showDecimals: true });
+        note = before != null && fresh.pricePaise !== before ? `Updated to ${price}` : `No change, still ${price}`;
       } else {
-        toast({ kind: "error", message: "Couldn't get a newer price right now. Try again in a minute." });
+        note = "Couldn't get a newer price. Try again in a minute.";
       }
     } catch (e) {
       console.warn("[price-refresh]", e?.message || e);
-      toast({ kind: "error", message: "Couldn't get a newer price right now. Try again in a minute." });
-    } finally {
-      // The render above already re-paints the button if successful;
-      // restore here only matters on the no-refresh-no-render path.
-      const btn2 = main.querySelector("#price-refresh-btn");
-      if (btn2) { btn2.disabled = false; btn2.textContent = "↻ Refresh"; }
+      note = "Couldn't get a newer price. Try again in a minute.";
     }
+    if (page.cancelled) return;             // the student left this stock while it loaded
+    _refresh = { busy: false, note };
+    render(inst, symbol);
+    setTimeout(() => {
+      if (page.cancelled || _refresh.note !== note) return;
+      _refresh = { busy: false, note: "" };
+      render(inst, symbol);
+    }, 5000);
   });
   // Full-screen chart (C3).
   if (_chartFs) {
@@ -1615,10 +1628,10 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
     // as a visible toast instead of the button appearing "dead".
     try {
       console.log("[trade] click on place-trade-btn", { side: ui.side, qty: ui.qty, symbol });
-      // Instant user feedback — if reviewTrade takes >200 ms (common on
-      // Supabase RPC calls), the user gets a toast immediately confirming
-      // the tap landed, not waiting on button state changes alone.
-      toast({ kind: "info", message: "Processing…", duration: 1500 });
+      // The tap is answered in the button itself (reviewTrade sets it busy).
+      // A "Processing…" toast used to do that job: it fired on every tap,
+      // vanished after 1.5 s while the button still looked idle, and people
+      // tapped the toast.
       await reviewTrade(inst, symbol, curPrice, holding);
     } catch (e) {
       console.error("[trade] reviewTrade threw:", e);
@@ -1950,6 +1963,9 @@ async function reviewTrade(inst, symbol, curPrice, holding) {
     return;
   }
   _tradeInFlight = true;
+  // Busy from the first tap until this returns: the checks below can wait on
+  // the network for several seconds before anything else shows.
+  setTradeBusy("Checking…");
   orderStart(symbol, {
     side: ui.side, path: orderPath(inst),
     qty: qtySelectorHandle?.get?.() ?? ui.qty,
@@ -1961,6 +1977,33 @@ async function reviewTrade(inst, symbol, curPrice, holding) {
     return await _reviewTrade(inst, symbol, curPrice, holding);
   } finally {
     _tradeInFlight = false;
+    setTradeBusy(null);
+  }
+}
+
+// The words on the order button when nothing is in flight.
+function tradeBtnLabel() {
+  const buy = ui.side === "BUY";
+  if (!marketStatus().open) return ui.orderType === "LIMIT" ? `Queue ${buy ? "buy" : "sell"} limit` : `Queue ${buy ? "buy" : "sell"} at open`;
+  return ui.orderType === "LIMIT" ? `Place ${buy ? "Buy" : "Sell"} limit` : `Review ${buy ? "Buy" : "Sell"} order`;
+}
+
+// Show (label) or clear (null) the order button's busy state. The button is
+// changed on the spot, and the page template draws the same thing from
+// _tradeBusy, so a redraw while the order is in flight cannot undo it. The
+// fund page has no such button; then only the flag is kept.
+function setTradeBusy(label) {
+  _tradeBusy = label || null;
+  const btn = document.getElementById("place-trade-btn");
+  if (!btn) return;
+  if (_tradeBusy) {
+    btn.disabled = true;
+    btn.setAttribute("data-busy", "");
+    btn.textContent = _tradeBusy;
+  } else {
+    btn.removeAttribute("data-busy");
+    btn.disabled = false;
+    btn.textContent = tradeBtnLabel();
   }
 }
 
@@ -2015,12 +2058,9 @@ async function _reviewTrade(inst, symbol, curPrice, holding) {
         : "Not enough cash to reserve for this AMO.", duration: 6000 });
       return;
     }
-    // Disable the button + show "Queuing…" so the user gets instant
-    // feedback that their tap landed — previously a slow Supabase round
-    // trip left the button looking dead for 1-3 seconds.
-    const btn = document.getElementById("place-trade-btn");
-    const originalLabel = btn?.textContent;
-    if (btn) { btn.disabled = true; btn.textContent = "Queuing AMO…"; }
+    // The button says what is happening while the order is sent. reviewTrade
+    // clears it when this returns, whichever way it ends.
+    setTradeBusy("Queuing your order…");
     try {
       console.log("[AMO] placing", { symbol, side: ui.side, qty, limitPaise });
       // Generous 25 s timeout. Supabase cold-start + edge-function
@@ -2067,7 +2107,6 @@ async function _reviewTrade(inst, symbol, curPrice, holding) {
         message: e?.message || "Could not queue AMO. Check console for details.",
         duration: 6000,
       });
-      if (btn) { btn.disabled = false; btn.textContent = originalLabel; }
     }
     return;
   }
@@ -2113,9 +2152,7 @@ async function _reviewTrade(inst, symbol, curPrice, holding) {
     // catch runs — button permanently stuck at "Processing…".
     // The 25-s race guarantees one of three toasts: success, explicit
     // error, or timeout-error.
-    const btn = document.getElementById("place-trade-btn");
-    const originalLabel = btn?.textContent;
-    if (btn) { btn.disabled = true; btn.textContent = "Placing limit…"; }
+    setTradeBusy("Placing your limit order…");
     try {
       await withRequestTimeout(
         () => placeLimitOrder({ symbol, side: ui.side, qty, limitPricePaise: limitPaise }),
@@ -2131,10 +2168,6 @@ async function _reviewTrade(inst, symbol, curPrice, holding) {
     } catch (e) {
       console.error("[limit] placeLimitOrder failed:", e);
       toast({ kind: "error", message: e?.message || "Could not place limit order." });
-    } finally {
-      // Always restore the button so the user can retry, regardless of
-      // which branch fired.
-      if (btn) { btn.disabled = false; btn.textContent = originalLabel; }
     }
     return;
   }
@@ -2442,10 +2475,15 @@ function renderPriceFreshness(quote) {
   const staleChip = quote.stale
     ? ` <span style="color: var(--warning, #F39C12); font-weight: 600;">· stale</span>`
     : "";
+  // No Refresh while the market is closed or for a fund's once-a-day NAV:
+  // the price cannot move then, and a button that changes nothing was the
+  // most angrily tapped spot on the site.
+  const canRefresh = marketStatus().open && src !== "mf-static";
   return `
-    <div class="dim text-xs" style="margin-top: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-      <span>As of ${asOf} · ${srcLabel}${staleChip}</span>
-      <button class="btn btn-ghost btn-sm" id="price-refresh-btn" title="Get the latest price" style="padding: 2px 8px; font-size: 11px; min-height: 0;">↻ Refresh</button>
+    <div class="dim text-xs price-fresh">
+      <span>As of ${asOf} · ${srcLabel}${staleChip}${canRefresh ? "" : (src === "mf-static" ? "" : " · market closed")}</span>
+      ${canRefresh ? `<button class="btn btn-ghost btn-sm price-refresh" id="price-refresh-btn" title="Get the latest price" ${_refresh.busy ? "disabled data-busy" : ""}>${_refresh.busy ? "Refreshing…" : "↻ Refresh"}</button>` : ""}
+      ${_refresh.note ? `<span class="price-refresh-note" role="status">${escapeHtml(_refresh.note)}</span>` : ""}
     </div>
   `;
 }

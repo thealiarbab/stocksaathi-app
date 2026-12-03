@@ -3125,10 +3125,6 @@ html.rm-on[data-theme="light"] .qty-short { background: rgba(240, 62, 62, 0.05);
     padding: 8px 12px !important;
     min-height: 36px !important;
   }
-  #price-refresh-btn {
-    min-height: 36px !important;
-    padding: 6px 10px !important;
-  }
   /* Portfolio pending-orders list — each order row has pill + symbol +
      metadata on the left and a Cancel button on the right. Without a
      min-width / flex-basis guard, on 280-360 px the metadata wraps to
@@ -3263,6 +3259,21 @@ html.rm-on[data-theme="light"] .qty-short { background: rgba(240, 62, 62, 0.05);
 }
 .qty-quick:hover { color: var(--text-strong); border-color: var(--border-strong); }
 .qty-quick.active { background: var(--brand-soft); color: var(--brand); border-color: var(--brand); }
+/* Nothing to pick (no cash for one share, or nothing held): off, with the reason below. */
+.qty-quick:disabled { opacity: 0.45; cursor: not-allowed; }
+.qty-quick:disabled:hover { color: var(--text-muted); border-color: var(--border); }
+.qty-why { margin-top: var(--sp-2); font-size: var(--text-xs); color: var(--text-dim); }
+@media (pointer: coarse) {
+  .qty-quick { min-height: 40px; }
+}
+
+/* A button that is waiting on the network: stays readable, cannot be tapped again. */
+.btn[data-busy]:disabled { opacity: 0.8; cursor: progress; }
+
+/* The "As of …" line under the price, with Refresh and its answer. */
+.price-fresh { margin-top: var(--sp-1); display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.btn.price-refresh { min-height: 40px; padding: 0 var(--sp-3); font-size: var(--text-xs); }
+.price-refresh-note { color: var(--text-muted); font-weight: 600; }
 
 .qty-slider-wrap {
   margin: var(--sp-3) 0;

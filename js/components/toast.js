@@ -24,10 +24,17 @@ export function toast({ kind = "info", message, duration = 3500 }) {
     <span>${escapeHtml(message)}</span>
   `;
   ensureRoot().appendChild(el);
-  setTimeout(() => {
+  // A tap closes it. People tapped toasts and nothing happened (118 angry
+  // taps on one in the week to 3 Dec 2026), and a toast sits over the page.
+  let gone = false;
+  const close = () => {
+    if (gone) return;
+    gone = true;
     el.classList.add("leaving");
     setTimeout(() => el.remove(), 280);
-  }, duration);
+  };
+  el.addEventListener("click", close);
+  setTimeout(close, duration);
 }
 
 function escapeHtml(s) {

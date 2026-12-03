@@ -15,6 +15,10 @@
 //      restarts.
 //   3. Otherwise attributes are synced and the children are compared the
 //      same way. What the user typed in an input or textarea is kept.
+//   0. A node marked data-keep (in both the page and the new HTML) is never
+//      touched, children included. It belongs to a widget that draws itself
+//      (the quantity box): the new HTML only holds its empty shell, and
+//      matching it would delete the widget on every redraw.
 // Nodes are matched by key when they have one: data-card, id, or data-i.
 // Use it only where listeners are delegated (attached to `el` or above), or
 // where every listener a render attaches is removed before the next one (an
@@ -57,6 +61,7 @@ function morphNode(o, n) {
     if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue;
     return;
   }
+  if (o.hasAttribute("data-keep") && n.hasAttribute("data-keep")) return;
   if (o.hasAttribute("data-card") && o.getAttribute("data-card") === n.getAttribute("data-card")
       && (o.hasAttribute("data-drawn") || o.classList.contains("ss-card-table") || o.classList.contains("ss-card-hold") || o.classList.contains("ss-card-journey") || o.classList.contains("ss-card-bars") || o.classList.contains("ss-card-act"))) return;
   if (o.isEqualNode(n)) {
