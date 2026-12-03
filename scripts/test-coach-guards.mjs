@@ -162,9 +162,12 @@ async function dossierChecks() {
   let src = fs.readFileSync(path.join(ROOT, "js/coach/dossier.js"), "utf8");
   src = src.replace(/^import .*$/gm, "").replace(/export (async )?function/g, "$1function");
   const { computeTradeStats, returnSummary } = await import(pathToFileURL(path.join(ROOT, "js/data/tradeStats.js")).href);
+  // dossier.js also imports these two since 2 Dec (Reality Mode). They are
+  // pure functions, so the real ones are handed in.
+  const { isRealityAccount, realityBrief } = await import(pathToFileURL(path.join(ROOT, "js/coach/realityBrief.js")).href);
   const mk = (getState, getInstrument, getQuoteBatch, getCachedQuotes = () => ({})) =>
-    new Function("getState", "getInstrument", "getQuoteBatch", "getCachedQuotes", "computeTradeStats", "returnSummary",
-      src + "; return { buildDossier, realisedPaise, isCorrupt };")(getState, getInstrument, getQuoteBatch, getCachedQuotes, computeTradeStats, returnSummary);
+    new Function("getState", "getInstrument", "getQuoteBatch", "getCachedQuotes", "computeTradeStats", "returnSummary", "isRealityAccount", "realityBrief",
+      src + "; return { buildDossier, realisedPaise, isCorrupt };")(getState, getInstrument, getQuoteBatch, getCachedQuotes, computeTradeStats, returnSummary, isRealityAccount, realityBrief);
 
   const state = {
     isAuthed: true, username: "aarav", profile: { age: 15, riskProfile: "balanced" },
