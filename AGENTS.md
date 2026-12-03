@@ -79,7 +79,7 @@ Read the matching file before changing that part of the code. Each holds the rul
 |---|---|
 | `js/coach/` (agent, prompts, replay), `js/pages/chat.js`, `js/components/coachPanel.js`, `js/features/chatCards.js`, `api/chat.js`, `api/ai.js`, `api/_messages.js`, LLM routes and env | `docs/agents/coach.md` |
 | `js/pages/stockDetail.js`, `js/pages/stock/` (order code), `js/components/quantitySelector.js`, `js/components/morph.js` | `docs/agents/stock-page.md` |
-| `css/ui.css`, `js/features/ui2.js`, `js/components/icons.js`, a new colour, text size, corner size, gradient or inline style anywhere | `docs/agents/design.md` |
+| `css/ui.css`, `js/features/ui2.js`, `js/components/icons.js`, the new-look templates (`js/pages/stock/view2.js`, `js/pages/portfolio/view2.js`, `js/pages/stocks/view2.js`), a new colour, text size, corner size, gradient or inline style anywhere | `docs/agents/design.md` |
 | `js/achievements/`, `ach_*` SQL, pins | `docs/agents/achievements.md` |
 | `js/coach/reportCard*.js`, `js/pages/reportCard*.js`, the card page and share link | `docs/agents/report-card.md` |
 | `js/coach/bias*.js`, `js/components/tradeNote.js` | `docs/agents/behaviour.md` |

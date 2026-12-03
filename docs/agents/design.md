@@ -20,6 +20,8 @@ Loaded on every page (in the deploy build it is part of the one page stylesheet)
 - Every selector starts with `html[data-ui="2"]`. Animation names start with `u2-`.
 - Raw colours live only in the two value blocks at the top (light, then the dark changes). Everywhere else use a named value.
 - Text sizes: `var(--fs-11 | 12 | 13 | 15 | 17 | 20 | 24 | 32)`. Corners: `var(--rad-s | m | l | full)`. Layers: `var(--z-raised | sticky | nav | sheet | dialog | toast)`.
+- The layer numbers sit inside the old ones on purpose: sheet 60, dialog 100 (the old `.modal-overlay`), toast 200. A new-look sheet numbered above 100 hides the old Confirm box behind it; that happened once and the tap test now checks it.
+- A text box a phone types into uses `--fs-17`. iOS zooms the page for anything under 16 px.
 - No gradient, no blur, no blurred shadow. Depth is a solid wall: `box-shadow: 0 var(--wall) 0 var(--up-wall)`, and the face moves down `var(--press)` when pressed. Only things that can be pressed get a wall.
 - Layout widths: `min-width` of 600, 900 or 1280 px. Write the phone layout first.
 - Names from `css/main.css` (`--bg`, `--surface`, `--text`, `--border` and the rest) keep their meaning. The new short names: `--raised`, `--line`, `--edge`, `--muted`, `--dim`; `--up`, `--down`, `--saathi`, each with `-wall` and `-tint`; `--amber`, `--gold`, `--plain-wall`; chart colours `--c1` to `--c5`; `--tap` (44 px, the smallest thing a finger taps).
@@ -31,8 +33,25 @@ The guard counts, in the old stylesheets (`css/*.css` except `ui.css`) and in pa
 
 After removing some, lower the allowed numbers: `node scripts/check-design-tokens.mjs --update`. It never raises them.
 
+## A screen in the new look
+
+Three screens are done: the stock page with its order sheet, Home (the portfolio), and the Markets list. Each works the same way:
+
+- The page file (`js/pages/stockDetail.js`, `portfolio.js`, `stocks.js`) still works out every number and owns every listener. At the point where it builds the HTML it asks `isUi2()` and, if on, hands one plain object to a draw-only file: `js/pages/stock/view2.js`, `js/pages/portfolio/view2.js`, `js/pages/stocks/view2.js`. Old and new share the data and the order code.
+- The new template keeps the ids, classes and `data-` names the listeners look for. Each view file lists them in its top comment. Rename one and a button stops working without an error.
+- Anything a tap changes lives in the page's own state (`ui.sheet`, `actView`, `filter`), so it is still there after the next price-poll redraw.
+- While a new-look page is open, `<html>` carries `data-u2page="stock" | "portfolio" | "markets"`. `ui.css` uses it for that page's padding and, on the phone stock page, to hide the site's top bar and tabs. The page removes it when it is left.
+- Markets is not redrawn through `morphHtml`. Rows are stubs that get their body when they near the screen, and a price poll patches `.stock-price`, `.stock-change` and `.stock-sparkline` in place. Every row is 64 px, priced or not; keep it so, or the list jumps as prices land.
+- Trap: a page's root class and a small helper class must not share a name. The portfolio root is `.p2`, and a pin colour was once `.p2` too, so one stock's pin took the whole page's layout. Pin colours are `k1` to `k6` now.
+- Tests: `python scripts/test-stock-taps.py <repo_root>` parts 7 to 9 (`new_look`, `new_look_portfolio`, `new_look_markets`). They fail on a rupee amount without two decimals, on an emoji, on a row that changes height, and on a price poll that rebuilds the list.
+
+Still in the old look inside the new frame: the fund invest box in the order sheet, the pick sheet, the coach, news, settings, the landing page and sign-up.
+
 ## Shared parts
 
-- `js/components/icons.js`: `icon("search")`, `icon("bell", { size: 20 })`, `icon("close", { label: "Close" })`. 25 line icons, one stroke width (set on `.ic` in `ui.css`), the colour of the text around them. No emoji in new-look screens.
+- In `ui.css`, for any screen: `.u-num` (figures), `.u-tap`, `.u-pin` with `.k2` to `.k6` (a stock's coloured mark; `pinClass(symbol)` in `js/pages/stock/view2.js` picks one), `.u-pb` (`.buy .sell .ask .plain .line .off`, the big pressable button), `.u-seg`, `.u-grid2`, `.u-tag` (`.up .down .flat`, today's move), `.u-row` (pin, name over a quiet line, amount), `.u-chip` (`.on`, `.pick` opens a pick sheet), `.u-more`.
+- Saathi's mark is `icon("saathi")` and `icon("saathi-face")`. It is a stand-in until the owner picks one of the drawn options (`G:\StockSaathi\groww-endgame\saathi-mark.png`). Never a four-point star, a sparkle or a speech bubble: the owner turned both down on 4 Dec 2026 as the mark every AI app uses.
+
+- `js/components/icons.js`: `icon("search")`, `icon("bell", { size: 20 })`, `icon("close", { label: "Close" })`. 32 line icons, one stroke width (set on `.ic` in `ui.css`), the colour of the text around them. No emoji in new-look screens.
 - `js/money.js::formatPrice(paise)`: a price with both decimals, always ("₹862.00"). Use it for share prices, limit prices and order totals. `formatRupees` stays for summary amounts. Vectors: `node scripts/test-money.mjs`.
 - New-look script files are listed in `NEW_SCRIPTS` in the guard. They may not carry an inline style or a colour typed by hand. Add each new file to the list when you make it.

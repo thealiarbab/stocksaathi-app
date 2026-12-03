@@ -12,6 +12,7 @@
 // =============================================================================
 
 import { search, recentSearches, rememberSearch, forgetSearches, snapOf } from "./stockSearch.js";
+import { isUi2 } from "./ui2.js";
 
 const TRY = [
   "under ₹100", "top gainers today", "best performing", "bank stocks",
@@ -21,7 +22,9 @@ const TRY = [
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function inr(n) {
   if (!(n > 0)) return "";
-  return "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: n >= 1000 ? 0 : 2, minimumFractionDigits: n >= 1000 ? 0 : 2 });
+  // New look: every price shows two decimals.
+  const whole = n >= 1000 && !isUi2();
+  return "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: whole ? 0 : 2, minimumFractionDigits: whole ? 0 : 2 });
 }
 const KIND_TAG = { ETF: "ETF", MF: "Fund" };
 

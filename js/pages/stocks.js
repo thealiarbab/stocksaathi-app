@@ -8,7 +8,10 @@ import { get52wReal, request52w, on52wLoaded } from "../data/range52w.js";
 import { mountThemedSelect } from "../components/themedSelect.js";
 import { getQuoteBatch, getDataSource, subscribeToQuotes, getCachedQuotes, getFreshCachedQuotes, getIntradaySparkline } from "../data/marketData.js";
 import { sparkline } from "../components/charts.js";
-import { formatRupees, formatPct, deltaClass } from "../money.js";
+import { formatRupees, formatPrice, formatPct, deltaClass } from "../money.js";
+import { isUi2 } from "../features/ui2.js";
+import { openPickSheet } from "../components/pickSheet.js";
+import { marketsView2, marketsSkeleton2, rowStub2, rowStubInner2, rowBody2, listHead2, pager2, loading2, mood2, changeTagClass } from "./stocks/view2.js";
 import { getState, addToWatchlist, removeFromWatchlist, subscribe } from "../state.js";
 import { toast } from "../components/toast.js";
 import { go } from "../navigation.js";
@@ -60,7 +63,9 @@ function loadViewMode() {
 function saveViewMode(m) {
   try { localStorage.setItem(VIEW_MODE_KEY, m); } catch {}
 }
-let viewMode = loadViewMode();
+let viewMode = loadViewMode();   // "tiles" | "cards"; "rows" while the new look is on
+let _moodOpen = false;           // new look: the mood note is unfolded
+const SPARK_ROW = { width: 64, height: 28, strokeWidth: 1.5 };
 let quoteCache = {};
 let marketMood = null;       // { narrative, temperature } | null
 let _moodFetched = false; // true after first /api/market-mood resolves
@@ -189,6 +194,13 @@ function cashChipHtml() {
 
 export function renderStocks(main) {
   let cancelled = false;
+  // New look: one list shape. The Tiles / Cards switch belongs to the old page.
+  if (isUi2()) {
+    viewMode = "rows";
+    document.documentElement.setAttribute("data-u2page", "markets");
+  } else if (viewMode === "rows") {
+    viewMode = loadViewMode();
+  }
   if (!_sortChosen) filter.sort = "marketCap";
   // /stocks?q=under 100 opens the list already searched: the order box links
   // here when cash does not cover one share.
@@ -536,6 +548,9 @@ export function renderStocks(main) {
   window.addEventListener("ss:universe-loaded", onUniverseLoaded);
   const onLeave = () => {
     cancelled = true;
+    if (!/^\/stocks\/?$/.test(location.pathname) && document.documentElement.getAttribute("data-u2page") === "markets") {
+      document.documentElement.removeAttribute("data-u2page");
+    }
     unsub?.();
     pollUnsub?.();
     window.removeEventListener("ss:universe-loaded", onUniverseLoaded);
@@ -722,7 +737,7 @@ export function renderStocks(main) {
         continue;
       }
       if (q.pricePaise != null) {
-        priceEl.textContent = formatRupees(q.pricePaise);
+        priceEl.textContent = (viewMode === "rows" ? formatPrice : formatRupees)(q.pricePaise);
       }
       const changeEl = card.querySelector(".stock-change");
       if (changeEl && q.changePct != null) {
@@ -741,6 +756,11 @@ export function renderStocks(main) {
         if (changeEl.dataset.changeFp !== fp) {
           changeEl.dataset.changeFp = fp;
           changeEl.className = newClass;
+          if (viewMode === "rows") {
+            // New look: the move as a plain tag, no CLOSED / LIVE badge inside it.
+            changeEl.className = `stock-change u-tag ${changeTagClass(q.changePct)}`;
+            changeEl.textContent = formatPct(q.changePct, { sign: true });
+          }
           let badge;
           if (ms.state !== "open") {
             const lbl = ms.state === "pre-open" ? "PRE-OPEN" : "CLOSED";
@@ -752,7 +772,7 @@ export function renderStocks(main) {
           } else {
             badge = `<span class="pill" style="font-size: 9px; padding: 1px 6px; background: var(--bg-subtle); color: var(--text-dim);" title="Live feed syncing">SYNCING</span>`;
           }
-          changeEl.innerHTML = `${formatPct(q.changePct, { sign: true })} today ${badge}`;
+          if (viewMode !== "rows") changeEl.innerHTML = `${formatPct(q.changePct, { sign: true })} today ${badge}`;
         }
       }
       const sparkEl = card.querySelector(".stock-sparkline");
@@ -772,7 +792,7 @@ export function renderStocks(main) {
           const fp = `${closes.length}:${closes[closes.length - 1]}`;
           if (sparkEl.dataset.sparkFp !== fp) {
             sparkEl.dataset.sparkFp = fp;
-            sparkEl.innerHTML = sparkline(closes);
+            sparkEl.innerHTML = viewMode === "rows" ? sparkline(closes, SPARK_ROW) : sparkline(closes);
           }
         }
       }
@@ -848,6 +868,7 @@ export function renderStocks(main) {
   // change". Re-renders to the real layout once `ss:universe-loaded`
   // fires (already wired via the existing onUniverseLoaded listener).
   function renderSkeletonState() {
+    if (isUi2()) { main.innerHTML = marketsSkeleton2(renderMoodSkeletonHtml()); return; }
     const skelCard = `<div class="stock-card stock-card-stub" style="min-height: 172px; pointer-events: none;">
       <div class="stock-head">
         <div class="stock-avatar skeleton" style="width: 32px; height: 32px;"></div>
@@ -1004,7 +1025,32 @@ export function renderStocks(main) {
       start: active.selectionStart,
       end: active.selectionEnd,
     } : null;
-    main.innerHTML = `
+    const u2 = isUi2();
+    const sortOptions = [
+      { value: "marketCap", label: "Top by size" },
+      { value: "gainers",   label: "Top gainers today" },
+      { value: "losers",    label: "Top losers today" },
+      { value: "name",      label: u2 ? "Name, A to Z" : "Name A–Z" },
+    ];
+    const cashChip2 = () => {
+      const pf = state.portfolio;
+      const rupees = Math.floor((Number(pf?.cashPaise) || 0) / 100);
+      if (!pf || !(pf.realityMode || pf.revealPending) || rupees < 1) return null;
+      return { href: `/stocks?q=${encodeURIComponent(`under ${rupees}`)}`, label: `Under ₹${rupees.toLocaleString("en-IN")}` };
+    };
+    main.innerHTML = u2 ? marketsView2({
+      q: filter.q, asking: aiSearchLoading, kind: filter.kind,
+      counts: { stocks: equityCount, etfs: etfCount, funds: mfCount, watchlist: state.watchlist.length },
+      sortLabel: sortOptions.find(o => o.value === filter.sort)?.label || "Top by size", sortOn: filter.sort !== "marketCap",
+      sector: filter.sector, mfBucket: filter.mfBucket, mfPlan: filter.mfPlan,
+      cashChip: filter.kind === KIND_EQUITY && !filter.q ? cashChip2() : null,
+      moodHtml: renderMoodHtml(marketMood),
+      ai: aiSearch ? { query: aiSearchQuery, n: aiSearch.matches.length, why: aiSearch.rationale || "" } : null,
+      total: fullList.length,
+      listHtml: `${filter.q.trim() && !aiSearch ? searchSummaryHtml(_lastSearch, fullList.length) : ""}${list.length === 0
+        ? searchEmptyHtml(aiSearch ? "" : filter.q, filter.kind)
+        : `${listHead2()}<div class="stocks-grid stocks-grid--rows">${list.map(inst => renderStubRow(inst, viewMode)).join("")}</div>${truncated ? pager2(Math.min(PAGE_SIZE, fullList.length - list.length), fullList.length) : ""}`}`,
+    }) : `
       <div class="flex items-start justify-between wrap gap-3 stocks-head" style="margin-bottom: var(--sp-4);">
         <div>
           <h1>Markets</h1>
@@ -1111,6 +1157,8 @@ export function renderStocks(main) {
     searchEl.addEventListener("input", e => {
       const newQ = e.target.value;
       filter.q = newQ;
+      // New look: Ask Saathi shows beside the box once there is something to ask.
+      if (u2) searchEl.parentElement.classList.toggle("has-q", newQ.trim().length >= 3);
       visibleCount = PAGE_SIZE;   // reset pagination on new query
       // "gold ETF", "sip mutual funds": jump to that tab.
       if (applyQueryKind(newQ)) { render(); return; }
@@ -1143,12 +1191,6 @@ export function renderStocks(main) {
       if (_debounceTimer) clearTimeout(_debounceTimer);
       _debounceTimer = setTimeout(() => { if (!cancelled) renderList(); }, 180);
     });
-    const sortOptions = [
-      { value: "marketCap", label: "Top by size" },
-      { value: "gainers",   label: "Top gainers today" },
-      { value: "losers",    label: "Top losers today" },
-      { value: "name",      label: "Name A–Z" },
-    ];
     const onSort = v => { filter.sort = v; _sortChosen = true; visibleCount = PAGE_SIZE; render(); };
     // The sort control is the site's pick sheet (themedSelect is a static
     // import now, so a flaky lazy fetch can no longer leave no control).
@@ -1189,6 +1231,47 @@ export function renderStocks(main) {
       if (filter.kind === KIND_MF) ensureMfUniverseLoaded();
       render();
     }));
+    if (u2) {
+      // New look: each filter is a chip that opens the pick sheet.
+      const reset = () => { visibleCount = PAGE_SIZE; render(); };
+      const pickers = {
+        sort: () => ({ title: "Sort by", options: sortOptions, value: filter.sort, set: onSort }),
+        sector: () => ({
+          title: "Sector", value: filter.sector, searchPlaceholder: "Search sectors",
+          options: [{ value: "all", label: "All sectors", meta: totalEquityForPills ? totalEquityForPills.toLocaleString("en-IN") : "" },
+            ...canonicalCats.map(c => ({ value: c.name, label: c.name, meta: c.count.toLocaleString("en-IN") }))],
+          set: v => { filter.sector = v; reset(); },
+        }),
+        mfcat: () => ({
+          title: "Fund category", value: filter.mfBucket, searchPlaceholder: "Search categories",
+          options: [{ value: "all", label: "All categories" }, ...getMfCategoryBuckets().map(b => ({ value: b, label: b }))],
+          set: v => { filter.mfBucket = v; reset(); },
+        }),
+        mfplan: () => ({
+          title: "Plan", value: filter.mfPlan,
+          options: [{ value: "all", label: "All plans" },
+            { value: "Direct", label: "Direct", hint: "Lower yearly cost, no distributor commission" },
+            { value: "Regular", label: "Regular", hint: "A distributor commission is part of the yearly cost" }],
+          set: v => { filter.mfPlan = v; reset(); },
+        }),
+      };
+      main.querySelectorAll("[data-m2-pick]").forEach(btn => btn.addEventListener("click", async () => {
+        const p = pickers[btn.dataset.m2Pick]?.();
+        if (!p) return;
+        const { set, ...sheet } = p;
+        const picked = await openPickSheet(sheet);
+        if (picked == null || picked === p.value || cancelled) return;
+        set(picked);
+      }));
+      // The mood note unfolds in place; the slot outlives its contents.
+      main.querySelector("#market-mood-slot")?.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-m2-mood]");
+        if (!b) return;
+        _moodOpen = !b.classList.contains("open");
+        b.classList.toggle("open", _moodOpen);
+        b.setAttribute("aria-expanded", String(_moodOpen));
+      });
+    }
     // Show more / Show all rebuild only the grid (renderList) — no need to
     // tear down the toolbar + themed-select on every pagination click.
     main.querySelector("#stocks-show-more")?.addEventListener("click", () => { visibleCount += PAGE_SIZE; renderList(); });
@@ -1275,14 +1358,14 @@ export function renderStocks(main) {
       return;
     }
     // Build the pager footer string once — same for sync and chunked paths.
-    const pagerHtml = truncated
-      ? `<div class="flex justify-center stocks-pager" style="margin-top: var(--sp-4); gap: 8px; flex-wrap: wrap;">
+    const pagerHtml = !truncated ? "" : viewMode === "rows"
+      ? pager2(Math.min(PAGE_SIZE, fullList.length - list.length), fullList.length)
+      : `<div class="flex justify-center stocks-pager" style="margin-top: var(--sp-4); gap: 8px; flex-wrap: wrap;">
           <button class="btn btn-ghost" id="stocks-show-more">Show ${Math.min(PAGE_SIZE, fullList.length - list.length)} more (${fullList.length - list.length} remaining)</button>
           <button class="btn btn-ghost" id="stocks-show-all">Show all ${fullList.length}</button>
-        </div>`
-      : "";
+        </div>`;
 
-    const headerHtml = viewMode === "tiles" ? _tileHeaderHtml() : "";
+    const headerHtml = viewMode === "tiles" ? _tileHeaderHtml() : viewMode === "rows" ? listHead2() : "";
     if (list.length <= CHUNK_THRESHOLD) {
       // Synchronous path — small lists render in one shot.
       host.innerHTML = `${summaryHtml}${headerHtml}<div class="stocks-grid stocks-grid--${viewMode}">${list.map(inst => renderStubRow(inst, viewMode)).join("")}</div>${pagerHtml}`;
@@ -1291,7 +1374,7 @@ export function renderStocks(main) {
     } else {
       // Chunked path — render the first batch immediately so users see
       // SOMETHING within ~20 ms of clicking, then progressively fill.
-      host.innerHTML = `${summaryHtml}${headerHtml}<div class="stocks-grid stocks-grid--${viewMode}"></div><div id="stocks-loading-indicator" class="dim text-xs center" style="margin: var(--sp-4) 0; padding: var(--sp-3);">Loading ${list.length.toLocaleString("en-IN")} stubs…</div>`;
+      host.innerHTML = `${summaryHtml}${headerHtml}<div class="stocks-grid stocks-grid--${viewMode}"></div>${viewMode === "rows" ? loading2(list.length) : `<div id="stocks-loading-indicator" class="dim text-xs center" style="margin: var(--sp-4) 0; padding: var(--sp-3);">Loading ${list.length.toLocaleString("en-IN")} stubs…</div>`}`;
       const grid = host.querySelector(".stocks-grid");
       // Wire the click delegation + create the IO once UP FRONT (with no
       // cards yet — observe-list starts empty). Then we incrementally
@@ -1557,7 +1640,8 @@ export function renderStocks(main) {
             const sym = card.dataset.sym;
             const inst = sym ? getInstrument(sym) : null;
             if (!inst) continue;
-            card.innerHTML = `
+            if (viewMode === "rows") card.innerHTML = rowStubInner2(inst);
+            else card.innerHTML = `
               <div class="stock-head">
                 <div class="stock-avatar">${escapeHtml(inst.logo || inst.symbol.slice(0, 3))}</div>
                 <div class="stock-title">
@@ -2053,7 +2137,8 @@ function fillDailyCharts(root) {
     const closes = getIntradaySparkline(sym, dailyShape(sym));
     if (!closes || closes.length < 2) { el.innerHTML = ""; return; }
     const tile = el.classList.contains("tile-spark");
-    el.innerHTML = tile ? sparkline(closes, { width: 88, height: 28, strokeWidth: 1.5 }) : sparkline(closes);
+    el.innerHTML = el.classList.contains("m2-spark") ? sparkline(closes, SPARK_ROW)
+      : tile ? sparkline(closes, { width: 88, height: 28, strokeWidth: 1.5 }) : sparkline(closes);
     el.dataset.sparkFp = `${closes.length}:${closes[closes.length - 1]}`;
   });
 }
@@ -2129,6 +2214,9 @@ function indexWord(q) {
 // "No matches" that never dead-ends: where else it is, a spelling fix, or Saathi.
 function searchEmptyHtml(q, kind) {
   const r = _lastSearch;
+  if (kind === "watchlist" && !String(q || "").trim() && !aiSearch && !getState().watchlist.length && isUi2()) {
+    return `<div class="empty-state"><h3>Nothing saved yet</h3><p>Open any stock or fund and tap the bookmark at the top of its page. It is listed here from then on.</p></div>`;
+  }
   if (!q || !r) return `<div class="empty-state"><span class="emoji">🔍</span><h3>No matches</h3><p>Try clearing a filter or searching differently.</p></div>`;
   const els = r.elsewhere;
   const words = q.trim().split(/\s+/).length;
@@ -2141,7 +2229,7 @@ function searchEmptyHtml(q, kind) {
   if (idx && kind === KIND_EQUITY && etfN) return `<div class="empty-state ss-empty-state"><span class="emoji">📊</span>
       <h3>${escapeHtml(idx)} is an index, not a stock</h3>
       <p class="muted">An index is a list of companies, so you can't buy it directly. Index ETFs follow it and trade like a share.</p>
-      <p class="ss-empty-row"><button type="button" class="btn btn-primary btn-sm" data-ss-kind="${KIND_ETF}">See ${etfN.toLocaleString("en-IN")} ETFs for “${escapeHtml(q.trim())}” →</button></p>
+      <p class="ss-empty-row"><button type="button" class="btn btn-primary btn-sm" data-ss-kind="${KIND_ETF}">See ${etfN.toLocaleString("en-IN")} ETFs for “${escapeHtml(q.trim())}”${isUi2() ? "" : " →"}</button></p>
     </div>`;
   return `<div class="empty-state ss-empty-state"><span class="emoji">🔍</span>
       <h3>Nothing in ${escapeHtml(TAB_NAME[kind] || "this list")} for “${escapeHtml(q.trim())}”</h3>
@@ -2149,7 +2237,7 @@ function searchEmptyHtml(q, kind) {
         `<button type="button" class="btn btn-ghost btn-sm" data-ss-kind="${escapeAttr(k)}">${n.toLocaleString("en-IN")} in ${escapeHtml(TAB_NAME[k] || k)}${els.top[0]?.kind === k ? ` · ${escapeHtml(els.top[0].kind === KIND_MF ? (els.top[0].name || "").slice(0, 32) : els.top[0].symbol)}` : ""}</button>`).join(" ")}</p>` : ""}
       ${r.didYouMean ? `<p class="ss-empty-row"><button type="button" class="btn btn-ghost btn-sm" data-ss-q="${escapeAttr(r.didYouMean)}">Did you mean “${escapeHtml(r.didYouMean)}”?</button></p>` : ""}
       ${words >= 2
-        ? `<p class="ss-empty-row"><button type="button" class="btn btn-primary btn-sm" data-ss-ask="1">✨ Ask Saathi</button></p><p class="muted text-sm">Saathi can answer what the search box can't, like "companies that make phones".</p>`
+        ? `<p class="ss-empty-row"><button type="button" class="btn btn-primary btn-sm" data-ss-ask="1">${isUi2() ? "" : "✨ "}Ask Saathi</button></p><p class="muted text-sm">Saathi can answer what the search box can't, like "companies that make phones".</p>`
         : `<p class="muted">Try a company name, a ticker, or words like "under ₹100", "bank stocks" or "best performing".</p>`}
     </div>`;
 }
@@ -2488,7 +2576,7 @@ function renderStockCardBody(inst, state, wlSet, opts = null) {
 // =============================================================================
 
 function renderStubRow(inst, mode) {
-  return mode === "tiles" ? renderStubTile(inst) : renderStubCard(inst);
+  return mode === "rows" ? rowStub2(inst) : mode === "tiles" ? renderStubTile(inst) : renderStubCard(inst);
 }
 
 // Header strip for the tile-view grid. Renders ABOVE the grid so users
@@ -2572,9 +2660,39 @@ function renderStubTile(inst) {
 }
 
 function renderStockBodyForView(inst, state, wlSet, opts, mode) {
-  return mode === "tiles"
+  return mode === "rows" ? renderStockRowBody2(inst, opts)
+    : mode === "tiles"
     ? renderStockTileBody(inst, state, wlSet, opts)
     : renderStockCardBody(inst, state, wlSet, opts);
+}
+
+// New look: a row's body. The same data fork as renderStockTileBody below;
+// the markup is in stocks/view2.js. Volume and the 52-week bar are drawn (and
+// the range fetched) only where they are shown, from 900 px.
+function renderStockRowBody2(inst, opts = null) {
+  const quote = (typeof window !== "undefined" && window.__ssQuoteCache) ? window.__ssQuoteCache[inst.symbol] : null;
+  let closes, hasLive, price, change;
+  if (opts) {
+    ({ closes, hasLive, price, change } = opts);
+  } else {
+    closes = getIntradaySparkline(inst.symbol, dailyShape(inst.symbol));
+    hasLive = quote?.pricePaise != null;
+    price = hasLive ? quote.pricePaise : null;
+    change = quote?.changePct ?? getTodayChange(inst.symbol);
+  }
+  const drawn = !!closes && closes.length > 1;
+  const fund = inst.kind === KIND_MF;
+  const wide = typeof window !== "undefined" && window.innerWidth >= 900;
+  return rowBody2(inst, {
+    sparkSvg: drawn ? sparkline(closes, SPARK_ROW) : "",
+    sparkFp: drawn ? `${closes.length}:${closes[closes.length - 1]}` : "",
+    sparkWaiting: !drawn && !searchSnapshotReady(),
+    pricePaise: (hasLive || fund) && Number.isFinite(price) ? price : null,
+    changePct: change, hasLive, changeFp: opts?.changeFp || "",
+    fund, wide,
+    volText: wide && !fund ? _compactVol(quote?.volume) : "",
+    bar52Html: wide && !fund ? _bar52Html(inst.symbol, price) : "",
+  });
 }
 
 function renderStockTileBody(inst, state, wlSet, opts = null) {
@@ -2682,6 +2800,7 @@ function computeChangeFp(changePct, source, stale, msState) {
 // so the mood stays cacheable across users while still feeling
 // personal.
 function renderMoodSkeletonHtml() {
+  if (isUi2()) return mood2(null);
   return `<div class="market-mood-card market-mood-card-skeleton" aria-busy="true" aria-label="Loading today's mood">
     <div class="mood-head">
       <span class="pf-digest-label">Today's mood</span>
@@ -2707,6 +2826,7 @@ function renderMoodHtml(mood) {
   //     Your portfolio today: 2 up, 1 flat.
   // Falls silent when there are no holdings or no fresh quotes.
   const coda = _renderPersonalCoda();
+  if (isUi2()) return mood2(mood, coda, _moodOpen);
   return `<div class="market-mood-card mood-${escapeAttr(mood.temperature)}">
     <div class="mood-head">
       <span class="pf-digest-label">Today's mood</span>
@@ -2808,6 +2928,7 @@ function _renderPersonalCoda() {
     if (up)   tally.push(`${up} up`);
     if (down) tally.push(`${down} down`);
     if (flat) tally.push(`${flat} flat`);
+    if (isUi2()) return `Your biggest holding, <strong>${escapeHtml(label)}</strong>, is ${escapeHtml(pct)} today. Of what you hold: ${tally.join(", ")}.`;
     return `Your top holding <strong>${escapeHtml(label)}</strong> ${escapeHtml(pct)} · portfolio today: ${tally.join(", ")}.`;
   } catch {
     return "";

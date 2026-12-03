@@ -191,7 +191,7 @@ function tradesBlock(c) {
       <section class="p2-sec p2-act" id="pf-activity" aria-label="Trades">
         <h2>Recent trades</h2>
         <div class="p2-rows">${a.rows.map(tradeRow).join("")}</div>
-        ${a.total > 5 ? `<button type="button" class="p2-more" data-act="toggle" data-track="p2_trades_all">Show all ${a.total} trades</button>` : ""}
+        ${a.total > 5 ? `<button type="button" class="u-more" data-act="toggle" data-track="p2_trades_all">Show all ${a.total} trades</button>` : ""}
       </section>`;
   }
   const chip = (key, label) => `<button type="button" class="u-chip${a.side === key ? " on" : ""}" data-act="side:${key}" aria-pressed="${a.side === key}">${label}</button>`;
@@ -210,8 +210,8 @@ function tradesBlock(c) {
       </div>
       <p class="p2-note u-num">${n(a.count, "trade")}: ${n(a.buys, "buy")}${a.buys ? ` (${formatPrice(a.investedPaise)} put in)` : ""}, ${n(a.sells, "sell")}${a.pricedSells ? ` (<b class="${deltaClass(a.bookedPaise)}">${formatPrice(a.bookedPaise, { sign: true })}</b> booked, ${a.wins} at a profit)` : ""}</p>
       <div class="p2-rows">${rows || `<p class="p2-note">No trades match.</p>`}</div>
-      ${a.more ? `<button type="button" class="p2-more" data-act="more">Show ${a.more} more</button>` : ""}
-      <button type="button" class="p2-more" data-act="toggle">Show less</button>
+      ${a.more ? `<button type="button" class="u-more" data-act="more">Show ${a.more} more</button>` : ""}
+      <button type="button" class="u-more" data-act="toggle">Show less</button>
     </section>`;
 }
 

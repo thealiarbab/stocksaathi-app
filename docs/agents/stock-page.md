@@ -23,6 +23,16 @@ A page that hosts the order code calls `setOrderRedraw(render)` once, so the ord
 - **The quantity box is built once and patched.** `setQty` changes values in place. Do not go back to rebuilding its HTML on a change: the button under the finger gets replaced and taps are lost.
 - **An async handler checks `_cancelToken.cancelled` before it calls `render()`**, or it draws the stock page over wherever the student went next.
 
+## The new-look stock page (owner preview)
+
+With the new look on (`docs/agents/design.md`), `render()` hands its numbers to `js/pages/stock/view2.js` instead of the old template. Same order code, same listeners.
+
+- On a phone, Sell and Buy sit in a bar fixed to the bottom, and the order form is a sheet over the page. From 900 px the form is open in a right-hand column and the bar is not drawn.
+- The sheet is open while `ui.sheet` is true, so it outlives a redraw. Opening it adds a history entry with the same address (`history.state.ssSheet`), so the phone's Back button closes the sheet and stays on the page. Escape closes it too.
+- A placed order closes the sheet: `toast()` in `orderFlow.js` sends the window event `ss:order-placed` on success. A refusal leaves the sheet open with the form as typed.
+- Sell with nothing held is not a dead button: it shows one line saying why (`[data-sell-why]`).
+- The fund invest box inside the sheet is still the old markup.
+
 ## The portfolio page has the same rule
 
 `js/pages/portfolio.js` redraws through `morphHtml` on every state change and price tick. Its one in-flight control is Cancel on a queued order: the ids being cancelled live in `pfCancelling`, and the template draws `disabled data-busy` and "Cancelling…" from it. Before 3 Dec 2026 the handler set them on the node, and the next redraw put "Cancel" back while the request was still running.

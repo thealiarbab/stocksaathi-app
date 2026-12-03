@@ -21,7 +21,7 @@ import { escapeHtml, escapeAttr } from "./html.js";
 export function pinClass(symbol) {
   let h = 0;
   for (const ch of String(symbol || "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return "p" + ((h % 6) + 1);
+  return "k" + ((h % 6) + 1);
 }
 
 // Two or three letters for the pin: the stock's own short mark, else its symbol.

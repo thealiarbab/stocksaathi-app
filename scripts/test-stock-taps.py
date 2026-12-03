@@ -21,6 +21,9 @@ and checks that a tap is answered at once and survives the page's own redraws:
      closes the sheet without leaving the page.
   8. The new-look portfolio: the Cancel checks of part 5 again, holdings and
      trades as rows, and every rupee amount with two decimals.
+  9. The new-look Markets list: rows on the first screen, one row height,
+     full prices, a price poll that rebuilds nothing, sort from a pick sheet,
+     the funds tab, and a row tap that opens the stock.
 
     python scripts/test-stock-taps.py <repo_root>
 
@@ -29,6 +32,7 @@ TAPS_PORT picks the local port (default 7392). Exit code 1 on any failure.
 import datetime
 import os
 import sys
+from urllib.parse import unquote
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -306,6 +310,76 @@ def new_look_portfolio(browser):
     cancel_button(browser, look2=True)
 
 
+MK2 = r"""() => {
+  const rows = [...document.querySelectorAll('.m2-row[data-sym]')];
+  const nav = document.querySelector('.mobile-bottom-nav');
+  const floor = nav && getComputedStyle(nav).display !== 'none' ? Math.round(nav.getBoundingClientRect().top) : innerHeight;
+  const prices = [...document.querySelectorAll('.m2-row .stock-price')].map((e) => e.textContent.trim());
+  const root = document.querySelector('.m2');
+  return { page: !!root, n: rows.length,
+    onFirstScreen: rows.filter((r) => Math.round(r.getBoundingClientRect().bottom) <= floor).length,
+    heights: [...new Set(rows.map((r) => Math.round(r.getBoundingClientRect().height)))],
+    priced: prices.length, badPrices: prices.filter((p) => !/^₹[\d,]+\.\d\d$/.test(p)).slice(0, 5),
+    tags: document.querySelectorAll('.m2-row .u-tag.up, .m2-row .u-tag.down').length,
+    funds: document.querySelectorAll('.m2-row.fund').length,
+    chips: [...document.querySelectorAll('.m2-chips .u-chip')].map((c) => c.textContent.trim()),
+    tab: (document.querySelector('.m2-tab.on') || { textContent: '' }).textContent.trim(),
+    h1: document.querySelectorAll('h1').length,
+    overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    emoji: (root ? root.innerText.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu) || [] : []).join('') };
+}"""
+
+
+def new_look_markets(browser):
+    print("\n-- new look: Markets list")
+    ctx = new_context(browser, BASE, 360, 668, log={})
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+    page.wait_for_selector('.m2 .m2-row[data-rendered="1"] .stock-price', timeout=45000)
+    page.wait_for_timeout(2500)
+    s = page.evaluate(MK2)
+    check("the new list is drawn, with one h1", s["page"] and s["n"] >= 50 and s["h1"] == 1, s)
+    check("at least 4 rows are on the first screen", s["onFirstScreen"] >= 4, s["onFirstScreen"])
+    check("every row is the same height, priced or not", s["heights"] == [64], s["heights"])
+    check("prices show two decimals", s["priced"] >= 4 and not s["badPrices"], s["badPrices"])
+    check("rows carry an up or down tag", s["tags"] >= 4, s["tags"])
+    check("nothing is wider than the screen", s["overflowX"] == 0, s["overflowX"])
+    check("no emoji on the page", not s["emoji"], s["emoji"])
+
+    # A price poll patches the rows it has news for. It must not rebuild the list.
+    page.evaluate("() => { window.__row0 = document.querySelector('.m2-row[data-sym]'); window.__box = document.querySelector('#stocks-search'); }")
+    page.wait_for_timeout(11500)
+    same = page.evaluate("() => document.querySelector('.m2-row[data-sym]') === window.__row0 && document.querySelector('#stocks-search') === window.__box")
+    check("a price poll leaves the rows and the search box in place", same)
+
+    page.locator('[data-m2-pick="sort"]').tap()
+    page.wait_for_selector(".ps-opt", timeout=5000)
+    page.locator(".ps-opt", has_text="Top gainers today").tap()
+    page.wait_for_timeout(1500)
+    s = page.evaluate(MK2)
+    check("sort is picked from a sheet and shows on the chip", any("Top gainers today" in c for c in s["chips"]), s["chips"])
+
+    page.locator('[data-kind="MF"]').tap()
+    page.wait_for_selector(".m2-row.fund", timeout=30000)
+    page.wait_for_timeout(1500)
+    s = page.evaluate(MK2)
+    check("Mutual funds lists funds, with category and plan chips", s["tab"].startswith("Mutual funds") and s["funds"] >= 10 and len(s["chips"]) >= 3, s)
+    check("fund rows are the same height too", s["heights"] == [64], s["heights"])
+
+    page.locator('[data-kind="EQUITY"]').tap()
+    page.wait_for_selector('.m2-row[data-sym]:not(.fund)', timeout=15000)
+    page.wait_for_timeout(1500)
+    sym = page.evaluate("() => document.querySelector('.m2-row[data-sym]').dataset.sym")
+    page.locator('.m2-row[data-sym]').first.tap()
+    page.wait_for_timeout(2500)
+    check("tapping a row opens that stock", unquote(page.evaluate("() => location.pathname")) == "/stocks/" + sym, sym)
+    check("Markets: no script errors", not errors, errors)
+    ctx.close()
+
+
 TOASTS = "() => [...document.querySelectorAll('.toast')].map(t => t.textContent.trim())"
 REFUSAL = {"code": "P0001", "message": "Test refusal", "details": None, "hint": None}
 
@@ -551,7 +625,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio):
+                         new_look_portfolio, new_look_markets):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()
