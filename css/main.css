@@ -132,6 +132,10 @@
   --r-lg: 16px;
   --r-xl: 20px;
   --r-2xl: 24px;
+  /* Two older names still used in components.css (the crash replay loading boxes). They
+     were never defined, so those boxes drew with square corners. */
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
   --r-full: 999px;
 
   /* ---------- Shadows ---------- */

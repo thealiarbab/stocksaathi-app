@@ -17,6 +17,7 @@ Vanilla-JS SPA + Python serverless (Vercel) + Postgres (Supabase). Virtual-money
 - **Fix root causes, not symptoms.** Do not answer a timeout with a shorter cap or a friendlier message. Find what is slow from the logs (Supabase `edge_logs` by `cf_connecting_ip`, `user_events` order_submit/order_result, Vercel observability `function_duration_ms`) and remove it.
 - **Style:** terse, blunt, no ceremony. User prefers honesty > padding.
 - **Lists and choices use the pick sheet.** Every list, filter, sort or choice uses `js/components/pickSheet.js` (`openPickSheet` returns the picked value) or, for an inline trigger in a form or toolbar, `mountThemedSelect` (`js/components/themedSelect.js`, which opens the same sheet). Never a native `<select>`, `<datalist>` or browser menu: the OS paints those itself (the bright-blue list the owner banned). `scripts/check-no-select.mjs` fails smoke.cmd and CI if one appears.
+- **Design guard.** `scripts/check-design-tokens.mjs` (in smoke.cmd and CI) fails when a change adds a new colour, text size, corner size, gradient or inline `style=""` to the old look, or when `css/ui.css` (the new look, on only under `<html data-ui="2">`) uses a value that is not named. Reuse a value that is already there. Rules and names: `docs/agents/design.md`.
 - **Owner previews:** new features ship to the owner accounts first: `public.admin_users` + `is_admin()` (migration `2026-10-19c`; the function also pins the two owner ids, aliarbab2009 and admin). Client: `getState().user.isAdmin`, read through `js/features/preview.js::isOwner()` (`isPreview()` now returns true: the chat preview was approved for everyone). Never a `profiles` column (users can update their own profile row).
 - **New `api/<name>.py` handler:** also register it in `api-backup/main.py`'s `_ROUTES` dict; the parity test (`api-backup/tests/test_route_parity.py`) fails CI if you skip it. New Edge function: see `docs/agents/failover.md`.
 - **Any new LLM call site** records a row in `public.llm_usage` the same way the others do (`api/_usage.js`); see `docs/agents/admin-and-usage.md`.
@@ -77,7 +78,8 @@ Read the matching file before changing that part of the code. Each holds the rul
 | Before touching | Read |
 |---|---|
 | `js/coach/` (agent, prompts, replay), `js/pages/chat.js`, `js/components/coachPanel.js`, `js/features/chatCards.js`, `api/chat.js`, `api/ai.js`, `api/_messages.js`, LLM routes and env | `docs/agents/coach.md` |
-| `js/pages/stockDetail.js`, `js/components/quantitySelector.js`, `js/components/morph.js` | `docs/agents/stock-page.md` |
+| `js/pages/stockDetail.js`, `js/pages/stock/` (order code), `js/components/quantitySelector.js`, `js/components/morph.js` | `docs/agents/stock-page.md` |
+| `css/ui.css`, `js/features/ui2.js`, `js/components/icons.js`, a new colour, text size, corner size, gradient or inline style anywhere | `docs/agents/design.md` |
 | `js/achievements/`, `ach_*` SQL, pins | `docs/agents/achievements.md` |
 | `js/coach/reportCard*.js`, `js/pages/reportCard*.js`, the card page and share link | `docs/agents/report-card.md` |
 | `js/coach/bias*.js`, `js/components/tradeNote.js` | `docs/agents/behaviour.md` |

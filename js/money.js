@@ -77,6 +77,16 @@ export function formatRupees(paise, { showDecimals = "auto", sign = false, compa
 }
 
 /**
+ * A price, always with both decimals: "₹1,335.70", "₹862.00". A price is
+ * never rounded and never loses its ".00" (owner's rule), so every price on
+ * screen lines up digit under digit. Use this for share prices, NAVs, limit
+ * prices and order totals; formatRupees stays for summary amounts.
+ */
+export function formatPrice(paise, { sign = false } = {}) {
+  return formatRupees(paise, { showDecimals: true, sign });
+}
+
+/**
  * Indian number grouping: 1,23,45,678
  */
 export function formatIndianNumber(n) {
