@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=5" />
+  <!-- Theme and new-look switch, set before the first paint (same rule as resolvedTheme in js/state.js and js/features/ui2.js). -->
+  <script>(function(){var d=document.documentElement,s=null,u=null;try{var L=localStorage,q=/[?&]ui2=([01])(?:&|$)/.exec(location.search);if(q)L.setItem("ss.ui2",q[1]);s=JSON.parse(L.getItem("ss.settings.v1")||"null");u=L.getItem("ss.ui2")}catch(e){}try{d.setAttribute("data-theme",s&&s.themeChosen&&(s.theme==="light"||s.theme==="dark")?s.theme:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch(e){}if(u==="1")d.setAttribute("data-ui","2")})();</script>
   <meta name="google-adsense-account" content="ca-pub-6383385864830785" />
   <meta name="theme-color" content="#00B386" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#0A0B0F" media="(prefers-color-scheme: dark)" />
@@ -274,6 +276,7 @@
 
   <link rel="stylesheet" href="/css/main.css" />
   <link rel="stylesheet" href="/css/components.css" />
+  <link rel="stylesheet" href="/css/ui.css" />
   <link rel="preload" href="/js/app.js" as="script" crossorigin />
 </head>
 <body>

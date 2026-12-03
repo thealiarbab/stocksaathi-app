@@ -7,7 +7,7 @@
 //   /assets/app.<hash>.js      core bundle (everything app.js imports statically)
 //   /assets/<page>.<hash>.js   one chunk per lazily imported page/feature
 //   /assets/chunk.<hash>.js    code shared between chunks
-//   /assets/app.<hash>.css     main.css + components.css
+//   /assets/app.<hash>.css     main.css + components.css + ui.css
 //   /assets/coach.<hash>.css   coach styles, still loaded only when the coach opens
 //   /assets/va|ga.<hash>.js    the two classic analytics scripts, unchanged
 //   /assets/supabase-*.<hash>.js  the pinned SDK (loaded by URL, so not bundled)
@@ -218,7 +218,7 @@ if (!OFFLINE_PAGES.every((p) => Object.values(outputs).some((o) => o.entryPoint 
 // it to run its "is this module loaded on that page" checks against the
 // bundle. Not served (middleware.js blocks /build/).
 const sourceMap = {
-  "/css/main.css": appCss, "/css/components.css": appCss, "/css/coach.css": coachCss,
+  "/css/main.css": appCss, "/css/components.css": appCss, "/css/ui.css": appCss, "/css/coach.css": coachCss,
   "/js/va.js": vaUrl, "/js/ga.js": gaUrl,
   "/js/vendor/supabase-js-2.45.4.js": shimUrl, "/js/vendor/supabase-js-2.45.4.umd.js": umdUrl,
 };
@@ -256,6 +256,8 @@ for (const file of htmlFiles(ROOT)) {
     // components.css now lives inside app.css (incl. app-shell's preload + noscript copy)
     .replace(/[ \t]*<noscript><link rel="stylesheet" href="\/css\/components\.css" \/><\/noscript>\r?\n?/g, "")
     .replace(/[ \t]*<link rel="(?:stylesheet|preload)" href="\/css\/components\.css"[^>]*>\r?\n?/g, "")
+    // ui.css (the new look, off unless <html data-ui="2">) is in app.css too
+    .replace(/[ \t]*<link rel="stylesheet" href="\/css\/ui\.css"[^>]*>\r?\n?/g, "")
     .replaceAll('href="/css/main.css"', `href="${appCss}"`)
     .replaceAll('href="/css/coach.css"', `href="${coachCss}"`)   // chat.html styles the coach up front
     .replaceAll('src="/js/va.js"', `src="${vaUrl}"`)
@@ -266,7 +268,7 @@ for (const file of htmlFiles(ROOT)) {
   if (configMeta && !html.includes('name="ss-config"')) {
     html = html.replace(/(<meta name="viewport"[^>]*>)/, `$1\n  ${configMeta}`);
   }
-  const leftover = html.match(/"\/(?:js\/(?:app|va|ga)\.js|css\/(?:main|components|coach)\.css)"/);
+  const leftover = html.match(/"\/(?:js\/(?:app|va|ga)\.js|css\/(?:main|components|coach|ui)\.css)"/);
   if (leftover) throw new Error(`${urlOf(file)} still references ${leftover[0]}`);
   writeFileSync(file, html);
   pages++;

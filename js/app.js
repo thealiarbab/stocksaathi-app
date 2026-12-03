@@ -23,6 +23,7 @@ import { ensureCoachStyles, ensureStylesheet, reloadForNewBuild } from "./featur
 import { toast } from "./components/toast.js";
 import { captureOpen } from "./features/openTracking.js";
 import { applyRmLook, rmOwnerSwitch, rmLookOn, rmEnterPending, setOwnerRm } from "./features/realityLook.js";
+import { adoptOwner } from "./features/ui2.js";
 
 // Old "#/…" links (bookmarks, shared URLs, emails sent before clean URLs) →
 // clean path, before anything reads the URL. Runs ahead of the Supabase
@@ -253,6 +254,8 @@ setTimeout(() => {
 // Reactively sync theme
 subscribe((s) => {
   document.documentElement.setAttribute("data-theme", resolvedTheme(s.settings));
+  // Owner accounts see the new look first, from their next page load.
+  adoptOwner(!!s?.user?.isAdmin);
 });
 
 // Service worker (offline) — auto-update so users aren't stuck on a

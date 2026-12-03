@@ -1,0 +1,101 @@
+/* The new look (UI revamp, December 2026).
+
+   Every rule in this file sits under html[data-ui="2"], so nothing here
+   reaches a visitor until the switch is on (js/features/ui2.js).
+
+   scripts/check-design-tokens.mjs holds this file to these rules:
+     - every selector starts with html[data-ui="2"]
+     - raw colours live only in the two value blocks below
+     - text sizes come from --fs-*, corners from --rad-*, layers from --z-*
+     - no gradient, no blur, no blurred shadow
+     - layout widths: 600, 900 and 1280 px only (phone first, min-width)
+
+   Names that already exist in css/main.css (--bg, --surface, --text,
+   --border and the rest) keep their meaning here. The names below are the
+   short forms the new screens use, plus the colours the old look never had:
+   a wall (the solid side of a pressed button) and a tint (the quiet fill
+   behind a number) for each of up, down and Saathi. */
+
+html[data-ui="2"] {
+  /* Greys */
+  --raised: var(--surface-elev);
+  --line: var(--divider);
+  --edge: var(--border-strong);
+  --muted: var(--text-muted);
+  --dim: var(--text-dim);
+
+  /* Up and buy. Down and sell. Saathi (the coach) and nothing else. */
+  --up: #00B386;
+  --up-wall: #007A5C;
+  --up-tint: #E6F7F1;
+  --down: #EB5757;
+  --down-wall: #A83838;
+  --down-tint: #FDEBEB;
+  --saathi: #5367FF;
+  --saathi-wall: #3A48B8;
+  --saathi-tint: #EAEDFF;
+  --amber: #F39C12;
+  --gold: #B98A12;
+  --plain-wall: #C3C8D2;
+
+  /* Charts: five series */
+  --c1: var(--saathi);
+  --c2: #0E8FCB;
+  --c3: #C94F85;
+  --c4: var(--amber);
+  --c5: #7A8B2E;
+
+  /* Text: 8 sizes */
+  --fs-11: 0.6875rem;
+  --fs-12: 0.75rem;
+  --fs-13: 0.8125rem;
+  --fs-15: 0.9375rem;
+  --fs-17: 1.0625rem;
+  --fs-20: 1.25rem;
+  --fs-24: 1.5rem;
+  --fs-32: 2rem;
+
+  /* Corners: 4 */
+  --rad-s: 6px;
+  --rad-m: 10px;
+  --rad-l: 16px;
+  --rad-full: 999px;
+
+  /* Depth: how tall a wall is, and how far a press travels */
+  --wall: 3px;
+  --press: 2px;
+
+  /* Layers */
+  --z-raised: 1;
+  --z-sticky: 20;
+  --z-nav: 50;
+  --z-sheet: 200;
+  --z-dialog: 300;
+  --z-toast: 400;
+
+  /* Anything tapped is at least this tall */
+  --tap: 44px;
+}
+
+html[data-ui="2"][data-theme="dark"] {
+  --up-tint: #0C2A24;
+  --down-tint: #2B1516;
+  --saathi: #6C7BFF;
+  --saathi-wall: #434FB3;
+  --saathi-tint: #171B33;
+  --gold: #E8B93C;
+  --plain-wall: #8F96A6;
+  --c2: #38BDF8;
+  --c3: #E879A6;
+  --c5: #A3B556;
+}
+
+/* Line icons (js/components/icons.js) */
+html[data-ui="2"] .ic {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
