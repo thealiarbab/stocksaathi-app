@@ -1716,6 +1716,8 @@ html.rm-on[data-theme="light"] body::after { background: #F03E3E; box-shadow: 0 
   animation: rmLamp 2s ease-in-out infinite alternate;
 }
 button.rm-badge { -webkit-appearance: none; appearance: none; line-height: 1.4; cursor: pointer; }
+/* The sign is 22px tall: the tap area reaches past it, to about 44px. */
+button.rm-badge::after { content: ""; position: absolute; inset: -11px -6px; }
 /* Off: the same sign with the power cut. Dull red paint, a dark lens, no light. */
 .rm-badge.rm-off, [data-theme="light"] .rm-badge.rm-off {
   border-color: rgba(240, 62, 62, 0.5);

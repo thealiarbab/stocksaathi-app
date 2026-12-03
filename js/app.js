@@ -22,7 +22,7 @@ import { upgradeLegacyHash } from "./navigation.js";
 import { ensureCoachStyles, ensureStylesheet, reloadForNewBuild } from "./features/styles.js";
 import { toast } from "./components/toast.js";
 import { captureOpen } from "./features/openTracking.js";
-import { applyRmLook, rmOwnerSwitch, rmLookOn, setOwnerRm } from "./features/realityLook.js";
+import { applyRmLook, rmOwnerSwitch, rmLookOn, rmEnterPending, setOwnerRm } from "./features/realityLook.js";
 
 // Old "#/…" links (bookmarks, shared URLs, emails sent before clean URLs) →
 // clean path, before anything reads the URL. Runs ahead of the Supabase
@@ -209,10 +209,11 @@ setTimeout(() => {
 
 // Starting-capital reveal ("Reality Mode", 2 Dec): an admin can start ONE
 // account on a different amount (set_starting_capital on the server); that
-// account then sees a one-time reveal on /portfolio. The flag arrives with
+// account then gets an Enter Reality Mode button on /portfolio that plays a
+// one-time reveal. The flag arrives with
 // the portfolio row the app loads anyway, so this costs every other account
 // two property reads per state change and no request. The reveal's code
-// loads only for an account with a pending reveal, or for the owner preview
+// loads only when that button is pressed, or for the owner preview
 // (?preview=capital-reveal, owner accounts; checked again on the server).
 const revealCheck = () => {
   const s = getState();
@@ -220,8 +221,10 @@ const revealCheck = () => {
   // Owner accounts get the look too, to see it (js/features/realityLook.js).
   applyRmLook(s);
   if (!s?.user?.id) return;
-  const preview = /[?&]preview=capital-reveal(?:&|$)/.test(location.search);
-  if (preview ? !s.user.isAdmin : !(s.portfolio?.revealPending === true && /^\/portfolio\/?$/.test(location.pathname))) return;
+  // The reveal never starts by itself (owner's order, 3 Dec): an account with
+  // a pending reveal presses Enter Reality Mode on its portfolio page (the
+  // click handler below). Only the owner preview link starts from here.
+  if (!s.user.isAdmin || !/[?&]preview=capital-reveal(?:&|$)/.test(location.search)) return;
   import("./features/capitalReveal.js").then((m) => m.revealOnRoute()).catch(() => {});
 };
 setTimeout(() => {
@@ -231,7 +234,14 @@ setTimeout(() => {
   // Owner accounts: the Reality Mode button on the owner's own portfolio.
   // Nothing is saved (preview), and the server is asked is_admin() first.
   document.addEventListener("click", (e) => {
-    if (!e.target.closest?.("[data-rm-toggle]") || !rmOwnerSwitch()) return;
+    const btn = e.target.closest?.("[data-rm-toggle], [data-rm-enter]");
+    if (!btn) return;
+    // An account whose reveal is waiting: the real one, played once.
+    if (btn.hasAttribute("data-rm-enter")) {
+      if (rmEnterPending()) import("./features/capitalReveal.js").then((m) => m.enterReality()).catch(() => {});
+      return;
+    }
+    if (!rmOwnerSwitch()) return;
     // The button is a switch: off plays the reveal and then themes the app,
     // on switches the theme off again.
     if (rmLookOn()) { setOwnerRm(false); return; }

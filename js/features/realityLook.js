@@ -2,7 +2,9 @@
 // REALITY MODE LOOK: who gets the themed app (css/components.css, html.rm-on).
 //
 //   1. An account an admin started on a different amount, once it has seen
-//      the reveal (state.portfolio.realityMode). Always on, no switch.
+//      the reveal (state.portfolio.realityMode). Always on, no switch. Before
+//      that its portfolio page has an Enter Reality Mode button (rmEnterPending)
+//      that plays the reveal; it works once and then becomes the badge.
 //   2. An owner account that switched it on with the Reality Mode button on
 //      its own portfolio page. Switching on plays the reveal as a preview and
 //      then themes the app; the same button switches it off. That is the LOOK
@@ -31,9 +33,21 @@ export function setOwnerRm(on) {
   try { setSettings({}); } catch {}
 }
 
+/**
+ * True for an account whose reveal is waiting (an admin started it on another
+ * amount and it has not watched the reveal yet). Its portfolio page shows the
+ * Enter Reality Mode button; nothing plays until that button is pressed.
+ */
+export function rmEnterPending(s = getState()) {
+  const pf = s?.portfolio;
+  if (!s?.isAuthed || !pf || pf.revealPending !== true || pf.realityMode) return false;
+  const start = Number(pf.startingCashPaise);
+  return start > 0 && start !== 1_00_00_000;
+}
+
 /** True when this account gets the switch: an owner whose account is not really in Reality Mode. */
 export function rmOwnerSwitch(s = getState()) {
-  return !!(s?.isAuthed && s.user?.isAdmin && !s.portfolio?.realityMode);
+  return !!(s?.isAuthed && s.user?.isAdmin && !s.portfolio?.realityMode && !rmEnterPending(s));
 }
 
 /** True when this account shows the look. */

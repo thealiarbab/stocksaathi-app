@@ -8,8 +8,10 @@
 //
 // Who sees it comes from the database, with the portfolio row the app already
 // loads (no extra request):
-//   portfolio.revealPending   play it once on /portfolio, then call
-//                             mark_capital_reveal_seen()
+//   portfolio.revealPending   the portfolio page shows an Enter Reality Mode
+//                             button; pressing it plays this once, then
+//                             mark_capital_reveal_seen(). It never starts
+//                             by itself.
 //   portfolio.realityMode     it was seen: the portfolio page shows the badge
 // Everyone else never loads this file (app.js checks the flag first).
 //
@@ -36,7 +38,6 @@
 import { sb } from "../db/supabase.js";
 import { getState, setState } from "../state.js";
 import { formatRupees } from "../money.js";
-
 const DEFAULT_START_PAISE = 1_00_00_000;
 const ON_PORTFOLIO = /^\/portfolio\/?$/;
 const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
@@ -727,11 +728,25 @@ export async function revealOnRoute() {
       });
       return;
     }
-    const wanted = () => !_seenThisSession && getState().portfolio?.revealPending === true && ON_PORTFOLIO.test(location.pathname);
-    if (!wanted()) return;
-    if (!(await clearScreen(wanted))) return;
-    const toPaise = Number(getState().portfolio?.startingCashPaise);
-    if (!(toPaise > 0) || toPaise === DEFAULT_START_PAISE) return;
+  } catch (e) {
+    console.warn("[reveal] skipped:", e?.message || e);
+  } finally {
+    _busy = false;
+  }
+}
+
+// The Enter Reality Mode button on the portfolio page of an account whose
+// reveal is waiting (app.js click handler): the real, one-time reveal. If it
+// fails or the page is left half-way, nothing is marked and the button is
+// still there on the next visit.
+export async function enterReality() {
+  if (_busy || _active || _seenThisSession) return;
+  const pf = getState().portfolio;
+  if (pf?.revealPending !== true) return;
+  const toPaise = Number(pf.startingCashPaise);
+  if (!(toPaise > 0) || toPaise === DEFAULT_START_PAISE) return;
+  _busy = true;
+  try {
     await playCapitalReveal({ toPaise, preview: false });
   } catch (e) {
     console.warn("[reveal] skipped:", e?.message || e);

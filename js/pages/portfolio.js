@@ -33,7 +33,7 @@ import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
 import { pickPricePaise, valueHolding } from "../data/valuation.js";
 import { openPickSheet } from "../components/pickSheet.js";
 import { morphHtml } from "../components/morph.js";
-import { rmOwnerSwitch, rmLookOn } from "../features/realityLook.js";
+import { rmOwnerSwitch, rmLookOn, rmEnterPending } from "../features/realityLook.js";
 
 let newsItems = [];
 let quoteCache = {};
@@ -601,7 +601,9 @@ export function renderPortfolio(main) {
           <div class="dim text-xs uppercase" style="margin-bottom: 6px;">
             ${escapeHtml(state.user.displayName || state.user.username || "Your")} portfolio
           </div>
-          <div class="pf-value tabular">${formatRupees(pfValue)}${rmOwnerSwitch(state)
+          <div class="pf-value tabular">${formatRupees(pfValue)}${rmEnterPending(state)
+            ? `<button type="button" class="pill rm-badge rm-off" data-rm-enter title="Plays once. After that this account stays in Reality Mode."><span class="pill-dot"></span>Enter Reality Mode</button>`
+            : rmOwnerSwitch(state)
             ? (rmLookOn(state)
               ? `<button type="button" class="pill pill-red rm-badge" data-rm-toggle aria-pressed="true" title="Reality Mode is on for you, on this device. Tap to switch it off. Only owner accounts have this button."><span class="pill-dot"></span>Reality Mode on</button>`
               : `<button type="button" class="pill rm-badge rm-off" data-rm-toggle aria-pressed="false" title="Plays the reveal, then switches the Reality Mode look on for you, on this device. Nothing is saved and your balance does not change. Only owner accounts have this button."><span class="pill-dot"></span>Enter Reality Mode</button>`)
