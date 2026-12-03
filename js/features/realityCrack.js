@@ -162,6 +162,9 @@ export function installRavines() {
   s.id = "rmc-style";
   s.textContent = `html.rm-on .portfolio-hero{background-image:${hero.join(",")};${at("right bottom,right top")}}\n`
     + tile.map(([n, pos, url]) => `html.rm-on .portfolio-stats .stat-tile:nth-child(${n}){background-image:${url};${at(pos)}}`).join("\n")
+    // Phone: a tile is about 165px wide, and the full-size ravine reached under
+    // the digits of a longer amount (the Cash tile at 320 wide). Drawn smaller.
+    + `\n@media (max-width:520px){html.rm-on .portfolio-stats .stat-tile{background-size:74px auto}}`
     + `\n@media print{html.rm-on .portfolio-hero,html.rm-on .portfolio-stats .stat-tile{background-image:none}}`;
   document.head.appendChild(s);
 }

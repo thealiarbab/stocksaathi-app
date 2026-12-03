@@ -12,6 +12,7 @@
 import { currentUser } from "./auth/accounts.js";
 import { dbApplyTrade, dbAddWatchlist, dbRemoveWatchlist, dbAddCoachMessage, handleSessionLost } from "./db/sync.js";
 import { sb } from "./db/supabase.js";
+import { setCompactKeepsPaise } from "./money.js";
 
 // The default an account starts with. One account can be given a different
 // amount on the server (portfolios.starting_cash_paise); once the first sync
@@ -155,12 +156,20 @@ let _userState = null;
 let _activeUserId = null;
 let _settings = readSettings();
 
+// A Reality Mode account (started on a small amount) sees paise in the short
+// amounts too (money.js). Kept in step wherever the loaded account changes.
+function syncMoneyMode() {
+  const pf = _userState?.portfolio;
+  setCompactKeepsPaise(!!pf && (pf.realityMode === true || pf.revealPending === true));
+}
+
 function ensureUserLoaded() {
   const user = currentUser();
-  if (!user) { _userState = null; _activeUserId = null; return null; }
+  if (!user) { _userState = null; _activeUserId = null; setCompactKeepsPaise(false); return null; }
   if (_activeUserId !== user.id) {
     _activeUserId = user.id;
     _userState = readUserState(user.id) || DEFAULT_STATE();
+    syncMoneyMode();
   }
   return _userState;
 }
@@ -270,6 +279,7 @@ function applyFullPatch(full, prev) {
       demo: full.demo ?? _userState.demo,
     };
     writeUserState(_activeUserId, _userState);
+    syncMoneyMode();
   }
   emit(prev);
 }

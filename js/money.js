@@ -35,6 +35,14 @@ export function paiseToRupees(paise) {
  *   3. sign:true no longer emits "+₹0" for exactly-zero values — "₹0"
  *      is correct, "+" is only for strictly positive values.
  */
+// An account an admin started on a small amount (Reality Mode): on ₹100,
+// 20 paise is real money, and "₹36" for ₹36.80 or "₹0" for a ₹0.80 gain
+// misleads. For such an account compact amounts under ₹1 lakh keep their
+// paise. state.js sets this whenever the signed-in account's portfolio
+// changes; for every other account compact mode is exactly as described above.
+let _compactKeepsPaise = false;
+export function setCompactKeepsPaise(on) { _compactKeepsPaise = !!on; }
+
 export function formatRupees(paise, { showDecimals = "auto", sign = false, compact = false } = {}) {
   // Number.isFinite covers null, undefined, NaN, +/-Infinity in one check.
   // isNaN(paise) was the old guard, which lets Infinity through and then
@@ -50,7 +58,10 @@ export function formatRupees(paise, { showDecimals = "auto", sign = false, compa
   if (compact) {
     if (rupees >= 1_00_00_000) body = `${(rupees / 1_00_00_000).toFixed(2)}Cr`;
     else if (rupees >= 1_00_000) body = `${(rupees / 1_00_000).toFixed(2)}L`;
-    else body = formatIndianNumber(rupees);
+    else {
+      body = formatIndianNumber(rupees);
+      if (_compactKeepsPaise && p > 0) body += "." + String(p).padStart(2, "0");
+    }
   } else {
     body = formatIndianNumber(rupees);
     if (showDecimals === true || (showDecimals === "auto" && p > 0)) {
