@@ -258,6 +258,7 @@ def cancel_button(browser, look2=False):
         check("no emoji on the page", not s["emoji"], s["emoji"])
         check("every rupee amount shows two decimals", not s["rounded"], s["rounded"])
         check("the floating Saathi button is off the phone page", not s["fab"], s)
+        check("the Home chart is a bare line: no price text, no grid", s["axisText"] == 0, s["axisText"])
     look = """() => { const b = document.querySelector('[data-cancel-order]');
       return b && { disabled: b.disabled, busy: b.hasAttribute('data-busy'), text: b.textContent.trim() }; }"""
     btn = page.locator("[data-cancel-order]").first
@@ -300,6 +301,7 @@ PF2 = r"""() => {
     overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     emoji: (root ? root.innerText.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu) || [] : []).join(''),
     rounded: money.match(/₹[\d,]+(?![\d,]|\.\d\d)/g) || [],
+    axisText: document.querySelectorAll('#pf-chart-host .chart-axis-label, #pf-chart-host .chart-grid').length,
     fab: !!fab && getComputedStyle(fab).display !== 'none' && getComputedStyle(fab).visibility !== 'hidden' };
 }"""
 
@@ -308,6 +310,21 @@ def new_look_portfolio(browser):
     """The same Cancel checks on the new-look portfolio, plus what the new
     page promises: rows, full rupee amounts, nothing over the last column."""
     cancel_button(browser, look2=True)
+
+    # With no queued order above them, the holdings start on the first screen
+    # of the phone most students use. (A queued order sits above the holdings
+    # on purpose: it is the one thing on the page waiting for the student.)
+    print("\n-- new look: Home on a 360 x 668 phone, no queued order")
+    ctx = new_context(browser, BASE, 360, 668, log={})
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    page = ctx.new_page()
+    page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+    page.wait_for_selector('.p2-sec[aria-label="Holdings"] a.u-row', timeout=25000)
+    page.wait_for_timeout(2500)
+    n = page.evaluate("""() => { const floor = Math.round(document.querySelector('.mobile-bottom-nav').getBoundingClientRect().top);
+      return [...document.querySelectorAll('.p2-sec[aria-label="Holdings"] a.u-row')].filter((r) => Math.round(r.getBoundingClientRect().bottom) <= floor).length; }""")
+    check("three holdings fit on the first screen", n >= 3, n)
+    ctx.close()
 
 
 MK2 = r"""() => {
@@ -514,6 +531,24 @@ LOOK2 = """() => {
 }"""
 
 
+FINISH2 = r"""() => {
+  const svg = document.querySelector('#stock-chart-host .chart-svg');
+  const row = document.querySelector('.s2-range-row');
+  const btns = row ? [...row.querySelectorAll('.tf-btn')].filter((b) => getComputedStyle(b).display !== 'none') : [];
+  const rr = row ? row.getBoundingClientRect() : { left: 0, right: 0 };
+  const facts = [...document.querySelectorAll('.s2 .fundamentals .item')].filter((e) => getComputedStyle(e).display !== 'none')
+    .map((e) => e.querySelector('.v').textContent.trim()).filter((t) => t.startsWith('₹'));
+  const mode = document.querySelector('.s2-range-row .chart-mode-btn .ic');
+  return { chart: !!svg, axisText: svg ? svg.querySelectorAll('.chart-axis-label, .chart-grid').length : -1,
+    ranges: btns.map((b) => b.textContent.trim()),
+    cut: btns.filter((b) => { const r = b.getBoundingClientRect(); return r.left < rr.left - 1 || r.right > rr.right + 1 || b.scrollWidth > b.clientWidth; }).length,
+    facts: facts.length, badFacts: facts.filter((t) => !/^₹[\d,]+\.\d\d( L Cr| Cr| L)?$/.test(t)),
+    modeIcon: mode ? Math.round(mode.getBoundingClientRect().width) : 0,
+    spans: document.querySelectorAll('.s2-span').length,
+    ask: !!document.querySelector('.s2-ask[data-s2-saathi]'), barIcon: !!document.querySelector('.s2-bar [data-s2-saathi]') };
+}"""
+
+
 def new_look(browser):
     print("\n-- new look: stock page, Sell / Buy bar, order sheet")
     held, log = [], {}
@@ -540,6 +575,21 @@ def new_look(browser):
     check("the order sheet starts closed", not s["open"], s)
     check("nothing is wider than the screen", s["overflowX"] == 0, s["overflowX"])
     check("no emoji on the page", not s["emoji"], s["emoji"])
+
+    # The finish, checked against Groww's stock page on 4 Dec 2026.
+    try:
+        page.wait_for_selector("#stock-chart-host .chart-svg", timeout=20000)
+        page.wait_for_selector(".s2 .fundamentals .v", timeout=20000)
+    except Exception:
+        pass
+    page.wait_for_timeout(1500)
+    f = page.evaluate(FINISH2)
+    check("the chart on the page is a bare line: no price text, no grid", f["chart"] and f["axisText"] == 0, f)
+    check("eight ranges show on a phone and none is cut", f["ranges"] == ["1D", "1W", "1M", "3M", "6M", "1Y", "5Y", "All"] and f["cut"] == 0, f)
+    check("the line / candles switch is drawn at full size", f["modeIcon"] >= 18, f["modeIcon"])
+    check("every rupee fact has two decimals and commas", f["facts"] >= 3 and not f["badFacts"], f)
+    check("low and high are drawn as bars", f["spans"] >= 1, f["spans"])
+    check("Saathi is a named row under the chart, not an icon in the bar", f["ask"] and not f["barIcon"], f)
 
     page.locator('[data-open-side="BUY"]').tap()
     page.wait_for_timeout(600)

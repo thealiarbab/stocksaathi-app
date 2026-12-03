@@ -68,7 +68,7 @@ function splitBlock(c) {
       <div><div class="l">Cash</div><div class="v u-num">${formatPrice(c.cash)}</div></div>
       <div><div class="l">In stocks and funds</div><div class="v u-num">${formatPrice(c.holdValue)}</div></div>
     </div>
-    ${c.hasTrades ? `<div class="p2-split">
+    ${c.hasTrades ? `<div class="p2-split pl">
       <div><div class="l">Booked by selling</div><div class="v u-num ${deltaClass(c.bookedPaise)}">${formatPrice(c.bookedPaise, { sign: true })}</div></div>
       <div><div class="l">On paper, still holding</div><div class="v u-num ${c.allPriced ? deltaClass(c.paperPaise) : ""}">${c.allPriced ? formatPrice(c.paperPaise, { sign: true }) : "…"}</div></div>
     </div>` : ""}`;

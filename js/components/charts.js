@@ -288,6 +288,14 @@ export function stockChart(ohlc, {
   // continuous decline, which is a claim the data does not make. Dots say
   // "we measured here, here, and nowhere in between".
   showPoints = false,
+  // New look: the line and nothing else. No price or date text, no grid, no
+  // green flag, no fill under the line; the plot runs to the edges. Numbers
+  // come from touching the chart (attachStockChartHover reads the same
+  // data-p* attributes, so it needs no change).
+  bare = false,
+  // Bare mode only: empty space left and right of the line, in chart units
+  // (a phone passes its page margin so the line lines up with the text).
+  barePad = 0,
 } = {}) {
   if (!ohlc.length) return "";
   const useTimeAxis = xAxisRange && Number.isFinite(xAxisRange.fromMs) && Number.isFinite(xAxisRange.toMs) && xAxisRange.toMs > xAxisRange.fromMs;
@@ -333,8 +341,8 @@ export function stockChart(ohlc, {
   // The label gutter fits the longest label (11px mono ≈ 6.8px a glyph).
   // It was a fixed 60px, which cut the first digit off "₹1,00,255".
   const longestY = Math.max(...yTickText.map(t => t.length));
-  const paddingLeft = Math.round(Math.min(width * 0.3, Math.max(60, longestY * 6.8 + 14)));
-  const paddingRight = 56, paddingTop = 16, paddingBottom = 30;
+  const paddingLeft = bare ? barePad : Math.round(Math.min(width * 0.3, Math.max(60, longestY * 6.8 + 14)));
+  const paddingRight = bare ? barePad : 56, paddingTop = bare ? 12 : 16, paddingBottom = bare ? 22 : 30;
   const plotW = width - paddingLeft - paddingRight;
   const plotH = height - paddingTop - paddingBottom;
   // Two coordinate-mapping functions:
@@ -493,7 +501,7 @@ export function stockChart(ohlc, {
       }
     }
     body = `
-      <path d="${areaD}" fill="${color}" opacity="0.12" />
+      ${bare ? "" : `<path d="${areaD}" fill="${color}" opacity="0.12" />`}
       <path d="${d.trim()}" fill="none" stroke="${color}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
       ${dots}
     `;
@@ -555,7 +563,11 @@ export function stockChart(ohlc, {
   // screenshot is shared out of context.
   const wmY = paddingTop + plotH / 2 + 6;
   const wmX = paddingLeft + plotW / 2;
-  const watermark = `<text class="chart-watermark" x="${wmX}" y="${wmY}" text-anchor="middle" font-size="${Math.round(Math.min(height * 0.055, width * 0.042))}" font-weight="700" fill="currentColor" opacity="0.055" style="pointer-events:none; user-select:none; letter-spacing:0.12em;">PAPER TRADING · VIRTUAL MONEY</text>`;
+  // Bare mode keeps the label, small and in a corner, so a shared screenshot
+  // still says what it is.
+  const watermark = bare
+    ? `<text class="chart-watermark bare" x="${paddingLeft}" y="${height - 5}" fill="currentColor">Paper trading, virtual money</text>`
+    : `<text class="chart-watermark" x="${wmX}" y="${wmY}" text-anchor="middle" font-size="${Math.round(Math.min(height * 0.055, width * 0.042))}" font-weight="700" fill="currentColor" opacity="0.055" style="pointer-events:none; user-select:none; letter-spacing:0.12em;">PAPER TRADING · VIRTUAL MONEY</text>`;
 
   // Time-axis range exposed via data-attrs so attachStockChartHover can
   // read them without us having to plumb the value through a second arg.
@@ -564,7 +576,7 @@ export function stockChart(ohlc, {
     : "";
   return `
     <div class="stock-chart" style="position:relative;">
-      <svg class="chart-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none"
+      <svg class="chart-svg${bare ? " bare" : ""}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none"
            data-w="${width}" data-h="${height}"
            data-pl="${paddingLeft}" data-pr="${paddingRight}"
            data-pt="${paddingTop}" data-pb="${paddingBottom}"
@@ -577,14 +589,14 @@ export function stockChart(ohlc, {
              un-stretched. On gesture-commit the transform is cleared and
              stockChart re-renders with the new xAxisRange. -->
         <g class="chart-plot-area">
-          <g class="chart-grid">${grid}</g>
+          ${bare ? "" : `<g class="chart-grid">${grid}</g>`}
           ${baseline}
           ${body}
-          ${lastLabel}
+          ${bare ? "" : lastLabel}
         </g>
         ${watermark}
-        ${yLabels}
-        ${xLabels}
+        ${bare ? "" : yLabels}
+        ${bare ? "" : xLabels}
         <g class="chart-cursor" style="display:none;">
           <!-- Single vertical line tracks the cursor X. In candle mode
                the dot snaps to the nearest bar's (x, close) so the mark

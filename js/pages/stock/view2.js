@@ -12,7 +12,7 @@
 //   #limit-price-input  #qty-container  #os-total  #os-hold  #place-trade-btn
 //   .trade-box  #stock-chart-host
 // New in this look: [data-open-side] (the Sell / Buy bar), [data-sheet-close],
-//   [data-s2-back], [data-sell-why].
+//   [data-s2-back], [data-sell-why], [data-s2-saathi] (the Ask Saathi row).
 import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
 import { escapeHtml, escapeAttr } from "./html.js";
@@ -60,14 +60,12 @@ function clock(ts) {
 function freshLine(c) {
   const q = c.quote;
   if (c.inst.kind === "MF" || !q?.ts) return "";
-  const open = c.ms.open;
+  // Closed: the change line already carries "Market closed" (priceBlock).
+  if (!c.ms.open) return c.refresh.note ? `<div class="s2-fresh"><span class="s2-fresh-note" role="status">${escapeHtml(c.refresh.note)}</span></div>` : "";
   const behind = q.source === "yahoo" ? ", can be 15 minutes behind" : "";
-  const text = open
-    ? `Price at ${escapeHtml(clock(q.ts))}${q.stale ? ", delayed" : behind}`
-    : `Market closed. Opens ${escapeHtml(c.openWhen)}.`;
   return `<div class="s2-fresh">
-      <span>${text}</span>
-      ${open ? `<button type="button" class="u-tap s2-refresh" id="price-refresh-btn" aria-label="Get the latest price" data-track="s2_refresh"${c.refresh.busy ? " disabled data-busy" : ""}>${icon("refresh", { size: 20 })}</button>` : ""}
+      <span>Price at ${escapeHtml(clock(q.ts))}${q.stale ? ", delayed" : behind}</span>
+      <button type="button" class="u-tap s2-refresh" id="price-refresh-btn" aria-label="Get the latest price" data-track="s2_refresh"${c.refresh.busy ? " disabled data-busy" : ""}>${icon("refresh", { size: 20 })}</button>
       ${c.refresh.note ? `<span class="s2-fresh-note" role="status">${escapeHtml(c.refresh.note)}</span>` : ""}
     </div>`;
 }
@@ -82,7 +80,9 @@ function priceBlock(c) {
     if (c.mfChange != null) chg = `<div class="chg ${deltaClass(c.mfChange)} u-num">${formatPrice(c.mfDelta, { sign: true })} (${formatPct(c.mfChange, { sign: true })}) since the previous NAV</div>`;
     chg += `<div class="s2-fresh"><span>NAV for ${escapeHtml(c.navDate)}. Funds are priced once a day, after it ends.</span></div>`;
   } else {
-    chg = `<div class="chg ${deltaClass(c.change)} u-num">${formatPrice(c.dayChangeVal, { sign: true })} (${formatPct(c.change, { sign: true })}) today</div>${freshLine(c)}`;
+    // Closed: the change is the last session's, and the order sheet says when it opens.
+    const shut = !c.ms.open && !!c.quote?.ts;
+    chg = `<div class="s2-chgrow"><div class="chg ${deltaClass(c.change)} u-num">${formatPrice(c.dayChangeVal, { sign: true })} (${formatPct(c.change, { sign: true })}) ${shut ? "last session" : "today"}</div>${shut ? `<span class="s2-shut">Market closed</span>` : ""}</div>${freshLine(c)}`;
   }
   return `<div class="s2-price"><div class="big u-num">${formatPrice(c.curPrice)}</div>${chg}</div>`;
 }
@@ -111,15 +111,16 @@ function chartBlock(c) {
       </div>` : ""}
       <div class="tf-buttons s2-ranges">
         <div class="s2-range-row">
-          ${k.ranges.map((r) => `<button type="button" class="tf-btn${r.on ? " active" : ""}" data-tf="${escapeAttr(r.tf)}">${escapeHtml(r.label)}</button>`).join("")}
-        </div>
-        <div class="s2-tools">
-          ${k.zoom ? `<button type="button" class="s2-tool" id="zoom-reset-btn">Reset zoom (${escapeHtml(k.zoom)})</button>` : ""}
+          ${k.ranges.map((r) => `<button type="button" class="tf-btn${r.on ? " active" : ""}${r.tf === "YTD" || r.tf === "CUSTOM" ? " x" : ""}" data-tf="${escapeAttr(r.tf)}">${escapeHtml(r.label)}</button>`).join("")}
           ${k.modes ? `<button type="button" class="chart-mode-btn u-tap" data-mode="${k.mode === "candle" ? "area" : "candle"}" aria-label="${k.mode === "candle" ? "Show as a line" : "Show as candles"}" data-track="s2_chart_mode">${icon(k.mode === "candle" ? "line" : "candles", { size: 20 })}</button>` : ""}
-          ${k.canFs ? `<button type="button" class="u-tap chart-fs-btn" id="chart-fs-btn" aria-label="Full-screen chart">${icon("expand", { size: 20 })}</button>` : ""}
         </div>
       </div>
-      <div class="card s2-chart-card">${body}${notes}</div>
+      <div class="card s2-chart-card">
+        ${body}
+        ${k.zoom ? `<button type="button" class="s2-tool" id="zoom-reset-btn">Reset zoom (${escapeHtml(k.zoom)})</button>` : ""}
+        ${k.canFs ? `<button type="button" class="u-tap chart-fs-btn s2-fs" id="chart-fs-btn" aria-label="Full-screen chart">${icon("expand", { size: 20 })}</button>` : ""}
+        ${notes}
+      </div>
     </div>`;
 }
 
@@ -144,20 +145,42 @@ function positionBlock(c) {
     </section>`;
 }
 
+// A low, a high, and a mark on the line between them where the price is now.
+// The mark is an SVG rect (x is a plain attribute), so no inline style.
+function span(lowLabel, highLabel, low, high, now) {
+  if (!(high > low)) return "";
+  const at = Math.min(100, Math.max(0, ((now - low) / (high - low)) * 100));
+  return `<div class="s2-span">
+      <div class="h"><span>${lowLabel}</span><span>${highLabel}</span></div>
+      <div class="n u-num"><b>${formatPrice(low)}</b><b>${formatPrice(high)}</b></div>
+      <svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect class="t" x="0" y="4" width="100" height="2"/><rect class="m" x="${Math.min(98.4, Math.max(0, at - 0.8)).toFixed(1)}" y="0" width="1.6" height="10"/></svg>
+    </div>`;
+}
+
 function todayBlock(c) {
   const q = c.quote;
   if (c.inst.kind === "MF" || !q || !(q.high > 0) || !(q.low > 0)) return "";
   const traded = count(q.volume);
+  const now = c.curPrice > 0 ? c.curPrice : q.low;
+  const w = c.week52;
   return `
-    <section class="s2-sec" aria-label="Today">
-      <h2>Today</h2>
+    <section class="s2-sec" aria-label="Low and high">
+      <h2>Low and high</h2>
+      ${span("Today's low", "Today's high", q.low, q.high, now)}
+      ${w ? span("52-week low", "52-week high", Math.min(w.lowPaise, q.low), Math.max(w.highPaise, q.high), now) : ""}
       <div class="u-grid2">
-        ${cell("Low", formatPrice(q.low))}
-        ${cell("High", formatPrice(q.high))}
         ${q.prevClosePaise > 0 ? cell("Previous close", formatPrice(q.prevClosePaise)) : ""}
         ${traded ? cell("Shares traded", traded) : ""}
       </div>
     </section>`;
+}
+
+// Saathi, the way Groww shows its helper: one named row under the chart.
+function askRow(c) {
+  if (!c.isAuthed) return "";
+  return `<button type="button" class="s2-ask" data-s2-saathi data-track="s2_saathi">
+      <span><b>Ask Saathi</b> about ${escapeHtml(shortName(c.inst, c.symbol))}</span>${icon("next", { size: 20 })}
+    </button>`;
 }
 
 function aboutBlock(c) {
@@ -166,7 +189,7 @@ function aboutBlock(c) {
     <section class="s2-sec" aria-label="Key numbers">
       <h2>${kind === "MF" ? "About the fund" : kind === "ETF" ? "About this ETF" : "About the company"}${c.fundamentals.loaded || kind === "MF" ? "" : `<span class="s2-wait">Loading</span>`}</h2>
       ${c.fundamentals.gaps ? `<p class="s2-chart-note">Some numbers are missing for ${escapeHtml(c.symbol)}. <a href="https://www.tickertape.in/stocks/${escapeAttr(c.symbol.toLowerCase())}" target="_blank" rel="noopener noreferrer">See it on Tickertape</a>.</p>` : ""}
-      <div class="fundamentals u-grid2">${c.fundamentals.html}</div>
+      <div class="fundamentals${c.week52 && kind !== "MF" ? " has-w52" : ""}">${c.fundamentals.html}</div>
     </section>`;
 }
 
@@ -264,8 +287,8 @@ function dock(c) {
 
 export function stockView2(c) {
   const { inst, symbol, ui } = c;
-  const name = escapeHtml(inst.name || symbol);
   const fund = inst.kind === "MF";
+  const name = escapeHtml(fund ? inst.name || symbol : shortName(inst, symbol));
   const sub = fund
     ? ["Mutual fund", inst.category_bucket || inst.category || ""].filter(Boolean).map(escapeHtml).join(", ")
     : [`${escapeHtml(symbol)} on ${exchangeOf(inst)}`, inst.sector && inst.sector !== "Unknown" && inst.sector !== "Other" ? escapeHtml(inst.sector) : ""].filter(Boolean).join(", ");
@@ -279,7 +302,6 @@ export function stockView2(c) {
           <b>${name}</b>
           ${c.priceLoading ? "" : `<span class="u-num">${formatPrice(c.curPrice)}${pct && pct !== "—" ? ` <i class="${deltaClass(fund ? c.mfChange : c.change)}">${pct}</i>` : ""}</span>`}
         </div>
-        ${c.isAuthed ? `<button type="button" class="u-tap s2-saathi" data-s2-saathi aria-label="Ask Saathi" data-track="s2_saathi">${icon("saathi")}</button>` : ""}
         <button type="button" class="u-tap watch-btn${c.isWatched ? " on" : ""}" aria-pressed="${c.isWatched}" aria-label="${c.isWatched ? "Remove from watchlist" : "Add to watchlist"}" data-track="s2_watch">${icon("save")}</button>
         <a class="u-tap" href="/stocks" aria-label="Search stocks" data-track="s2_search">${icon("search")}</a>
       </div>
@@ -291,6 +313,7 @@ export function stockView2(c) {
           </div>
           ${priceBlock(c)}
           ${chartBlock(c)}
+          ${askRow(c)}
           ${positionBlock(c)}
           ${todayBlock(c)}
           ${aboutBlock(c)}

@@ -32,6 +32,7 @@ With the new look on (`docs/agents/design.md`), `render()` hands its numbers to 
 - A placed order closes the sheet: `toast()` in `orderFlow.js` sends the window event `ss:order-placed` on success. A refusal leaves the sheet open with the form as typed.
 - Sell with nothing held is not a dead button: it shows one line saying why (`[data-sell-why]`).
 - The fund invest box inside the sheet is still the old markup.
+- Under the chart: the range row, then the Ask Saathi row (`[data-s2-saathi]`, signed-in only), then the sections. The finish rules (bare chart, facts as rows, low and high as bars) are in `docs/agents/design.md`.
 
 ## The portfolio page has the same rule
 

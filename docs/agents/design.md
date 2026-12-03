@@ -43,14 +43,27 @@ Three screens are done: the stock page with its order sheet, Home (the portfolio
 - While a new-look page is open, `<html>` carries `data-u2page="stock" | "portfolio" | "markets"`. `ui.css` uses it for that page's padding and, on the phone stock page, to hide the site's top bar and tabs. The page removes it when it is left.
 - Markets is not redrawn through `morphHtml`. Rows are stubs that get their body when they near the screen, and a price poll patches `.stock-price`, `.stock-change` and `.stock-sparkline` in place. Every row is 64 px, priced or not; keep it so, or the list jumps as prices land.
 - Trap: a page's root class and a small helper class must not share a name. The portfolio root is `.p2`, and a pin colour was once `.p2` too, so one stock's pin took the whole page's layout. Pin colours are `k1` to `k6` now.
-- Tests: `python scripts/test-stock-taps.py <repo_root>` parts 7 to 9 (`new_look`, `new_look_portfolio`, `new_look_markets`). They fail on a rupee amount without two decimals, on an emoji, on a row that changes height, and on a price poll that rebuilds the list.
+- Tests: `python scripts/test-stock-taps.py <repo_root>` parts 7 to 9 (`new_look`, `new_look_portfolio`, `new_look_markets`). They fail on a rupee amount without two decimals, on an emoji, on a row that changes height, on a price poll that rebuilds the list, on axis text in a page chart, on a range that is cut off, and when fewer than 3 holdings fit the first screen.
 
 Still in the old look inside the new frame: the fund invest box in the order sheet, the pick sheet, the coach, news, settings, the landing page and sign-up.
+
+## The finish: check it beside Groww
+
+The owner's order: put every new screen next to the matching Groww screenshot at the same phone size (`G:\StockSaathi\Groww Recon-*.zip`, 360 px wide after scaling) before calling it done. The first build copied Groww's layout and missed its restraint. What that check settled:
+
+- A chart on a page is one bare line: `stockChart(data, { bare: true, barePad })` draws no price or date text, no grid, no flag and no fill, and a phone passes its page margin as `barePad`. Numbers come from touching the chart. Full screen (`_chartFs`) keeps the text. The small label "Paper trading, virtual money" under the line stays: it marks a shared screenshot as a simulator.
+- A stock opens as a line; candles are one tap away.
+- Weights: names 400, numbers 500, headings 600. One number per page may be large, and on a phone it is 24 px, not 32.
+- Ranges: the 8 that fit a phone. `YTD` and `Custom` carry class `x` and show full screen and from 900 px. A range button is 36 px tall to tap; the outline on the chosen one is 26 px (`::before`).
+- Facts are rows: name left, number right, two to a line. A rupee fact goes through `factRupees` in `stockDetail.js` (2 decimals, Indian commas).
+- Low and high are a bar with a mark (`span()` in `js/pages/stock/view2.js`). The mark is an SVG rect, since a view file may not carry an inline style.
+- Home: the holdings start on the first screen (3 on a 360 x 668 phone with no queued order). Anything new above them has to pay for its height.
+- Saathi follows what Groww does with its own helper: words name it, and it sits in the content. On the stock page it is one named row under the chart (`.s2-ask`), not an icon in the top bar. Never a character, a coloured tile or a floating button on a phone.
 
 ## Shared parts
 
 - In `ui.css`, for any screen: `.u-num` (figures), `.u-tap`, `.u-pin` with `.k2` to `.k6` (a stock's coloured mark; `pinClass(symbol)` in `js/pages/stock/view2.js` picks one), `.u-pb` (`.buy .sell .ask .plain .line .off`, the big pressable button), `.u-seg`, `.u-grid2`, `.u-tag` (`.up .down .flat`, today's move), `.u-row` (pin, name over a quiet line, amount), `.u-chip` (`.on`, `.pick` opens a pick sheet), `.u-more`.
-- Saathi's mark is `icon("saathi")` and `icon("saathi-face")`. It is a stand-in until the owner picks one of the drawn options (`G:\StockSaathi\groww-endgame\saathi-mark.png`). Never a four-point star, a sparkle or a speech bubble: the owner turned both down on 4 Dec 2026 as the mark every AI app uses.
+- Saathi's mark is `icon("saathi")` and `icon("saathi-face")`. It is a stand-in the owner has turned down; it is left only where a button has no words (the Coach tab, the desktop Ask pill and round button) until he picks. Turned down on 4 Dec 2026, never offer again: a four-point star or sparkle, a speech bubble, a face, a whistle, a letter, a compass, any animal or character.
 
 - `js/components/icons.js`: `icon("search")`, `icon("bell", { size: 20 })`, `icon("close", { label: "Close" })`. 32 line icons, one stroke width (set on `.ic` in `ui.css`), the colour of the text around them. No emoji in new-look screens.
 - `js/money.js::formatPrice(paise)`: a price with both decimals, always ("₹862.00"). Use it for share prices, limit prices and order totals. `formatRupees` stays for summary amounts. Vectors: `node scripts/test-money.mjs`.

@@ -90,7 +90,7 @@ let pfResizeT = null;
 
 function pfChartHeight() {
   if (typeof window === "undefined") return 300;
-  if (isUi2()) return window.innerWidth < 900 ? 200 : 280;   // new look: the same as .p2-host in css/ui.css
+  if (isUi2()) return window.innerWidth < 900 ? 120 : 280;   // new look: a short line on a phone, so the holdings start on the first screen
   return window.innerWidth < 640 ? 240 : 300;
 }
 
@@ -642,7 +642,7 @@ export function renderPortfolio(main) {
         svg: hasRealHistory ? stockChart(pfOhlc, {
           height: pfChartHeight(), width: pfChartWidth(), mode: "area", xAxisRange: pfXr,
           min: pfBounds.min, max: pfBounds.max, showPoints: pfOhlc.length <= 40,
-          lastLabelFormat: (paise) => formatPrice(paise), axisFormat: "span",
+          lastLabelFormat: (paise) => formatPrice(paise), axisFormat: "span", bare: true, barePad: window.innerWidth < 900 ? 16 : 0,
         }) : "",
         ranges: PF_RANGES.map(r => ({ key: r.key, label: r.key === "ALL" ? "All" : r.key, on: pfChart.range === r.key })),
         zoom: pfZoomed ? `${pfChart.zoom.scale.toFixed(1)}×` : "",

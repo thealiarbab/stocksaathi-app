@@ -307,7 +307,9 @@ if (typeof window !== "undefined") {
 
 // The chart drawing alone (the new look wraps it in its own box).
 function chartSvg2(inst, chartView, xAxisRange) {
-  const opts = { height: computeChartHeight(), width: computeChartWidth(), xAxisRange };
+  // On the page: the line and nothing else. Full screen is for study, so the
+  // price and date text come back there.
+  const opts = { height: computeChartHeight(), width: computeChartWidth(), xAxisRange, bare: !_chartFs, barePad: window.innerWidth < 900 ? 16 : 0 };
   try {
     if (inst.kind === "MF") {
       return ui.chartMode === "candle"
@@ -425,7 +427,8 @@ export function renderStockDetail(main, params) {
     qty: inst.kind === "MF" ? 0.5 : 1,
     timeframe: "1M",
     // One NAV a day: a fund's "candle" is a flat tick, so funds open on Line.
-    chartMode: inst.kind === "MF" ? "area" : "candle",
+    // The new look opens every chart as a line; candles are one tap away.
+    chartMode: inst.kind === "MF" || isUi2() ? "area" : "candle",
     orderType: "MARKET", limitPrice: 0,
     zoom: { scale: 1, centerMs: null, manualPan: false },
     interval: null,
@@ -1065,6 +1068,10 @@ function render(inst, symbol) {
     priceLoading, curPrice, change, dayChangeVal, mfChange, mfDelta,
     navDate: inst.kind === "MF" ? fmtNavDate(inst.nav_date || (history.length ? navDayKey(history[history.length - 1].t) : null)) : "",
     quote: liveQuote, refresh: _refresh, openWhen: openWhen(ms), isWatched,
+    week52: Number.isFinite(liveFundamentals?.fifty_two_week_low) && Number.isFinite(liveFundamentals?.fifty_two_week_high)
+      && liveFundamentals.fifty_two_week_high > liveFundamentals.fifty_two_week_low && liveFundamentals.fifty_two_week_low > 0
+      ? { lowPaise: Math.round(liveFundamentals.fifty_two_week_low * 100), highPaise: Math.round(liveFundamentals.fifty_two_week_high * 100) }
+      : null,
     chart: {
       fs: _chartFs, fsAnimate: _chartFsAnimate, loading: historyLoading, terminated: wound, none: noChart,
       svg: historyLoading || noChart || wound ? "" : chartSvg2(inst, chartView, chartXAxisRange),
@@ -1902,9 +1909,13 @@ function fmtNavDate(d) {
   return dt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-function fundRow(l, v, html = false) {
-  return `<div class="item"><div class="l">${l}</div><div class="v">${html ? v : escapeHtml(v)}</div></div>`;
+function fundRow(l, v, html = false, key = "") {
+  return `<div class="item"${key ? ` data-k="${key}"` : ""}><div class="l">${l}</div><div class="v">${html ? v : escapeHtml(v)}</div></div>`;
 }
+
+// A rupee amount in the facts list: always 2 decimals, always Indian commas.
+// (It used to print "₹1,611.8" for one and "₹1261.70" for the next.)
+const factRupees = (v) => "₹" + v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function fmtMarketCap(v) {
   if (v == null) return "—";
@@ -1928,22 +1939,18 @@ function renderFundamentals(inst, live, hi52, lo52) {
   // Same defence for every numeric field — non-finite values (NaN, Infinity,
   // empty objects) all return "—" instead of crashing.
   const _num = (v) => typeof v === "number" && Number.isFinite(v);
-  const mcap = _num(live?.market_cap) ? fmtMarketCap(live.market_cap) : "—";
+  const mcap = _num(live?.market_cap) ? "₹" + fmtMarketCap(live.market_cap) : "—";
   const pe   = _num(live?.pe_ratio)   ? live.pe_ratio.toFixed(2) : "—";
   const pb   = _num(live?.pb_ratio)   ? live.pb_ratio.toFixed(2) : "—";
   const beta = _num(live?.beta)       ? live.beta.toFixed(2) : "—";
   const dy   = _num(live?.dividend_yield)
     ? `${(live.dividend_yield * 100).toFixed(2)}%`
     : "—";
-  const hi = _num(live?.fifty_two_week_high)
-    ? `₹${live.fifty_two_week_high.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
-    : "—";
-  const lo = _num(live?.fifty_two_week_low)
-    ? `₹${live.fifty_two_week_low.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`
-    : "—";
-  const eps = _num(live?.eps) ? `₹${live.eps.toFixed(2)}` : null;
-  const fma = _num(live?.fifty_day_average) ? `₹${live.fifty_day_average.toFixed(2)}` : null;
-  const tma = _num(live?.two_hundred_day_average) ? `₹${live.two_hundred_day_average.toFixed(2)}` : null;
+  const hi = _num(live?.fifty_two_week_high) ? factRupees(live.fifty_two_week_high) : "—";
+  const lo = _num(live?.fifty_two_week_low) ? factRupees(live.fifty_two_week_low) : "—";
+  const eps = _num(live?.eps) ? factRupees(live.eps) : null;
+  const fma = _num(live?.fifty_day_average) ? factRupees(live.fifty_day_average) : null;
+  const tma = _num(live?.two_hundred_day_average) ? factRupees(live.two_hundred_day_average) : null;
 
   // ── MF branch: a totally different shape than equity fundamentals ──
   // MFs don't have PE/PB/Beta/Dividend Yield in the equity sense — they
@@ -1982,8 +1989,8 @@ function renderFundamentals(inst, live, hi52, lo52) {
       fundRow(termHtml("P/B Ratio"), pb),
       fundRow(termHtml("Dividend Yield", "Div Yield"), dy),
       fundRow(termHtml("Beta"), beta),
-      fundRow(termHtml("52-week high", "52W High"), hi),
-      fundRow(termHtml("52-week low", "52W Low"), lo),
+      fundRow(termHtml("52-week high", "52W High"), hi, false, "w52"),
+      fundRow(termHtml("52-week low", "52W Low"), lo, false, "w52"),
       fma ? fundRow(termHtml("50-day moving average", "50-day avg"), fma) : "",
       tma ? fundRow(termHtml("200-day moving average", "200-day avg"), tma) : "",
       fundRow(termHtml("Risk tier"), `<span class="risk-pill ${inst.risk || "med"}">${(inst.risk || "med").toUpperCase()}</span>`, true),
@@ -2002,8 +2009,8 @@ function renderFundamentals(inst, live, hi52, lo52) {
     fundRow(termHtml("P/B Ratio"), pb),
     fundRow(termHtml("Dividend Yield", "Div Yield"), dy),
     fundRow(termHtml("Beta"), beta),
-    fundRow(termHtml("52-week high", "52W High"), hi),
-    fundRow(termHtml("52-week low", "52W Low"), lo),
+    fundRow(termHtml("52-week high", "52W High"), hi, false, "w52"),
+    fundRow(termHtml("52-week low", "52W Low"), lo, false, "w52"),
     eps ? fundRow(termHtml("EPS", "EPS (TTM)"), eps) : "",
     fma ? fundRow(termHtml("50-day moving average", "50-day avg"), fma) : "",
     tma ? fundRow(termHtml("200-day moving average", "200-day avg"), tma) : "",
