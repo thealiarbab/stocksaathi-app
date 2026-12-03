@@ -77,6 +77,7 @@ Read the matching file before changing that part of the code. Each holds the rul
 | Before touching | Read |
 |---|---|
 | `js/coach/` (agent, prompts, replay), `js/pages/chat.js`, `js/components/coachPanel.js`, `js/features/chatCards.js`, `api/chat.js`, `api/ai.js`, `api/_messages.js`, LLM routes and env | `docs/agents/coach.md` |
+| `js/pages/stockDetail.js`, `js/components/quantitySelector.js`, `js/components/morph.js` | `docs/agents/stock-page.md` |
 | `js/achievements/`, `ach_*` SQL, pins | `docs/agents/achievements.md` |
 | `js/coach/reportCard*.js`, `js/pages/reportCard*.js`, the card page and share link | `docs/agents/report-card.md` |
 | `js/coach/bias*.js`, `js/components/tradeNote.js` | `docs/agents/behaviour.md` |
