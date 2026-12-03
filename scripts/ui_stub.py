@@ -14,6 +14,7 @@ route to answer later, which is how a slow order is tested.
 """
 import base64
 import json
+import re
 import subprocess
 import sys
 import time
@@ -21,6 +22,7 @@ import urllib.request
 from urllib.parse import urlparse
 
 STUB = "https://uistub.supabase.test"
+TRACKERS = re.compile(r"^https://([a-z0-9-]+[.])*(clarity[.]ms|googletagmanager[.]com|google-analytics[.]com|doubleclick[.]net|googlesyndication[.]com|vercel-insights[.]com)/")
 UID = "00000000-0000-4000-8000-000000000b01"
 UA = ("Mozilla/5.0 (Linux; Android 13; Pixel 6a) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/131.0.0.0 Mobile Safari/537.36")
@@ -91,10 +93,12 @@ def json_route(route, body, status=200):
     route.fulfill(status=status, headers={**CORS, "content-type": "application/json"}, body=json.dumps(body))
 
 
-def new_context(browser, base, w, h, *, light=False, cash_paise=6248000, on_rpc=None, log=None):
+def new_context(browser, base, w, h, *, light=False, cash_paise=6248000, on_rpc=None, log=None, orders=None):
     """A browser context signed in as the sample student. log: a dict that
-    collects 'rpc' (database calls made) and 'blocked' (writes stopped)."""
+    collects 'rpc' (database calls made) and 'blocked' (writes stopped).
+    orders: queued orders the student has (rows of limit_orders)."""
     rows = tables(cash_paise)
+    rows["limit_orders"] = orders if orders is not None else []
     log = log if log is not None else {}
     log.setdefault("rpc", [])
     log.setdefault("blocked", [])
@@ -142,6 +146,9 @@ def new_context(browser, base, w, h, *, light=False, cash_paise=6248000, on_rpc=
                               has_touch=phone, **({"user_agent": UA} if phone else {}),
                               service_workers="block", locale="en-IN", timezone_id="Asia/Kolkata",
                               color_scheme="light" if light else "dark")
+    # No third-party trackers in a test: they would record test taps as a
+    # visitor, and Clarity's script throws under a fake clock.
+    ctx.route(TRACKERS, lambda route: route.abort())
     ctx.route(STUB + "/**", supa)
     ctx.route(base + "/sb/**", supa)
     ctx.route("**/api/**", api)

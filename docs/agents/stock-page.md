@@ -1,15 +1,31 @@
 # Stock page and order box
 
-Read before changing `js/pages/stockDetail.js`, `js/components/quantitySelector.js` or `js/components/morph.js`.
+Read before changing `js/pages/stockDetail.js`, `js/pages/stock/`, `js/components/quantitySelector.js` or `js/components/morph.js`.
+
+## Where the code is
+
+The order code was lifted out of `stockDetail.js` on 3 Dec 2026, word for word, so the new stock page (the UI revamp) can run the same copy.
+
+- `js/pages/stockDetail.js`: the page itself. Drawing, the chart, the listeners.
+- `js/pages/stock/orderFlow.js`: placing an order. The checks before it, the Confirm box, the database call, what the student is told. `_tradeBusy` and `setTradeBusy` live here.
+- `js/pages/stock/headsUp.js`: the one-line heads-up before a trade.
+- `js/pages/stock/store.js`: the buy/sell form (`ui`) and the quantity box handle, shared by the files above. Other files read them by name; only `store.js` can replace one, so a page calls `setUi()` and `setQtySelectorHandle()`.
+- `js/pages/stock/html.js`: `escapeHtml`, `escapeAttr`.
+
+A page that hosts the order code calls `setOrderRedraw(render)` once, so the order code can redraw it, and `clearTradeBusy()` and `resetHeadsUp(symbol)` when a stock page opens.
 
 ## The page redraws itself all the time
 
 `render()` rebuilds the whole page HTML and morphs it in on every 12 s price poll and on every state change. Anything a tap or a request sets on a node by hand (`disabled`, a busy label, typed text) is gone at the next redraw unless the template draws the same thing.
 
-- **Busy state lives in a module variable, and the template reads it.** `_tradeBusy` (order button) and `_refresh` (Refresh price) in `stockDetail.js`. Set them through `setTradeBusy()` or by assigning `_refresh` and calling `render()`. Never set `btn.disabled` or `btn.textContent` alone.
+- **Busy state lives in a module variable, and the template reads it.** `_tradeBusy` (order button, in `stock/orderFlow.js`) and `_refresh` (Refresh price, in `stockDetail.js`). Set them through `setTradeBusy()` or by assigning `_refresh` and calling `render()`. Never set `btn.disabled` or `btn.textContent` alone.
 - **A widget that draws itself is marked `data-keep`.** `morphHtml` leaves a node alone, children included, when both the page and the new HTML carry `data-keep`. The quantity box is one: the template holds only `<div id="qty-container" data-keep></div>`, and `render()` calls `qtySelectorHandle.update(opts)` with the new price, cash and side. It mounts a new box only when the container is new and empty.
 - **The quantity box is built once and patched.** `setQty` changes values in place. Do not go back to rebuilding its HTML on a change: the button under the finger gets replaced and taps are lost.
 - **An async handler checks `_cancelToken.cancelled` before it calls `render()`**, or it draws the stock page over wherever the student went next.
+
+## The portfolio page has the same rule
+
+`js/pages/portfolio.js` redraws through `morphHtml` on every state change and price tick. Its one in-flight control is Cancel on a queued order: the ids being cancelled live in `pfCancelling`, and the template draws `disabled data-busy` and "Cancelling…" from it. Before 3 Dec 2026 the handler set them on the node, and the next redraw put "Cancel" back while the request was still running.
 
 ## Feedback rules
 
@@ -20,7 +36,9 @@ Read before changing `js/pages/stockDetail.js`, `js/components/quantitySelector.
 
 ## Test
 
-`python scripts/test-stock-taps.py <repo_root>` (the Playwright runtime `scripts\smoke.cmd` uses). It signs in a made-up student (`scripts/ui_stub.py`, nothing is written to production), taps the real controls at 360x668 and sits through a price-poll redraw mid-request. `scripts/ui_shots.py` takes phone screenshots with the same student.
+`python scripts/test-stock-taps.py <repo_root>` (the Playwright runtime `scripts\smoke.cmd` uses). It signs in a made-up student (`scripts/ui_stub.py`, nothing is written to production), taps the real controls at 360x668 and sits through a price-poll redraw mid-request. The `cancel_button` part does the same for the portfolio page's Cancel. `scripts/ui_shots.py` takes phone screenshots with the same student.
+
+The `order_paths` part places an order every way there is (market order through the Confirm box, limit order, mutual fund, signed out). The database call is held and then refused, so nothing is placed. Each way runs different functions in `orderFlow.js`, so run it after any change there: `python scripts/test-stock-taps.py <repo_root> order_paths`.
 
 ## Why (week to 3 Dec 2026, rage clicks: 3 taps in 1 s on one spot)
 

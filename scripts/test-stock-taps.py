@@ -10,6 +10,11 @@ and checks that a tap is answered at once and survives the page's own redraws:
   3. Refresh price: hidden while the market is closed; in market hours it stays
      "Refreshing…" until the answer, which is shown beside the price.
   4. No cash for one share: the quick buttons are off and the box says why.
+  5. Portfolio: Cancel on a queued order stays "Cancelling…" through the
+     page's 15 s redraw, and three taps send one cancel.
+  6. Every way to place an order (market order through the Confirm box,
+     limit order, mutual fund, signed out) makes the right database call
+     once, and a refusal is shown to the student.
 
     python scripts/test-stock-taps.py <repo_root>
 
@@ -23,7 +28,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ui_stub import json_route, new_context, start_server  # noqa: E402
+from ui_stub import UID, json_route, new_context, start_server  # noqa: E402
 
 ROOT = Path(sys.argv[1]).resolve()
 PORT = int(os.environ.get("TAPS_PORT", "7392"))
@@ -208,6 +213,180 @@ def no_cash(browser):
     ctx.close()
 
 
+def cancel_button(browser):
+    print("\n-- portfolio: Cancel on a queued order")
+    held, log = [], {}
+    orders = [{"id": "11111111-1111-4111-8111-111111111111", "user_id": UID, "symbol": "RELIANCE", "side": "BUY",
+               "qty": 2, "limit_price_paise": 132000, "reserved_cash": 264000, "order_type": "LIMIT",
+               "status": "pending", "created_at": "2026-12-03T05:00:00Z", "expires_at": None}]
+
+    def on_rpc(name, route):
+        if name == "cancel_limit_order":
+            held.append(route)          # answer later: a slow cancel
+            return True
+        return False
+
+    ctx = new_context(browser, BASE, 360, 668, on_rpc=on_rpc, log=log, orders=orders)
+    page = ctx.new_page()
+    page.errors = []
+    page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+    page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+    page.wait_for_selector("[data-cancel-order]", timeout=25000)
+    page.wait_for_timeout(1500)
+    look = """() => { const b = document.querySelector('[data-cancel-order]');
+      return b && { disabled: b.disabled, busy: b.hasAttribute('data-busy'), text: b.textContent.trim() }; }"""
+    btn = page.locator("[data-cancel-order]").first
+    btn.scroll_into_view_if_needed()
+    btn.tap()
+    page.wait_for_timeout(250)
+    s = page.evaluate(look)
+    check("busy within a quarter second of the tap", bool(s) and s["disabled"] and s["busy"] and "Cancelling" in s["text"], s)
+    for _ in range(2):
+        page.evaluate("() => document.querySelector('[data-cancel-order]').click()")
+    # Make the page redraw while the cancel is in flight, the way a price tick
+    # does in market hours: a state change, then render() morphs the page.
+    drew = page.evaluate("""async () => {
+      const drawn = () => [...document.querySelectorAll('*')].find((e) => e.__drawnHtml != null)?.__drawnHtml;
+      const before = drawn();
+      const m = await import('/js/state.js');
+      m.setReservedCashPaise(m.getReservedCashPaise(m.getState()) + 12300);
+      await new Promise((r) => setTimeout(r, 600));
+      return before != null && drawn() !== before;
+    }""")
+    check("the page redrew mid-cancel", drew)
+    s = page.evaluate(look)
+    check("still busy after a redraw mid-cancel", bool(s) and s["disabled"] and s["busy"] and "Cancelling" in s["text"], s)
+    check("three taps sent one cancel", log["rpc"].count("cancel_limit_order") == 1 and len(held) == 1, log["rpc"].count("cancel_limit_order"))
+    # The server says no: the button must come back, ready for another try.
+    json_route(held[0], {"code": "P0001", "message": "Test refusal", "details": None, "hint": None}, 400)
+    page.wait_for_timeout(1500)
+    s = page.evaluate(look)
+    check("after a refusal the button is back to normal", bool(s) and not s["disabled"] and not s["busy"] and s["text"] == "Cancel", s)
+    check("no script errors", not page.errors, page.errors)
+    ctx.close()
+
+
+TOASTS = "() => [...document.querySelectorAll('.toast')].map(t => t.textContent.trim())"
+REFUSAL = {"code": "P0001", "message": "Test refusal", "details": None, "hint": None}
+
+
+def order_paths(browser):
+    """Each way of placing an order runs different code in
+    js/pages/stock/orderFlow.js. The database call is held, then refused, so
+    nothing is ever placed; what is checked is that the right call is made,
+    once, and that the page says what happened."""
+    print("\n-- every way to place an order")
+    held, log = [], {}
+
+    def on_rpc(name, route):
+        if name in ("apply_trade", "place_limit_order"):
+            held.append((name, route))
+            return True
+        return False
+
+    def refuse_all():
+        while held:
+            json_route(held.pop()[1], REFUSAL, 400)
+
+    # 1. Market hours, market order: Review, the Confirm box, one apply_trade.
+    ctx = new_context(browser, BASE, 360, 668, on_rpc=on_rpc, log=log)
+    page = open_stock(ctx, clock=last_weekday_at(11, 0))
+    label = page.evaluate("() => document.querySelector('#place-trade-btn').textContent.trim()")
+    check("market hours: the button reads Review Buy order", label == "Review Buy order", label)
+    btn = page.locator("#place-trade-btn")
+    btn.scroll_into_view_if_needed()
+    btn.tap()
+    try:
+        page.wait_for_selector("#confirm-btn", timeout=12000)
+        box = page.evaluate("() => document.querySelector('#confirm-overlay').innerText.replace(/\\s+/g, ' ')")
+    except Exception:
+        box = ""
+    check("market order: the Confirm box opens", "Confirm your buy" in box, box[:160] or page.evaluate(TOASTS))
+    if box:
+        page.locator("#confirm-btn").tap()
+        page.evaluate("() => document.querySelector('#confirm-btn')?.click()")
+        page.wait_for_timeout(2500)
+        check("market order: Confirm sent one apply_trade", log["rpc"].count("apply_trade") == 1, log["rpc"].count("apply_trade"))
+        check("market order: the box closed", page.evaluate("() => !document.querySelector('#confirm-overlay')"))
+        refuse_all()
+        page.wait_for_timeout(1500)
+        t = page.evaluate(TOASTS)
+        check("market order: a refusal is shown to the student", any("Test refusal" in x for x in t), t)
+
+    # 2. Limit order, same page: a buy limit under the market rests as an order.
+    page.evaluate("() => document.querySelectorAll('.toast').forEach(t => t.click())")
+    page.locator('[data-otype="LIMIT"]').tap()
+    page.wait_for_selector("#limit-price-input", timeout=5000)
+    page.fill("#limit-price-input", "1320")
+    page.wait_for_timeout(400)
+    before = log["rpc"].count("place_limit_order")
+    btn = page.locator("#place-trade-btn")
+    btn.scroll_into_view_if_needed()
+    btn.tap()
+    page.wait_for_timeout(600)
+    for _ in range(2):
+        page.evaluate("() => document.querySelector('#place-trade-btn').click()")
+    page.wait_for_timeout(1500)
+    s = page.evaluate("() => { const b = document.querySelector('#place-trade-btn'); return { busy: b.hasAttribute('data-busy'), text: b.textContent.trim() }; }")
+    check("limit order: the button is busy while it is sent", s["busy"] and "limit" in s["text"].lower(), s)
+    check("limit order: three taps sent one order", log["rpc"].count("place_limit_order") - before == 1, log["rpc"].count("place_limit_order") - before)
+    refuse_all()
+    page.wait_for_timeout(1500)
+    t = page.evaluate(TOASTS)
+    check("limit order: a refusal is shown to the student", any("Test refusal" in x for x in t), t)
+    check("stock page: no script errors", not page.errors, page.errors)
+    ctx.close()
+
+    # 3. A mutual fund: bought in rupees, sent as its own kind of order.
+    log2 = {}
+    ctx = new_context(browser, BASE, 360, 668, on_rpc=on_rpc, log=log2)
+    page = ctx.new_page()
+    page.errors = []
+    page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+    page.goto(BASE + "/stocks/MF_122639", wait_until="domcontentloaded")
+    try:
+        page.wait_for_selector("#mf-invest-btn", timeout=30000)
+        fund = True
+    except Exception:
+        fund = False
+    check("fund page: the Invest box is there", fund)
+    if fund:
+        page.wait_for_timeout(1500)
+        btn = page.locator("#mf-invest-btn")
+        btn.scroll_into_view_if_needed()
+        btn.tap()
+        for _ in range(2):
+            page.evaluate("() => document.querySelector('#mf-invest-btn')?.click()")
+        page.wait_for_timeout(2000)
+        check("fund order: three taps sent one order", log2["rpc"].count("place_limit_order") == 1, [log2["rpc"].count("place_limit_order"), page.evaluate(TOASTS)])
+        refuse_all()
+        page.wait_for_timeout(1500)
+        t = page.evaluate(TOASTS)
+        check("fund order: a refusal is shown to the student", any("Test refusal" in x for x in t), t)
+    check("fund page: no script errors", not page.errors, page.errors)
+    ctx.close()
+
+    # 4. Signed out: no order is sent; the student is asked to sign up.
+    log3 = {}
+    ctx = new_context(browser, BASE, 360, 668, on_rpc=on_rpc, log=log3)
+    ctx.add_init_script("try { localStorage.removeItem('ss.sb.session.v1'); } catch (e) {}")
+    page = ctx.new_page()
+    page.errors = []
+    page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+    page.goto(URL, wait_until="domcontentloaded")
+    page.wait_for_selector("#place-trade-btn", timeout=25000)
+    page.wait_for_timeout(1500)
+    btn = page.locator("#place-trade-btn")
+    btn.scroll_into_view_if_needed()
+    btn.tap()
+    page.wait_for_timeout(1200)
+    body = page.evaluate("() => document.body.innerText")
+    check("signed out: asked to sign up, with the ₹1,00,000 line", "Sign up to place orders" in body and "₹1,00,000" in body)
+    check("signed out: no order was sent", not any(n in log3["rpc"] for n in ("apply_trade", "place_limit_order")), log3["rpc"])
+    check("signed out: no script errors", not page.errors, page.errors)
+    ctx.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -215,7 +394,7 @@ def main():
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
-            for part in (quantity_box, order_button, refresh_button, no_cash):
+            for part in (quantity_box, order_button, refresh_button, no_cash, cancel_button, order_paths):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()
