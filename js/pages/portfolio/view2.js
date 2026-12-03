@@ -1,0 +1,236 @@
+// The portfolio (Home) in the new look (css/ui.css, on only under <html data-ui="2">).
+//
+// This file only draws. ../portfolio.js works out every number, draws the
+// chart and wires the listeners, then hands this file one object (c) and gets
+// the page HTML back. The page redraws through morphHtml on every price poll.
+//
+// Names the listeners in portfolio.js and app.js look for, kept from the old
+// template: #pf-chart-host  [data-pf-range]  #pf-zoom-reset  #pf-activity
+//   [data-act="toggle|more|side:<key>"]  [data-act-sym]  #order-list
+//   [data-cancel-order]
+//   [data-rm-enter]  [data-rm-toggle]  .news-item[data-nid]
+import { icon } from "../../components/icons.js";
+import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
+import { escapeHtml, escapeAttr } from "../stock/html.js";
+import { pinClass, pinText } from "../stock/view2.js";
+
+const RM_MARK = `<svg viewBox="0 0 24 22" width="15" height="14" aria-hidden="true"><path d="M12 1 23 21H1Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="miter"/><path d="M12 8v6M12 16.6v1.6" stroke="currentColor" stroke-width="2.4"/></svg>`;
+
+function realityBand(c) {
+  if (!c.rm.look) return "";
+  return `<div class="rm-band"><span class="rm-band-word">${RM_MARK}Reality Mode</span><span class="rm-band-fact">${c.rm.owner
+    ? "Owner preview. Your balance is not changed."
+    : `Started with ${formatPrice(c.startingCashPaise)}. Cash left: ${formatPrice(c.cash)}.`}</span></div>`;
+}
+
+function realityBadge(c) {
+  if (c.rm.enter) return `<button type="button" class="pill rm-badge rm-off" data-rm-enter title="Plays once. After that this account stays in Reality Mode."><span class="pill-dot"></span>Enter Reality Mode</button>`;
+  if (c.rm.owner) {
+    return c.rm.look
+      ? `<button type="button" class="pill pill-red rm-badge" data-rm-toggle aria-pressed="true" title="Reality Mode is on for you, on this device. Tap to switch it off. Only owner accounts have this button."><span class="pill-dot"></span>Reality Mode on</button>`
+      : `<button type="button" class="pill rm-badge rm-off" data-rm-toggle aria-pressed="false" title="Plays the reveal, then switches the Reality Mode look on for you, on this device. Nothing is saved and your balance does not change. Only owner accounts have this button."><span class="pill-dot"></span>Enter Reality Mode</button>`;
+  }
+  return c.rm.account ? `<span class="pill pill-red rm-badge" title="This account started with ${formatPrice(c.startingCashPaise)}, not the usual ₹1,00,000."><span class="pill-dot"></span>Reality Mode</span>` : "";
+}
+
+function totalBlock(c) {
+  const n = c.unpriced;
+  return `
+    <div class="p2-total">
+      <div class="big u-num">${formatPrice(c.pfValue)}</div>
+      ${realityBadge(c)}
+      <div class="chg u-num ${deltaClass(c.deltaPaise)}">${formatPrice(c.deltaPaise, { sign: true })} (${formatPct(c.returnPct, { sign: true })}) since you started</div>
+      ${c.dayPaise != null && c.holdings.length ? `<div class="day u-num">${c.marketOpen ? "Today" : "Last session"} <b class="${deltaClass(c.dayPaise)}">${formatPrice(c.dayPaise, { sign: true })}</b> on what you hold</div>` : ""}
+      ${n ? `<div class="day">${n} holding${n === 1 ? " has" : "s have"} no live price yet and ${n === 1 ? "is" : "are"} counted at what you paid.</div>` : ""}
+      ${c.outsidePaise > 100 ? `<div class="day">The return is on ${formatPrice(c.capitalPaise)} put in: your ${formatPrice(c.startingCashPaise)} start plus ${formatPrice(c.outsidePaise)} that came in outside trades. Money received is not profit.</div>` : ""}
+    </div>`;
+}
+
+function chartBlock(c) {
+  const k = c.chart;
+  if (!k.has) {
+    return `<div class="p2-chart"><div id="pf-chart-host" class="p2-host p2-host-empty"><div><b>Your chart starts with your first trade</b><p>Buy any stock or fund and your total is recorded from then on.</p></div></div></div>`;
+  }
+  return `
+    <div class="p2-chart">
+      <div id="pf-chart-host" class="p2-host">${k.svg}</div>
+      <div class="p2-ranges">
+        ${k.ranges.map((r) => `<button type="button" class="tf-btn${r.on ? " active" : ""}" data-pf-range="${escapeAttr(r.key)}">${escapeHtml(r.label)}</button>`).join("")}
+        ${k.zoom ? `<button type="button" class="p2-tool" id="pf-zoom-reset">Reset zoom (${escapeHtml(k.zoom)})</button>` : ""}
+      </div>
+      ${k.waiting ? `<p class="p2-note">The line ends at your last recorded total until every holding has a price.</p>` : ""}
+    </div>`;
+}
+
+function splitBlock(c) {
+  return `
+    <div class="p2-split">
+      <div><div class="l">Cash</div><div class="v u-num">${formatPrice(c.cash)}</div></div>
+      <div><div class="l">In stocks and funds</div><div class="v u-num">${formatPrice(c.holdValue)}</div></div>
+    </div>
+    ${c.hasTrades ? `<div class="p2-split">
+      <div><div class="l">Booked by selling</div><div class="v u-num ${deltaClass(c.bookedPaise)}">${formatPrice(c.bookedPaise, { sign: true })}</div></div>
+      <div><div class="l">On paper, still holding</div><div class="v u-num ${c.allPriced ? deltaClass(c.paperPaise) : ""}">${c.allPriced ? formatPrice(c.paperPaise, { sign: true }) : "…"}</div></div>
+    </div>` : ""}`;
+}
+
+function holdingRow(h) {
+  const fund = h.inst.kind === "MF";
+  const name = h.isBareStub && h.isMf ? "Loading fund details…" : escapeHtml(h.inst.name || h.sym);
+  const qty = `${formatQty(h.h.qty, h.inst.kind)} ${fund ? "units" : h.h.qty === 1 ? "share" : "shares"}`;
+  const right = h.priceReady
+    ? `<b>${formatPrice(h.value)}</b><span class="${deltaClass(h.pl)}">${formatPrice(h.pl, { sign: true })} (${formatPct(h.plPct, { sign: true })})</span>`
+    : `<b>${formatPrice(h.value)}</b><span class="dim">at what you paid</span>`;
+  return `
+    <a class="u-row" href="/stocks/${encodeURIComponent(h.sym)}" data-track="p2_holding">
+      <span class="u-pin ${pinClass(h.sym)}" aria-hidden="true">${escapeHtml(pinText(h.inst, h.sym))}</span>
+      <span class="who"><b>${name}</b><span class="u-num">${qty}, avg ${formatPrice(h.h.avgCostPaise)}${h.inst.listed === false ? ", not listed now" : ""}</span></span>
+      <span class="amt u-num">${right}</span>
+    </a>`;
+}
+
+function holdingsBlock(c) {
+  if (!c.holdings.length) {
+    return `
+      <section class="p2-sec" aria-label="Holdings">
+        <div class="p2-empty">
+          <h2>No holdings yet</h2>
+          <p>Pick a stock or a fund you know. You buy it with virtual money and watch what the real price does.</p>
+          <a class="u-pb buy" href="/stocks" data-track="p2_browse">Browse the markets</a>
+        </div>
+      </section>`;
+  }
+  return `
+    <section class="p2-sec" aria-label="Holdings">
+      <h2>Holdings<span>${c.holdings.length}</span></h2>
+      <div class="p2-rows">${c.holdings.map(holdingRow).join("")}</div>
+    </section>`;
+}
+
+function ordersBlock(c) {
+  if (c.ordersUnavailable && !c.orders.length) {
+    return `
+      <section class="p2-sec" id="order-list" aria-label="Queued orders">
+        <h2>Queued orders</h2>
+        <p class="p2-note">Your queued orders could not be loaded just now. Nothing has been cancelled, and any queued order will still go through. Try again in a moment.</p>
+      </section>`;
+  }
+  if (!c.orders.length) return "";
+  return `
+    <section class="p2-sec" id="order-list" aria-label="Queued orders">
+      <h2>Queued orders<span>${c.orders.length}</span></h2>
+      <p class="p2-note">${escapeHtml(c.ordersWhen)}</p>
+      <div class="p2-rows">
+        ${c.orders.map((o) => `
+          <div class="u-row p2-order">
+            <span class="who"><b><i class="${o.side === "BUY" ? "up" : "down"}">${escapeHtml(o.label)}</i> ${escapeHtml(o.name)}</b><span class="u-num">${escapeHtml(o.what)}</span></span>
+            <button type="button" class="p2-cancel" data-cancel-order="${escapeAttr(o.id)}" data-track="p2_cancel_order"${o.busy ? " disabled data-busy" : ""}>${o.busy ? "Cancelling…" : "Cancel"}</button>
+          </div>`).join("")}
+      </div>
+    </section>`;
+}
+
+function newsBlock(c) {
+  return `
+    <section class="p2-sec" aria-label="News">
+      <h2>In the news<a href="/news" data-track="p2_news_all">See all</a></h2>
+      ${c.news.length ? `<div class="p2-rows">${c.news.map((n) => `
+        <a href="/news" class="news-item p2-news" data-nid="${escapeAttr(n.id)}">
+          <span class="meta">${escapeHtml(n.source)}, ${escapeHtml(n.when)}<i class="sentiment ${escapeAttr(n.sentiment)}">${escapeHtml(n.sentimentLabel)}</i></span>
+          <span class="headline">${escapeHtml(n.headline)}</span>
+        </a>`).join("")}</div>` : `<p class="p2-note">Loading market news…</p>`}
+    </section>`;
+}
+
+// What the price did after a trade, in the student's own rupees.
+function afterBlock(t) {
+  if (t.nowPaise == null) return "";
+  const pct = (t.nowPaise - t.pricePaise) / t.pricePaise;
+  const diff = Math.round((t.nowPaise - t.pricePaise) * t.qty);
+  const flat = Math.abs(pct) < 0.0005;
+  const units = t.fund ? "units" : t.qty === 1 ? "share" : "shares";
+  let tone = "flat";
+  let say = "";
+  if (!flat && t.side === "BUY") {
+    tone = pct > 0 ? "good" : "bad";
+    say = ` ${formatPrice(diff, { sign: true })} on the ${formatQty(t.qty, t.kind)} ${units} you bought.`;
+  } else if (!flat) {
+    // A sale looks good afterwards when the price fell.
+    tone = pct < 0 ? "good" : "bad";
+    say = pct > 0 ? ` Kept, they would be worth ${formatPrice(diff)} more.` : ` You got ${formatPrice(-diff)} more than they are worth now.`;
+  }
+  const move = flat ? "about the same" : `${pct > 0 ? "up" : "down"} ${formatPct(Math.abs(pct))}`;
+  return `<div class="p2-after ${tone}"><b>Since you ${t.side === "BUY" ? "bought" : "sold"}: ${move} ${escapeHtml(t.ago)}</b><span class="u-num">Now ${formatPrice(t.nowPaise)}.${say}</span></div>`;
+}
+
+function tradeRow(t) {
+  const units = t.fund ? "units" : t.qty === 1 ? "share" : "shares";
+  const sold = t.plPaise != null;
+  const amount = sold ? formatPrice(t.plPaise, { sign: true }) : formatPrice(t.valuePaise);
+  const label = sold ? (t.plPaise > 0 ? "profit" : t.plPaise < 0 ? "loss" : "no gain") : t.side === "SELL" ? "to cash" : "invested";
+  return `
+    <div class="p2-trade">
+      <div class="u-row">
+        <span class="who">
+          <b><i class="${t.side === "BUY" ? "up" : "down"}">${t.side === "BUY" ? "Buy" : "Sell"}</i> <a href="/stocks/${encodeURIComponent(t.sym)}">${escapeHtml(t.name)}</a></b>
+          <span class="u-num">${escapeHtml(t.when)}, ${formatQty(t.qty, t.kind)} ${units} at ${formatPrice(t.pricePaise)}</span>
+          ${sold ? `<span class="u-num">${formatPrice(t.valuePaise)} back to cash, average cost ${formatPrice(t.avgCostPaise)}</span>` : ""}
+        </span>
+        <span class="amt u-num"><b class="${sold ? deltaClass(t.plPaise) : ""}">${amount}</b><span class="muted">${label}</span></span>
+      </div>
+      ${afterBlock(t)}
+    </div>`;
+}
+
+function tradesBlock(c) {
+  const a = c.activity;
+  if (!a.total) return "";
+  const n = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
+  if (!a.open) {
+    return `
+      <section class="p2-sec p2-act" id="pf-activity" aria-label="Trades">
+        <h2>Recent trades</h2>
+        <div class="p2-rows">${a.rows.map(tradeRow).join("")}</div>
+        ${a.total > 5 ? `<button type="button" class="p2-more" data-act="toggle" data-track="p2_trades_all">Show all ${a.total} trades</button>` : ""}
+      </section>`;
+  }
+  const chip = (key, label) => `<button type="button" class="u-chip${a.side === key ? " on" : ""}" data-act="side:${key}" aria-pressed="${a.side === key}">${label}</button>`;
+  let month = "";
+  const rows = a.rows.map((t) => {
+    const head = t.month !== month ? `<div class="p2-month">${escapeHtml(t.month)}</div>` : "";
+    month = t.month;
+    return head + tradeRow(t);
+  }).join("");
+  return `
+    <section class="p2-sec p2-act" id="pf-activity" aria-label="Trades">
+      <h2>Trade history</h2>
+      <div class="p2-chips">
+        ${chip("all", "All")}${chip("BUY", "Buys")}${chip("SELL", "Sells")}
+        <button type="button" class="u-chip pick${a.symLabel ? " on" : ""}" data-act-sym aria-haspopup="dialog"><span>${a.symLabel ? escapeHtml(a.symLabel) : "All stocks"}</span>${icon("next", { size: 16 })}</button>
+      </div>
+      <p class="p2-note u-num">${n(a.count, "trade")}: ${n(a.buys, "buy")}${a.buys ? ` (${formatPrice(a.investedPaise)} put in)` : ""}, ${n(a.sells, "sell")}${a.pricedSells ? ` (<b class="${deltaClass(a.bookedPaise)}">${formatPrice(a.bookedPaise, { sign: true })}</b> booked, ${a.wins} at a profit)` : ""}</p>
+      <div class="p2-rows">${rows || `<p class="p2-note">No trades match.</p>`}</div>
+      ${a.more ? `<button type="button" class="p2-more" data-act="more">Show ${a.more} more</button>` : ""}
+      <button type="button" class="p2-more" data-act="toggle">Show less</button>
+    </section>`;
+}
+
+export function portfolioView2(c) {
+  return `
+    <div class="p2">
+      <div class="p2-main">
+        ${realityBand(c)}
+        ${totalBlock(c)}
+        ${chartBlock(c)}
+        ${ordersBlock(c)}
+        ${holdingsBlock(c)}
+        ${tradesBlock(c)}
+      </div>
+      <div class="p2-aside">
+        <div class="p2-splits">${splitBlock(c)}</div>
+        ${c.digestHtml ? `<div class="p2-digest">${c.digestHtml}</div>` : ""}
+        ${newsBlock(c)}
+        <a class="p2-go" href="/report-card" data-track="p2_report_card">${icon("card")}<span>Report card</span>${icon("next", { size: 20 })}</a>
+      </div>
+    </div>`;
+}

@@ -19,6 +19,8 @@ and checks that a tap is answered at once and survives the page's own redraws:
      the order sheet, the sheet and a typed quantity outlive a price-poll
      redraw, the Confirm box sends one order, and the phone's Back button
      closes the sheet without leaving the page.
+  8. The new-look portfolio: the Cancel checks of part 5 again, holdings and
+     trades as rows, and every rupee amount with two decimals.
 
     python scripts/test-stock-taps.py <repo_root>
 
@@ -223,8 +225,8 @@ def no_cash(browser):
     ctx.close()
 
 
-def cancel_button(browser):
-    print("\n-- portfolio: Cancel on a queued order")
+def cancel_button(browser, look2=False):
+    print("\n-- portfolio%s: Cancel on a queued order" % (", new look" if look2 else ""))
     held, log = [], {}
     orders = [{"id": "11111111-1111-4111-8111-111111111111", "user_id": UID, "symbol": "RELIANCE", "side": "BUY",
                "qty": 2, "limit_price_paise": 132000, "reserved_cash": 264000, "order_type": "LIMIT",
@@ -237,12 +239,21 @@ def cancel_button(browser):
         return False
 
     ctx = new_context(browser, BASE, 360, 668, on_rpc=on_rpc, log=log, orders=orders)
+    if look2:
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
     page = ctx.new_page()
     page.errors = []
     page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
     page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
     page.wait_for_selector("[data-cancel-order]", timeout=25000)
     page.wait_for_timeout(1500)
+    if look2:
+        s = page.evaluate(PF2)
+        check("the new portfolio is drawn: 4 holdings, 4 trades", s["page"] and s["rows"] == 4 and s["trades"] == 4, s)
+        check("nothing is wider than the screen", s["overflowX"] == 0, s["overflowX"])
+        check("no emoji on the page", not s["emoji"], s["emoji"])
+        check("every rupee amount shows two decimals", not s["rounded"], s["rounded"])
+        check("the floating Saathi button is off the phone page", not s["fab"], s)
     look = """() => { const b = document.querySelector('[data-cancel-order]');
       return b && { disabled: b.disabled, busy: b.hasAttribute('data-busy'), text: b.textContent.trim() }; }"""
     btn = page.locator("[data-cancel-order]").first
@@ -274,6 +285,25 @@ def cancel_button(browser):
     check("after a refusal the button is back to normal", bool(s) and not s["disabled"] and not s["busy"] and s["text"] == "Cancel", s)
     check("no script errors", not page.errors, page.errors)
     ctx.close()
+
+
+PF2 = r"""() => {
+  const root = document.querySelector('.p2');
+  const money = [...document.querySelectorAll('.p2-total, .p2-split, .p2-sec:not([aria-label="News"])')].map((e) => e.innerText).join(' ');
+  const fab = document.querySelector('.coach-fab');
+  return { page: !!root, rows: document.querySelectorAll('.p2 a.u-row').length,
+    trades: document.querySelectorAll('.p2 .p2-trade').length,
+    overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    emoji: (root ? root.innerText.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu) || [] : []).join(''),
+    rounded: money.match(/₹[\d,]+(?![\d,]|\.\d\d)/g) || [],
+    fab: !!fab && getComputedStyle(fab).display !== 'none' && getComputedStyle(fab).visibility !== 'hidden' };
+}"""
+
+
+def new_look_portfolio(browser):
+    """The same Cancel checks on the new-look portfolio, plus what the new
+    page promises: rows, full rupee amounts, nothing over the last column."""
+    cancel_button(browser, look2=True)
 
 
 TOASTS = "() => [...document.querySelectorAll('.toast')].map(t => t.textContent.trim())"
@@ -520,7 +550,8 @@ def main():
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
-            for part in (quantity_box, order_button, refresh_button, no_cash, cancel_button, order_paths, new_look):
+            for part in (quantity_box, order_button, refresh_button, no_cash, cancel_button, order_paths, new_look,
+                         new_look_portfolio):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

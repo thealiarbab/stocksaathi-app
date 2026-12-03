@@ -93,12 +93,22 @@ def json_route(route, body, status=200):
     route.fulfill(status=status, headers={**CORS, "content-type": "application/json"}, body=json.dumps(body))
 
 
-def new_context(browser, base, w, h, *, light=False, cash_paise=6248000, on_rpc=None, log=None, orders=None):
+def trade(i, symbol, side, qty, price_paise, at):
+    """One more row for the transactions table (new_context's trades=)."""
+    return {"id": "x%d" % i, "idempotency_key": "kx%d" % i, "user_id": UID, "created_at": at, "symbol": symbol,
+            "side": side, "qty": qty, "price_paise": price_paise, "value_paise": qty * price_paise, "bias_flags": []}
+
+
+def new_context(browser, base, w, h, *, light=False, cash_paise=6248000, on_rpc=None, log=None, orders=None,
+                trades=None):
     """A browser context signed in as the sample student. log: a dict that
     collects 'rpc' (database calls made) and 'blocked' (writes stopped).
-    orders: queued orders the student has (rows of limit_orders)."""
+    orders: queued orders the student has (rows of limit_orders).
+    trades: rows to add to the four buys (see trade())."""
     rows = tables(cash_paise)
     rows["limit_orders"] = orders if orders is not None else []
+    if trades:
+        rows["transactions"] = sorted(rows["transactions"] + list(trades), key=lambda t: t["created_at"], reverse=True)
     log = log if log is not None else {}
     log.setdefault("rpc", [])
     log.setdefault("blocked", [])

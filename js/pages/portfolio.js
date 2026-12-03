@@ -10,7 +10,9 @@
 // derive these locally from the same quoteCache-first holdings array the
 // table displays, so the two views AGREE.
 import { getState, subscribe, setReservedCashPaise, getReturnSummary } from "../state.js";
-import { formatRupees, formatPct, deltaClass, formatQty } from "../money.js";
+import { formatRupees, formatPrice, formatPct, deltaClass, formatQty } from "../money.js";
+import { isUi2 } from "../features/ui2.js";
+import { portfolioView2 } from "./portfolio/view2.js";
 import { getInstrument } from "../data/universe.js";
 // Hotfix57a: portfolio holdings of MFs were rendering bare-stub names
 // ("MF_151908 ·") with synthetic walk-anchor LTPs (₹3,328.47 for a fund
@@ -88,6 +90,7 @@ let pfResizeT = null;
 
 function pfChartHeight() {
   if (typeof window === "undefined") return 300;
+  if (isUi2()) return window.innerWidth < 900 ? 200 : 280;   // new look: the same as .p2-host in css/ui.css
   return window.innerWidth < 640 ? 240 : 300;
 }
 
@@ -96,6 +99,7 @@ function pfChartWidth() {
   if (pfChartDims?.w) return pfChartDims.w;
   const iw = window.innerWidth;
   if (iw >= 900) return 800;
+  if (isUi2()) return Math.max(280, iw);   // new look: edge to edge below 900 px
   if (iw >= 640) return 640;
   return Math.max(280, Math.min(440, iw - 48));
 }
@@ -337,8 +341,10 @@ export function renderPortfolio(main) {
     window.removeEventListener("ss:mf-universe-loaded", onMfLoaded);
     window.removeEventListener("resize", onResize);
     clearTimeout(pfResizeT);
+    if (!/^\/portfolio\/?$/.test(location.pathname)) document.documentElement.removeAttribute("data-u2page");
   };
   window.addEventListener("ss:navigate", onLeave, { once: true });
+  if (isUi2()) document.documentElement.setAttribute("data-u2page", "portfolio");
   window.addEventListener("resize", onResize);
   function onResize() {
     clearTimeout(pfResizeT);
@@ -596,7 +602,59 @@ export function renderPortfolio(main) {
     const pfBounds = pfForY.length ? pfYBounds(pfForY) : { min: 0, max: 1 };
     const pfZoomed = pfChart.zoom.scale > 1;
 
-    const html = `
+    const u2 = isUi2();
+    // New look: each queued order as plain facts; portfolio/view2.js draws them.
+    const day2 = (d) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+    const orders2 = !u2 ? [] : pendingOrders.map((o) => {
+      const inst = getInstrument(o.symbol) || { name: o.symbol };
+      const reserve = o.side === "BUY" ? Number(o.reserved_cash || 0) : null;
+      const otype = o.order_type || (String(o.symbol).startsWith("MF_") ? "MF" : "LIMIT");
+      const nav = o.nav_from_date ? `the ${day2(`${o.nav_from_date}T12:00:00+05:30`)} NAV or later` : "the next NAV";
+      const aside = reserve != null ? `, ${formatPrice(reserve)} set aside` : "";
+      const what = otype === "MF"
+        ? (o.side === "BUY" ? `${formatPrice(reserve || 0)}, allotted at ${nav}` : `${o.qty} units, paid out at ${nav}`)
+        : otype === "AMO_MARKET"
+          ? `${o.qty} at the first price after the open${aside}`
+          : `${o.qty} at ${formatPrice(Number(o.limit_price_paise))}${aside}`;
+      const verb = o.side === "BUY" ? "Buy" : "Sell";
+      return {
+        id: String(o.id), side: o.side, name: inst.name,
+        label: otype === "MF" ? (o.side === "BUY" ? "Invest" : "Redeem") : otype === "AMO_MARKET" ? `${verb} at open` : `${verb} limit`,
+        what: `${what}. Queued ${timeSince(new Date(o.created_at))} ago${o.expires_at ? `, valid till ${day2(o.expires_at)}` : ""}.`,
+        busy: pfCancelling.has(String(o.id)),
+      };
+    });
+    const msNow = marketStatus();
+    const html = u2 ? portfolioView2({
+      rm: { look: rmLookOn(state), owner: rmOwnerSwitch(state), enter: rmEnterPending(state), account: !!state.portfolio.realityMode },
+      startingCashPaise: state.portfolio.startingCashPaise,
+      cash, holdValue, pfValue, deltaPaise, returnPct, unpriced, dayPaise,
+      marketOpen: msNow.open,
+      outsidePaise: ret.outsidePaise, capitalPaise: ret.capitalPaise,
+      hasTrades: state.transactions.length > 0, bookedPaise, paperPaise, allPriced,
+      holdings,
+      orders: orders2, ordersUnavailable,
+      ordersWhen: msNow.open
+        ? "A limit order fills when the price reaches your price."
+        : `The market ${String(msNow.nextOpenLabel || "opens on the next trading day").replace(/^Opens/, "opens")}. Orders fill from then.`,
+      chart: {
+        has: hasRealHistory,
+        svg: hasRealHistory ? stockChart(pfOhlc, {
+          height: pfChartHeight(), width: pfChartWidth(), mode: "area", xAxisRange: pfXr,
+          min: pfBounds.min, max: pfBounds.max, showPoints: pfOhlc.length <= 40,
+          lastLabelFormat: (paise) => formatPrice(paise), axisFormat: "span",
+        }) : "",
+        ranges: PF_RANGES.map(r => ({ key: r.key, label: r.key === "ALL" ? "All" : r.key, on: pfChart.range === r.key })),
+        zoom: pfZoomed ? `${pfChart.zoom.scale.toFixed(1)}×` : "",
+        waiting: hasRealHistory && !allPriced,
+      },
+      digestHtml: renderDigestCard(),
+      activity: activityModel(state),
+      news: newsItems.slice(0, 5).map(n => ({
+        id: n.id, source: n.source, when: fmtRelativeTime(n.ts),
+        sentiment: n.sentiment, sentimentLabel: labelSentiment(n.sentiment), headline: n.headline,
+      })),
+    }) : `
       <div class="portfolio-hero">
         ${rmLookOn(state) ? `<div class="rm-band"><span class="rm-band-word"><svg viewBox="0 0 24 22" width="15" height="14" aria-hidden="true"><path d="M12 1 23 21H1Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="miter"/><path d="M12 8v6M12 16.6v1.6" stroke="currentColor" stroke-width="2.4"/></svg>Reality Mode</span><span class="rm-band-fact">${rmOwnerSwitch(state)
           ? "Owner preview. Your balance is not changed."
@@ -1174,6 +1232,56 @@ function actRow(t, plById) {
       </div>
       ${afterLine(t, inst)}
     </div>`;
+}
+
+// The trade list for the new look, as plain data: portfolio/view2.js draws
+// it. Same rules as renderActivity below (five rows when closed; filters and
+// paging when open), and it fills actWanted the same way so the prices the
+// "since you bought" lines need get fetched.
+function activityModel(state) {
+  const all = state.transactions.slice().sort((a, b) => b.ts - a.ts);
+  if (!all.length) { actWanted = []; return { open: false, total: 0, rows: [] }; }
+  const plById = new Map(computeTradeStats(state.transactions).sells.map(x => [x.id, x]));
+  const row = (t) => {
+    const inst = getInstrument(t.symbol);
+    const sell = t.side === "SELL" ? plById.get(t.id) : null;
+    const q = actQuote(t.symbol);
+    const d = new Date(t.ts);
+    return {
+      sym: t.symbol, side: t.side, name: inst?.name || t.symbol, kind: inst?.kind,
+      fund: String(t.symbol).startsWith("MF_"), qty: Number(t.qty || 0),
+      pricePaise: t.pricePaise, valuePaise: t.valuePaise,
+      when: `${d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}, ${d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`,
+      month: d.toLocaleDateString("en-IN", { month: "long", year: "numeric" }),
+      plPaise: sell ? sell.plPaise : null, avgCostPaise: sell ? sell.avgCostPaise : null,
+      nowPaise: q && t.pricePaise > 0 ? q.pricePaise : null, ago: fmtAgo(Date.now() - t.ts),
+    };
+  };
+  if (!actView.open) {
+    const recent = all.slice(0, 5);
+    actWanted = [...new Set(recent.map(t => t.symbol))];
+    return { open: false, total: all.length, rows: recent.map(row) };
+  }
+  const syms = [...new Set(all.map(t => t.symbol))].map(s => ({ s, n: getInstrument(s)?.name || s }));
+  if (actView.sym && !syms.some(x => x.s === actView.sym)) actView.sym = "";
+  const list = all.filter(t =>
+    (actView.side === "all" || t.side === actView.side) && (!actView.sym || t.symbol === actView.sym));
+  const shown = list.slice(0, actView.limit);
+  actWanted = [...new Set(shown.map(t => t.symbol))];
+  const buys = list.filter(t => t.side === "BUY");
+  const sells = list.filter(t => t.side === "SELL");
+  const priced = sells.map(t => plById.get(t.id)).filter(Boolean);
+  return {
+    open: true, total: all.length, rows: shown.map(row),
+    side: actView.side,
+    symLabel: actView.sym ? shortName(syms.find(x => x.s === actView.sym)?.n || actView.sym) : "",
+    count: list.length, buys: buys.length, sells: sells.length,
+    investedPaise: buys.reduce((s, t) => s + (t.valuePaise || 0), 0),
+    pricedSells: priced.length,
+    bookedPaise: priced.reduce((s, x) => s + (x.plPaise || 0), 0),
+    wins: priced.filter(x => x.plPaise > 0).length,
+    more: Math.max(0, Math.min(ACT_PAGE, list.length - shown.length)),
+  };
 }
 
 function renderActivity(state) {

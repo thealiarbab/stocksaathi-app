@@ -14,6 +14,8 @@ import { icon as lineIcon } from "./icons.js";
 
 // New look (css/ui.css): a line icon where the old look has an emoji.
 const mark = (emoji, name, size = 20) => (isUi2() ? lineIcon(name, { size }) : emoji);
+// The total in the top bar and the drawer. New look: the full figure, two decimals.
+const pfText = (paise) => formatRupees(paise, isUi2() ? { showDecimals: true } : { compact: true });
 // New look: the word a phone's top bar shows for the page it is on.
 const PAGE_TITLES = {
   portfolio: "Home", stocks: "Markets", chat: "Coach", news: "News", "crash-replay": "Time Travel",
@@ -253,7 +255,7 @@ export function mountNav() {
           ${state.isAuthed ? `
             <div class="market-status" tabindex="0" aria-label="NSE market status" data-ms-state="${ms.state}">
               <span class="dot ${ms.open ? "" : ms.state === "pre-open" ? "preopen" : "closed"}"></span>
-              <span class="muted">NSE · ${ms.state === "open" ? "Live" : ms.state === "pre-open" ? "Pre-open" : "Closed"}</span>
+              <span class="muted">${isUi2() ? `NSE ${ms.state === "open" ? "open" : ms.state === "pre-open" ? "pre-open" : "closed"}` : `NSE · ${ms.state === "open" ? "Live" : ms.state === "pre-open" ? "Pre-open" : "Closed"}`}</span>
               <span class="dim text-xs" style="margin-left: 6px;">${escapeHtml(ms.istTime)}</span>
               <div class="market-status-pop" role="tooltip">
                 <div class="ms-pop-head">
@@ -273,7 +275,7 @@ export function mountNav() {
             </div>
             <div class="nav-cash" aria-label="Portfolio value">
               <span class="label">Portfolio</span>
-              <span class="val tabular" data-pf-value>${formatRupees(pfValue, { compact: true })}</span>
+              <span class="val tabular" data-pf-value>${pfText(pfValue)}</span>
             </div>
             <span id="nav-bell-slot" class="nav-bell-slot"></span>
             <div class="dropdown" id="user-dd">
@@ -443,7 +445,7 @@ function navStateKey(state) {
 function patchPortfolioValue() {
   const state = getState();
   if (!state.isAuthed) return;
-  const text = formatRupees(getPortfolioValue(state), { compact: true });
+  const text = pfText(getPortfolioValue(state));
   for (const el of document.querySelectorAll("[data-pf-value]")) {
     if (el.textContent !== text) el.textContent = text;
   }
@@ -465,7 +467,7 @@ function renderDrawer(state, allLinks, active, pfValue, ms) {
     ${state.isAuthed ? `
       <div class="drawer-stat">
         <div class="muted text-xs" style="text-transform: uppercase; letter-spacing: 0.05em;">Portfolio</div>
-        <div class="val" data-pf-value>${formatRupees(pfValue, { compact: true })}</div>
+        <div class="val" data-pf-value>${pfText(pfValue)}</div>
         <div class="text-xs ${ms.open ? "up" : "muted"}" style="margin-top: 4px;">
           ${ms.open ? "● NSE open" : ms.state === "pre-open" ? "◐ NSE pre-open" : "○ NSE closed"} · ${ms.istDate} · ${ms.istTime}
           ${ms.state !== "open" && ms.nextOpenLabel ? `<br><span class="dim">${ms.nextOpenLabel}</span>` : ""}
