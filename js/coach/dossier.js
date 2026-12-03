@@ -292,7 +292,7 @@ export async function buildDossier() {
   // An account an admin started on a different amount: tell Saathi what
   // Reality Mode is and how to talk to this student (coach/realityBrief.js).
   // Every other account's dossier is unchanged.
-  if (isRealityAccount(s)) L.push(realityBrief({ startedPaise: started, cashPaise: cash, reservedPaise: reserved, totalPaise: total }));
+  if (isRealityAccount(s)) L.push(realityBrief({ startedPaise: started, cashPaise: cash, reservedPaise: reserved, totalPaise: total, entered: s.portfolio?.realityMode === true }));
 
   // null on a timeout, which renders as "COULD NOT CHECK" below — the same
   // contract as a failed lookup, never "no orders".

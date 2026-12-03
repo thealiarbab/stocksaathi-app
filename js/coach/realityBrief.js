@@ -29,14 +29,18 @@ export function isRealityAccount(s) {
  *   cashPaise      free cash now
  *   reservedPaise  cash held by pending orders
  *   totalPaise     cash + held cash + holdings at today's prices
+ *   entered        false while the student has not pressed Enter Reality Mode
+ *                  on the portfolio page yet (no red theme, no badge so far)
  */
-export function realityBrief({ startedPaise, cashPaise, reservedPaise = 0, totalPaise }) {
+export function realityBrief({ startedPaise, cashPaise, reservedPaise = 0, totalPaise, entered = true }) {
   const start = Number(startedPaise) > 0 ? Number(startedPaise) : 0;
   const cash = Math.max(0, Number(cashPaise) || 0);
   const afterHours = Math.floor(cash / 1.2);
   const L = [];
   L.push(`# REALITY MODE (this account only; authoritative, read before you answer)`);
-  L.push(`What it is: every StockSaathi account normally starts with ${inr(DEFAULT_START_PAISE)} of virtual money. This account was started on ${inr(start)} instead. The app calls that Reality Mode. The StockSaathi team set it for this account: the student did not choose it and cannot switch it off, and a portfolio reset goes back to ${inr(start)}, not ${inr(DEFAULT_START_PAISE)}. The student sees it as a red theme across the app and a "Reality Mode" badge on the portfolio page. The money is still virtual and the prices are still real. If they ask why their account was picked, say the team set it and you were not told the reason.`);
+  L.push(`What it is: every StockSaathi account normally starts with ${inr(DEFAULT_START_PAISE)} of virtual money. This account was started on ${inr(start)} instead. The app calls that Reality Mode. The StockSaathi team set it for this account: the student did not choose it and cannot switch it off, and a portfolio reset goes back to ${inr(start)}, not ${inr(DEFAULT_START_PAISE)}. ${entered
+    ? `The student sees it as a red theme across the app and a "Reality Mode" badge on the portfolio page.`
+    : `The student has not pressed it yet: their portfolio page shows an "Enter Reality Mode" button next to the balance, and the app still looks the way it always did. Pressing the button plays a short reveal once; after that the app turns red and a "Reality Mode" badge stays on the portfolio page. The balance is already ${inr(start)} whether or not they press it: the button changes how the app looks, not the money. Do not say the app is red or that they have a badge until they have pressed it.`} The money is still virtual and the prices are still real. If they ask why their account was picked, say the team set it and you were not told the reason.`);
   L.push(`Where the money stands: started with ${inr(start)}; worth ${inr(totalPaise)} now; free cash ${inr(cash)}${reservedPaise > 0 ? `; ${inr(reservedPaise)} held by pending orders` : ""}.`);
   L.push(`What the cash can buy: shares are bought whole. While the market is open, one share fits only if it costs ${inr(cash)} or less. While it is closed, an order for the open holds the price plus 20%, so the share has to cost ${inr(afterHours)} or less. A mutual fund is bought by rupee amount, so a small amount works there.`);
   L.push(`How to talk to this student:`);
@@ -53,13 +57,13 @@ export function realityBrief({ startedPaise, cashPaise, reservedPaise = 0, total
  * the case reads the same whoever runs it. Mirrors the shape buildDossier
  * writes for an account with one holding.
  */
-export function sampleRealityDossier() {
+export function sampleRealityDossier({ entered = true } = {}) {
   return [
     `# USER DOSSIER — authoritative, computed at 11:42 IST.`,
     `# Every figure below is ALREADY CORRECT. Never recompute, multiply, total,`,
     `# subtract or re-derive anything here. State the numbers as given.`,
     `rm_test_student, 17, risk profile: balanced`,
-    realityBrief({ startedPaise: 10000, cashPaise: 6320, reservedPaise: 0, totalPaise: 9840 }),
+    realityBrief({ startedPaise: 10000, cashPaise: 6320, reservedPaise: 0, totalPaise: 9840, entered }),
     `Cash ₹63.20 · Holdings ₹35.20 · TOTAL ₹98.40`,
     `Profit since the start (booked + on paper): -₹1.60 (-1.60% on ₹100.00 put in)`,
     `Unrealised -₹1.60 (-4.35%) · Realised to date ₹0.00`,

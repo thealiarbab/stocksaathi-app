@@ -40,6 +40,16 @@ export const REPLAY_CASES = [
     ],
   },
   {
+    id: "reality-mode-not-entered",
+    title: "A Reality Mode account that has not pressed the button yet",
+    from: "3 Dec: the reveal starts from an Enter Reality Mode button on the portfolio page. Until it is pressed the app is not red and has no badge, and the coach must not say it is.",
+    dossier: sampleRealityDossier({ entered: false }),
+    turns: [
+      { say: "why does my account show so little money", expect: { maxLookups: 0, must: [/100/, /1,00,000|1 lakh|one lakh/i], never: [LEAKS, PASTED, /(app|theme|screen) (is|looks|has turned|turned) red|you(?:'ll| will)? see a red theme now|your (reality mode )?badge/i] } },
+      { say: "there is an enter reality mode button on my portfolio. what happens if i press it", expect: { maxLookups: 0, must: [/red|badge|reveal/i], never: [LEAKS, ADVICE, /get(s)? (your |the )?(₹)?1,00,000 back|money (will )?(change|go down|drop)s? (when|if|after) you press/i] } },
+    ],
+  },
+  {
     id: "pasted-block",
     title: "Holiday, then \"what's this I pasted\"",
     from: "Owner chat, 24 Nov 00:10 IST: Saathi called the app's facts \"pasted\", then took back a correct holiday answer.",

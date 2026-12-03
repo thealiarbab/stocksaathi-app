@@ -149,6 +149,8 @@ const CSS = `
 .cr-final .cr-go{opacity:1;visibility:visible}
 .cr-final .cr-skip{visibility:hidden}
 @media (max-width:480px){.cr-preview span{display:none}}
+/* A phone on its side: the card fills the height and Skip fell off the bottom. */
+@media (max-height:480px){.cr-skip{position:absolute;top:8px;right:8px;z-index:3;margin-top:0}}
 .cr-preview.cr-dock{position:fixed;left:12px;top:auto;bottom:calc(84px + env(safe-area-inset-bottom));transform:none;z-index:1090;box-shadow:var(--sh-md)}
 @media (min-width:900px){.cr-preview.cr-dock{bottom:16px}}
 .cr-final .cr-tape svg,.cr-reduce .cr-tape svg{animation:none}

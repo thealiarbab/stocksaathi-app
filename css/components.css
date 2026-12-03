@@ -1638,6 +1638,7 @@ html.rm-on {
   --sh-brand: 0 3px 0 #8A1F1F;
   /* Hard corners everywhere: nothing here is soft. */
   --r-sm: 2px;
+  --r: 2px;
   --r-md: 2px;
   --r-lg: 3px;
   --r-xl: 3px;
@@ -1793,6 +1794,9 @@ html.rm-on .portfolio-hero > * { position: relative; z-index: 1; }
 @media (max-width: 520px) {
   .rm-band { padding-right: 0; }
   .rm-band-fact { flex-basis: 100%; padding: 2px 14px 7px; }
+  /* The bottom ravine is as wide as the whole panel here and ran behind the
+     Invest and Report card buttons: it gets its own strip under them. */
+  html.rm-on .portfolio-hero { padding-bottom: 40px; }
 }
 html.rm-on[data-theme="light"] .portfolio-hero::before { background: #F03E3E; box-shadow: 0 0 4px rgba(240, 62, 62, 0.55); }
 html.rm-on[data-theme="light"] .portfolio-hero::after { display: none; }
@@ -1838,6 +1842,10 @@ html.rm-on .ss-copy .ss-copy-b { color: var(--rm-bone); }
 html.rm-on .ts-pill.is-done { color: var(--rm-bone); background: var(--bg-subtle); }
 /* The order box when cash does not cover one whole share. */
 .qty-short { line-height: 1.5; font-weight: 500; }
+/* In Reality Mode it is the order box's own warning: the red line, not the
+   blue of an ordinary note. */
+html.rm-on .qty-short { border: 1px solid rgba(240, 62, 62, 0.5); background: rgba(240, 62, 62, 0.07); color: #FFCDC2; }
+html.rm-on[data-theme="light"] .qty-short { background: rgba(240, 62, 62, 0.05); color: #A51111; }
 .qty-short-link { display: inline-block; margin-top: 4px; font-weight: 700; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .pf-split {
   display: flex;
