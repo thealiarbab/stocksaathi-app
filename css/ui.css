@@ -35,15 +35,23 @@ html[data-ui="2"] {
   --saathi-wall: #3A48B8;
   --saathi-tint: #EAEDFF;
   --amber: #F39C12;
+  --amber-wall: #B5720A;
   --gold: #B98A12;
+  --gold-wall: #8A660B;
   --plain-wall: #C3C8D2;
+  /* Text on a coloured face (a Buy button, a pin), and the dimmer behind a sheet */
+  --on-face: #0A0B0F;
+  --veil: #050608;
 
   /* Charts: five series */
   --c1: var(--saathi);
   --c2: #0E8FCB;
+  --c2-wall: #0A6893;
   --c3: #C94F85;
+  --c3-wall: #963960;
   --c4: var(--amber);
   --c5: #7A8B2E;
+  --c5-wall: #5A6721;
 
   /* Text: 8 sizes */
   --fs-11: 0.6875rem;
@@ -65,16 +73,21 @@ html[data-ui="2"] {
   --wall: 3px;
   --press: 2px;
 
-  /* Layers */
+  /* Layers. These sit in the same scale as the old look, which still draws
+     the Confirm box (100), the menu drawer (110) and toasts (200): a sheet
+     numbered above 100 covered the Confirm box it had just opened. */
   --z-raised: 1;
   --z-sticky: 20;
   --z-nav: 50;
-  --z-sheet: 200;
-  --z-dialog: 300;
-  --z-toast: 400;
+  --z-sheet: 60;
+  --z-dialog: 100;
+  --z-toast: 200;
 
   /* Anything tapped is at least this tall */
   --tap: 44px;
+
+  /* The top bar on a phone (64 px from 900 px up, set further down) */
+  --nav-h: 52px;
 }
 
 html[data-ui="2"][data-theme="dark"] {
@@ -83,11 +96,16 @@ html[data-ui="2"][data-theme="dark"] {
   --saathi: #6C7BFF;
   --saathi-wall: #434FB3;
   --saathi-tint: #171B33;
+  --amber-wall: #915F11;
   --gold: #E8B93C;
+  --gold-wall: #8B7029;
   --plain-wall: #8F96A6;
   --c2: #38BDF8;
+  --c2-wall: #257296;
   --c3: #E879A6;
+  --c3-wall: #8B4B67;
   --c5: #A3B556;
+  --c5-wall: #636E38;
 }
 
 /* Line icons (js/components/icons.js) */
@@ -98,4 +116,484 @@ html[data-ui="2"] .ic {
   stroke-width: 1.75;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* ==========================================================================
+   Shared parts. Every new-look screen is built from these.
+   ========================================================================== */
+
+/* The page no longer slides in: a moving page made every fixed bar jump. */
+html[data-ui="2"] #main { animation: none; transform: none; }
+
+html[data-ui="2"] .u-num { font-variant-numeric: tabular-nums; }
+html[data-ui="2"] .u-rule { height: 1px; background: var(--line); border: 0; margin: 0; }
+
+/* Anything tapped that is only an icon: a 44 px square */
+html[data-ui="2"] .u-tap {
+  width: var(--tap); height: var(--tap); flex: none;
+  display: inline-grid; place-items: center;
+  padding: 0; border: 0; background: none; color: var(--text);
+  border-radius: var(--rad-m); cursor: pointer; text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+html[data-ui="2"] .u-tap:active { background: var(--surface); }
+html[data-ui="2"] .u-tap:focus-visible { outline: 2px solid var(--saathi); outline-offset: -2px; }
+
+/* The pin: a flat face on a solid wall. One of six colours per stock. */
+html[data-ui="2"] .u-pin {
+  --face: var(--amber); --pin-wall: var(--amber-wall);
+  width: 40px; height: 40px; flex: none;
+  display: grid; place-items: center;
+  border-radius: var(--rad-m);
+  font-size: var(--fs-12); font-weight: 700; line-height: 1; letter-spacing: 0;
+  color: var(--on-face); background: var(--face);
+  box-shadow: 0 var(--wall) 0 var(--pin-wall);
+}
+html[data-ui="2"] .u-pin.p2 { --face: var(--c2); --pin-wall: var(--c2-wall); }
+html[data-ui="2"] .u-pin.p3 { --face: var(--c3); --pin-wall: var(--c3-wall); }
+html[data-ui="2"] .u-pin.p4 { --face: var(--c5); --pin-wall: var(--c5-wall); }
+html[data-ui="2"] .u-pin.p5 { --face: var(--gold); --pin-wall: var(--gold-wall); }
+html[data-ui="2"] .u-pin.p6 { --face: var(--text); --pin-wall: var(--plain-wall); color: var(--bg); }
+
+/* The button you press: a face on a wall, and it goes down when pressed */
+html[data-ui="2"] .u-pb {
+  --face: var(--text); --pb-wall: var(--plain-wall);
+  height: 48px; padding: 0 16px; min-width: 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border: 0; border-radius: var(--rad-m);
+  font-family: inherit; font-size: var(--fs-15); font-weight: 700; line-height: 1.2;
+  white-space: nowrap; text-decoration: none; cursor: pointer;
+  color: var(--on-face); background: var(--face);
+  box-shadow: 0 var(--wall) 0 var(--pb-wall);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 60ms linear, box-shadow 60ms linear;
+}
+html[data-ui="2"] .u-pb:active { transform: translateY(var(--press)); box-shadow: 0 1px 0 var(--pb-wall); }
+html[data-ui="2"] .u-pb:focus-visible { outline: 2px solid var(--saathi); outline-offset: 2px; }
+html[data-ui="2"] .u-pb.buy { --face: var(--up); --pb-wall: var(--up-wall); }
+html[data-ui="2"] .u-pb.sell { --face: var(--down); --pb-wall: var(--down-wall); }
+html[data-ui="2"] .u-pb.ask { --face: var(--saathi); --pb-wall: var(--saathi-wall); }
+html[data-ui="2"] .u-pb.plain { color: var(--bg); }
+html[data-ui="2"] .u-pb.line {
+  background: none; color: var(--text); font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+html[data-ui="2"] .u-pb.line:active { transform: none; background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); }
+html[data-ui="2"] .u-pb.off,
+html[data-ui="2"] .u-pb:disabled {
+  background: var(--surface); color: var(--dim); cursor: default;
+  box-shadow: inset 0 0 0 1px var(--line); transform: none;
+}
+html[data-ui="2"] .u-pb[data-busy] { color: var(--muted); }
+
+/* Two or three choices side by side */
+html[data-ui="2"] .u-seg { display: flex; background: var(--bg); border-radius: var(--rad-m); padding: 3px; }
+html[data-ui="2"] .u-seg button {
+  flex: 1; height: 38px; min-width: 0; padding: 0 8px;
+  border: 0; border-radius: var(--rad-s); background: none;
+  font-family: inherit; font-size: var(--fs-13); font-weight: 500; color: var(--muted);
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+html[data-ui="2"] .u-seg button.on { background: var(--raised); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--edge); }
+html[data-ui="2"] .u-seg button.on.b { background: var(--up); color: var(--on-face); box-shadow: none; }
+html[data-ui="2"] .u-seg button.on.s { background: var(--down); color: var(--on-face); box-shadow: none; }
+html[data-ui="2"] .u-seg button:focus-visible { outline: 2px solid var(--saathi); outline-offset: -2px; }
+
+/* A label over a value, two to a row */
+html[data-ui="2"] .u-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+html[data-ui="2"] .u-grid2 .l { font-size: var(--fs-12); color: var(--muted); font-weight: 400; }
+html[data-ui="2"] .u-grid2 .v { font-size: var(--fs-15); font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+html[data-ui="2"] .u-grid2 .v.up { color: var(--up); }
+html[data-ui="2"] .u-grid2 .v.down { color: var(--down); }
+
+/* Today's move as a small tag (Markets rows) */
+html[data-ui="2"] .u-tag {
+  --face: var(--surface); --tag-wall: var(--line);
+  min-width: 66px; height: 28px; padding: 0 8px; flex: none;
+  display: inline-grid; place-items: center;
+  border-radius: var(--rad-s);
+  font-size: var(--fs-13); font-weight: 700; color: var(--on-face);
+  background: var(--face); box-shadow: 0 2px 0 var(--tag-wall);
+}
+html[data-ui="2"] .u-tag.up { --face: var(--up); --tag-wall: var(--up-wall); }
+html[data-ui="2"] .u-tag.down { --face: var(--down); --tag-wall: var(--down-wall); }
+html[data-ui="2"] .u-tag.flat { color: var(--muted); }
+
+@keyframes u2-spin { to { transform: rotate(360deg); } }
+
+/* ==========================================================================
+   Stock page (js/pages/stock/view2.js)
+   ========================================================================== */
+
+/* A phone gets the page's own back bar and Sell / Buy bar instead of the
+   site's top bar and tabs. */
+html[data-ui="2"][data-u2page="stock"] #nav-root,
+html[data-ui="2"][data-u2page="stock"] #mobile-nav-root { display: none; }
+html[data-ui="2"][data-u2page="stock"] .main {
+  max-width: none;
+  padding: 0 0 calc(104px + env(safe-area-inset-bottom)) !important;
+}
+html[data-ui="2"].u2-sheet-open,
+html[data-ui="2"].u2-sheet-open body { overflow: hidden; }
+
+html[data-ui="2"] .s2 { color: var(--text); font-size: var(--fs-15); line-height: 1.4; }
+html[data-ui="2"] .s2 .up { color: var(--up); }
+html[data-ui="2"] .s2 .down { color: var(--down); }
+html[data-ui="2"] .s2 .muted { color: var(--muted); }
+
+html[data-ui="2"] .s2-bar {
+  position: sticky; top: 0; z-index: var(--z-sticky);
+  height: 52px; padding: 0 8px 0 6px;
+  padding-top: env(safe-area-inset-top);
+  box-sizing: content-box;
+  display: flex; align-items: center; gap: 4px;
+  background: var(--bg);
+}
+html[data-ui="2"].u2-scrolled .s2-bar { box-shadow: 0 1px 0 var(--line); }
+html[data-ui="2"] .s2-bar-mid {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center;
+  line-height: 1.25; opacity: 0; transition: opacity 120ms linear;
+}
+html[data-ui="2"].u2-scrolled .s2-bar-mid { opacity: 1; }
+html[data-ui="2"] .s2-bar-mid b { font-size: var(--fs-15); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-ui="2"] .s2-bar-mid span { font-size: var(--fs-12); color: var(--muted); white-space: nowrap; }
+html[data-ui="2"] .s2-bar-mid i { font-style: normal; font-weight: 500; }
+html[data-ui="2"] .s2-bar .watch-btn.on { color: var(--up); }
+html[data-ui="2"] .s2-bar .watch-btn.on .ic { fill: currentColor; }
+
+html[data-ui="2"] .s2-id { display: flex; align-items: center; gap: 12px; padding: 4px 16px 0; }
+html[data-ui="2"] .s2-id h1 { font-size: var(--fs-17); font-weight: 600; line-height: 1.25; margin: 0; letter-spacing: 0; }
+html[data-ui="2"] .s2-id p { font-size: var(--fs-12); color: var(--muted); margin: 2px 0 0; }
+
+html[data-ui="2"] .s2-price { padding: 14px 16px 0; }
+html[data-ui="2"] .s2-price .big { font-size: var(--fs-32); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+html[data-ui="2"] .s2-price .chg { font-size: var(--fs-13); font-weight: 500; margin-top: 2px; }
+html[data-ui="2"] .s2-price .chg.muted { color: var(--muted); }
+html[data-ui="2"] .s2-fresh {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px;
+  min-height: 28px; font-size: var(--fs-12); color: var(--dim);
+}
+html[data-ui="2"] .s2-refresh { margin: -8px 0; color: var(--muted); }
+html[data-ui="2"] .s2-refresh[data-busy] .ic { animation: u2-spin 800ms linear infinite; }
+html[data-ui="2"] .s2-fresh-note { flex-basis: 100%; color: var(--text); font-weight: 500; }
+html[data-ui="2"] .s2-sk-price { display: block; width: 180px; height: 37px; border-radius: var(--rad-s); }
+html[data-ui="2"] .s2-sk-chg { display: block; width: 200px; height: 18px; margin-top: 4px; border-radius: var(--rad-s); }
+html[data-ui="2"] .s2 .skeleton { background: var(--surface); animation: none; }
+
+/* Chart: edge to edge, the ranges under it */
+html[data-ui="2"] .s2-chart:not(.chart-fullscreen) { display: flex; flex-direction: column; margin-top: 10px; }
+html[data-ui="2"] .s2-chart:not(.chart-fullscreen) .s2-ranges { order: 2; }
+html[data-ui="2"] .s2-chart-card {
+  background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0;
+}
+html[data-ui="2"] .s2-host { width: 100%; height: clamp(220px, 36vh, 340px); }
+html[data-ui="2"] .chart-fullscreen .s2-host { height: auto; }
+html[data-ui="2"] .s2-host-wait { display: grid; place-items: center; padding: 0 16px; }
+html[data-ui="2"] .s2-sk-chart { display: block; width: 100%; height: 75%; border-radius: var(--rad-m); }
+html[data-ui="2"] .s2-host-note { display: grid; place-items: center; text-align: center; padding: 16px; height: auto; min-height: 160px; }
+html[data-ui="2"] .s2-host-note b { font-size: var(--fs-15); font-weight: 600; }
+html[data-ui="2"] .s2-host-note p { font-size: var(--fs-13); color: var(--muted); max-width: 36ch; margin: 4px auto 0; }
+html[data-ui="2"] .s2-chart-note { font-size: var(--fs-12); color: var(--dim); margin: 6px 16px 0; }
+html[data-ui="2"] .s2-chart-note a { color: var(--saathi); font-weight: 600; }
+
+html[data-ui="2"] .s2-ranges {
+  display: flex; align-items: center; flex-wrap: nowrap; gap: 4px;
+  width: auto; margin: 0; padding: 6px 8px 10px 12px;
+  background: none; border-radius: 0;
+}
+html[data-ui="2"] .s2-range-row { flex: 1; min-width: 0; display: flex; gap: 0; overflow-x: auto; scrollbar-width: none; }
+html[data-ui="2"] .s2-range-row::-webkit-scrollbar { display: none; }
+html[data-ui="2"] .s2-ranges .tf-btn {
+  flex: none; min-width: 36px; height: 32px; padding: 0 8px;
+  border: 0; border-radius: var(--rad-full); background: none;
+  font-family: inherit; font-size: var(--fs-13); font-weight: 500; color: var(--muted);
+  white-space: nowrap; cursor: pointer; transition: none;
+}
+html[data-ui="2"] .s2-ranges .tf-btn.active { background: var(--surface); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+html[data-ui="2"] .s2-tools { display: flex; align-items: center; flex: none; }
+html[data-ui="2"] .s2-tools .u-tap { width: 36px; height: 36px; color: var(--dim); margin: 0; }
+html[data-ui="2"] .s2-tool {
+  height: 32px; padding: 0 10px; border: 0; border-radius: var(--rad-full);
+  background: var(--surface); color: var(--text); font-family: inherit;
+  font-size: var(--fs-12); font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+
+/* Sections: a heading, the facts, a hairline between */
+html[data-ui="2"] .s2-sec { padding: 16px 16px 14px; border-top: 1px solid var(--line); }
+html[data-ui="2"] .s2-sec h2 {
+  font-size: var(--fs-17); font-weight: 600; line-height: 1.3; letter-spacing: 0;
+  margin: 0 0 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+}
+html[data-ui="2"] .s2-wait { font-size: var(--fs-12); font-weight: 400; color: var(--dim); }
+html[data-ui="2"] .s2-sec .s2-chart-note { margin: 0 0 10px; }
+html[data-ui="2"] .s2 .fundamentals .item { min-width: 0; padding: 0; background: none; border-radius: 0; }
+html[data-ui="2"] .s2 .fundamentals .l { text-transform: none; letter-spacing: 0; margin-bottom: 0; }
+html[data-ui="2"] .s2 .fundamentals .v { font-family: inherit; }
+html[data-ui="2"] .s2 .fundamentals .risk-pill { font-size: var(--fs-11); letter-spacing: 0; border-radius: var(--rad-s); background: var(--surface); color: var(--muted); }
+html[data-ui="2"] .s2-book { padding: 0; }
+html[data-ui="2"] .s2-book > .card {
+  margin: 0 !important; padding: 16px; background: none; border: 0; border-radius: 0; box-shadow: none;
+}
+
+/* The Sell / Buy bar */
+html[data-ui="2"] .s2-dock {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: var(--z-nav);
+  display: flex; gap: 12px;
+  padding: 12px 16px calc(14px + var(--wall) + env(safe-area-inset-bottom));
+  background: var(--bg); border-top: 1px solid var(--line);
+}
+html[data-ui="2"] .s2-dock.col { flex-direction: column; gap: 10px; }
+html[data-ui="2"] .s2-dock .u-pb { flex: 1; }
+html[data-ui="2"] .s2-dock.col > .u-pb { flex: none; width: 100%; }
+html[data-ui="2"] .s2-dock-row { display: flex; gap: 12px; flex: 1; }
+html[data-ui="2"] .s2-why { font-size: var(--fs-13); color: var(--muted); text-align: center; margin: 0; }
+html[data-ui="2"] .s2-why a { color: var(--saathi); font-weight: 600; }
+
+/* The order sheet */
+html[data-ui="2"] .s2-veil {
+  position: fixed; inset: 0; z-index: var(--z-sheet);
+  background: var(--veil); opacity: 0; visibility: hidden;
+  transition: opacity 160ms linear, visibility 0s linear 160ms;
+}
+html[data-ui="2"] .s2.sheet-open .s2-veil { opacity: 0.72; visibility: visible; transition: opacity 160ms linear; }
+html[data-ui="2"] .s2-sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: calc(var(--z-sheet) + 1);
+  max-height: calc(100dvh - 44px); overflow-y: auto; overscroll-behavior: contain;
+  padding: 0 16px calc(16px + var(--wall) + env(safe-area-inset-bottom));
+  background: var(--surface); border-radius: var(--rad-l) var(--rad-l) 0 0;
+  transform: translateY(105%); visibility: hidden; outline: none;
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 200ms;
+}
+html[data-ui="2"] .s2.sheet-open .s2-sheet { transform: none; visibility: visible; transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+html[data-ui="2"] .s2-sheet[hidden] { display: none; }
+html[data-ui="2"] .s2-grab {
+  display: grid; place-items: center; width: 100%; height: 24px; margin: 0 0 4px;
+  padding: 0; border: 0; background: none; cursor: pointer;
+}
+html[data-ui="2"] .s2-grab i { width: 36px; height: 4px; border-radius: var(--rad-full); background: var(--edge); }
+html[data-ui="2"] .s2-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+html[data-ui="2"] .s2-head b { font-size: var(--fs-17); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-ui="2"] .s2-head span { font-size: var(--fs-13); color: var(--muted); white-space: nowrap; flex: none; }
+html[data-ui="2"] .s2-sheet .u-seg + .u-seg { margin-top: 10px; }
+/* A phone picks Buy or Sell on the bar below the page, so the sheet does not ask again. */
+html[data-ui="2"] .s2-side-seg { display: none; }
+html[data-ui="2"] .s2-side-seg + .u-seg { margin-top: 0; }
+html[data-ui="2"] .s2-saathi { color: var(--saathi); }
+html[data-ui="2"][data-u2page="stock"] .coach-fab { display: none !important; }
+html[data-ui="2"] .s2-note,
+html[data-ui="2"] .s2-closed { font-size: var(--fs-13); color: var(--muted); margin: 0 0 12px; line-height: 1.45; }
+html[data-ui="2"] .s2-note b { color: var(--text); font-weight: 600; }
+html[data-ui="2"] .s2-closed { display: flex; align-items: center; gap: 6px; }
+html[data-ui="2"] .s2-closed .ic { color: var(--amber); }
+
+html[data-ui="2"] .s2-field { margin-top: 16px; }
+html[data-ui="2"] .s2-field label { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--fs-13); color: var(--muted); margin-bottom: 6px; }
+html[data-ui="2"] .s2-field label small { font-size: var(--fs-12); color: var(--dim); }
+html[data-ui="2"] .s2-field p { font-size: var(--fs-12); color: var(--dim); margin: 6px 0 0; }
+html[data-ui="2"] .s2-sheet .input {
+  width: 100%; height: 48px; padding: 0 12px;
+  background: var(--bg); color: var(--text);
+  border: 0; border-radius: var(--rad-m); box-shadow: inset 0 0 0 1px var(--line);
+  font-family: inherit; font-size: var(--fs-17); font-weight: 600;
+}
+html[data-ui="2"] .s2-sheet .input:focus { outline: none; box-shadow: inset 0 0 0 2px var(--saathi); }
+
+/* The quantity box (js/components/quantitySelector.js), in the new look */
+html[data-ui="2"] .s2-sheet #qty-container { margin-top: 16px; }
+html[data-ui="2"] .s2-sheet .label { font-size: var(--fs-13); font-weight: 400; color: var(--muted); letter-spacing: 0; margin-bottom: 6px; }
+html[data-ui="2"] .s2-sheet .qty-stepper { gap: 8px; }
+html[data-ui="2"] .s2-sheet .qty-stepper button {
+  width: 48px; height: 48px; flex: none; border: 0; border-radius: var(--rad-m);
+  background: var(--bg); color: var(--text); font-size: var(--fs-20); font-weight: 500;
+}
+html[data-ui="2"] .s2-sheet .qty-stepper button:active { background: var(--raised); }
+html[data-ui="2"] .s2-sheet .qty-stepper .input { text-align: center; font-size: var(--fs-24); font-weight: 700; font-variant-numeric: tabular-nums; }
+html[data-ui="2"] .s2-sheet .qty-slider-wrap { margin: 12px 0 0; }
+html[data-ui="2"] .s2-sheet .qty-slider { background: var(--bg); border-radius: var(--rad-full); }
+html[data-ui="2"] .s2-sheet .qty-quick-row { gap: 8px; margin-top: 10px; }
+html[data-ui="2"] .s2-sheet .qty-quick {
+  height: 36px; min-height: 36px; padding: 0; border: 0; border-radius: var(--rad-m);
+  background: var(--bg); color: var(--muted); font-family: inherit; font-size: var(--fs-13); font-weight: 500;
+}
+html[data-ui="2"] .s2-sheet .qty-quick.active { background: var(--raised); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--edge); }
+html[data-ui="2"] .s2-sheet .qty-quick:disabled { opacity: 0.45; }
+html[data-ui="2"] .s2-sheet .qty-why { font-size: var(--fs-12); color: var(--dim); }
+html[data-ui="2"] .s2-sheet .qty-short { font-size: var(--fs-13); border-radius: var(--rad-m); background: var(--down-tint); color: var(--text); }
+
+html[data-ui="2"] .s2-sum { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 4px; }
+html[data-ui="2"] .s2-sum div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 0; font-size: var(--fs-13); color: var(--muted); }
+html[data-ui="2"] .s2-sum b { font-size: var(--fs-15); font-weight: 600; color: var(--text); white-space: nowrap; }
+
+/* Saathi's one line before the order */
+html[data-ui="2"] .s2-sheet .trade-nudge-slot {
+  display: flex; gap: 10px; align-items: flex-start;
+  margin: 8px 0 0; padding: 10px 12px;
+  border: 0; border-radius: var(--rad-m); background: var(--saathi-tint);
+  font-size: var(--fs-13); line-height: 1.45; color: var(--text);
+}
+html[data-ui="2"] .s2-sheet .trade-nudge-slot[hidden] { display: none; }
+html[data-ui="2"] .s2-sheet .trade-nudge-slot.sev-warn { background: var(--down-tint); }
+html[data-ui="2"] .s2-sheet .trade-nudge-slot .pf-digest-label {
+  padding: 0; border-radius: 0; background: none;
+  font-size: var(--fs-13); font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--saathi);
+}
+html[data-ui="2"] .s2-sheet .trade-nudge-slot.sev-warn .pf-digest-label { color: var(--down); }
+
+html[data-ui="2"] .s2-sheet #place-trade-btn { width: 100%; margin-top: 14px; }
+html[data-ui="2"] .s2-fine { font-size: var(--fs-12); color: var(--dim); text-align: center; margin: 12px 0 0; }
+
+/* Can't be traded */
+html[data-ui="2"] .s2-notice { padding: 16px; border-top: 1px solid var(--line); }
+html[data-ui="2"] .s2-notice h2 { font-size: var(--fs-17); font-weight: 700; margin: 0; display: flex; align-items: center; gap: 8px; }
+html[data-ui="2"] .s2-notice h2 .ic { color: var(--amber); }
+html[data-ui="2"] .s2-notice p { font-size: var(--fs-13); color: var(--muted); margin: 6px 0 0; }
+html[data-ui="2"] .s2-notice .u-pb { width: 100%; margin-top: 14px; }
+
+/* The fund box keeps its old markup for now; these make it sit in the sheet */
+html[data-ui="2"] .s2-mf h3 { font-size: var(--fs-17); font-weight: 600; margin: 0 0 4px; }
+html[data-ui="2"] .s2-mf .lb-tabs { background: var(--bg); border-radius: var(--rad-m); padding: 3px; }
+html[data-ui="2"] .s2-mf .lb-tab { height: 38px; padding: 0 8px; border: 0; border-radius: var(--rad-s); background: none; color: var(--muted); font-family: inherit; font-size: var(--fs-13); font-weight: 500; }
+html[data-ui="2"] .s2-mf .lb-tab.active { background: var(--raised); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--edge); }
+html[data-ui="2"] .s2-mf .order-summary { background: none; padding: 4px 0 0; margin: 14px 0 0; border-top: 1px solid var(--line); border-radius: 0; font-size: var(--fs-13); }
+html[data-ui="2"] .s2-mf .btn-block {
+  width: 100%; height: 48px; margin-top: 14px; border: 0; border-radius: var(--rad-m);
+  font-size: var(--fs-15); font-weight: 700; color: var(--on-face);
+}
+html[data-ui="2"] .s2-mf .btn-buy { background: var(--up); box-shadow: 0 var(--wall) 0 var(--up-wall); }
+html[data-ui="2"] .s2-mf .btn-sell { background: var(--down); box-shadow: 0 var(--wall) 0 var(--down-wall); }
+html[data-ui="2"] .s2-mf .btn-block:active { transform: translateY(var(--press)); }
+html[data-ui="2"] .s2-mf .num,
+html[data-ui="2"] .s2-mf .tabular { font-family: inherit; font-variant-numeric: tabular-nums; }
+
+/* 900 px and up: two columns, the order box always open on the right */
+@media (min-width: 900px) {
+  html[data-ui="2"][data-u2page="stock"] #nav-root { display: block; }
+  html[data-ui="2"][data-u2page="stock"] .main {
+    max-width: 1180px; padding: 8px 24px 64px !important;
+  }
+  html[data-ui="2"] .s2 { display: grid; grid-template-columns: minmax(0, 1fr) 360px; column-gap: 32px; align-items: start; }
+  html[data-ui="2"] .s2-bar { grid-column: 1; position: static; padding: 0; margin: 0 -10px; height: 48px; }
+  html[data-ui="2"] .s2-bar-mid { visibility: hidden; }
+  html[data-ui="2"] .s2-cols { display: contents; }
+  html[data-ui="2"] .s2-main { grid-column: 1; min-width: 0; }
+  html[data-ui="2"] .s2-side { grid-column: 2; grid-row: 1 / span 2; }
+  html[data-ui="2"] .s2-id,
+  html[data-ui="2"] .s2-price { padding-left: 0; padding-right: 0; }
+  html[data-ui="2"] .s2-id h1 { font-size: var(--fs-24); font-weight: 700; }
+  html[data-ui="2"] .s2-id p { font-size: var(--fs-13); }
+  html[data-ui="2"] .s2-ranges { padding-left: 0; padding-right: 0; }
+  html[data-ui="2"] .s2-sec { padding-left: 0; padding-right: 0; }
+  html[data-ui="2"] .s2-chart-note { margin-left: 0; margin-right: 0; }
+  html[data-ui="2"] .s2 .fundamentals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  html[data-ui="2"] .s2-side { position: sticky; top: calc(var(--nav-h) + 9px); }
+  html[data-ui="2"] .s2-sheet .u-seg button { height: 34px; }
+  html[data-ui="2"] .s2-sheet #qty-container,
+  html[data-ui="2"] .s2-field { margin-top: 12px; }
+  html[data-ui="2"] .s2-sheet .qty-stepper button,
+  html[data-ui="2"] .s2-sheet .qty-stepper .input { height: 44px; }
+  html[data-ui="2"] .s2-sheet .qty-stepper .input { font-size: var(--fs-20); }
+  html[data-ui="2"] .s2-sum { margin-top: 10px; }
+  html[data-ui="2"] .s2-sum div { padding: 4px 0; }
+  html[data-ui="2"] .s2-head { margin-bottom: 10px; }
+  html[data-ui="2"] .s2-note,
+  html[data-ui="2"] .s2-closed { margin-bottom: 10px; }
+  html[data-ui="2"] .s2-dock,
+  html[data-ui="2"] .s2-veil,
+  html[data-ui="2"] .s2-grab { display: none; }
+  html[data-ui="2"] .s2-side-seg { display: flex; }
+  html[data-ui="2"] .s2-side-seg + .u-seg { margin-top: 10px; }
+  html[data-ui="2"] .s2-sheet {
+    position: static; transform: none; visibility: visible; transition: none;
+    max-height: none; overflow: visible; z-index: auto;
+    padding: 14px 16px calc(14px + var(--wall));
+    border-radius: var(--rad-l); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  html[data-ui="2"] .s2-notice { border-top: 0; border-radius: var(--rad-l); box-shadow: inset 0 0 0 1px var(--line); background: var(--surface); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui="2"] .s2-sheet,
+  html[data-ui="2"] .s2-veil,
+  html[data-ui="2"] .u-pb { transition: none; }
+  html[data-ui="2"] .s2-refresh[data-busy] .ic { animation: none; }
+}
+
+/* ==========================================================================
+   The frame every page sits in: top bar, bottom tabs, the Saathi button
+   (js/components/nav.js, js/components/coachLauncher.js)
+   ========================================================================== */
+html[data-ui="2"] .nav { background: var(--bg); border-bottom: 1px solid var(--line); }
+html[data-ui="2"] .nav-inner { padding: 0 8px 0 16px; gap: 8px; }
+html[data-ui="2"] .logo-mark {
+  width: 28px; height: 28px; border-radius: var(--rad-s);
+  background: var(--up); box-shadow: 0 2px 0 var(--up-wall);
+}
+html[data-ui="2"] .brand-logo { font-size: var(--fs-17); letter-spacing: -0.01em; gap: 10px; }
+html[data-ui="2"] .nav-title {
+  flex: 1; min-width: 0; font-size: var(--fs-20); font-weight: 700; letter-spacing: -0.01em;
+  color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* Signed in, on a phone: the mark and the page's name. The word StockSaathi,
+   Ask, the theme button and the menu button are in the tabs and the account menu. */
+html[data-ui="2"] .nav-u2-in .brand-logo > span:last-child,
+html[data-ui="2"] .nav-u2-in .nav-cmdk-btn,
+html[data-ui="2"] .nav-u2-in .nav-theme-toggle,
+html[data-ui="2"] .nav-u2-in .nav-burger { display: none; }
+html[data-ui="2"] .nav-right { gap: 0; }
+html[data-ui="2"] .nav-u2-search { color: var(--text); }
+html[data-ui="2"] .nav-avatar {
+  width: 32px; height: 32px; margin: 0 6px;
+  background: var(--surface); color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: var(--fs-12); font-weight: 600;
+}
+html[data-ui="2"] .nav-cmdk-btn {
+  height: 36px; padding: 0 12px; gap: 6px;
+  border: 0; border-radius: var(--rad-full); background: var(--saathi-tint); color: var(--saathi);
+  font-size: var(--fs-13); font-weight: 600;
+}
+html[data-ui="2"] .nav-cmdk-kbd { display: none; }
+html[data-ui="2"] .nav-cash { font-family: inherit; border: 0; border-radius: var(--rad-m); background: var(--surface); padding: 6px 12px; }
+html[data-ui="2"] .nav-cash .label { font-size: var(--fs-11); letter-spacing: 0; text-transform: none; color: var(--dim); }
+html[data-ui="2"] .nav-cash .val { font-size: var(--fs-15); font-weight: 600; color: var(--text); }
+html[data-ui="2"] .dropdown-item .ic,
+html[data-ui="2"] .drawer-link .ic { vertical-align: -4px; margin-right: 6px; }
+
+html[data-ui="2"] .mobile-bottom-nav {
+  background: var(--bg); border-top: 1px solid var(--line); box-shadow: none;
+  padding: 0 0 env(safe-area-inset-bottom); z-index: var(--z-nav);
+}
+html[data-ui="2"] .mobile-bottom-nav > * {
+  min-height: 60px; gap: 3px; padding: 0 4px;
+  font-size: var(--fs-11); font-weight: 500; letter-spacing: 0; color: var(--dim);
+  transition: none;
+}
+html[data-ui="2"] .mobile-bottom-nav .mbn-link-icon { display: grid; font-size: inherit; line-height: 1; }
+html[data-ui="2"] .mobile-bottom-nav .mbn-link-label { font-size: var(--fs-11); }
+html[data-ui="2"] .mobile-bottom-nav .mbn-link.active { color: var(--up); font-weight: 600; }
+html[data-ui="2"] .mobile-bottom-nav .mbn-link:active,
+html[data-ui="2"] .mobile-bottom-nav [data-mobile-menu]:active { background: var(--surface); }
+
+/* Saathi's button: the one blue-violet thing on the screen */
+html[data-ui="2"] .coach-fab {
+  width: 52px; height: 52px; border-radius: var(--rad-l);
+  background: var(--saathi); color: var(--on-face);
+  box-shadow: 0 var(--wall) 0 var(--saathi-wall);
+  transition: none;
+}
+html[data-ui="2"] .coach-fab:hover,
+html[data-ui="2"] .coach-fab:focus-visible { transform: none; background: var(--saathi); }
+html[data-ui="2"] .coach-fab:active { transform: translateY(var(--press)); box-shadow: 0 1px 0 var(--saathi-wall); }
+
+@media (min-width: 900px) {
+  html[data-ui="2"] { --nav-h: 64px; }
+  html[data-ui="2"] .nav-inner { padding: 0 24px; gap: 20px; }
+  html[data-ui="2"] .nav-right { gap: 8px; }
+  html[data-ui="2"] .nav-title,
+  html[data-ui="2"] .nav-u2-search { display: none; }
+  html[data-ui="2"] .nav-u2-in .brand-logo > span:last-child { display: inline; }
+  html[data-ui="2"] .nav-u2-in .nav-cmdk-btn { display: inline-flex; }
+  html[data-ui="2"] .nav-u2-in .nav-theme-toggle { display: inline-grid; }
+  html[data-ui="2"] .nav-link { font-size: var(--fs-15); border-radius: var(--rad-m); }
+  html[data-ui="2"] .nav-link.active { background: var(--surface); color: var(--text); font-weight: 600; }
 }

@@ -1,3 +1,5 @@
+import { isUi2 } from "../features/ui2.js";
+import { icon as lineIcon } from "./icons.js";
 import { getState, subscribe, setSetting } from "../state.js";
 import { track } from "../features/track.js";
 
@@ -120,7 +122,7 @@ export function mountCoachLauncher() {
   fab = document.createElement("button");
   fab.className = "coach-fab";
   fab.setAttribute("aria-label", "Open coach");
-  fab.innerHTML = "<span>💬</span>";
+  fab.innerHTML = isUi2() ? lineIcon("saathi-face", { size: 28 }) : "<span>💬</span>";
   fab.addEventListener("click", () => {
     if (fabDrag.suppressClick) { fabDrag.suppressClick = false; return; }
     if (fabPos.tucked) { fabPos.tucked = false; saveFabPos(); placeFab(); return; }

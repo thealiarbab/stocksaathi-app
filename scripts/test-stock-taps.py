@@ -15,6 +15,10 @@ and checks that a tap is answered at once and survives the page's own redraws:
   6. Every way to place an order (market order through the Confirm box,
      limit order, mutual fund, signed out) makes the right database call
      once, and a refusal is shown to the student.
+  7. The new look (ss.ui2 = 1): Sell / Buy sit on the first screen, Buy opens
+     the order sheet, the sheet and a typed quantity outlive a price-poll
+     redraw, the Confirm box sends one order, and the phone's Back button
+     closes the sheet without leaving the page.
 
     python scripts/test-stock-taps.py <repo_root>
 
@@ -28,7 +32,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ui_stub import UID, json_route, new_context, start_server  # noqa: E402
+from ui_stub import TRACKERS, UID, json_route, new_context, start_server  # noqa: E402
 
 ROOT = Path(sys.argv[1]).resolve()
 PORT = int(os.environ.get("TAPS_PORT", "7392"))
@@ -46,9 +50,15 @@ def check(name, ok, detail=""):
 
 
 def last_weekday_at(hour, minute=0):
-    """The most recent Mon-Fri at this IST time (today if today is one)."""
-    d = datetime.datetime.now(IST).replace(hour=hour, minute=minute, second=0, microsecond=0)
-    while d.weekday() > 4:
+    """The most recent Mon-Fri at this IST time that has already passed.
+
+    Never a time later today: the sample prices are stamped with the real
+    time, so a clock set ahead of them made every price look hours old and
+    the order was refused (the test failed between midnight and 11 am IST).
+    """
+    now = datetime.datetime.now(IST)
+    d = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    while d > now or d.weekday() > 4:
         d -= datetime.timedelta(days=1)
     return d
 
@@ -387,6 +397,122 @@ def order_paths(browser):
     ctx.close()
 
 
+LOOK2 = """() => {
+  const r = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), w: Math.round(b.width) }; };
+  const shown = (sel) => { const e = document.querySelector(sel); return !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0; };
+  return { vh: innerHeight, path: location.pathname, page: !!document.querySelector('.s2'),
+    open: !!document.querySelector('.s2.sheet-open'), buy: r('[data-open-side="BUY"]'), sell: r('[data-open-side="SELL"]'),
+    place: r('#place-trade-btn'), label: document.querySelector('#place-trade-btn')?.textContent.trim(),
+    qty: document.querySelector('#qty-input')?.value, h1: document.querySelectorAll('h1').length,
+    siteBar: shown('#nav-root'), tabs: shown('.mobile-bottom-nav'), why: document.querySelector('.s2-why')?.textContent.trim() || '',
+    overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    emoji: (document.querySelector('.s2')?.innerText.match(/[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/gu) || []).join('') };
+}"""
+
+
+def new_look(browser):
+    print("\n-- new look: stock page, Sell / Buy bar, order sheet")
+    held, log = [], {}
+
+    def on_rpc(name, route):
+        if name in ("apply_trade", "place_limit_order"):
+            held.append(route)
+            return True
+        return False
+
+    ctx = new_context(browser, BASE, 360, 668, on_rpc=on_rpc, log=log)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    page = ctx.new_page()
+    page.errors = []
+    page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+    page.clock.install(time=last_weekday_at(11, 0))
+    page.goto(URL, wait_until="domcontentloaded")
+    page.wait_for_selector('.s2 [data-open-side="BUY"]', timeout=25000)
+    page.wait_for_timeout(1500)
+    s = page.evaluate(LOOK2)
+    check("the new page is drawn, with one h1", s["page"] and s["h1"] == 1, s)
+    check("Buy and Sell are on the first screen", bool(s["buy"]) and s["buy"]["bottom"] <= s["vh"] and bool(s["sell"]) and s["sell"]["bottom"] <= s["vh"], s)
+    check("the site's top bar and tabs step aside on a phone", not s["siteBar"] and not s["tabs"], s)
+    check("the order sheet starts closed", not s["open"], s)
+    check("nothing is wider than the screen", s["overflowX"] == 0, s["overflowX"])
+    check("no emoji on the page", not s["emoji"], s["emoji"])
+
+    page.locator('[data-open-side="BUY"]').tap()
+    page.wait_for_timeout(600)
+    s = page.evaluate(LOOK2)
+    check("Buy opens the order sheet", s["open"], s)
+    check("the order button is on screen in the sheet", bool(s["place"]) and 0 <= s["place"]["top"] and s["place"]["bottom"] <= s["vh"], s["place"])
+    check("market hours: the button reads Review Buy order", s["label"] == "Review Buy order", s["label"])
+    page.fill("#qty-input", "3")
+    page.wait_for_timeout(13500)      # a price poll redraws the page
+    s = page.evaluate(LOOK2)
+    check("the sheet outlives a price-poll redraw", s["open"], s)
+    check("a typed quantity outlives the redraw", s["qty"] in ("3", "3.0", "3.00"), s["qty"])
+
+    page.locator("#place-trade-btn").tap()
+    try:
+        page.wait_for_selector("#confirm-btn", timeout=12000)
+        box = page.evaluate("() => document.querySelector('#confirm-overlay').innerText.replace(/\\s+/g, ' ')")
+    except Exception:
+        box = ""
+    check("the Confirm box opens over the sheet", "Confirm your buy" in box, box[:160] or page.evaluate(TOASTS))
+    if box:
+        page.locator("#confirm-btn").tap()
+        page.wait_for_timeout(2500)
+        check("Confirm sent one apply_trade", log["rpc"].count("apply_trade") == 1, log["rpc"].count("apply_trade"))
+        while held:
+            json_route(held.pop(), REFUSAL, 400)
+        page.wait_for_timeout(1500)
+        t = page.evaluate(TOASTS)
+        check("a refusal is shown to the student", any("Test refusal" in x for x in t), t)
+        check("after a refusal the sheet is still open", page.evaluate(LOOK2)["open"])
+
+    page.evaluate("() => document.querySelectorAll('.toast').forEach(t => t.click())")
+    page.go_back()
+    page.wait_for_timeout(700)
+    s = page.evaluate(LOOK2)
+    check("Back closes the sheet and stays on the page", not s["open"] and s["page"] and s["path"].endswith("/stocks/RELIANCE"), s)
+
+    page.locator('[data-open-side="SELL"]').tap()
+    page.wait_for_timeout(500)
+    s = page.evaluate(LOOK2)
+    check("Sell opens the sheet on the sell side", s["open"] and s["label"] == "Review Sell order", s["label"])
+    page.evaluate("() => window.dispatchEvent(new Event('ss:order-placed'))")
+    page.wait_for_timeout(600)
+    check("the sheet closes when an order goes through", not page.evaluate(LOOK2)["open"])
+    check("stock page: no script errors", not page.errors, page.errors)
+
+    # A stock the student does not hold: Sell says why instead of doing nothing.
+    page.goto(BASE + "/stocks/INFY", wait_until="domcontentloaded")
+    page.wait_for_selector(".s2 [data-sell-why]", timeout=25000)
+    page.wait_for_timeout(1200)
+    page.locator("[data-sell-why]").tap()
+    page.wait_for_timeout(500)
+    s = page.evaluate(LOOK2)
+    check("nothing held: Sell says why", "nothing to sell" in s["why"] and not s["open"], s["why"])
+    check("nothing held: no script errors", not page.errors, page.errors)
+    ctx.close()
+
+    # Signed out: one button to create an account, and no order sheet.
+    ctx = browser.new_context(viewport={"width": 360, "height": 668}, is_mobile=True, has_touch=True, service_workers="block",
+                              color_scheme="dark", locale="en-IN", timezone_id="Asia/Kolkata")
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    ctx.route(TRACKERS, lambda r: r.abort())
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    page.goto(URL, wait_until="domcontentloaded")
+    page.wait_for_selector(".s2 .s2-dock", timeout=25000)
+    page.wait_for_timeout(1500)
+    d = page.evaluate("""() => { const a = document.querySelector('.s2-dock a.u-pb'); const b = a && a.getBoundingClientRect();
+      return { text: a ? a.textContent.trim() : '', href: a ? a.getAttribute('href') : '', bottom: b ? Math.round(b.bottom) : null,
+               vh: innerHeight, buy: !!document.querySelector('[data-open-side]'), why: document.querySelector('.s2-why')?.textContent || '' }; }""")
+    check("signed out: one button to create an account, on the first screen", d["href"] == "/register" and d["bottom"] is not None and d["bottom"] <= d["vh"] and not d["buy"], d)
+    check("signed out: the ₹1,00,000 line", "1,00,000" in d["why"], d["why"])
+    check("signed out: no script errors", not errors, errors)
+    ctx.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -394,7 +520,7 @@ def main():
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
-            for part in (quantity_box, order_button, refresh_button, no_cash, cancel_button, order_paths):
+            for part in (quantity_box, order_button, refresh_button, no_cash, cancel_button, order_paths, new_look):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

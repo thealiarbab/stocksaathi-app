@@ -9,22 +9,33 @@ import { marketStatus } from "../data/prices.js";
 import { onQuotesUpdated, getQuoteBatch } from "../data/marketData.js";
 import { navigate, currentRoute } from "../router.js";
 import { switchUser } from "../state.js";
+import { isUi2 } from "../features/ui2.js";
+import { icon as lineIcon } from "./icons.js";
+
+// New look (css/ui.css): a line icon where the old look has an emoji.
+const mark = (emoji, name, size = 20) => (isUi2() ? lineIcon(name, { size }) : emoji);
+// New look: the word a phone's top bar shows for the page it is on.
+const PAGE_TITLES = {
+  portfolio: "Home", stocks: "Markets", chat: "Coach", news: "News", "crash-replay": "Time Travel",
+  "report-card": "Report card", settings: "Settings", learn: "Guides", "learn-stock-market": "Guides",
+};
+const pageTitle = (seg) => PAGE_TITLES[seg] || "StockSaathi";
 
 const LINKS_AUTH = [
-  { route: "portfolio", label: "Portfolio", icon: "📊" },
-  { route: "stocks",    label: "Markets",   icon: "📈" },
-  { route: "news",      label: "News",      icon: "📰" },
-  { route: "chat",      label: "Coach Chat", icon: "💬" },
-  { route: "crash-replay", label: "Time Travel", icon: "⏱" },
-  { route: "report-card", label: "Report Card", icon: "📋" },
-  { route: "learn",       label: "Guides",    icon: "📚" },
+  { route: "portfolio", label: "Portfolio", icon: "📊", ic: "home" },
+  { route: "stocks",    label: "Markets",   icon: "📈", ic: "markets" },
+  { route: "news",      label: "News",      icon: "📰", ic: "news" },
+  { route: "chat",      label: "Coach Chat", icon: "💬", ic: "saathi" },
+  { route: "crash-replay", label: "Time Travel", icon: "⏱", ic: "replay" },
+  { route: "report-card", label: "Report Card", icon: "📋", ic: "card" },
+  { route: "learn",       label: "Guides",    icon: "📚", ic: "book" },
 ];
 
 const LINKS_PUBLIC = [
-  { route: "chat",         label: "Coach Chat", icon: "💬" },
-  { route: "crash-replay", label: "Time Travel", icon: "⏱" },
-  { route: "news",         label: "News",       icon: "📰" },
-  { route: "learn",        label: "Guides",     icon: "📚" },
+  { route: "chat",         label: "Coach Chat", icon: "💬", ic: "saathi" },
+  { route: "crash-replay", label: "Time Travel", icon: "⏱", ic: "replay" },
+  { route: "news",         label: "News",       icon: "📰", ic: "news" },
+  { route: "learn",        label: "Guides",     icon: "📚", ic: "book" },
 ];
 
 // Top bar on desktop. Leaderboard removed Apr 24 2026 — see router.js
@@ -147,7 +158,23 @@ export function mountNav() {
     const themeIsDark = resolvedTheme(state.settings) === "dark";
     const themeIcon = themeIsDark ? "☀️" : "🌙";
     const themeLabel = themeIsDark ? "Light" : "Dark";
-    const mobileNavItems = state.isAuthed
+    const u2 = isUi2();
+    // New look: four tabs. Replay moves into More; signed out, Log in is the fourth.
+    const mobileNavItems = u2
+      ? (state.isAuthed
+        ? [
+            { route: "portfolio", label: "Home",    icon: lineIcon("home", { size: 22 }) },
+            { route: "stocks",    label: "Markets", icon: lineIcon("markets", { size: 22 }) },
+            { route: "chat",      label: "Coach",   icon: lineIcon("saathi", { size: 22 }) },
+            { route: "__menu",    label: "More",    icon: lineIcon("more", { size: 22 }) },
+          ]
+        : [
+            { route: "",       label: "Home",    icon: lineIcon("home", { size: 22 }) },
+            { route: "stocks", label: "Markets", icon: lineIcon("markets", { size: 22 }) },
+            { route: "chat",   label: "Coach",   icon: lineIcon("saathi", { size: 22 }) },
+            { route: "login",  label: "Log in",  icon: lineIcon("user", { size: 22 }) },
+          ])
+      : state.isAuthed
       ? [
           { route: "portfolio",    label: "Home",   icon: "🏠" },
           { route: "stocks",       label: "Markets", icon: "📈" },
@@ -202,11 +229,12 @@ export function mountNav() {
     mobileRoot.innerHTML = mobileNavHtml;
 
     root.innerHTML = `
-      <div class="nav-inner">
+      <div class="nav-inner${u2 && state.isAuthed ? " nav-u2-in" : ""}">
         <a href="${state.isAuthed ? "/portfolio" : "/"}" class="brand-logo" aria-label="StockSaathi home">
           <span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 64 64" width="22" height="22" style="display:block;"><path d="M16 40 L26 28 L34 36 L48 20" stroke="white" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="48" cy="20" r="3.5" fill="white"/></svg></span>
           <span>StockSaathi</span>
         </a>
+        ${u2 && state.isAuthed ? `<span class="nav-title" data-nav-title>${escapeHtml(pageTitle(seg))}</span>` : ""}
 
         <nav class="nav-links" aria-label="Main navigation">
           ${topLinks.map(l => `
@@ -215,8 +243,9 @@ export function mountNav() {
         </nav>
 
         <div class="nav-right">
+          ${u2 ? `<a class="u-tap nav-u2-search" href="/stocks" aria-label="Search stocks" data-track="nav_search">${lineIcon("search")}</a>` : ""}
           <button id="cmdk-open-btn" class="nav-cmdk-btn" type="button" aria-label="Ask Saathi (Ctrl+K)" title="Ask Saathi  ⌘K">
-            <span aria-hidden="true">✨</span>
+            <span aria-hidden="true">${mark("✨", "saathi", 18)}</span>
             <span class="nav-cmdk-label">Ask</span>
             <kbd class="nav-cmdk-kbd">⌘K</kbd>
           </button>
@@ -257,10 +286,10 @@ export function mountNav() {
                   <div class="muted text-xs">@${escapeHtml(state.user.username || "")}</div>
                 </div>
                 <div class="dropdown-divider"></div>
-                <a class="dropdown-item" href="/report-card">📋 Report card</a>
+                <a class="dropdown-item" href="/report-card">${mark("📋", "card", 18)} Report card</a>
                 ${state.user.id ? `<a class="dropdown-item" href="/report-card#achievements"><svg class="nav-pin" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" style="vertical-align:-3px;margin-right:2px"><circle cx="8" cy="8.6" r="6.6" fill="#8A6110"/><circle cx="8" cy="7.6" r="6.6" fill="#E8B62E"/><circle cx="8" cy="7.6" r="4.9" fill="#1FD1A1"/><path d="M5.2 7.8 7.2 9.8 10.9 5.6" fill="none" stroke="#FFF4DC" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg> Achievements</a>` : ""}
-                <a class="dropdown-item" href="/settings">⚙️ Settings</a>
-                <button class="dropdown-item" type="button" data-theme-item>${resolvedTheme(state.settings) === "dark" ? "☀️ Light mode" : "🌙 Dark mode"}</button>
+                <a class="dropdown-item" href="/settings">${mark("⚙️", "tune", 18)} Settings</a>
+                <button class="dropdown-item" type="button" data-theme-item>${resolvedTheme(state.settings) === "dark" ? `${mark("☀️", "sun", 18)} Light mode` : `${mark("🌙", "moon", 18)} Dark mode`}</button>
                 <div class="dropdown-divider"></div>
                 <button class="dropdown-item danger" id="logout-btn">Log out</button>
               </div>
@@ -348,6 +377,8 @@ export function mountNav() {
       if (active) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
+    const title = root.querySelector("[data-nav-title]");
+    if (title) title.textContent = pageTitle(seg);
     const mobileRoot = document.getElementById("mobile-nav-root");
     for (const link of mobileRoot?.querySelectorAll(".mbn-link[href]") || []) {
       const linkSeg = new URL(link.href, location.origin).pathname.replace(/^\/+/, "").split("/")[0];
@@ -428,7 +459,7 @@ function renderDrawer(state, allLinks, active, pfValue, ms) {
         <span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 64 64" width="22" height="22" style="display:block;"><path d="M16 40 L26 28 L34 36 L48 20" stroke="white" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="48" cy="20" r="3.5" fill="white"/></svg></span>
         <span>StockSaathi</span>
       </div>
-      <button class="btn btn-ghost btn-icon" aria-label="Close menu" data-close-drawer>✕</button>
+      <button class="btn btn-ghost btn-icon" aria-label="Close menu" data-close-drawer>${mark("✕", "close")}</button>
     </div>
 
     ${state.isAuthed ? `
@@ -446,15 +477,15 @@ function renderDrawer(state, allLinks, active, pfValue, ms) {
     <div class="drawer-section">Navigate</div>
     ${allLinks.map(l => `
       <a href="/${l.route}" class="drawer-link ${active === l.route ? "active" : ""}" data-close-on-click>
-        <span>${l.icon} ${l.label}</span>
-        <span class="muted">›</span>
+        <span>${mark(l.icon, l.ic)} ${l.label}</span>
+        <span class="muted">${mark("›", "next", 18)}</span>
       </a>
     `).join("")}
 
     <div class="drawer-divider"></div>
     <button class="drawer-link" id="drawer-theme-toggle" type="button" style="text-align: left;">
-      <span>${resolvedTheme(state.settings) === "dark" ? "☀️ Light mode" : "🌙 Dark mode"}</span>
-      <span class="muted">↔</span>
+      <span>${resolvedTheme(state.settings) === "dark" ? `${mark("☀️", "sun")} Light mode` : `${mark("🌙", "moon")} Dark mode`}</span>
+      <span class="muted">${isUi2() ? "" : "↔"}</span>
     </button>
 
     ${state.isAuthed ? `
@@ -465,11 +496,11 @@ function renderDrawer(state, allLinks, active, pfValue, ms) {
         <span class="muted">›</span>
       </a>` : ""}
       <a href="/settings" class="drawer-link" data-close-on-click>
-        <span>⚙️ Settings</span>
+        <span>${mark("⚙️", "tune")} Settings</span>
         <span class="muted">›</span>
       </a>
       <button class="drawer-link" id="drawer-logout" style="text-align: left; color: var(--negative);">
-        <span>↪ Log out</span>
+        <span>${mark("↪", "leave")} Log out</span>
       </button>
     ` : `
       <div class="drawer-divider"></div>

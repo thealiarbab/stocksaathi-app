@@ -141,6 +141,8 @@ function orderEnd(outcome, extra = {}) {
 function toast(opts) {
   if (_orderAttempt && opts?.kind === "error") orderEnd("error", { error: String(opts.message || "").slice(0, 200) });
   else if (_orderAttempt && opts?.kind === "success") orderEnd("ok");
+  // The new-look stock page closes its order sheet on this.
+  if (opts?.kind === "success") { try { window.dispatchEvent(new Event("ss:order-placed")); } catch {} }
   return showToast(opts);
 }
 

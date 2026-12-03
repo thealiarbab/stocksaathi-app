@@ -10,8 +10,8 @@ import { buildOrderBook, buildRecentTrades } from "../data/orderBook.js";
 import { getPriceAt, getTodayChange, marketStatus } from "../data/prices.js";
 import { lineChart, stockChart, attachStockChartHover } from "../components/charts.js";
 import { attachChartZoom, intervalForScale } from "../components/chartZoom.js";
-import { formatRupees, formatPct, deltaClass, formatQty } from "../money.js";
-import { getState, subscribe, recordCoachMessage, addToWatchlist, removeFromWatchlist } from "../state.js";
+import { formatRupees, formatPrice, formatPct, deltaClass, formatQty } from "../money.js";
+import { getState, subscribe, recordCoachMessage, addToWatchlist, removeFromWatchlist, setSetting } from "../state.js";
 import { coach } from "../coach/orchestrator.js";
 import { primeRealCloses } from "../data/realCloses.js";
 import { mountQuantitySelector } from "../components/quantitySelector.js";
@@ -25,6 +25,8 @@ import { headsUpInPanel, headsUpFor, panelOrder, noteHeadsUp, headsUpSlotHtml, p
 import { escapeHtml, escapeAttr } from "./stock/html.js";
 import { _tradeBusy, placeMfOrder, orderStart, toast, promptSignupToTrade, openWhen, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw } from "./stock/orderFlow.js";
 import { ui, qtySelectorHandle, setUi, setQtySelectorHandle } from "./stock/store.js";
+import { isUi2 } from "../features/ui2.js";
+import { stockView2 } from "./stock/view2.js";
 
 // The order code (./stock/orderFlow.js) redraws this page through render().
 setOrderRedraw(render);
@@ -62,6 +64,8 @@ const TF_MAP = {
   "MAX": { range: "max", interval: "1mo", days: 260*10},
 };
 const TF_ORDER = ["1D", "1W", "1M", "3M", "6M", "YTD", "1Y", "5Y", "MAX", "CUSTOM"];
+// New look: the seven a phone shows at once come first; the rest scroll in.
+const TF_ORDER_2 = ["1D", "1W", "1M", "3M", "6M", "1Y", "5Y", "MAX", "YTD", "CUSTOM"];
 
 let liveQuote = null;
 let liveHistory = null;
@@ -249,9 +253,79 @@ if (typeof window !== "undefined") {
   });
 }
 
+// ---- New look: the order sheet a phone opens from the Sell / Buy bar ----
+// ui.sheet says whether it is open, so every redraw draws it the same way.
+// Opening pushes one history entry (same URL), so the phone's Back button
+// closes the sheet instead of leaving the page (navigation.js ignores a pop
+// that lands on the same URL).
+let _sheetRerender = null;
+
+function openOrderSheet(rerender, inst, side) {
+  if (ui.side !== side) { ui.side = side; ui.qty = inst.kind === "MF" ? 0.5 : 1; }
+  ui.sheet = true;
+  ui.sellWhy = false;
+  _sheetRerender = rerender;
+  document.documentElement.classList.add("u2-sheet-open");
+  if (!history.state?.ssSheet) history.pushState({ ...(history.state || {}), ssSheet: 1 }, "", location.href);
+  rerender();
+  document.querySelector("#main .s2-sheet")?.focus({ preventScroll: true });
+}
+
+function closeOrderSheet({ fromHistory = false, rerender = true } = {}) {
+  document.documentElement.classList.remove("u2-sheet-open");
+  if (!ui.sheet) return;
+  ui.sheet = false;
+  if (!fromHistory && history.state?.ssSheet) history.back();
+  const r = _sheetRerender;
+  _sheetRerender = null;
+  if (rerender) r?.();
+}
+
+function leaveView2() {
+  closeOrderSheet({ fromHistory: true, rerender: false });
+  const d = document.documentElement;
+  d.classList.remove("u2-scrolled");
+  if (!/^\/stocks\/[^/]+/.test(location.pathname)) d.removeAttribute("data-u2page");
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("popstate", () => {
+    if (ui.sheet && !history.state?.ssSheet) closeOrderSheet({ fromHistory: true });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && ui.sheet && !document.querySelector(".modal-overlay, .term-pop-overlay")) closeOrderSheet();
+  });
+  // An order went through (stock/orderFlow.js): the sheet has done its job.
+  window.addEventListener("ss:order-placed", () => { if (ui.sheet) closeOrderSheet(); });
+  // The bar at the top picks up the name and price once the big ones scroll away.
+  window.addEventListener("scroll", () => {
+    const d = document.documentElement;
+    if (d.getAttribute("data-u2page") !== "stock") return;
+    d.classList.toggle("u2-scrolled", window.scrollY > 120);
+  }, { passive: true });
+}
+
+// The chart drawing alone (the new look wraps it in its own box).
+function chartSvg2(inst, chartView, xAxisRange) {
+  const opts = { height: computeChartHeight(), width: computeChartWidth(), xAxisRange };
+  try {
+    if (inst.kind === "MF") {
+      return ui.chartMode === "candle"
+        ? stockChart(_synthMfDayOverDayOhlc(chartView), { ...opts, mode: "candle" })
+        : stockChart(chartView, { ...opts, mode: "area" });
+    }
+    return stockChart(chartView, { ...opts, mode: ui.chartMode });
+  } catch (e) {
+    console.warn("[stock chart] draw failed:", e);
+    return "";
+  }
+}
+
 function computeChartHeight() {
   if (typeof window === "undefined") return 360;
   if (_chartFs) return _chartFsDims?.h ?? Math.max(200, window.innerHeight - (window.innerWidth < 640 ? 200 : 150));
+  // New look: the same rule as .s2-host in css/ui.css.
+  if (isUi2()) return Math.round(Math.min(340, Math.max(220, window.innerHeight * 0.36)));
   return Math.round(Math.min(360, Math.max(260, window.innerHeight * 0.44)));
 }
 
@@ -260,6 +334,7 @@ function computeChartWidth() {
   const iw = window.innerWidth;
   if (_chartFs) return _chartFsDims?.w ?? Math.max(280, iw - 40);
   if (iw >= 640) return 800;
+  if (isUi2()) return Math.max(280, iw);   // new look: the chart runs edge to edge
   // 48 px accounts for card padding + page gutters (≈ 2 × var(--sp-3)).
   return Math.max(280, Math.min(440, iw - 48));
 }
@@ -355,6 +430,7 @@ export function renderStockDetail(main, params) {
     zoom: { scale: 1, centerMs: null, manualPan: false },
     interval: null,
   });
+  if (isUi2()) document.documentElement.setAttribute("data-u2page", "stock");
   _prevLastDataMs = null;
   _gestureActive = false;
   liveQuote = null;
@@ -411,6 +487,7 @@ export function renderStockDetail(main, params) {
     _wireAbort?.abort();
     _gestureActive = false;
     exitChartFs({ fromHistory: true, rerender: false });
+    leaveView2();
   };
   window.addEventListener("ss:navigate", onLeave, { once: true });
   // Fetch history
@@ -725,6 +802,7 @@ function renderStockNotFound(main, symbol) {
 function render(inst, symbol) {
   if (_notFoundSym && _notFoundSym === symbol) {
     const m = document.getElementById("main");
+    document.documentElement.removeAttribute("data-u2page");
     if (m) renderStockNotFound(m, symbol);
     return;
   }
@@ -977,7 +1055,41 @@ function render(inst, symbol) {
     }
   }
 
-  const html = `
+  const u2 = isUi2();
+  const wound = isTerminatedFund(inst).terminated;
+  const blocked = _blockReason.get(symbol) || "";
+  const html = u2 ? stockView2({
+    inst, symbol, ui, ms, holding,
+    isAuthed: !!state.isAuthed,
+    cashPaise: state.portfolio?.cashPaise ?? 0,
+    priceLoading, curPrice, change, dayChangeVal, mfChange, mfDelta,
+    navDate: inst.kind === "MF" ? fmtNavDate(inst.nav_date || (history.length ? navDayKey(history[history.length - 1].t) : null)) : "",
+    quote: liveQuote, refresh: _refresh, openWhen: openWhen(ms), isWatched,
+    chart: {
+      fs: _chartFs, fsAnimate: _chartFsAnimate, loading: historyLoading, terminated: wound, none: noChart,
+      svg: historyLoading || noChart || wound ? "" : chartSvg2(inst, chartView, chartXAxisRange),
+      eodDays: eodOnly && !noChart ? liveHistory.ohlc.length : 0,
+      lastSession: liveHistory?._fallbackLabel && ui.timeframe === "1D" ? liveHistory._fallbackLabel : "",
+      ranges: TF_ORDER_2.filter(tf => !(inst.kind === "MF" && tf === "1D")).map(tf => ({
+        tf, on: ui.timeframe === tf,
+        label: tf === "CUSTOM"
+          ? (ui.timeframe === "CUSTOM" && ui.customFrom && ui.customTo ? `${ui.customFrom} to ${ui.customTo}` : "Custom")
+          : tf === "MAX" ? "All" : tf,
+      })),
+      zoom: ui.zoom.scale > 1 ? `${ui.zoom.scale.toFixed(1)}×${chartView.barMinutes ? `, ${chartView.barMinutes}m` : ui.interval ? `, ${ui.interval}` : ""}` : "",
+      mode: ui.chartMode, modes: !wound, canFs: !noChart && !_chartFs,
+    },
+    fundamentals: {
+      html: renderFundamentals(inst, liveFundamentals, hi, lo),
+      loaded: !!liveFundamentals,
+      gaps: !!(liveFundamentals && inst.kind !== "MF" && (liveFundamentals.market_cap == null || liveFundamentals.pe_ratio == null || liveFundamentals.pb_ratio == null)),
+    },
+    orderBookHtml: inst.kind !== "MF" ? renderOrderBook(symbol, curPrice) : "",
+    blockReason: blocked,
+    mfBoxHtml: inst.kind === "MF" && !blocked ? renderMfInvestBox(inst, symbol, curPrice, holding, huHtml) : "",
+    rights: isRightsEntitlement(inst),
+    huHtml, tradeBusy: _tradeBusy, tradeLabel: tradeBtnLabel(),
+  }) : `
     <div style="margin-bottom: var(--sp-5);">
       <div class="flex items-center gap-2">
         <a href="/stocks" class="btn btn-ghost btn-sm">← Markets</a>
@@ -1309,9 +1421,10 @@ function render(inst, symbol) {
           const qtyEl = main.querySelector("#os-qty");
           const totalEl = main.querySelector("#os-total");
           if (qtyEl) qtyEl.textContent = formatQty(qty, inst.kind);
-          if (totalEl) totalEl.textContent = formatRupees(Math.round(qty * curPrice));
+          const money = u2 ? formatPrice : formatRupees;
+          if (totalEl) totalEl.textContent = money(Math.round(qty * curPrice));
           const holdEl = main.querySelector("#os-hold");
-          if (holdEl) holdEl.textContent = formatRupees(Math.round(qty * curPrice * 1.2));
+          if (holdEl) holdEl.textContent = money(Math.round(qty * curPrice * 1.2));
           paintHeadsUp(main, inst, symbol, curPrice);
         },
       };
@@ -1503,6 +1616,25 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
         });
       }
     }
+  }
+
+  if (isUi2()) {
+    const redraw = () => render(inst, symbol);
+    main.querySelectorAll("[data-open-side]").forEach(btn => {
+      on(btn, "click", () => openOrderSheet(redraw, inst, btn.dataset.openSide));
+    });
+    main.querySelectorAll("[data-sheet-close]").forEach(el => on(el, "click", () => closeOrderSheet()));
+    on(main.querySelector("[data-sell-why]"), "click", () => { ui.sellWhy = true; redraw(); });
+    // Back goes where the student came from; opened straight from a link, to Markets.
+    on(main.querySelector("[data-s2-back]"), "click", (e) => {
+      if (window.navigation?.canGoBack) { e.preventDefault(); history.back(); }
+    });
+    on(main.querySelector("[data-s2-saathi]"), "click", () => {
+      const opening = !getState().settings.coachPanelOpen;
+      setSetting("coachPanelOpen", opening);
+      if (opening) track("coach_open", location.pathname);
+    });
+    if (ui.sheet) _sheetRerender = redraw;
   }
 
   main.querySelectorAll("[data-side]").forEach(btn => {
