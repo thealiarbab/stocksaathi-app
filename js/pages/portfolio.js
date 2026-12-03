@@ -38,6 +38,10 @@ import { rmOwnerSwitch, rmLookOn, rmEnterPending } from "../features/realityLook
 let newsItems = [];
 let quoteCache = {};
 let pendingOrders = [];
+// Queued orders being cancelled right now. The template draws the busy
+// button from this, so the 15 s price redraw cannot put "Cancel" back
+// while the request is still running (see docs/agents/stock-page.md).
+const pfCancelling = new Set();
 let ordersUnavailable = false;
 let aiDigest = null;      // { narrative, mood } | null
 let aiDigestLoading = false;
@@ -732,7 +736,7 @@ export function renderPortfolio(main) {
                         <div class="text-md"><span class="pill ${o.side === "BUY" ? "pill-green" : "pill-red"}">${typeLabel}</span> <strong>${escapeHtml(inst.name)}</strong></div>
                         <div class="dim text-xs">${what} · queued ${timeSince(new Date(o.created_at))} ago${validTill}</div>
                       </div>
-                      <button class="btn btn-ghost btn-sm" data-cancel-order="${o.id}">Cancel</button>
+                      <button class="btn btn-ghost btn-sm" data-cancel-order="${o.id}" ${pfCancelling.has(String(o.id)) ? "disabled data-busy" : ""}>${pfCancelling.has(String(o.id)) ? "Cancelling…" : "Cancel"}</button>
                     </div>
                   `;
                 }).join("")}
@@ -917,9 +921,9 @@ export function renderPortfolio(main) {
     main.querySelectorAll("[data-cancel-order]").forEach(btn => {
       on(btn, "click", async () => {
         const id = btn.dataset.cancelOrder;
-        if (!id) return;
-        btn.disabled = true;
-        btn.textContent = "Cancelling…";
+        if (!id || pfCancelling.has(id)) return;
+        pfCancelling.add(id);
+        render();
         try {
           await cancelOrder(id);
           // Refresh the pending-orders list + portfolio cash (the cancelled
@@ -929,11 +933,11 @@ export function renderPortfolio(main) {
             const { loadAllFromDb } = await import("../db/sync.js");
             await loadAllFromDb();
           } catch {}
-          render();
         } catch (e) {
           console.error("[portfolio] cancel order failed:", e);
-          btn.disabled = false;
-          btn.textContent = "Cancel";
+        } finally {
+          pfCancelling.delete(id);
+          if (!cancelled) render();
         }
       });
     });
