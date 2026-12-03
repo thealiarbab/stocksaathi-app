@@ -634,7 +634,14 @@ textarea.input { min-height: 88px; resize: vertical; }
 .table tbody tr:hover { background: var(--bg-soft); }
 .table tbody tr:last-child td { border-bottom: none; }
 .table tbody tr.clickable { cursor: pointer; }
-.table .num { font-family: var(--font-mono); text-align: right; font-variant-numeric: tabular-nums; }
+/* nowrap: a number never breaks across lines. Without it the phone rule
+   below (td { overflow-wrap: anywhere }) stacked "₹1,32,450.75" over four
+   lines, and on a desktop the minus of a loss sat alone above the amount.
+   The table scrolls sideways inside .table-wrap instead. For the same
+   reason a name in these tables breaks between words, never inside one
+   ("Consultanc / y"). */
+.table th, .table td { overflow-wrap: normal; word-break: normal; }
+.table .num { font-family: var(--font-mono); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* -------------------- Skeleton -------------------- */
 .skeleton {

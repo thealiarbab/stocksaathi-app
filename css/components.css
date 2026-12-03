@@ -1842,9 +1842,6 @@ html.rm-on .ss-copy .ss-copy-b { color: var(--rm-bone); }
 html.rm-on .ts-pill.is-done { color: var(--rm-bone); background: var(--bg-subtle); }
 /* The order box when cash does not cover one whole share. */
 .qty-short { line-height: 1.5; font-weight: 500; }
-/* A price never breaks across lines in a table here ("₹1 / 1. / 64" on a
-   phone). The table already scrolls sideways inside .table-wrap. */
-html.rm-on .table .num { white-space: nowrap; }
 /* In Reality Mode it is the order box's own warning: the red line, not the
    blue of an ordinary note. */
 html.rm-on .qty-short { border: 1px solid rgba(240, 62, 62, 0.5); background: rgba(240, 62, 62, 0.07); color: #FFCDC2; }
