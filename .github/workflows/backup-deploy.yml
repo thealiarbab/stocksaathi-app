@@ -80,8 +80,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # The same pinned versions the backup server runs: an unpinned fastapi
+      # picked up 0.165.1, whose telemetry hook breaks the shim test.
       - name: Install test deps
-        run: pip install pytest fastapi uvicorn httpx
+        run: pip install pytest httpx -r api-backup/requirements.txt
       - name: Verify every app/api/*.py is registered in api-backup/main.py
         working-directory: .
         run: pytest api-backup/tests/ -v
