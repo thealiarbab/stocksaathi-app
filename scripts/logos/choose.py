@@ -17,12 +17,22 @@ import make  # noqa: E402
 WORK = Path(sys.argv[1]).resolve()
 make.SIZE = 512
 for pick in sys.argv[2:]:
-    sheet, cell = pick.split(":")
+    # "c05:6.0:left" keeps only the left end of a wide logo, about as wide as it is tall:
+    # where its symbol sits when the cut in make.py cannot find the gap after it.
+    sheet, cell, *how = pick.split(":")
     key, name, part = json.loads((WORK / "sheets" / (sheet + ".json")).read_text(encoding="utf-8"))[cell]
     d = WORK / "raw" / key
     s = make.study(make.open_bitmap(d / name))
     if part == "symbol":
         s = make.symbol_of(s)
+    if how and how[0].startswith("left"):
+        mask = s.get("mask")
+        ink = s["ink"]
+        box = mask.getbbox() if mask is not None else ink.getbbox()
+        ink = ink.crop(box)
+        f = float(how[0][4:] or 1.15)
+        ink = ink.crop((0, 0, min(ink.width, round(ink.height * f)), ink.height))
+        s = make.measure({"mode": "fit", "ink": ink, "bg": s["bg"]})
     im = make.render(s)
     for old in d.glob("hand.*"):
         old.unlink()

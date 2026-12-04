@@ -3479,6 +3479,11 @@
 "kind": "shot",
 "site": "www.coastalcorp.co.in"
 },
+"COCHINSHIP.webp": {
+"from": "chosen by eye: 1.png (whole)",
+"kind": "hand",
+"site": "www.cochinshipyard.in"
+},
 "COCKERILL.webp": {
 "from": "as shown on www.cmifpe.com",
 "kind": "shot",
@@ -6809,6 +6814,11 @@
 "kind": "page",
 "site": "www.hindcon.com"
 },
+"HINDCOPPER.webp": {
+"from": "chosen by eye: 2.png (whole)",
+"kind": "hand",
+"site": "www.hindustancopper.com"
+},
 "HINDOILEXP.webp": {
 "from": "https://hoec.com/wp-content/uploads/2024/08/cropped-Mask-group-180x180.png",
 "kind": "apple",
@@ -9554,6 +9564,11 @@
 "kind": "shot",
 "site": "www.magson.in"
 },
+"MAHABANK.webp": {
+"from": "chosen by eye: -c0.png (whole)",
+"kind": "hand",
+"site": ""
+},
 "MAHACOAL.webp": {
 "from": "https://www.mahanadicoal.in/images/logo_new.png",
 "kind": "page",
@@ -11058,6 +11073,11 @@
 "from": "https://www.nhpcindia.com/assests/pzi_public/venture/638db1c2183f4.gif",
 "kind": "page",
 "site": "www.nhpcindia.com"
+},
+"NIACL.webp": {
+"from": "chosen by eye: -c1.png (whole)",
+"kind": "hand",
+"site": "www.newindia.co.in"
 },
 "NIBE.webp": {
 "from": "https://www.nibelimited.com/static/images/logo/Nibe%20Limited%20Logo2.png",
@@ -12609,6 +12629,11 @@
 "kind": "shot+symbol",
 "site": "www.prudentialsugar.com"
 },
+"PSB.webp": {
+"from": "chosen by eye: -c1.png (whole)",
+"kind": "hand",
+"site": "www.psbindia.com"
+},
 "PSFL.webp": {
 "from": "https://paramountforge.com/images/logo.png",
 "kind": "page+symbol",
@@ -13623,6 +13648,11 @@
 "from": "as shown on www.ravinderheights.com",
 "kind": "shot",
 "site": "www.ravinderheights.com"
+},
+"RVNL.webp": {
+"from": "chosen by eye: hand.svg.png (whole)",
+"kind": "hand",
+"site": "www.rvnl.org"
 },
 "RVTH.webp": {
 "from": "as shown on www.revathi.in",
