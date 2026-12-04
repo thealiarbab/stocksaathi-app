@@ -19,10 +19,17 @@ from playwright.sync_api import sync_playwright
 
 WORK = Path(sys.argv[1]).resolve()
 ONLY = [k for k in next((a[7:] for a in sys.argv if a.startswith("--only=")), "").split(",") if k]
+LIST = next((a[7:] for a in sys.argv if a.startswith("--list=")), "")
+if LIST:      # a file of keys, one run for many companies
+    ONLY = [k for k in Path(LIST).read_text(encoding="utf-8").split(",") if k]
+PART = next((a[7:] for a in sys.argv if a.startswith("--part=")), "")
+if PART:      # "1/2": every second key, so two windows can share one list
+    i, n = (int(x) for x in PART.split("/"))
+    ONLY = ONLY[i - 1::n]
 SITES = dict(x.split("=", 1) for x in next((a[7:] for a in sys.argv if a.startswith("--site=")), "").split(",") if "=" in x)
 
 FIND = r"""async () => {
-  await new Promise((r) => setTimeout(r, 3500));
+  await new Promise((r) => setTimeout(r, 1800));
   const W = innerWidth;
   const B = /award|certif|badge|partner|client|payment|google|facebook|twitter|linkedin|instagram|youtube|whatsapp|flag|banner|slide|arrow|g20|azadi|emblem|anniversar|years|(^|[^a-z])(menu|search|cart|user|login|close|phone|mail|chat)([^a-z]|$)/i;
   const A = (e) => ' ' + (e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className || '') + ' ' + (e.id || '') + ' ' + (e.getAttribute('alt') || '') + ' ' + ((e.getAttribute('src') || '').split('?')[0].split('/').pop());
@@ -88,7 +95,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     targets = {t["key"]: t for t in json.loads((WORK / "targets.json").read_text(encoding="utf-8"))}
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel="chrome", headless=False, args=["--window-size=1366,850"])
+        browser = pw.chromium.launch(channel="chrome", headless=False, args=["--window-size=1366,850", "--window-position=-2400,0"])
         ctx = browser.new_context(viewport={"width": 1366, "height": 800}, device_scale_factor=2, locale="en-IN")
         for key in ONLY:
             page = ctx.new_page()      # a fresh tab each time: a stuck page cannot block the next site
@@ -97,8 +104,8 @@ def main():
             d = WORK / "raw" / key
             d.mkdir(parents=True, exist_ok=True)
             try:
-                page.goto("https://" + site if not site.startswith("http") else site, wait_until="domcontentloaded", timeout=30000)
-                page.wait_for_timeout(1500)
+                page.goto("https://" + site if not site.startswith("http") else site, wait_until="domcontentloaded", timeout=20000)
+                page.wait_for_timeout(700)
                 r = page.evaluate(FIND)
             except Exception as e:  # noqa: BLE001
                 print(key, "| did not open:", str(e).splitlines()[0][:70], flush=True)

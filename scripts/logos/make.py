@@ -365,4 +365,5 @@ def main():
         print("files", len(sizes), "| total %.1f MB | average %.1f KB | largest %.1f KB" % (sum(sizes) / 1e6, sum(sizes) / len(sizes) / 1024, max(sizes) / 1024), flush=True)
 
 
-main()
+if __name__ == "__main__":
+    main()
