@@ -76,7 +76,7 @@ function cookieHeaderFor(host) {
   return Object.entries(jar).map(([k, v]) => `${k}=${v}`).join("; ");
 }
 
-async function sessionFetch(url, { referer = null, extraHeaders = {} } = {}) {
+async function sessionFetch(url, { referer = null, extraHeaders = {}, timeoutMs = 0 } = {}) {
   const u = new URL(url);
   const headers = {
     ...BROWSER_HEADERS,
@@ -86,7 +86,11 @@ async function sessionFetch(url, { referer = null, extraHeaders = {} } = {}) {
   const cookie = cookieHeaderFor(u.host);
   if (cookie) headers.Cookie = cookie;
 
-  const res = await fetch(url, { headers, redirect: "follow" });
+  const res = await fetch(url, {
+    headers,
+    redirect: "follow",
+    ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+  });
   updateCookies(u.host, res);
   return res;
 }
@@ -108,9 +112,10 @@ async function fetchText(url, { referer = null } = {}) {
   return res.text();
 }
 
-async function fetchJson(url, { referer = null } = {}) {
+async function fetchJson(url, { referer = null, timeoutMs = 0 } = {}) {
   const res = await sessionFetch(url, {
     referer,
+    timeoutMs,
     extraHeaders: { Accept: "application/json, text/plain, */*" },
   });
   if (!res.ok) throw new Error(`${url} → ${res.status} ${res.statusText}`);
@@ -501,21 +506,55 @@ async function fetchNiftyConstituents(file) {
   return { syms, isins, rows };
 }
 
+// The real list is about 370 ETFs. Fewer than this is a partial download and
+// is treated as a failed one.
+const ETF_FLOOR = 200;
+
+// NSE serves the ETF list twice: as a plain file on the archive host (where
+// EQUITY_L.csv comes from) and from a live address on www. The live address
+// resets a script's connection after a ~20 s wait, from a GitHub runner and
+// from a home line alike, so the file is read first and the live address is
+// only a second try. Both carry the same names: the file's "Underlying Asset"
+// column is the live address's `assets` field.
+//
+// Returns { rows: [{ symbol, name }], source }. `rows` is empty when both
+// fail, and main() then keeps the last build's ETFs exactly as they were.
+// It must never "continue without ETFs": step 6c would mark every one of
+// them as no longer listed, which hides them from Markets and search. That
+// ran unseen from 14 Nov to 4 Dec 2026.
 async function fetchNseEtfList() {
   console.log("[nse] fetching ETF list…");
-  await warmHost("www.nseindia.com");
+  const referer = "https://www.nseindia.com/market-data/exchange-traded-funds-etf";
   try {
-    // NSE's public-facing ETF API. Payload shape is { data: [{symbol, assets, ... }] }.
-    const json = await fetchJson("https://www.nseindia.com/api/etf", {
-      referer: "https://www.nseindia.com/market-data/exchange-traded-funds-etf",
-    });
-    const arr = json?.data || [];
-    console.log(`[nse] ${arr.length} ETFs`);
-    return arr;
+    const text = await fetchText("https://nsearchives.nseindia.com/content/equities/eq_etfseclist.csv", { referer });
+    const rows = parseCsv(text)
+      .map(r => ({ symbol: (r["Symbol"] ?? r["﻿Symbol"] ?? "").trim(), name: (r["Underlying Asset"] || "").trim() }))
+      .filter(r => r.symbol);
+    if (rows.length >= ETF_FLOOR) {
+      console.log(`[nse] ${rows.length} ETFs (list file)`);
+      return { rows, source: "nse_file" };
+    }
+    console.warn(`[nse] ETF list file has only ${rows.length} rows; trying the live address`);
   } catch (e) {
-    console.warn("[nse] ETF fetch failed, continuing without ETFs:", e.message);
-    return [];
+    console.warn("[nse] ETF list file failed; trying the live address:", e.message);
   }
+  try {
+    await warmHost("www.nseindia.com");
+    // Payload shape is { data: [{ symbol, assets, ... }] }.
+    const json = await fetchJson("https://www.nseindia.com/api/etf", { referer, timeoutMs: 30000 });
+    const rows = (json?.data || [])
+      .map(e => ({ symbol: (e.symbol || "").trim(), name: (e.meta?.companyName || e.assets || "").trim() }))
+      .filter(r => r.symbol);
+    if (rows.length >= ETF_FLOOR) {
+      console.log(`[nse] ${rows.length} ETFs (live address)`);
+      return { rows, source: "nse_live" };
+    }
+    console.warn(`[nse] ETF live address gave only ${rows.length} rows`);
+  } catch (e) {
+    console.warn("[nse] ETF live address failed:", e.message);
+  }
+  console.error("[nse] NO ETF LIST TODAY: both downloads failed. The last build's ETFs are kept as they were.");
+  return { rows: [], source: "kept" };
 }
 
 // ─── NSE Emerge SME platform fetcher (Hotfix68a) ─────────────────────────────
@@ -857,15 +896,15 @@ async function main() {
   }
 
   // ETFs — append with kind: "ETF". Schema simpler.
-  for (const e of etfs) {
-    const symbol = (e.symbol || "").trim();
+  for (const e of etfs.rows) {
+    const symbol = e.symbol;
     if (!symbol || seenSym.has(symbol)) continue;
     out.push({
       symbol,
-      name: (e.meta?.companyName || e.assets || symbol).trim(),
+      name: e.name || symbol,
       sector: "ETF",
       series: "EQ",
-      isin: (e.meta?.isin || e.isin || "").trim(),
+      isin: "",
       idx: 0,
       capBucket: "unknown",
       risk: "med",
@@ -930,15 +969,21 @@ async function main() {
     const live = new Set(out.map(r => r.symbol));
     const today = new Date().toISOString().slice(0, 10);
     const cutoff = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
-    let carried = 0;
+    // No ETF list today (both downloads failed): the ETFs of the last build
+    // stay exactly as they were, listed ones listed. A failed download is not
+    // a delisting.
+    const keepEtfs = etfs.rows.length === 0;
+    let carried = 0, keptEtfs = 0;
     for (const r of prior) {
       if (!r?.symbol || live.has(r.symbol)) continue;
+      if (keepEtfs && r.kind === "ETF") { out.push(r); keptEtfs++; continue; }
       const since = r.unlistedSince || today;
       if (since < cutoff) continue;
       out.push({ ...r, idx: 0, listed: false, unlistedSince: since });
       carried++;
     }
     if (carried) console.log(`[build] carried forward ${carried} unlisted row(s) as listed:false`);
+    if (keptEtfs) console.log(`[build] kept ${keptEtfs} ETF row(s) from the last build unchanged`);
   } catch (_) {
     // No previous artifact: nothing to carry.
   }
@@ -984,6 +1029,10 @@ async function main() {
     rowCount: out.length,
     equityCount: out.filter(r => r.kind === "EQUITY").length,
     etfCount: out.filter(r => r.kind === "ETF").length,
+    // What the ETFs tab can show. etfCount also counts rows carried as
+    // listed:false, so it read 372 for three weeks while the tab was empty.
+    etfListed: out.filter(r => r.kind === "ETF" && r.listed !== false).length,
+    etfSource: etfs.source,               // "nse_file" | "nse_live" | "kept" (both downloads failed)
     nifty50: nifty50.syms.size,
     nifty100: nifty100.syms.size,
     nifty500: nifty500.syms.size,
