@@ -124,7 +124,7 @@ function checkUiCss(rel) {
 }
 
 // Script files written for the new look. Add each new one here as it is made.
-const NEW_SCRIPTS = ["js/components/icons.js", "js/features/ui2.js", "js/pages/stock/view2.js", "js/pages/portfolio/view2.js", "js/pages/stocks/view2.js"];
+const NEW_SCRIPTS = ["js/components/icons.js", "js/features/ui2.js", "js/features/logos.js", "js/pages/stock/view2.js", "js/pages/portfolio/view2.js", "js/pages/stocks/view2.js"];
 function checkNewScript(rel) {
   const text = read(rel);
   text.split("\n").forEach((line, n) => {

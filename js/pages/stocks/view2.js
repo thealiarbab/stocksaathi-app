@@ -18,7 +18,7 @@
 import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct } from "../../money.js";
 import { escapeHtml, escapeAttr } from "../stock/html.js";
-import { pinClass, pinText, shortName } from "../stock/view2.js";
+import { pin, shortName } from "../stock/view2.js";
 
 const count = (n) => Number(n).toLocaleString("en-IN");
 
@@ -33,15 +33,16 @@ function subLine(inst) {
   return inst.sector && inst.sector !== "Unknown" ? `${inst.symbol}, ${inst.sector}` : inst.symbol;
 }
 
-function lead(inst) {
+function lead(inst, o) {
   return `
-    <span class="u-pin ${pinClass(inst.symbol)}" aria-hidden="true">${escapeHtml(pinText(inst, inst.symbol))}</span>
+    ${pin(inst, inst.symbol, o)}
     <span class="who"><b>${escapeHtml(shortName(inst, inst.symbol))}</b><span>${escapeHtml(subLine(inst))}</span></span>`;
 }
 
-// Inside of a row that is waiting for its price.
+// Inside of a row that is waiting for its price. Letters only: its logo is
+// asked for when the row gets its body, near the screen.
 export function rowStubInner2(inst) {
-  return `${lead(inst)}<span class="stock-sparkline m2-spark"></span><span class="amt"><i class="m2-sk w1"></i><i class="m2-sk w2"></i></span>`;
+  return `${lead(inst, { logo: false })}<span class="stock-sparkline m2-spark"></span><span class="amt"><i class="m2-sk w1"></i><i class="m2-sk w2"></i></span>`;
 }
 
 export function rowStub2(inst) {
@@ -151,7 +152,7 @@ function move(x) {
 // Inside of a card: mark, today's move, name, price.
 export function cardInner2(x) {
   return `
-    <span class="top"><span class="u-pin ${pinClass(x.inst.symbol)}" aria-hidden="true">${escapeHtml(pinText(x.inst, x.inst.symbol))}</span>${move(x)}</span>
+    <span class="top">${pin(x.inst, x.inst.symbol, { eager: true })}${move(x)}</span>
     <b>${escapeHtml(shortName(x.inst, x.inst.symbol))}</b>
     ${x.pricePaise != null ? `<span class="px u-num">${formatPrice(x.pricePaise)}</span>` : `<i class="m2-sk w1"></i>`}`;
 }

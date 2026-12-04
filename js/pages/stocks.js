@@ -11,6 +11,7 @@ import { sparkline } from "../components/charts.js";
 import { formatRupees, formatPrice, formatPct, deltaClass } from "../money.js";
 import { isUi2 } from "../features/ui2.js";
 import { openPickSheet } from "../components/pickSheet.js";
+import { morphHtml } from "../components/morph.js";
 import { marketsView2, marketsBody2, marketsSkeleton2, rowStub2, rowStubInner2, rowBody2, listHead2, pager2, loading2, mood2, changeTagClass, cards2, cardInner2, cardFp2, watchInner2, moversInner2, moversTitle2 } from "./stocks/view2.js";
 import { getState, addToWatchlist, removeFromWatchlist, subscribe } from "../state.js";
 import { toast } from "../components/toast.js";
@@ -954,7 +955,9 @@ export function renderStocks(main) {
       for (const x of list) {
         const el = host.querySelector(`[data-card="${CSS.escape(x.inst.symbol)}"]`);
         const fp = cardFp2(x);
-        if (el && el.dataset.fp !== fp) { el.innerHTML = inner(x); el.dataset.fp = fp; }
+        // morphHtml, not innerHTML: only the price and the move change, so
+        // the pin and its logo picture stay the same nodes and never blink.
+        if (el && el.dataset.fp !== fp) { morphHtml(el, inner(x)); el.dataset.fp = fp; }
       }
     };
     sync(root.querySelector("[data-m2-big]"), e.big, () => cards2(e.big, "m2_big"), cardInner2);
@@ -964,7 +967,7 @@ export function renderStocks(main) {
       for (const x of e.watch.list) {
         const el = watchHost.querySelector(`[data-card="${CSS.escape(x.inst.symbol)}"]`);
         const fp = cardFp2(x);
-        if (el && el.dataset.fp !== fp) { el.innerHTML = watchInner2(x); el.dataset.fp = fp; }
+        if (el && el.dataset.fp !== fp) { morphHtml(el, watchInner2(x)); el.dataset.fp = fp; }
       }
     }
     const title = root.querySelector("[data-m2-movers-title]");

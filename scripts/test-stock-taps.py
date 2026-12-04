@@ -31,6 +31,7 @@ TAPS_PORT picks the local port (default 7392). Exit code 1 on any failure.
 """
 import datetime
 import os
+import re
 import sys
 from urllib.parse import unquote
 from pathlib import Path
@@ -570,6 +571,93 @@ TOASTS = "() => [...document.querySelectorAll('.toast')].map(t => t.textContent.
 REFUSAL = {"code": "P0001", "message": "Test refusal", "details": None, "hint": None}
 
 
+PINS = """(sel) => [...document.querySelectorAll(sel)].map((p) => {
+  const r = p.getBoundingClientRect(); const img = p.querySelector('img.u-logo'); const cs = getComputedStyle(p);
+  const host = p.closest('[data-card], [data-sym]');
+  return { sym: host ? (host.dataset.card || host.dataset.sym || '') : '', w: Math.round(r.width), h: Math.round(r.height),
+    logo: p.classList.contains('has-logo'), img: !!img, loaded: !!img && img.complete && img.naturalWidth > 1,
+    round: parseFloat(cs.borderTopLeftRadius) >= r.width / 2 - 0.5, letters: p.textContent.trim(),
+    hidden: cs.color === 'rgba(0, 0, 0, 0)', seen: img ? getComputedStyle(img).opacity : '' };
+})"""
+RELIANCE_ISIN = "INE002A01018"
+
+
+def new_look_logos(browser):
+    print("\n-- new look: company logos in the pins")
+    log = {}
+    # Reliance's picture is answered "not found", to see its letters stay.
+    ctx = new_context(browser, BASE, 360, 668, log=log, no_logo=(RELIANCE_ISIN,))
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+    page.wait_for_selector("#m2-explore [data-m2-big] .m2-card .u-pin.has-logo", timeout=45000)
+    page.wait_for_timeout(2500)
+    big = page.evaluate(PINS, "[data-m2-big] .m2-card .u-pin")
+    with_logo = [p for p in big if p["logo"]]
+    rel = [p for p in big if p["sym"] == "RELIANCE"]
+    check("big names show their own logo", len(big) == 6 and len(with_logo) >= 4 and all(p["loaded"] and p["seen"] == "1" for p in with_logo), big)
+    check("a logo is a circle and its letters are out of sight", with_logo and all(p["round"] and p["hidden"] for p in with_logo), with_logo)
+    check("a pin is the same size with a logo or with letters", {(p["w"], p["h"]) for p in big} == {(32, 32)}, [(p["w"], p["h"]) for p in big])
+    check("a logo that fails to load leaves the letters", len(rel) == 1 and not rel[0]["logo"] and not rel[0]["img"] and len(rel[0]["letters"]) >= 2 and not rel[0]["hidden"], rel)
+    asked = list(log["logos"])
+    good = re.compile(r"^/(isin/IN[A-Z0-9]{10}|domain/[a-z0-9.-]+)/w/128/h/128/theme/dark/fallback/404/icon$")
+    check("each logo is asked for by ISIN or by site, never with a placeholder", asked and all(good.match(a) for a in asked), asked[:3])
+    check("no logo is asked for twice on one screen", len(asked) == len(set(asked)), len(asked) - len(set(asked)))
+
+    # A price poll redraws a card whose numbers changed. Its picture must be the same node after.
+    page.evaluate("() => { window.__logo0 = document.querySelector('[data-m2-big] .u-pin.has-logo img'); document.querySelectorAll('[data-m2-big] .m2-card').forEach((c) => { c.dataset.fp = 'stale'; }); }")
+    page.wait_for_timeout(11500)
+    r = page.evaluate("() => ({ redrawn: [...document.querySelectorAll('[data-m2-big] .m2-card')].every((c) => c.dataset.fp !== 'stale'), same: !!window.__logo0 && window.__logo0.isConnected, on: !!window.__logo0 && window.__logo0.parentElement.classList.contains('has-logo') })")
+    check("a card redrawn by a price poll keeps its logo picture", r["redrawn"] and r["same"] and r["on"], r)
+
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.locator('h2 [data-m2-open="all"]').tap()
+    page.wait_for_selector('.m2 .m2-row[data-rendered="1"] .u-pin.has-logo', timeout=45000)
+    page.wait_for_timeout(2000)
+    rows = page.evaluate(PINS, '.m2 .m2-row[data-rendered="1"] .u-pin')
+    waiting = page.evaluate("() => document.querySelectorAll('.m2 .m2-row[data-stub=\"1\"] img.u-logo').length")
+    heights = page.evaluate("() => [...new Set([...document.querySelectorAll('.m2 .m2-row[data-sym]')].map((r) => Math.round(r.getBoundingClientRect().height)))]")
+    check("list rows show logos, in a 40 px circle", sum(1 for p in rows if p["logo"]) >= 3 and all((p["w"], p["h"]) == (40, 40) for p in rows) and all(p["round"] for p in rows if p["logo"]), rows[:4])
+    check("a row still waiting off screen asks for no picture", waiting == 0, waiting)
+    check("rows keep one height with logos in them", heights == [64], heights)
+
+    page.goto(BASE + "/stocks/HDFCBANK", wait_until="domcontentloaded")
+    page.wait_for_selector(".s2-id .u-pin.has-logo", timeout=45000)
+    page.evaluate("() => { window.__logo1 = document.querySelector('.s2-id .u-pin img'); }")
+    page.wait_for_timeout(13500)
+    r = page.evaluate("() => ({ same: document.querySelector('.s2-id .u-pin img') === window.__logo1, on: !!document.querySelector('.s2-id .u-pin.has-logo') })")
+    check("the stock page shows the logo, and a redraw keeps the same picture", r["same"] and r["on"], r)
+
+    page.goto(BASE + "/stocks/RELIANCE", wait_until="domcontentloaded")
+    page.wait_for_selector(".s2-id .u-pin", timeout=45000)
+    page.wait_for_timeout(13500)
+    p = page.evaluate(PINS, ".s2-id .u-pin")
+    check("a stock whose logo fails keeps its letters through a redraw", len(p) == 1 and not p[0]["logo"] and not p[0]["img"] and len(p[0]["letters"]) >= 2 and not p[0]["hidden"], p)
+
+    page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+    page.wait_for_selector(".p2-hold .u-pin.has-logo", timeout=45000)
+    page.wait_for_timeout(2500)
+    hold = page.evaluate(PINS, ".p2-hold .u-pin")
+    check("Home shows a logo on each holding that has one", len(hold) == 4 and sum(1 for h in hold if h["logo"]) == 3 and all((h["w"], h["h"]) == (40, 40) for h in hold), hold)
+    check("logos: no script errors", not errors, errors)
+    ctx.close()
+
+    # The old look, which is what every student has today, must ask the logo service for nothing.
+    old = {}
+    ctx = new_context(browser, BASE, 360, 668, log=old)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '0'); } catch (e) {}")
+    page = ctx.new_page()
+    page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+    page.wait_for_selector(".stock-card", timeout=45000)
+    page.wait_for_timeout(4000)
+    page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+    page.wait_for_timeout(4000)
+    check("the old look asks the logo service for nothing", old["logos"] == [], old["logos"][:3])
+    ctx.close()
+
+
 def order_paths(browser):
     """Each way of placing an order runs different code in
     js/pages/stock/orderFlow.js. The database call is held, then refused, so
@@ -844,7 +932,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, new_look_markets):
+                         new_look_portfolio, new_look_markets, new_look_logos):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

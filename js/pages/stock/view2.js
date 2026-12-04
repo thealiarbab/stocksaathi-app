@@ -16,6 +16,7 @@
 import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
 import { escapeHtml, escapeAttr } from "./html.js";
+import { logoSrc, logoShown } from "../../features/logos.js";
 
 // One of six pin colours per stock, always the same one for the same stock.
 export function pinClass(symbol) {
@@ -31,6 +32,18 @@ export function pinText(inst, symbol) {
     return (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase();
   }
   return String(inst?.logo || symbol || "").replace(/[^A-Za-z0-9&]/g, "").slice(0, 3).toUpperCase();
+}
+
+// The pin: the stock's letters, and over them its own logo when the stock is
+// on the checked list (../../features/logos.js). o.logo false: letters only,
+// for a row that is still waiting far off screen. o.eager: on the first
+// screen, so do not wait for it to scroll into view.
+export function pin(inst, symbol, o = {}) {
+  const src = o.logo === false || inst?.kind === "MF" ? "" : logoSrc(symbol);
+  const img = src
+    ? `<img class="u-logo" src="${escapeAttr(src)}" alt="" width="40" height="40" decoding="async"${o.eager ? "" : ` loading="lazy"`} data-logo="${escapeAttr(symbol)}">`
+    : "";
+  return `<span class="u-pin ${pinClass(symbol)}${src && logoShown(symbol) ? " has-logo" : ""}" aria-hidden="true">${escapeHtml(pinText(inst, symbol))}${img}</span>`;
 }
 
 // "Reliance Industries Limited" -> "Reliance Industries", for a title with little room.
@@ -308,7 +321,7 @@ export function stockView2(c) {
       <div class="s2-cols">
         <div class="s2-main">
           <div class="s2-id">
-            <span class="u-pin ${pinClass(symbol)}" aria-hidden="true">${escapeHtml(pinText(inst, symbol))}</span>
+            ${pin(inst, symbol, { eager: true })}
             <div><h1>${name}</h1><p>${sub}</p></div>
           </div>
           ${priceBlock(c)}

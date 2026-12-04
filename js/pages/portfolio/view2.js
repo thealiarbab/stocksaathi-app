@@ -12,7 +12,7 @@
 import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
 import { escapeHtml, escapeAttr } from "../stock/html.js";
-import { pinClass, pinText, shortName } from "../stock/view2.js";
+import { pin, shortName } from "../stock/view2.js";
 
 const RM_MARK = `<svg viewBox="0 0 24 22" width="15" height="14" aria-hidden="true"><path d="M12 1 23 21H1Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="miter"/><path d="M12 8v6M12 16.6v1.6" stroke="currentColor" stroke-width="2.4"/></svg>`;
 
@@ -104,7 +104,7 @@ function holdingRow(h, marketOpen) {
   const now = h.priceReady ? `<em>${fund ? "NAV" : "Price"}</em><b>${formatPrice(h.curPx)}</b>${move}` : `<i>No live price yet</i>`;
   return `
     <a class="u-row p2-hold" href="/stocks/${encodeURIComponent(h.sym)}" data-track="p2_holding">
-      <span class="u-pin ${pinClass(h.sym)}" aria-hidden="true">${escapeHtml(pinText(h.inst, h.sym))}</span>
+      ${pin(h.inst, h.sym)}
       <span class="who"><b>${name}</b><span class="u-num">${qty}, avg ${formatPrice(h.h.avgCostPaise)}${h.inst.listed === false ? ", not listed now" : ""}</span></span>
       <span class="amt u-num">${right}</span>
       <span class="foot"><span class="now u-num">${now}</span><span class="p2-tb" data-track="p2_trade">Trade</span></span>

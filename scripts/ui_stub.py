@@ -15,10 +15,12 @@ route to answer later, which is how a slow order is tested.
 import base64
 import json
 import re
+import struct
 import subprocess
 import sys
 import time
 import urllib.request
+import zlib
 from urllib.parse import urlparse
 
 STUB = "https://uistub.supabase.test"
@@ -31,6 +33,20 @@ NOW = int(time.time())
 CORS = {"access-control-allow-origin": "*", "access-control-allow-headers": "*",
         "access-control-allow-methods": "*", "access-control-expose-headers": "*"}
 CONFIG = {"supabaseUrl": STUB, "supabaseAnonKey": "anon-stub", "appName": "StockSaathi"}
+# Company logos (js/features/logos.js) come from this host in real use. A test
+# never reaches it: every request is answered here with a small blue square.
+LOGO_HOST = "https://cdn.brandfetch.io/**"
+
+
+def _png(size, rgb):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    rows = b"".join(b"\x00" + bytes(rgb) * size for _ in range(size))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+LOGO_PNG = _png(16, (32, 96, 208))
 
 
 def _b64(o):
@@ -100,11 +116,13 @@ def trade(i, symbol, side, qty, price_paise, at):
 
 
 def new_context(browser, base, w, h, *, light=False, cash_paise=6248000, on_rpc=None, log=None, orders=None,
-                trades=None):
+                trades=None, no_logo=()):
     """A browser context signed in as the sample student. log: a dict that
-    collects 'rpc' (database calls made) and 'blocked' (writes stopped).
+    collects 'rpc' (database calls made), 'blocked' (writes stopped) and
+    'logos' (logo pictures asked for).
     orders: queued orders the student has (rows of limit_orders).
-    trades: rows to add to the four buys (see trade())."""
+    trades: rows to add to the four buys (see trade()).
+    no_logo: ISINs whose logo picture is answered "not found"."""
     rows = tables(cash_paise)
     rows["limit_orders"] = orders if orders is not None else []
     if trades:
@@ -112,6 +130,15 @@ def new_context(browser, base, w, h, *, light=False, cash_paise=6248000, on_rpc=
     log = log if log is not None else {}
     log.setdefault("rpc", [])
     log.setdefault("blocked", [])
+    log.setdefault("logos", [])
+
+    def logo(route, request):
+        path = urlparse(request.url).path
+        log["logos"].append(path)
+        if any(isin in path for isin in no_logo):
+            return route.fulfill(status=404, body="")
+        return route.fulfill(status=200, headers={"content-type": "image/png", "cache-control": "public, max-age=86400"},
+                             body=LOGO_PNG)
 
     def supa(route, request):
         p = urlparse(request.url).path
@@ -159,6 +186,7 @@ def new_context(browser, base, w, h, *, light=False, cash_paise=6248000, on_rpc=
     # No third-party trackers in a test: they would record test taps as a
     # visitor, and Clarity's script throws under a fake clock.
     ctx.route(TRACKERS, lambda route: route.abort())
+    ctx.route(LOGO_HOST, logo)
     ctx.route(STUB + "/**", supa)
     ctx.route(base + "/sb/**", supa)
     ctx.route("**/api/**", api)

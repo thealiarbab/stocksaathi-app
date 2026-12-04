@@ -155,6 +155,26 @@ html[data-ui="2"] .u-pin.k4 { --face: var(--c5); --pin-wall: var(--c5-wall); }
 html[data-ui="2"] .u-pin.k5 { --face: var(--gold); --pin-wall: var(--gold-wall); }
 html[data-ui="2"] .u-pin.k6 { --face: var(--text); --pin-wall: var(--plain-wall); color: var(--bg); }
 
+/* A company's own logo in the pin (js/features/logos.js). The picture lies
+   over the letters and stays unseen until it has loaded; then the pin turns
+   into a plain circle of the same size, so nothing around it moves. A logo
+   is a picture, not something pressed, so it has no wall. The thin ring
+   keeps a dark logo from sinking into a dark page. */
+html[data-ui="2"] .u-pin { position: relative; }
+html[data-ui="2"] .u-pin .u-logo {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; border-radius: inherit; opacity: 0;
+}
+html[data-ui="2"] .u-pin.has-logo {
+  border-radius: var(--rad-full); overflow: hidden;
+  background: var(--raised); color: transparent; box-shadow: none;
+}
+html[data-ui="2"] .u-pin.has-logo .u-logo { opacity: 1; }
+html[data-ui="2"] .u-pin.has-logo::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
 /* The button you press: a face on a wall, and it goes down when pressed */
 html[data-ui="2"] .u-pb {
   --face: var(--text); --pb-wall: var(--plain-wall);
