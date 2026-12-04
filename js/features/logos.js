@@ -1,33 +1,33 @@
 // Company logos for the pins in the new look.
 //
-// A pin is always drawn with its letters. For a stock on the checked list
-// (js/data/logoList.js) the template adds a picture on top of them. The
-// picture is shown once it has loaded and is taken away if it fails, so a
-// slow or missing logo leaves the letters, never an empty box.
+// Every picture is our own file on our own site: /logos/<SYMBOL>.webp for a
+// stock, /logos/amc/<house>.webp for a fund or an ETF (one per fund house).
+// scripts/logos/ makes them from each company's own website, and each one is
+// looked at before it ships. Nothing is asked of any other service.
 //
-// The pictures go straight from the logo service to the visitor's browser.
-// Its terms do not allow keeping copies on our own server, so there is no
-// proxy, no download step and nothing to cache here; the browser keeps each
-// one for a day. One address per stock, the same on every page, so a logo
-// seen on Markets is already there on the stock page and on Home.
-import { LOGO_ISIN, LOGO_SITE } from "../data/logoList.js";
-
-const HOST = "https://cdn.brandfetch.io/";
-// 128 px covers a 40 px pin on a 3x phone. "fallback/404" makes a missing
-// logo fail instead of sending the service's own placeholder. The id at the
-// end is public: the service's docs say it belongs in page code.
-const TAIL = "/w/128/h/128/theme/dark/fallback/404/icon?c=1idlRo3wQEzhayMLDJF";
+// A pin is always drawn with its letters. The picture is laid over them once
+// it has loaded and is taken away if it fails, so a slow or missing logo
+// leaves the letters, never an empty box.
+//
+// The files are served to be kept for a year. LOGO_SET is in every address,
+// so a new set of files is a new address and reaches everyone at once.
+import { LOGO_SET, NO_LOGO, AMC_FILE, ETF_HOUSE } from "../data/logoList.js";
 
 const shown = new Set();   // symbols whose picture has loaded since the page opened
 const failed = new Set();  // symbols whose picture did not load
 
-// The picture's address, or "" for a stock that keeps its letters.
-export function logoSrc(symbol) {
+// "M&M" -> "M_M": the file name scripts/logos/publish.py writes.
+const fileName = (symbol) => String(symbol).toUpperCase().replace(/[^A-Z0-9]/g, "_");
+const house = (name) => (name ? `/logos/amc/${name}.webp?v=${LOGO_SET}` : "");
+
+// The picture's address, or "" for a pin that keeps its letters.
+export function logoSrc(symbol, inst) {
   if (!symbol || failed.has(symbol)) return "";
-  const site = LOGO_SITE[symbol];
-  if (site) return `${HOST}domain/${site}${TAIL}`;
-  const isin = LOGO_ISIN.get(symbol);
-  return isin ? `${HOST}isin/${isin}${TAIL}` : "";
+  if (inst?.kind === "MF") return house(AMC_FILE[inst.amc]);
+  const etf = ETF_HOUSE.get(symbol);
+  if (etf) return house(etf);
+  if (inst?.kind === "ETF" || NO_LOGO.has(symbol)) return "";
+  return `/logos/${fileName(symbol)}.webp?v=${LOGO_SET}`;
 }
 
 // True once the picture has loaded. A template reads this so that a redraw

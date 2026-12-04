@@ -33,9 +33,10 @@ NOW = int(time.time())
 CORS = {"access-control-allow-origin": "*", "access-control-allow-headers": "*",
         "access-control-allow-methods": "*", "access-control-expose-headers": "*"}
 CONFIG = {"supabaseUrl": STUB, "supabaseAnonKey": "anon-stub", "appName": "StockSaathi"}
-# Company logos (js/features/logos.js) come from this host in real use. A test
-# never reaches it: every request is answered here with a small blue square.
-LOGO_HOST = "https://cdn.brandfetch.io/**"
+# Company logos (js/features/logos.js) are our own files under /logos/. A test
+# does not depend on which files exist: every request is answered here with a
+# small blue square.
+LOGO_HOST = "**/logos/**"
 
 
 def _png(size, rgb):
@@ -122,7 +123,7 @@ def new_context(browser, base, w, h, *, light=False, cash_paise=6248000, on_rpc=
     'logos' (logo pictures asked for).
     orders: queued orders the student has (rows of limit_orders).
     trades: rows to add to the four buys (see trade()).
-    no_logo: ISINs whose logo picture is answered "not found"."""
+    no_logo: parts of a logo address (such as "/logos/RELIANCE.") answered "not found"."""
     rows = tables(cash_paise)
     rows["limit_orders"] = orders if orders is not None else []
     if trades:
@@ -135,7 +136,7 @@ def new_context(browser, base, w, h, *, light=False, cash_paise=6248000, on_rpc=
     def logo(route, request):
         path = urlparse(request.url).path
         log["logos"].append(path)
-        if any(isin in path for isin in no_logo):
+        if any(part in path for part in no_logo):
             return route.fulfill(status=404, body="")
         return route.fulfill(status=200, headers={"content-type": "image/png", "cache-control": "public, max-age=86400"},
                              body=LOGO_PNG)

@@ -34,12 +34,12 @@ export function pinText(inst, symbol) {
   return String(inst?.logo || symbol || "").replace(/[^A-Za-z0-9&]/g, "").slice(0, 3).toUpperCase();
 }
 
-// The pin: the stock's letters, and over them its own logo when the stock is
-// on the checked list (../../features/logos.js). o.logo false: letters only,
-// for a row that is still waiting far off screen. o.eager: on the first
-// screen, so do not wait for it to scroll into view.
+// The pin: the letters, and over them the company's own logo, or the fund
+// house's for a fund or an ETF (../../features/logos.js). o.logo false:
+// letters only, for a row that is still waiting far off screen. o.eager: on
+// the first screen, so do not wait for it to scroll into view.
 export function pin(inst, symbol, o = {}) {
-  const src = o.logo === false || inst?.kind === "MF" ? "" : logoSrc(symbol);
+  const src = o.logo === false ? "" : logoSrc(symbol, inst);
   const img = src
     ? `<img class="u-logo" src="${escapeAttr(src)}" alt="" width="40" height="40" decoding="async"${o.eager ? "" : ` loading="lazy"`} data-logo="${escapeAttr(symbol)}">`
     : "";

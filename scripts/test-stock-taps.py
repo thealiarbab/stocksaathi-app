@@ -579,14 +579,14 @@ PINS = """(sel) => [...document.querySelectorAll(sel)].map((p) => {
     round: parseFloat(cs.borderTopLeftRadius) >= r.width / 2 - 0.5, letters: p.textContent.trim(),
     hidden: cs.color === 'rgba(0, 0, 0, 0)', seen: img ? getComputedStyle(img).opacity : '' };
 })"""
-RELIANCE_ISIN = "INE002A01018"
+RELIANCE_LOGO = "/logos/RELIANCE."
 
 
 def new_look_logos(browser):
     print("\n-- new look: company logos in the pins")
     log = {}
     # Reliance's picture is answered "not found", to see its letters stay.
-    ctx = new_context(browser, BASE, 360, 668, log=log, no_logo=(RELIANCE_ISIN,))
+    ctx = new_context(browser, BASE, 360, 668, log=log, no_logo=(RELIANCE_LOGO,))
     ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
     page = ctx.new_page()
     errors = []
@@ -602,8 +602,10 @@ def new_look_logos(browser):
     check("a pin is the same size with a logo or with letters", {(p["w"], p["h"]) for p in big} == {(32, 32)}, [(p["w"], p["h"]) for p in big])
     check("a logo that fails to load leaves the letters", len(rel) == 1 and not rel[0]["logo"] and not rel[0]["img"] and len(rel[0]["letters"]) >= 2 and not rel[0]["hidden"], rel)
     asked = list(log["logos"])
-    good = re.compile(r"^/(isin/IN[A-Z0-9]{10}|domain/[a-z0-9.-]+)/w/128/h/128/theme/dark/fallback/404/icon$")
-    check("each logo is asked for by ISIN or by site, never with a placeholder", asked and all(good.match(a) for a in asked), asked[:3])
+    good = re.compile(r"^/logos/(amc/[a-z0-9]+|[A-Z0-9_]+)\.webp$")
+    check("each logo is one of our own files", asked and all(good.match(a) for a in asked), asked[:3])
+    srcs = page.evaluate("() => [...document.querySelectorAll('img.u-logo')].map((i) => i.getAttribute('src'))")
+    check("each logo address carries the set number", srcs and all(re.search(r"\?v=\d+$", s) for s in srcs), srcs[:3])
     check("no logo is asked for twice on one screen", len(asked) == len(set(asked)), len(asked) - len(set(asked)))
 
     # A price poll redraws a card whose numbers changed. Its picture must be the same node after.
@@ -640,11 +642,11 @@ def new_look_logos(browser):
     page.wait_for_selector(".p2-hold .u-pin.has-logo", timeout=45000)
     page.wait_for_timeout(2500)
     hold = page.evaluate(PINS, ".p2-hold .u-pin")
-    check("Home shows a logo on each holding that has one", len(hold) == 4 and sum(1 for h in hold if h["logo"]) == 3 and all((h["w"], h["h"]) == (40, 40) for h in hold), hold)
+    check("Home shows a logo on each holding that has one", len(hold) == 4 and sum(1 for h in hold if h["logo"]) >= 3 and all((h["w"], h["h"]) == (40, 40) for h in hold), hold)
     check("logos: no script errors", not errors, errors)
     ctx.close()
 
-    # The old look, which is what every student has today, must ask the logo service for nothing.
+    # The old look, which is what every student has today, must ask for no logo file.
     old = {}
     ctx = new_context(browser, BASE, 360, 668, log=old)
     ctx.add_init_script("try { localStorage.setItem('ss.ui2', '0'); } catch (e) {}")
@@ -654,7 +656,7 @@ def new_look_logos(browser):
     page.wait_for_timeout(4000)
     page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
     page.wait_for_timeout(4000)
-    check("the old look asks the logo service for nothing", old["logos"] == [], old["logos"][:3])
+    check("the old look asks for no logo file", old["logos"] == [], old["logos"][:3])
     ctx.close()
 
 

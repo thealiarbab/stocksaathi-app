@@ -113,6 +113,10 @@ jobs:
       - name: No native select
         run: node scripts/check-no-select.mjs
 
+      # Every stock either has a logo file or is on the no-logo list.
+      - name: Logo files match the list
+        run: node scripts/check-logos.mjs
+
       # The new look keeps to its named values, and the old look's count of
       # colours, text sizes, corners, gradients and inline styles only falls.
       - name: Design guard
