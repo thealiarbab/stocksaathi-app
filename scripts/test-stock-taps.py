@@ -408,18 +408,84 @@ MK2 = r"""() => {
 }"""
 
 
+XP2 = r"""() => {
+  const x = document.querySelector('#m2-explore');
+  const nav = document.querySelector('.mobile-bottom-nav');
+  const floor = nav && getComputedStyle(nav).display !== 'none' ? Math.round(nav.getBoundingClientRect().top) : innerHeight;
+  const big = [...document.querySelectorAll('[data-m2-big] .m2-card')];
+  const movers = [...document.querySelectorAll('[data-m2-movers] .m2-card')];
+  const texts = (sel) => [...document.querySelectorAll(sel)].map((e) => e.textContent.trim());
+  const cut = [...document.querySelectorAll('#m2-explore .m2-card b, #m2-explore h2, #m2-explore .u-chip, #m2-explore .px, #m2-explore .mv, #m2-explore .m2-side')]
+    .filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).map((e) => e.textContent.trim().slice(0, 30));
+  const all = document.querySelector('[data-m2-open="all"]');
+  const root = document.querySelector('.m2');
+  return { explore: !!x, list: document.querySelectorAll('.m2-row[data-sym]').length, h1: document.querySelectorAll('h1').length,
+    big: big.length, bigOnFirst: big.filter((c) => Math.round(c.getBoundingClientRect().bottom) <= floor).length,
+    allOnFirst: !!all && Math.round(all.getBoundingClientRect().bottom) <= floor,
+    badPrices: texts('#m2-explore .px').filter((p) => !/^₹[\d,]+\.\d\d$/.test(p)).slice(0, 5), prices: texts('#m2-explore .px').length,
+    badMoves: texts('#m2-explore .mv').filter((p) => !/^[+-]?\d+\.\d\d%$/.test(p)).slice(0, 5),
+    sectors: texts('[data-m2-sector]'), pick: !!document.querySelector('#m2-explore [data-m2-pick="sector"]'),
+    side: texts('[data-m2-side].on'), movers: movers.map((c) => (c.querySelector('.mv') || { textContent: '' }).textContent.trim()),
+    none: (document.querySelector('.m2-none') || { textContent: '' }).textContent.trim(),
+    cut, overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    bar: (document.querySelector('.m2-bar b') || { textContent: '' }).textContent.trim(),
+    listState: !!(history.state && history.state.ssM2List), path: location.pathname,
+    emoji: (root ? root.innerText.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu) || [] : []).join('') };
+}"""
+
+
 def new_look_markets(browser):
-    print("\n-- new look: Markets list")
+    print("\n-- new look: Markets (Explore, then the list)")
     ctx = new_context(browser, BASE, 360, 668, log={})
     ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
     page = ctx.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)[:200]))
     page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+    page.wait_for_selector("#m2-explore [data-m2-big] .m2-card .px", timeout=45000)
+    page.wait_for_timeout(2500)
+    x = page.evaluate(XP2)
+    check("Markets opens on Explore, with one h1 and no list", x["explore"] and x["list"] == 0 and x["h1"] == 1, x)
+    check("six big names, at least four on the first screen", x["big"] == 6 and x["bigOnFirst"] >= 4, [x["big"], x["bigOnFirst"]])
+    check("the way to all stocks is on the first screen", x["allOnFirst"], x["allOnFirst"])
+    check("Explore prices show two decimals", x["prices"] >= 6 and not x["badPrices"], x["badPrices"])
+    check("Explore moves read as a signed percent", not x["badMoves"], x["badMoves"])
+    check("sector chips, and a way to the rest", len(x["sectors"]) >= 6 and x["pick"], x["sectors"])
+    check("gainers are shown first and all of them are up", x["side"] == ["Gainers"] and (x["none"] or (x["movers"] and all(m.startswith("+") for m in x["movers"]))), [x["side"], x["movers"], x["none"]])
+    check("nothing on Explore is cut short or wider than the screen", not x["cut"] and x["overflowX"] == 0, [x["cut"], x["overflowX"]])
+    check("no emoji on Explore", not x["emoji"], x["emoji"])
+
+    # A price poll gives a card a new inside. The card and the box stay.
+    page.evaluate("() => { window.__card0 = document.querySelector('[data-m2-big] .m2-card'); window.__box = document.querySelector('#stocks-search'); }")
+    page.wait_for_timeout(11500)
+    same = page.evaluate("() => document.querySelector('[data-m2-big] .m2-card') === window.__card0 && document.querySelector('#stocks-search') === window.__box")
+    check("a price poll leaves the cards and the search box in place", same)
+
+    page.locator('[data-m2-side="losers"]').tap()
+    page.wait_for_timeout(600)
+    x = page.evaluate(XP2)
+    check("Losers shows companies that are down", x["side"] == ["Losers"] and (x["none"] or (x["movers"] and all(m.startswith("-") for m in x["movers"]))), [x["side"], x["movers"], x["none"]])
+    check("picking Losers redraws only the movers", page.evaluate("() => document.querySelector('[data-m2-big] .m2-card') === window.__card0"))
+
+    page.locator('[data-m2-sector="Banking"]').tap()
+    page.wait_for_selector(".m2-row[data-sym]", timeout=15000)
+    page.wait_for_timeout(1200)
+    s = page.evaluate(MK2)
+    x = page.evaluate(XP2)
+    check("a sector chip opens that sector's list", x["bar"] == "Banking" and s["n"] >= 5 and any("Banking" in c for c in s["chips"]) and not x["explore"], [x["bar"], s["n"], s["chips"]])
+    check("the search box is the same one after the swap", page.evaluate("() => document.querySelector('#stocks-search') === window.__box"))
+    page.go_back()
+    page.wait_for_timeout(1200)
+    x = page.evaluate(XP2)
+    check("the phone's Back button returns to Explore, still on Markets", x["explore"] and x["path"] == "/stocks" and not x["listState"], x)
+
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.locator('h2 [data-m2-open="all"]').tap()
     page.wait_for_selector('.m2 .m2-row[data-rendered="1"] .stock-price', timeout=45000)
     page.wait_for_timeout(2500)
     s = page.evaluate(MK2)
-    check("the new list is drawn, with one h1", s["page"] and s["n"] >= 50 and s["h1"] == 1, s)
+    x = page.evaluate(XP2)
+    check("All stocks opens the full list under a Back line", x["bar"] == "All stocks" and s["page"] and s["n"] >= 50 and s["h1"] == 1, [x["bar"], s])
     check("at least 4 rows are on the first screen", s["onFirstScreen"] >= 4, s["onFirstScreen"])
     check("every row is the same height, priced or not", s["heights"] == [64], s["heights"])
     check("prices show two decimals", s["priced"] >= 4 and not s["badPrices"], s["badPrices"])
@@ -428,7 +494,7 @@ def new_look_markets(browser):
     check("no emoji on the page", not s["emoji"], s["emoji"])
 
     # A price poll patches the rows it has news for. It must not rebuild the list.
-    page.evaluate("() => { window.__row0 = document.querySelector('.m2-row[data-sym]'); window.__box = document.querySelector('#stocks-search'); }")
+    page.evaluate("() => { window.__row0 = document.querySelector('.m2-row[data-sym]'); }")
     page.wait_for_timeout(11500)
     same = page.evaluate("() => document.querySelector('.m2-row[data-sym]') === window.__row0 && document.querySelector('#stocks-search') === window.__box")
     check("a price poll leaves the rows and the search box in place", same)
@@ -440,21 +506,63 @@ def new_look_markets(browser):
     s = page.evaluate(MK2)
     check("sort is picked from a sheet and shows on the chip", any("Top gainers today" in c for c in s["chips"]), s["chips"])
 
+    sym = page.evaluate("() => document.querySelector('.m2-row[data-sym]').dataset.sym")
+    page.locator('.m2-row[data-sym]').first.tap()
+    page.wait_for_timeout(2500)
+    check("tapping a row opens that stock", unquote(page.evaluate("() => location.pathname")) == "/stocks/" + sym, sym)
+    page.go_back()
+    page.wait_for_selector(".m2-row[data-sym]", timeout=30000)
+    page.wait_for_timeout(1500)
+    x = page.evaluate(XP2)
+    check("Back from a stock returns to the list it was opened from", x["path"] == "/stocks" and not x["explore"] and x["list"] >= 5 and x["listState"], x)
+    page.locator("[data-m2-back]").tap()
+    page.wait_for_selector("#m2-explore", timeout=10000)
+    page.wait_for_timeout(1000)
+    x = page.evaluate(XP2)
+    check("the Back line returns to Explore", x["explore"] and not x["listState"] and x["list"] == 0, x)
+
     page.locator('[data-kind="MF"]').tap()
     page.wait_for_selector(".m2-row.fund", timeout=30000)
     page.wait_for_timeout(1500)
     s = page.evaluate(MK2)
     check("Mutual funds lists funds, with category and plan chips", s["tab"].startswith("Mutual funds") and s["funds"] >= 10 and len(s["chips"]) >= 3, s)
     check("fund rows are the same height too", s["heights"] == [64], s["heights"])
+    check("the tab row still fits the phone", page.evaluate("() => { const t = document.querySelector('.m2-tabs'); return t.scrollWidth <= t.clientWidth + 1; }"))
 
     page.locator('[data-kind="EQUITY"]').tap()
-    page.wait_for_selector('.m2-row[data-sym]:not(.fund)', timeout=15000)
-    page.wait_for_timeout(1500)
-    sym = page.evaluate("() => document.querySelector('.m2-row[data-sym]').dataset.sym")
-    page.locator('.m2-row[data-sym]').first.tap()
+    page.wait_for_selector("#m2-explore [data-m2-big] .m2-card", timeout=15000)
+    page.wait_for_timeout(1000)
+    page.evaluate("() => { window.__box = document.querySelector('#stocks-search'); }")
+    page.locator("#stocks-search").tap()
+    page.keyboard.type("tata", delay=70)
+    page.wait_for_selector(".m2-row[data-sym]", timeout=15000)
+    page.wait_for_timeout(800)
+    typed = page.evaluate("() => ({ same: document.querySelector('#stocks-search') === window.__box, focus: document.activeElement === window.__box, value: window.__box.value, rows: document.querySelectorAll('.m2-row[data-sym]').length, explore: !!document.querySelector('#m2-explore') })")
+    check("typing swaps Explore for results and keeps the box and the keyboard", typed["same"] and typed["focus"] and typed["value"] == "tata" and typed["rows"] >= 3 and not typed["explore"], typed)
+    for _ in range(4):
+        page.keyboard.press("Backspace")
+    page.wait_for_selector("#m2-explore", timeout=10000)
+    check("clearing the box brings Explore back", page.evaluate("() => document.querySelector('#stocks-search') === window.__box && document.querySelectorAll('.m2-row[data-sym]').length === 0"))
+
+    page.evaluate("() => { document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0); }")
+    page.wait_for_timeout(600)
+    sym = page.evaluate("() => document.querySelector('[data-m2-big] .m2-card').dataset.card")
+    page.locator("[data-m2-big] .m2-card").first.tap()
     page.wait_for_timeout(2500)
-    check("tapping a row opens that stock", unquote(page.evaluate("() => location.pathname")) == "/stocks/" + sym, sym)
+    check("tapping a card opens that stock", unquote(page.evaluate("() => location.pathname")) == "/stocks/" + sym, sym)
     check("Markets: no script errors", not errors, errors)
+    ctx.close()
+
+    ctx = new_context(browser, BASE, 320, 640, log={})
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    page = ctx.new_page()
+    page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+    page.wait_for_selector("#m2-explore [data-m2-big] .m2-card .px", timeout=45000)
+    page.wait_for_timeout(2500)
+    x = page.evaluate(XP2)
+    check("at 320 px nothing on Explore is cut short or wider than the screen", not x["cut"] and x["overflowX"] == 0, [x["cut"], x["overflowX"]])
+    check("at 320 px four big names fit on the first screen", x["bigOnFirst"] >= 4, x["bigOnFirst"])
+    check("at 320 px the tab row fits", page.evaluate("() => { const t = document.querySelector('.m2-tabs'); return t.scrollWidth <= t.clientWidth + 1; }"))
     ctx.close()
 
 

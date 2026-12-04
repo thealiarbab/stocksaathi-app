@@ -954,6 +954,60 @@ html[data-ui="2"] .m2-52 .tile-52w-end { font-family: inherit; font-size: var(--
 html[data-ui="2"] .m2-52 .tile-52w-marker { background: var(--text); border-color: var(--bg); box-shadow: none; }
 html[data-ui="2"] .m2-52 .tile-52w-empty { font-size: var(--fs-12); color: var(--dim); }
 
+/* Explore: the Stocks tab before anything is typed or filtered. Sections and
+   cards; the full list is one tap away. */
+html[data-ui="2"] .m2-sec { padding: 16px 0 4px; }
+html[data-ui="2"] .m2-sec h2 {
+  display: flex; align-items: center; gap: 8px; min-height: 32px;
+  margin: 0 0 8px; padding: 0 16px;
+  font-size: var(--fs-17); font-weight: 600; line-height: 1.3; letter-spacing: 0;
+}
+html[data-ui="2"] .m2-sec h2 a {
+  display: inline-flex; align-items: center; gap: 2px; min-height: 32px; margin-left: auto;
+  font-size: var(--fs-13); font-weight: 600; color: var(--muted); text-decoration: none; white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+html[data-ui="2"] .m2-sec h2 a:active { color: var(--text); }
+html[data-ui="2"] .m2-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0 16px; }
+html[data-ui="2"] .m2-card {
+  display: flex; flex-direction: column; min-width: 0; min-height: 104px; padding: 10px 12px 11px;
+  border-radius: var(--rad-m); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text); text-decoration: none; -webkit-tap-highlight-color: transparent;
+}
+html[data-ui="2"] a.m2-card:active { background: var(--raised); }
+html[data-ui="2"] a.m2-card:focus-visible { outline: 2px solid var(--saathi); outline-offset: 2px; }
+html[data-ui="2"] .m2-card .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+html[data-ui="2"] .m2-card .u-pin { width: 32px; height: 32px; font-size: var(--fs-11); }
+html[data-ui="2"] .m2-card .mv { font-size: var(--fs-13); font-weight: 600; line-height: 1.5; white-space: nowrap; }
+html[data-ui="2"] .m2-x .mv.up { color: var(--up); }
+html[data-ui="2"] .m2-x .mv.down { color: var(--down); }
+html[data-ui="2"] .m2-x .mv.flat { color: var(--muted); }
+/* A long name takes a second line; the price stays on the card's floor. */
+html[data-ui="2"] .m2-card b {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  margin: 8px 0 2px; font-size: var(--fs-15); font-weight: 400; line-height: 1.3; overflow-wrap: anywhere;
+}
+html[data-ui="2"] .m2-card .px { margin-top: auto; font-size: var(--fs-15); font-weight: 500; }
+html[data-ui="2"] .m2-card .m2-sk { margin-top: auto; }
+html[data-ui="2"] .m2-card-wait .m2-sk.w3 { width: 80%; margin: 10px 0 8px; }
+html[data-ui="2"] .m2-sectors { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px; }
+html[data-ui="2"] .m2-side { display: flex; align-items: center; gap: 8px; padding: 0 16px 10px; }
+html[data-ui="2"] .m2-side > span { margin-left: auto; font-size: var(--fs-12); color: var(--dim); white-space: nowrap; }
+html[data-ui="2"] .m2-none { grid-column: 1 / -1; margin: 0; padding: 6px 0 10px; font-size: var(--fs-13); color: var(--muted); }
+/* Saathi's note sits between sections as a box of its own */
+html[data-ui="2"] .m2-x .m2-mood {
+  width: calc(100% - 32px); margin: 16px 16px 0; padding: 10px 14px 12px;
+  border-radius: var(--rad-m); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
+}
+html[data-ui="2"] .m2-wrow .amt { display: flex; flex-direction: column; align-items: flex-end; }
+html[data-ui="2"] .m2-wrow .amt .mv { font-size: var(--fs-12); font-weight: 600; }
+html[data-ui="2"] .m2-all { margin-top: 14px; }
+/* The list opened from Explore: a Back arrow, what the list is, how many */
+html[data-ui="2"] .m2-bar { display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 16px 0 4px; }
+html[data-ui="2"] .m2-bar b { min-width: 0; font-size: var(--fs-17); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-ui="2"] .m2-bar span { margin-left: 6px; font-size: var(--fs-13); color: var(--dim); }
+html[data-ui="2"] .m2-bar + .m2-chips { padding-top: 0; }
+
 html[data-ui="2"] .m2-pager { padding: 8px 0; }
 html[data-ui="2"] .m2-note { margin: 0; padding: 14px 16px; font-size: var(--fs-13); color: var(--muted); text-align: center; }
 
@@ -986,6 +1040,8 @@ html[data-ui="2"] .m2 .empty-state .btn-primary { background: var(--saathi-tint)
   html[data-ui="2"] .m2-ask i { display: inline; }
   html[data-ui="2"] .m2-tab span { display: inline; }
   html[data-ui="2"] .m2-spark { display: block; }
+  html[data-ui="2"] .m2-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  html[data-ui="2"] .m2-cards.big { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (min-width: 900px) {
   html[data-ui="2"][data-u2page="markets"] .main { max-width: 1180px; padding: 16px 24px 64px !important; }
@@ -995,12 +1051,26 @@ html[data-ui="2"] .m2 .empty-state .btn-primary { background: var(--saathi-tint)
   }
   /* Title and search share a line; so do the tabs and the filter chips. */
   html[data-ui="2"] .m2 { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 24px; align-items: center; }
-  html[data-ui="2"] .m2 > * { grid-column: 1 / -1; }
+  html[data-ui="2"] .m2 > *,
+  html[data-ui="2"] .m2-body > * { grid-column: 1 / -1; }
+  /* The part under the tabs lends its children to the page grid. */
+  html[data-ui="2"] .m2-body { display: contents; }
   html[data-ui="2"] .m2 > .m2-h1 { grid-column: 1; margin: 0; }
   html[data-ui="2"] .m2 > .m2-search { grid-column: 2; justify-self: end; width: 100%; max-width: 440px; margin: 0; }
   html[data-ui="2"] .m2 > .m2-tabs { grid-row: 2; gap: 28px; margin-top: 10px; padding: 0; }
-  html[data-ui="2"] .m2 > .m2-chips { grid-row: 2; grid-column: 2; justify-self: end; margin-top: 10px; padding: 0; }
-  html[data-ui="2"] .m2 > #market-mood-slot { margin-top: 14px; }
+  html[data-ui="2"] .m2-body > .m2-chips { grid-row: 2; grid-column: 2; justify-self: end; margin-top: 10px; padding: 0; }
+  html[data-ui="2"] .m2-body > .m2-bar { padding: 0; margin-top: 8px; }
+  html[data-ui="2"] .m2-body > .m2-bar + .m2-chips { grid-row: auto; grid-column: 1 / -1; justify-self: start; margin-top: 0; }
+  html[data-ui="2"] .m2-body > #market-mood-slot { margin-top: 14px; }
+  html[data-ui="2"] .m2-sec h2,
+  html[data-ui="2"] .m2-cards,
+  html[data-ui="2"] .m2-sectors,
+  html[data-ui="2"] .m2-side { padding-left: 0; padding-right: 0; }
+  html[data-ui="2"] .m2-cards.big { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  html[data-ui="2"] a.m2-card:hover { background: var(--raised); }
+  html[data-ui="2"] .m2-x .m2-mood { width: 100%; margin-left: 0; margin-right: 0; }
+  html[data-ui="2"] .m2-x .u-row { padding-left: 0; padding-right: 0; }
+  html[data-ui="2"] .m2-all { width: auto; margin-left: 0; padding: 0 20px; }
   html[data-ui="2"] .m2-mood { width: 100%; max-width: 720px; margin-left: 0; margin-right: 0; }
   html[data-ui="2"] .m2-ai { max-width: 720px; margin-left: 0; margin-right: 0; }
   html[data-ui="2"] .m2 .ss-summary,

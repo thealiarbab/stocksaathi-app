@@ -11,7 +11,7 @@ import { sparkline } from "../components/charts.js";
 import { formatRupees, formatPrice, formatPct, deltaClass } from "../money.js";
 import { isUi2 } from "../features/ui2.js";
 import { openPickSheet } from "../components/pickSheet.js";
-import { marketsView2, marketsSkeleton2, rowStub2, rowStubInner2, rowBody2, listHead2, pager2, loading2, mood2, changeTagClass } from "./stocks/view2.js";
+import { marketsView2, marketsBody2, marketsSkeleton2, rowStub2, rowStubInner2, rowBody2, listHead2, pager2, loading2, mood2, changeTagClass, cards2, cardInner2, cardFp2, watchInner2, moversInner2, moversTitle2 } from "./stocks/view2.js";
 import { getState, addToWatchlist, removeFromWatchlist, subscribe } from "../state.js";
 import { toast } from "../components/toast.js";
 import { go } from "../navigation.js";
@@ -65,6 +65,19 @@ function saveViewMode(m) {
 }
 let viewMode = loadViewMode();   // "tiles" | "cards"; "rows" while the new look is on
 let _moodOpen = false;           // new look: the mood note is unfolded
+// New look, Stocks tab: Explore (big names, sectors, top movers, watchlist)
+// until the student opens the full list. Opening it pushes one history entry
+// on the same URL, so the phone's Back button returns to Explore
+// (navigation.js ignores a pop that lands on the same URL).
+let _listOpen = false;
+let _moversSide = "gainers";     // which side of Top movers is showing
+// Top movers are picked from the biggest companies, whose quotes the page
+// already fetches when it opens (VIEWPORT_PREHEAT_SIZE).
+const EXPLORE_POOL = 60;
+// The sectors students opened most on the old page (14 days to 4 Dec 2026:
+// Auto 253 browsers, Banking 221, Aviation 171, Jewellery 162, Cement 135,
+// Oil & Gas 130, IT 127, Healthcare 105). The rest are behind "All sectors".
+const EXPLORE_SECTORS = ["Auto", "Banking", "IT", "Oil & Gas", "Healthcare", "Jewellery", "Aviation", "Cement"];
 const SPARK_ROW = { width: 64, height: 28, strokeWidth: 1.5 };
 let quoteCache = {};
 let marketMood = null;       // { narrative, temperature } | null
@@ -208,6 +221,13 @@ export function renderStocks(main) {
     const urlQ = new URLSearchParams(location.search).get("q");
     if (urlQ && urlQ.trim()) { filter.q = urlQ.trim().slice(0, 80); filter.kind = "EQUITY"; filter.sector = "all"; }
   } catch {}
+  if (isUi2()) {
+    // Back from a stock into the list lands on the entry openList() pushed.
+    // Any other way in (the tab bar, a link, a reload) starts on Explore, with
+    // the list's sector and sort cleared so "All stocks" means all of them.
+    _listOpen = !!history.state?.ssM2List;
+    if (!_listOpen) { filter.sector = "all"; filter.sort = "marketCap"; _sortChosen = false; }
+  }
   let pollUnsub = null;
   // One-shot flag — first batch of viewport-visible symbols triggers an
   // immediate getQuoteBatch so users see prices instantly. Subsequent
@@ -348,7 +368,10 @@ export function renderStocks(main) {
       const total    = equityCt + etfCt + mfActive;
       const fmt = (n) => n.toLocaleString("en-IN");
       const mfPill = main.querySelector('[data-kind="MF"]');
-      if (mfPill && mfActive) mfPill.textContent = `Mutual Funds (${fmt(mfActive)})`;
+      // New look: the tab keeps its own shape (name, then a count that shows
+      // from 600 px). The old label here made the tab row run off a phone.
+      if (mfPill && mfActive && isUi2()) mfPill.innerHTML = `Mutual funds<span>${fmt(mfActive)}</span>`;
+      else if (mfPill && mfActive) mfPill.textContent = `Mutual Funds (${fmt(mfActive)})`;
       const subtitle = main.querySelector("h1 + p.muted");
       if (subtitle) {
         const parts = [`${fmt(total)} instruments`];
@@ -555,6 +578,7 @@ export function renderStocks(main) {
     pollUnsub?.();
     window.removeEventListener("ss:universe-loaded", onUniverseLoaded);
     window.removeEventListener("ss:mf-universe-loaded", onMfLoaded);
+    window.removeEventListener("popstate", onPop);
     offSnapshot();
     if (snapTimer) clearTimeout(snapTimer);
     window.removeEventListener("ss:universe-loaded", warmIndex);
@@ -576,7 +600,16 @@ export function renderStocks(main) {
   // has rendered) we seed with the top-30 by idx prominence so users see
   // real prices on the first row of cards immediately.
   _visibleSymbols = new Set();
+  let _exploreTick = 0;
   function symbolsToPoll() {
+    // Explore: the companies on its cards and rows every tick; the whole
+    // movers pool once a minute, which is often enough for a ranking.
+    if (exploreOn()) {
+      const e = exploreModel(getState());
+      const shown = [...e.big, ...e.movers.list, ...e.watch.list].filter(x => x.inst.kind !== KIND_MF).map(x => x.inst.symbol);
+      const all = _exploreTick++ % 6 === 0 ? [...shown, ...e.poolSymbols] : shown;
+      return Array.from(new Set(all));
+    }
     if (_visibleSymbols.size > 0) {
       // Only poll EQUITY/ETF symbols — MFs have no real-time feed.
       return Array.from(_visibleSymbols).filter(s => {
@@ -689,6 +722,7 @@ export function renderStocks(main) {
   // they hydrate via the IntersectionObserver. CSS.escape handles symbols
   // with `&` (M&M) or `-` (BAJAJ-AUTO) safely.
   function patchHydratedCards(quotes) {
+    if (main.querySelector("#m2-explore")) { refreshExplore(); return; }
     const host = main.querySelector("#stocks-grid-host");
     if (!host) return;
     const ms = marketStatus();
@@ -867,8 +901,107 @@ export function renderStocks(main) {
   // "we're loading" instead of "here's a different page that's about to
   // change". Re-renders to the real layout once `ss:universe-loaded`
   // fires (already wired via the existing onUniverseLoaded listener).
+  // ── New look: Explore ────────────────────────────────────────────────────
+  // Explore is the Stocks tab with nothing typed, no Saathi filter and the
+  // list not opened.
+  function exploreOn() {
+    return isUi2() && filter.kind === KIND_EQUITY && !filter.q.trim() && !aiSearch && !_listOpen;
+  }
+  // What Explore shows, worked out from the same list, sizes and quotes as
+  // the rows. A price is a live quote or the last real exchange close from
+  // the snapshot, never anything else; a company with neither shows a grey
+  // block and is left out of the movers.
+  function exploreModel(state) {
+    const bySize = applyFilters(source(), { q: "", sector: "all", kind: KIND_EQUITY, sort: "marketCap", mfBucket: "all", mfPlan: "all" }, state, quoteCache);
+    const view = (inst) => {
+      const q = quoteCache[inst.symbol];
+      const live = q?.pricePaise != null ? q : null;
+      const eod = live ? null : eodQuote(inst.symbol);
+      if (inst.kind === KIND_MF) {
+        const nav = Number(inst.nav);
+        return { inst, pricePaise: live?.pricePaise ?? (nav > 0 ? Math.round(nav * 100) : null), changePct: null };
+      }
+      const change = live && Number.isFinite(live.changePct) ? live.changePct : eod?.changePct;
+      return { inst, pricePaise: live?.pricePaise ?? eod?.pricePaise ?? null, changePct: Number.isFinite(change) ? change : null };
+    };
+    const pool = bySize.slice(0, EXPLORE_POOL).map(view);
+    const moved = pool.filter(x => x.pricePaise != null && x.changePct != null);
+    const list = _moversSide === "losers"
+      ? moved.filter(x => x.changePct < -0.00005).sort((a, b) => a.changePct - b.changePct)
+      : moved.filter(x => x.changePct > 0.00005).sort((a, b) => b.changePct - a.changePct);
+    const sectorNames = new Set(getCanonicalCategoryCounts().map(c => c.name));
+    return {
+      stocks: bySize.length,
+      big: pool.slice(0, 6),
+      sectors: EXPLORE_SECTORS.filter(s => sectorNames.has(s)),
+      movers: { side: _moversSide, list: list.slice(0, 4), pool: pool.length, open: marketStatus().state === "open" },
+      moodHtml: renderMoodHtml(marketMood),
+      watch: { list: state.watchlist.slice(0, 3).map(s => getInstrument(s)).filter(Boolean).map(view), total: state.watchlist.length },
+      poolSymbols: pool.map(x => x.inst.symbol),
+    };
+  }
+  // A price poll on Explore. A card or row keeps its link and gets a new
+  // inside only when what it shows changed; a section is redrawn only when
+  // the companies in it changed (a new mover, a watchlist edit).
+  function refreshExplore() {
+    const root = main.querySelector("#m2-explore");
+    if (!root) return;
+    const e = exploreModel(getState());
+    const sync = (host, list, draw, inner) => {
+      if (!host) return;
+      const have = [...host.querySelectorAll("[data-card]")].map(el => el.dataset.card).join(",");
+      if (have !== list.map(x => x.inst.symbol).join(",") || !list.length) { host.innerHTML = draw(); return; }
+      for (const x of list) {
+        const el = host.querySelector(`[data-card="${CSS.escape(x.inst.symbol)}"]`);
+        const fp = cardFp2(x);
+        if (el && el.dataset.fp !== fp) { el.innerHTML = inner(x); el.dataset.fp = fp; }
+      }
+    };
+    sync(root.querySelector("[data-m2-big]"), e.big, () => cards2(e.big, "m2_big"), cardInner2);
+    sync(root.querySelector("[data-m2-movers]"), e.movers.list, () => moversInner2(e.movers), cardInner2);
+    const watchHost = root.querySelector("[data-m2-watch]");
+    if (watchHost) {
+      for (const x of e.watch.list) {
+        const el = watchHost.querySelector(`[data-card="${CSS.escape(x.inst.symbol)}"]`);
+        const fp = cardFp2(x);
+        if (el && el.dataset.fp !== fp) { el.innerHTML = watchInner2(x); el.dataset.fp = fp; }
+      }
+    }
+    const title = root.querySelector("[data-m2-movers-title]");
+    const want = moversTitle2(e.movers);
+    if (title && title.textContent !== want) title.textContent = want;
+  }
+  // Explore -> the full list. One Back entry, however the list was opened.
+  function openList() {
+    visibleCount = PAGE_SIZE;
+    if (!_listOpen) {
+      _listOpen = true;
+      if (!history.state?.ssM2List) history.pushState({ ...(history.state || {}), ssM2List: 1 }, "", location.href);
+    }
+    render({ bodyOnly: true });
+    window.scrollTo(0, 0);
+  }
+  function closeList() {
+    _listOpen = false;
+    filter.sector = "all"; filter.sort = "marketCap"; _sortChosen = false;
+    visibleCount = PAGE_SIZE;
+    render({ bodyOnly: true });
+    if (filter.kind === KIND_EQUITY) window.scrollTo(0, 0);
+  }
+  // The Back line and a second tap on the Stocks tab: drop the entry that
+  // openList pushed (onPop then closes the list), or close it directly.
+  function backToExplore() {
+    if (history.state?.ssM2List) history.back(); else closeList();
+  }
+  function onPop() {
+    if (cancelled || !_listOpen || history.state?.ssM2List) return;
+    if (!/^\/stocks\/?$/.test(location.pathname)) return;   // leaving Markets: the router takes it from here
+    closeList();
+  }
+  if (isUi2()) window.addEventListener("popstate", onPop);
+
   function renderSkeletonState() {
-    if (isUi2()) { main.innerHTML = marketsSkeleton2(renderMoodSkeletonHtml()); return; }
+    if (isUi2()) { main.innerHTML = marketsSkeleton2(renderMoodSkeletonHtml(), exploreOn()); return; }
     const skelCard = `<div class="stock-card stock-card-stub" style="min-height: 172px; pointer-events: none;">
       <div class="stock-head">
         <div class="stock-avatar skeleton" style="width: 32px; height: 32px;"></div>
@@ -967,7 +1100,10 @@ export function renderStocks(main) {
       && (_snapDone || getInstrument("RELIANCE")?.mc > 0);
   }
 
-  function render() {
+  // opts.bodyOnly (new look): redraw only what is under the tabs. Used when
+  // Explore gives way to the list and back, so the search box is not rebuilt.
+  function render(opts) {
+    const bodyOnly = opts?.bodyOnly === true && isUi2() && !!main.querySelector("#m2-body");
     const state = getState();
     const wlSet = new Set(state.watchlist);
     const allInst = getAllInstruments();
@@ -1038,7 +1174,19 @@ export function renderStocks(main) {
       if (!pf || !(pf.realityMode || pf.revealPending) || rupees < 1) return null;
       return { href: `/stocks?q=${encodeURIComponent(`under ${rupees}`)}`, label: `Under ₹${rupees.toLocaleString("en-IN")}` };
     };
-    main.innerHTML = u2 ? marketsView2({
+    const explore = u2 && exploreOn();
+    if (explore) {
+      // No rows on Explore: nothing for the row observers to watch.
+      if (_cardObserver) { try { _cardObserver.disconnect(); } catch {} _cardObserver = null; }
+      if (_dehydrateObserver) { try { _dehydrateObserver.disconnect(); } catch {} _dehydrateObserver = null; }
+      _visibleSymbols.clear();
+    }
+    // The list opened from Explore says what it is and how to go back.
+    const listBar = u2 && _listOpen && filter.kind === KIND_EQUITY && !filter.q.trim() && !aiSearch
+      ? { n: fullList.length, title: filter.sector !== "all" ? filter.sector : filter.sort === "gainers" ? "Top gainers" : filter.sort === "losers" ? "Top losers" : "All stocks" }
+      : null;
+    const c2 = !u2 ? null : {
+      explore: explore ? exploreModel(state) : null, bar: listBar,
       q: filter.q, asking: aiSearchLoading, kind: filter.kind,
       counts: { stocks: equityCount, etfs: etfCount, funds: mfCount, watchlist: state.watchlist.length },
       sortLabel: sortOptions.find(o => o.value === filter.sort)?.label || "Top by size", sortOn: filter.sort !== "marketCap",
@@ -1047,10 +1195,12 @@ export function renderStocks(main) {
       moodHtml: renderMoodHtml(marketMood),
       ai: aiSearch ? { query: aiSearchQuery, n: aiSearch.matches.length, why: aiSearch.rationale || "" } : null,
       total: fullList.length,
-      listHtml: `${filter.q.trim() && !aiSearch ? searchSummaryHtml(_lastSearch, fullList.length) : ""}${list.length === 0
+      listHtml: explore ? "" : `${filter.q.trim() && !aiSearch ? searchSummaryHtml(_lastSearch, fullList.length) : ""}${list.length === 0
         ? searchEmptyHtml(aiSearch ? "" : filter.q, filter.kind)
         : `${listHead2()}<div class="stocks-grid stocks-grid--rows">${list.map(inst => renderStubRow(inst, viewMode)).join("")}</div>${truncated ? pager2(Math.min(PAGE_SIZE, fullList.length - list.length), fullList.length) : ""}`}`,
-    }) : `
+    };
+    if (bodyOnly) main.querySelector("#m2-body").innerHTML = marketsBody2(c2);
+    else main.innerHTML = u2 ? marketsView2(c2) : `
       <div class="flex items-start justify-between wrap gap-3 stocks-head" style="margin-bottom: var(--sp-4);">
         <div>
           <h1>Markets</h1>
@@ -1150,11 +1300,13 @@ export function renderStocks(main) {
     `;
 
     const searchEl = main.querySelector("#stocks-search");
-    if (restore) {
+    if (restore && !bodyOnly) {
       searchEl.focus();
       try { searchEl.setSelectionRange(restore.start, restore.end); } catch {}
     }
-    searchEl.addEventListener("input", e => {
+    // bodyOnly: the search box, its dropdown, the tabs and Ask Saathi were
+    // not redrawn and still carry their listeners from the full draw.
+    if (!bodyOnly) searchEl.addEventListener("input", e => {
       const newQ = e.target.value;
       filter.q = newQ;
       // New look: Ask Saathi shows beside the box once there is something to ask.
@@ -1221,7 +1373,9 @@ export function renderStocks(main) {
     }));
     main.querySelectorAll("[data-mfbucket]").forEach(btn => btn.addEventListener("click", () => { filter.mfBucket = btn.dataset.mfbucket; visibleCount = PAGE_SIZE; render(); }));
     main.querySelectorAll("[data-mfplan]").forEach(btn => btn.addEventListener("click", () => { filter.mfPlan = btn.dataset.mfplan; visibleCount = PAGE_SIZE; render(); }));
-    main.querySelectorAll("[data-kind]").forEach(btn => btn.addEventListener("click", () => {
+    if (!bodyOnly) main.querySelectorAll("[data-kind]").forEach(btn => btn.addEventListener("click", () => {
+      // New look: the Stocks tab, tapped while its list is open, goes back to Explore.
+      if (u2 && _listOpen && filter.kind === KIND_EQUITY && btn.dataset.kind === KIND_EQUITY && !filter.q.trim() && !aiSearch) { backToExplore(); return; }
       filter.kind = btn.dataset.kind;
       filter.sector = "all";      // sector list changes between Stocks / ETFs / MFs / Watchlist
       visibleCount = PAGE_SIZE;
@@ -1240,7 +1394,8 @@ export function renderStocks(main) {
           title: "Sector", value: filter.sector, searchPlaceholder: "Search sectors",
           options: [{ value: "all", label: "All sectors", meta: totalEquityForPills ? totalEquityForPills.toLocaleString("en-IN") : "" },
             ...canonicalCats.map(c => ({ value: c.name, label: c.name, meta: c.count.toLocaleString("en-IN") }))],
-          set: v => { filter.sector = v; reset(); },
+          // Picked on Explore: that sector's list opens, with Back to return.
+          set: v => { filter.sector = v; if (explore) openList(); else reset(); },
         }),
         mfcat: () => ({
           title: "Fund category", value: filter.mfBucket, searchPlaceholder: "Search categories",
@@ -1263,6 +1418,36 @@ export function renderStocks(main) {
         if (picked == null || picked === p.value || cancelled) return;
         set(picked);
       }));
+      main.querySelector("[data-m2-back]")?.addEventListener("click", backToExplore);
+      const x = main.querySelector("#m2-explore");
+      if (x) {
+        // One listener for Explore. Cards and rows are plain links.
+        x.addEventListener("click", (e) => {
+          const open = e.target.closest("[data-m2-open]");
+          if (open) {
+            e.preventDefault();
+            if (open.dataset.m2Open === "movers") { filter.sort = _moversSide; _sortChosen = true; }
+            openList();
+            return;
+          }
+          const sec = e.target.closest("[data-m2-sector]");
+          if (sec) { filter.sector = sec.dataset.m2Sector; openList(); return; }
+          const tab = e.target.closest("[data-m2-tab]");
+          if (tab) { e.preventDefault(); filter.kind = tab.dataset.m2Tab; filter.sector = "all"; visibleCount = PAGE_SIZE; render(); return; }
+          const side = e.target.closest("[data-m2-side]");
+          if (side && side.dataset.m2Side !== _moversSide) {
+            // Gainers / Losers: the four cards change, nothing else is redrawn.
+            _moversSide = side.dataset.m2Side;
+            x.querySelectorAll("[data-m2-side]").forEach(b => {
+              const on = b.dataset.m2Side === _moversSide;
+              b.classList.toggle("on", on);
+              b.setAttribute("aria-pressed", String(on));
+            });
+            const host = x.querySelector("[data-m2-movers]");
+            if (host) host.innerHTML = moversInner2(exploreModel(getState()).movers);
+          }
+        });
+      }
       // The mood note unfolds in place; the slot outlives its contents.
       main.querySelector("#market-mood-slot")?.addEventListener("click", (e) => {
         const b = e.target.closest("[data-m2-mood]");
@@ -1283,6 +1468,12 @@ export function renderStocks(main) {
     attachGridDelegation(main.querySelector("#stocks-grid-host"));
     attachCardObserver(main.querySelector("#stocks-grid-host"));
 
+    main.querySelector("#ai-search-clear")?.addEventListener("click", () => {
+      aiSearch = null;
+      aiSearchQuery = "";
+      render();
+    });
+    if (bodyOnly) return;
     main.querySelector("#ask-saathi-btn")?.addEventListener("click", () => {
       const q = filter.q.trim();
       if (q.length < 3) {
@@ -1290,11 +1481,6 @@ export function renderStocks(main) {
         return;
       }
       runAiSearch(q, render);
-    });
-    main.querySelector("#ai-search-clear")?.addEventListener("click", () => {
-      aiSearch = null;
-      aiSearchQuery = "";
-      render();
     });
     // Dropdown under the box (stockSearchUi.js). Enter opens the stock when
     // the match is certain ("tcs", "hdfc bank"), asks Saathi when nothing
@@ -1336,6 +1522,14 @@ export function renderStocks(main) {
   const CHUNK_THRESHOLD = 300;   // sub-300 lists render synchronously
   let _renderListSeq = 0;        // monotonic — cancels stale chunked renders
   async function renderList() {
+    // New look: the body under the tabs is Explore or the list. A change that
+    // moves between them (the first letter typed, the box cleared) swaps the
+    // body; a refresh on Explore patches its cards.
+    if (isUi2() && main.querySelector("#m2-body") && pageReady()) {
+      const want = exploreOn(), have = !!main.querySelector("#m2-explore");
+      if (want !== have) { render({ bodyOnly: true }); return; }
+      if (want) { refreshExplore(); return; }
+    }
     const mySeq = ++_renderListSeq;
     const state = getState();
     const wlSet = new Set(state.watchlist);

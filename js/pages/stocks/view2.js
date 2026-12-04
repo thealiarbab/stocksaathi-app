@@ -11,6 +11,10 @@
 //   .stock-change  .stock-sparkline  .tile-52w  [data-kind]
 //   #stocks-show-more  #stocks-show-all  #stocks-loading-indicator
 // New here: [data-m2-pick="sort|sector|mfcat|mfplan"]  [data-m2-mood]
+//   #m2-body (the part under the tabs)  #m2-explore  [data-m2-big]
+//   [data-m2-movers]  [data-m2-movers-title]  [data-m2-watch]  [data-card]
+//   [data-m2-open="all|movers"]  [data-m2-sector]  [data-m2-side]
+//   [data-m2-tab]  [data-m2-back]
 import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct } from "../../money.js";
 import { escapeHtml, escapeAttr } from "../stock/html.js";
@@ -129,35 +133,138 @@ function searchBox(c) {
     </div>`;
 }
 
+// ── Explore: the Stocks tab before anything is typed or filtered ────────────
+// Sections and cards, as on Groww's Explore. The full list is one tap away.
+// A card or watchlist row carries data-card (its symbol) and data-fp (what it
+// shows); a price poll swaps the inside of the ones whose data-fp changed and
+// leaves the link itself in place, so a finger already on it still lands.
+// x (one company): { inst, pricePaise, changePct }
+
+export function cardFp2(x) {
+  return `${x.pricePaise ?? ""}|${Number.isFinite(x.changePct) ? x.changePct.toFixed(4) : ""}`;
+}
+
+function move(x) {
+  return Number.isFinite(x.changePct) ? `<span class="mv ${changeTagClass(x.changePct)} u-num">${formatPct(x.changePct, { sign: true })}</span>` : "";
+}
+
+// Inside of a card: mark, today's move, name, price.
+export function cardInner2(x) {
+  return `
+    <span class="top"><span class="u-pin ${pinClass(x.inst.symbol)}" aria-hidden="true">${escapeHtml(pinText(x.inst, x.inst.symbol))}</span>${move(x)}</span>
+    <b>${escapeHtml(shortName(x.inst, x.inst.symbol))}</b>
+    ${x.pricePaise != null ? `<span class="px u-num">${formatPrice(x.pricePaise)}</span>` : `<i class="m2-sk w1"></i>`}`;
+}
+
+export function cards2(list, track) {
+  return list.map(x => `<a class="m2-card" href="/stocks/${encodeURIComponent(x.inst.symbol)}" data-card="${escapeAttr(x.inst.symbol)}" data-fp="${escapeAttr(cardFp2(x))}" data-track="${track}">${cardInner2(x)}</a>`).join("");
+}
+
+// Inside of a watchlist row on Explore.
+export function watchInner2(x) {
+  const fund = x.inst.kind === "MF";
+  return `${lead(x.inst)}
+    <span class="amt u-num">${x.pricePaise != null ? `<b class="px">${formatPrice(x.pricePaise)}</b>` : `<i class="m2-sk w1"></i>`}${fund ? `<span class="muted">NAV</span>` : move(x)}</span>`;
+}
+
+function watchRows(list) {
+  return list.map(x => `<a class="u-row m2-wrow" href="/stocks/${encodeURIComponent(x.inst.symbol)}" data-card="${escapeAttr(x.inst.symbol)}" data-fp="${escapeAttr(cardFp2(x))}" data-track="m2_watch">${watchInner2(x)}</a>`).join("");
+}
+
+// m: { side: "gainers" | "losers", list, pool, open }
+export function moversTitle2(m) {
+  return m.open ? "Top movers today" : "Top movers, last session";
+}
+export function moversInner2(m) {
+  if (!m.list.length) {
+    return `<p class="m2-none">None of the ${m.pool} biggest companies ${m.open ? "is" : "closed"} ${m.side === "losers" ? "down" : "up"}${m.open ? " today" : ""}.</p>`;
+  }
+  return cards2(m.list, m.side === "losers" ? "m2_loser" : "m2_gainer");
+}
+
+function sideChips(side) {
+  const chip = (v, label) => `<button type="button" class="u-chip${side === v ? " on" : ""}" data-m2-side="${v}" aria-pressed="${side === v}" data-track="m2_side_${v}">${label}</button>`;
+  return `${chip("gainers", "Gainers")}${chip("losers", "Losers")}`;
+}
+
+// e: { stocks, big: [x], sectors: [name], movers: m, moodHtml, watch: { list: [x], total } }
+function explore2(e) {
+  const all = `All ${count(e.stocks)} stocks`;
+  return `
+    <div class="m2-x" id="m2-explore">
+      <section class="m2-sec" aria-label="Big names">
+        <h2>Big names<a href="/stocks" data-m2-open="all" data-track="m2_all_stocks">${all}${icon("next", { size: 16 })}</a></h2>
+        <div class="m2-cards big" data-m2-big>${cards2(e.big, "m2_big")}</div>
+      </section>
+      <section class="m2-sec" aria-label="Sectors">
+        <h2>Sectors</h2>
+        <div class="m2-sectors">${e.sectors.map(s => `<button type="button" class="u-chip" data-m2-sector="${escapeAttr(s)}" data-track="m2_sector">${escapeHtml(s)}</button>`).join("")}${pick("sector", "All sectors", false)}</div>
+      </section>
+      <section class="m2-sec" aria-label="Top movers">
+        <h2><span data-m2-movers-title>${moversTitle2(e.movers)}</span><a href="/stocks" data-m2-open="movers" data-track="m2_all_movers">See all${icon("next", { size: 16 })}</a></h2>
+        <div class="m2-side">${sideChips(e.movers.side)}<span>Among the ${e.movers.pool} biggest</span></div>
+        <div class="m2-cards" data-m2-movers>${moversInner2(e.movers)}</div>
+      </section>
+      <div id="market-mood-slot">${e.moodHtml}</div>
+      ${e.watch.total ? `
+        <section class="m2-sec" aria-label="Your watchlist">
+          <h2>Your watchlist<a href="/stocks" data-m2-tab="watchlist" data-track="m2_all_watch">See all ${count(e.watch.total)}${icon("next", { size: 16 })}</a></h2>
+          <div data-m2-watch>${watchRows(e.watch.list)}</div>
+        </section>` : ""}
+      <button type="button" class="u-more m2-all" data-m2-open="all" data-track="m2_all_stocks_foot">${all}</button>
+    </div>`;
+}
+
+// Everything under the tabs. stocks.js swaps this part alone when Explore
+// gives way to the list (a search, a sector, "All stocks") and back, so the
+// search box above it is never rebuilt under the keyboard.
+// c.explore: the Explore page (e above), or null for the list.
+// c.bar: { title, n } when the list was opened from Explore: a Back line.
+export function marketsBody2(c) {
+  if (c.explore) return explore2(c.explore);
+  return `
+    ${c.bar ? `<div class="m2-bar"><button type="button" class="u-tap" data-m2-back aria-label="Back to Markets" data-track="m2_back">${icon("back", { size: 22 })}</button><b>${escapeHtml(c.bar.title)}</b><span class="u-num">${count(c.bar.n)}</span></div>` : ""}
+    ${chips(c)}
+    <div id="market-mood-slot"${c.bar ? " hidden" : ""}>${c.bar ? "" : c.moodHtml}</div>
+    ${c.ai ? `
+      <div class="m2-ai">
+        <div class="top"><b>Saathi's filter</b><span>${count(c.ai.n)} ${c.ai.n === 1 ? "match" : "matches"} for “${escapeHtml(c.ai.query)}”</span><button type="button" class="u-chip" id="ai-search-clear">Clear</button></div>
+        ${c.ai.why ? `<p>${escapeHtml(c.ai.why)}</p>` : ""}
+      </div>` : ""}
+    <div id="stocks-grid-host" data-total="${c.total}">${c.listHtml}</div>`;
+}
+
 // c: { q, asking, kind, counts, sortLabel, sortOn, sector, mfBucket, mfPlan,
-//      cashChip, moodHtml, ai: { query, n, why } | null, total, listHtml }
+//      cashChip, moodHtml, ai: { query, n, why } | null, total, listHtml,
+//      explore, bar }
 export function marketsView2(c) {
   return `
     <div class="m2">
       <h1 class="m2-h1">Markets</h1>
       ${searchBox(c)}
       ${tabs(c)}
-      ${chips(c)}
-      <div id="market-mood-slot">${c.moodHtml}</div>
-      ${c.ai ? `
-        <div class="m2-ai">
-          <div class="top"><b>Saathi's filter</b><span>${count(c.ai.n)} ${c.ai.n === 1 ? "match" : "matches"} for “${escapeHtml(c.ai.query)}”</span><button type="button" class="u-chip" id="ai-search-clear">Clear</button></div>
-          ${c.ai.why ? `<p>${escapeHtml(c.ai.why)}</p>` : ""}
-        </div>` : ""}
-      <div id="stocks-grid-host" data-total="${c.total}">${c.listHtml}</div>
+      <div class="m2-body" id="m2-body">${marketsBody2(c)}</div>
     </div>`;
 }
 
 // The page before the full list of instruments has arrived: same shape, no data.
-export function marketsSkeleton2(moodHtml) {
+export function marketsSkeleton2(moodHtml, explore) {
   const row = `<div class="m2-row m2-row-wait"><span class="u-pin m2-pin-wait"></span><span class="who"><i class="m2-sk w3"></i><i class="m2-sk w2"></i></span><span class="amt"><i class="m2-sk w1"></i><i class="m2-sk w2"></i></span></div>`;
+  const card = `<span class="m2-card m2-card-wait"><span class="top"><span class="u-pin m2-pin-wait"></span></span><i class="m2-sk w3"></i><i class="m2-sk w1"></i></span>`;
   return `
     <div class="m2" aria-busy="true">
       <h1 class="m2-h1">Markets</h1>
       <div class="m2-search">${icon("search", { size: 20 })}<input type="search" placeholder="Loading the markets…" disabled /></div>
       <div class="m2-tabs"><span class="m2-tab on">Stocks</span><span class="m2-tab">ETFs</span><span class="m2-tab">Mutual funds</span><span class="m2-tab">Watchlist</span></div>
-      <div class="m2-chips"><span class="u-chip">Top by size</span><span class="u-chip">All sectors</span></div>
-      <div id="market-mood-slot">${moodHtml}</div>
-      <div class="stocks-grid m2-list">${row.repeat(10)}</div>
+      <div class="m2-body">${explore ? `
+        <div class="m2-x">
+          <section class="m2-sec"><h2>Big names</h2><div class="m2-cards big">${card.repeat(6)}</div></section>
+          <section class="m2-sec"><h2>Sectors</h2><div class="m2-sectors"><span class="u-chip">Auto</span><span class="u-chip">Banking</span><span class="u-chip">IT</span><span class="u-chip">All sectors</span></div></section>
+          <div id="market-mood-slot">${moodHtml}</div>
+        </div>` : `
+        <div class="m2-chips"><span class="u-chip">Top by size</span><span class="u-chip">All sectors</span></div>
+        <div id="market-mood-slot">${moodHtml}</div>
+        <div class="stocks-grid m2-list">${row.repeat(10)}</div>`}
+      </div>
     </div>`;
 }
