@@ -12,7 +12,7 @@
 import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
 import { escapeHtml, escapeAttr } from "../stock/html.js";
-import { pinClass, pinText } from "../stock/view2.js";
+import { pinClass, pinText, shortName } from "../stock/view2.js";
 
 const RM_MARK = `<svg viewBox="0 0 24 22" width="15" height="14" aria-hidden="true"><path d="M12 1 23 21H1Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="miter"/><path d="M12 8v6M12 16.6v1.6" stroke="currentColor" stroke-width="2.4"/></svg>`;
 
@@ -43,6 +43,10 @@ function totalBlock(c) {
       ${c.dayPaise != null && c.holdings.length ? `<div class="day u-num">${c.marketOpen ? "Today" : "Last session"} <b class="${deltaClass(c.dayPaise)}">${formatPrice(c.dayPaise, { sign: true })}</b> on what you hold</div>` : ""}
       ${n ? `<div class="day">${n} holding${n === 1 ? " has" : "s have"} no live price yet and ${n === 1 ? "is" : "are"} counted at what you paid.</div>` : ""}
       ${c.outsidePaise > 100 ? `<div class="day">The return is on ${formatPrice(c.capitalPaise)} put in: your ${formatPrice(c.startingCashPaise)} start plus ${formatPrice(c.outsidePaise)} that came in outside trades. Money received is not profit.</div>` : ""}
+      <div class="p2-acts">
+        <a class="u-pb buy" href="/stocks" data-track="p2_invest">${icon("plus", { size: 18 })}Invest</a>
+        <a class="u-pb line" href="/report-card" data-track="p2_report_card">${icon("card", { size: 18 })}Report card</a>
+      </div>
     </div>`;
 }
 
@@ -53,6 +57,7 @@ function chartBlock(c) {
   }
   return `
     <div class="p2-chart">
+      <h2>Value over time</h2>
       <div id="pf-chart-host" class="p2-host">${k.svg}</div>
       <div class="p2-ranges">
         ${k.ranges.map((r) => `<button type="button" class="tf-btn${r.on ? " active" : ""}" data-pf-range="${escapeAttr(r.key)}">${escapeHtml(r.label)}</button>`).join("")}
@@ -62,30 +67,47 @@ function chartBlock(c) {
     </div>`;
 }
 
+// A box with one number. Every box opens something: students tapped the old
+// look's boxes about 1,470 times a week on phones and nothing happened.
+// to: a path, or "#id" for a part of this page (portfolio.js scrolls to it).
+function tile(label, value, tone, to, track) {
+  const here = to.startsWith("#") ? ` data-scroll-to="${to}"` : "";
+  return `<a class="p2-tile" href="${to}"${here} data-track="${track}"><span class="l">${label}</span><span class="v u-num${tone ? ` ${tone}` : ""}">${value}</span></a>`;
+}
+
 function splitBlock(c) {
+  const held = c.holdings.length ? "#p2-holdings" : "/stocks";
   return `
     <div class="p2-split">
-      <div><div class="l">Cash</div><div class="v u-num">${formatPrice(c.cash)}</div></div>
-      <div><div class="l">In stocks and funds</div><div class="v u-num">${formatPrice(c.holdValue)}</div></div>
+      ${tile("Cash", formatPrice(c.cash), "", "/stocks", "p2_tile_cash")}
+      ${tile("In stocks and funds", formatPrice(c.holdValue), "", held, "p2_tile_held")}
     </div>
     ${c.hasTrades ? `<div class="p2-split pl">
-      <div><div class="l">Booked by selling</div><div class="v u-num ${deltaClass(c.bookedPaise)}">${formatPrice(c.bookedPaise, { sign: true })}</div></div>
-      <div><div class="l">On paper, still holding</div><div class="v u-num ${c.allPriced ? deltaClass(c.paperPaise) : ""}">${c.allPriced ? formatPrice(c.paperPaise, { sign: true }) : "…"}</div></div>
+      ${tile("Booked by selling", formatPrice(c.bookedPaise, { sign: true }), deltaClass(c.bookedPaise), "#pf-activity", "p2_tile_booked")}
+      ${tile("On paper, still holding", c.allPriced ? formatPrice(c.paperPaise, { sign: true }) : "…", c.allPriced ? deltaClass(c.paperPaise) : "", held, "p2_tile_paper")}
     </div>` : ""}`;
 }
 
-function holdingRow(h) {
+// One holding. The whole row is the link to the stock; "Trade" is drawn as a
+// button inside it because students use that button (1,556 phone taps a week
+// on the old look) and a button inside a link cannot be its own control.
+function holdingRow(h, marketOpen) {
   const fund = h.inst.kind === "MF";
-  const name = h.isBareStub && h.isMf ? "Loading fund details…" : escapeHtml(h.inst.name || h.sym);
+  const name = h.isBareStub && h.isMf ? "Loading fund details…" : escapeHtml(fund ? h.inst.name || h.sym : shortName(h.inst, h.sym));
   const qty = `${formatQty(h.h.qty, h.inst.kind)} ${fund ? "units" : h.h.qty === 1 ? "share" : "shares"}`;
   const right = h.priceReady
     ? `<b>${formatPrice(h.value)}</b><span class="${deltaClass(h.pl)}">${formatPrice(h.pl, { sign: true })} (${formatPct(h.plPct, { sign: true })})</span>`
     : `<b>${formatPrice(h.value)}</b><span class="dim">at what you paid</span>`;
+  const move = Number.isFinite(h.dayChange)
+    ? `<i class="${deltaClass(h.dayChange)}">${formatPct(h.dayChange, { sign: true })} ${marketOpen ? "today" : "last session"}</i>`
+    : "";
+  const now = h.priceReady ? `<em>${fund ? "NAV" : "Price"}</em><b>${formatPrice(h.curPx)}</b>${move}` : `<i>No live price yet</i>`;
   return `
-    <a class="u-row" href="/stocks/${encodeURIComponent(h.sym)}" data-track="p2_holding">
+    <a class="u-row p2-hold" href="/stocks/${encodeURIComponent(h.sym)}" data-track="p2_holding">
       <span class="u-pin ${pinClass(h.sym)}" aria-hidden="true">${escapeHtml(pinText(h.inst, h.sym))}</span>
       <span class="who"><b>${name}</b><span class="u-num">${qty}, avg ${formatPrice(h.h.avgCostPaise)}${h.inst.listed === false ? ", not listed now" : ""}</span></span>
       <span class="amt u-num">${right}</span>
+      <span class="foot"><span class="now u-num">${now}</span><span class="p2-tb" data-track="p2_trade">Trade</span></span>
     </a>`;
 }
 
@@ -101,9 +123,9 @@ function holdingsBlock(c) {
       </section>`;
   }
   return `
-    <section class="p2-sec" aria-label="Holdings">
+    <section class="p2-sec" id="p2-holdings" aria-label="Holdings">
       <h2>Holdings<span>${c.holdings.length}</span></h2>
-      <div class="p2-rows">${c.holdings.map(holdingRow).join("")}</div>
+      <div class="p2-rows">${c.holdings.map((h) => holdingRow(h, c.marketOpen)).join("")}</div>
     </section>`;
 }
 
@@ -230,7 +252,6 @@ export function portfolioView2(c) {
         <div class="p2-splits">${splitBlock(c)}</div>
         ${c.digestHtml ? `<div class="p2-digest">${c.digestHtml}</div>` : ""}
         ${newsBlock(c)}
-        <a class="p2-go" href="/report-card" data-track="p2_report_card">${icon("card")}<span>Report card</span>${icon("next", { size: 20 })}</a>
       </div>
     </div>`;
 }

@@ -53,11 +53,14 @@ The owner's order: put every new screen next to the matching Groww screenshot at
 
 - A chart on a page is one bare line: `stockChart(data, { bare: true, barePad })` draws no price or date text, no grid, no flag and no fill, and a phone passes its page margin as `barePad`. Numbers come from touching the chart. Full screen (`_chartFs`) keeps the text. The small label "Paper trading, virtual money" under the line stays: it marks a shared screenshot as a simulator.
 - A stock opens as a line; candles are one tap away.
-- Weights: names 400, numbers 500, headings 600. One number per page may be large, and on a phone it is 24 px, not 32.
+- Weights: names 400, numbers 500, headings 600. One number per page may be large. On a phone the stock price is 24 px; Home's total is 32 px bold, because Home is the student's scoreboard.
 - Ranges: the 8 that fit a phone. `YTD` and `Custom` carry class `x` and show full screen and from 900 px. A range button is 36 px tall to tap; the outline on the chosen one is 26 px (`::before`).
 - Facts are rows: name left, number right, two to a line. A rupee fact goes through `factRupees` in `stockDetail.js` (2 decimals, Indian commas).
 - Low and high are a bar with a mark (`span()` in `js/pages/stock/view2.js`). The mark is an SVG rect, since a view file may not carry an inline style.
-- Home: the holdings start on the first screen (3 on a 360 x 668 phone with no queued order). Anything new above them has to pay for its height.
+- Home is the old top in the new finish. In order on a phone: the total, `Invest` and `Report card` (`.p2-acts`), the Cash and In-stocks boxes, anything queued, the holdings, then the chart. Two or three holdings fit on a 360 x 668 phone; anything new above them has to pay for its height.
+- Every box on Home is a link (`tile()` in `js/pages/portfolio/view2.js`): a path, or `#id` plus `data-scroll-to` for a part of the page. Students tap boxes; a box that does nothing is a dead tap.
+- A holding row is one link to the stock. It shows the price now and today's move, and `Trade` is drawn inside it (`.p2-tb`, tracked as `p2_trade`), since a button inside a link cannot be its own control. Nothing in a row is cut short: a long line wraps.
+- Before a redesign removes or moves a control, count its taps on the old page: `web_events`, `kind = 'click'`, grouped by `target`, distinct `vid`. The first new Home dropped `+ Invest` (40% of phone browsers a week), `Trade` and `Report card`, and the owner rated the old page higher. Groww is the bar for finish, not for what to delete. Check the shape of real accounts too: the median student holds 1 stock.
 - Saathi follows what Groww does with its own helper: words name it, and it sits in the content. On the stock page it is one named row under the chart (`.s2-ask`), not an icon in the top bar. Never a character, a coloured tile or a floating button on a phone.
 
 ## Shared parts

@@ -63,6 +63,12 @@ def last_weekday_at(hour, minute=0):
     the order was refused (the test failed between midnight and 11 am IST).
     """
     now = datetime.datetime.now(IST)
+    # While the market is open, "market hours" is right now: the sample prices
+    # are today's, and a clock set to yesterday made the page refuse a market
+    # order ("has not traded yet today"), so the test failed from 9:15 to 11:00.
+    in_session = lambda t: datetime.time(9, 20) <= t <= datetime.time(15, 25)
+    if now.weekday() <= 4 and in_session(now.time()) and in_session(datetime.time(hour, minute)):
+        return now.replace(second=0, microsecond=0)
     d = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     while d > now or d.weekday() > 4:
         d -= datetime.timedelta(days=1)
@@ -306,24 +312,79 @@ PF2 = r"""() => {
 }"""
 
 
+HOME2 = r"""() => {
+  const d = document.documentElement;
+  const floor = Math.round(document.querySelector('.mobile-bottom-nav').getBoundingClientRect().top);
+  const big = getComputedStyle(document.querySelector('.p2-total .big'));
+  const acts = [...document.querySelectorAll('.p2-acts a')];
+  const rows = [...document.querySelectorAll('#p2-holdings a.u-row')];
+  const tiles = [...document.querySelectorAll('.p2-tile')];
+  const now = [...document.querySelectorAll('.p2-hold .now b')].map((e) => e.textContent.trim());
+  return { big: [big.fontSize, big.fontWeight], acts: acts.map((a) => a.textContent.trim()),
+    actsOnFirst: acts.length === 2 && acts.every((a) => a.getBoundingClientRect().top > 0 && a.getBoundingClientRect().bottom <= floor),
+    tiles: tiles.length, tileLinks: tiles.filter((t) => t.tagName === 'A' && t.getAttribute('href')).length,
+    trade: rows.filter((r) => r.querySelector('.p2-tb') && r.querySelector('.p2-tb').textContent.trim() === 'Trade').length,
+    now, priced: now.filter((t) => /^₹[\d,]+\.\d\d$/.test(t)).length,
+    onFirst: rows.filter((r) => r.getBoundingClientRect().top >= 0 && Math.round(r.getBoundingClientRect().bottom) <= floor).length,
+    lastRowBottom: rows.length ? Math.round(rows[rows.length - 1].getBoundingClientRect().bottom + scrollY) : 0,
+    chartTop: Math.round(document.querySelector('.p2-chart').getBoundingClientRect().top + scrollY),
+    clipped: [...document.querySelectorAll('.p2-hold .who b, .p2-hold .who > span, .p2-hold .now, .p2-tile .l, .p2-tile .v, .p2-acts a')]
+      .filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent.trim().slice(0, 30)),
+    overflowX: d.scrollWidth - d.clientWidth };
+}"""
+
+
 def new_look_portfolio(browser):
     """The same Cancel checks on the new-look portfolio, plus what the new
     page promises: rows, full rupee amounts, nothing over the last column."""
     cancel_button(browser, look2=True)
 
-    # With no queued order above them, the holdings start on the first screen
-    # of the phone most students use. (A queued order sits above the holdings
-    # on purpose: it is the one thing on the page waiting for the student.)
+    # The top keeps what students tap on the old Home (Invest, Report card,
+    # Trade on a holding), and the holdings still start on the first screen of
+    # the phone most students use. (A queued order sits above the holdings on
+    # purpose: it is the one thing on the page waiting for the student.)
     print("\n-- new look: Home on a 360 x 668 phone, no queued order")
     ctx = new_context(browser, BASE, 360, 668, log={})
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    page = ctx.new_page()
+    page.errors = []
+    page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+    page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+    page.wait_for_selector('.p2-sec[aria-label="Holdings"] a.u-row', timeout=25000)
+    page.wait_for_timeout(2500)
+    f = page.evaluate(HOME2)
+    check("the total is 32 px and bold", f["big"] == ["32px", "700"], f["big"])
+    check("Invest and Report card are on the first screen", f["acts"] == ["Invest", "Report card"] and f["actsOnFirst"], f["acts"])
+    check("all four boxes are links", f["tiles"] == 4 and f["tileLinks"] == 4, [f["tiles"], f["tileLinks"]])
+    check("every holding has Trade and its price", f["trade"] == 4 and f["priced"] == 4, [f["trade"], f["priced"], f["now"]])
+    check("two holdings or more fit on the first screen", f["onFirst"] >= 2, f["onFirst"])
+    check("the chart sits under the holdings", f["chartTop"] > f["lastRowBottom"], [f["chartTop"], f["lastRowBottom"]])
+    check("nothing in a holding or a box is cut short", not f["clipped"], f["clipped"])
+    check("nothing is wider than the screen", f["overflowX"] == 0, f["overflowX"])
+    booked = page.locator('[data-track="p2_tile_booked"]')
+    booked.scroll_into_view_if_needed()
+    booked.tap()
+    page.wait_for_timeout(1200)
+    top = page.evaluate("() => Math.round(document.querySelector('#pf-activity').getBoundingClientRect().top)")
+    check("tapping Booked by selling brings the trades to the top", 40 <= top <= 140, top)
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.locator('[data-track="p2_invest"]').tap()
+    page.wait_for_timeout(1500)
+    check("Invest opens Markets", page.evaluate("() => location.pathname") == "/stocks", page.evaluate("() => location.pathname"))
+    check("no script errors", not page.errors, page.errors)
+    ctx.close()
+
+    # The smallest phone in use: a long line takes a second line, nothing is cut.
+    print("\n-- new look: Home on a 320 x 640 phone")
+    ctx = new_context(browser, BASE, 320, 640, log={})
     ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
     page = ctx.new_page()
     page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
     page.wait_for_selector('.p2-sec[aria-label="Holdings"] a.u-row', timeout=25000)
     page.wait_for_timeout(2500)
-    n = page.evaluate("""() => { const floor = Math.round(document.querySelector('.mobile-bottom-nav').getBoundingClientRect().top);
-      return [...document.querySelectorAll('.p2-sec[aria-label="Holdings"] a.u-row')].filter((r) => Math.round(r.getBoundingClientRect().bottom) <= floor).length; }""")
-    check("three holdings fit on the first screen", n >= 3, n)
+    f = page.evaluate(HOME2)
+    check("at 320 px nothing is cut short or wider than the screen", not f["clipped"] and f["overflowX"] == 0, [f["clipped"], f["overflowX"]])
+    check("at 320 px both buttons and one holding fit on the first screen", f["actsOnFirst"] and f["onFirst"] >= 1, [f["actsOnFirst"], f["onFirst"]])
     ctx.close()
 
 

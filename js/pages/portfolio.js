@@ -90,7 +90,7 @@ let pfResizeT = null;
 
 function pfChartHeight() {
   if (typeof window === "undefined") return 300;
-  if (isUi2()) return window.innerWidth < 900 ? 120 : 280;   // new look: a short line on a phone, so the holdings start on the first screen
+  if (isUi2()) return window.innerWidth < 900 ? 160 : 280;   // new look: on a phone the chart sits under the holdings
   return window.innerWidth < 640 ? 240 : 300;
 }
 
