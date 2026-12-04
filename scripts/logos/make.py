@@ -37,7 +37,7 @@ RAW, OUT, ALT = WORK / "raw", WORK / "out", WORK / "alt"
 SIZE = 128
 SAFE = 0.90            # the ink's diagonal may use this much of the circle
 WHITE, DARK = (255, 255, 255), (27, 31, 42)
-KIND = {"hand": 30.0, "shot": 3.4, "apple": 3.0, "manifest": 3.0, "tile": 2.5, "icon": 2.0, "svgicon": 2.2, "favicon": 1.5, "page": 2.0}
+KIND = {"hand": 30.0, "wiki": 20.0, "shot": 3.4, "apple": 3.0, "manifest": 3.0, "tile": 2.5, "icon": 2.0, "svgicon": 2.2, "favicon": 1.5, "page": 2.0}
 BITMAPS = ["PNG", "JPEG", "GIF", "WEBP", "ICO", "BMP", "AVIF"]
 
 
@@ -227,8 +227,8 @@ def score(kind, page_score, s):
         v -= 10.0 if kind in ("page", "shot") else 3.0
     if s["colours"] <= 1:
         v -= 6.0
-    if kind == "hand":
-        v = max(v, KIND["hand"] - (0.4 if s.get("symbol") else 0))
+    if kind in ("hand", "wiki"):
+        v = max(v, KIND[kind] - (0.4 if s.get("symbol") else 0))
     return round(v, 2)
 
 
@@ -292,8 +292,10 @@ def main():
         if ONLY and d.name not in ONLY:
             continue
         mp, sp = d / "meta.json", d / "shot.json"
-        meta, shot, hand = read(mp), read(sp), read(d / "hand.json")
-        if not meta and not shot and not hand:
+        meta, shot, hand, wiki = read(mp), read(sp), read(d / "hand.json"), read(d / "wiki.json")
+        if wiki and not wiki.get("file"):
+            wiki = None
+        if not meta and not shot and not hand and not wiki:
             continue
         t = names.get(d.name, {})
         m = meta if meta else {"symbol": t.get("symbol", ""), "name": t.get("name", ""), "up": False, "files": []}
@@ -302,6 +304,9 @@ def main():
             m.setdefault("site", shot.get("site", ""))
             for sh in shot.get("shots", []):
                 m["files"].append({"file": sh["file"], "kind": "shot", "url": "as shown on " + shot.get("site", ""), "sha": "shot-" + d.name + "-" + sh["file"], "score": sh["score"]})
+        if wiki:          # the logo the company's Wikipedia article or Wikidata entry names (wiki.py)
+            m["up"] = True
+            m["files"].append({"file": wiki["file"], "kind": "wiki", "url": wiki["url"], "sha": wiki["sha"], "score": 0})
         if hand:          # a picture chosen by hand (hand.mjs)
             m["up"] = True
             m["files"].append({"file": hand["file"], "kind": "hand", "url": hand["url"], "sha": hand["sha"], "score": 0})
