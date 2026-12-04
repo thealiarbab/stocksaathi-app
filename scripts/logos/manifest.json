@@ -104,6 +104,11 @@
 "kind": "apple",
 "site": "aarconfacilities.com"
 },
+"AAREYDRUGS.webp": {
+"from": "https://www.aareydrugs.com/images/logo.png",
+"kind": "hand",
+"site": "www.aareydrugs.com"
+},
 "AARNAV.webp": {
 "from": "as shown on www.aarnavgroup.com",
 "kind": "shot",
@@ -314,6 +319,11 @@
 "kind": "apple",
 "site": "www.acetechecommerce.com"
 },
+"ACEVECTOR.webp": {
+"from": "inline drawing on www.snapdeal.com",
+"kind": "hand",
+"site": "www.snapdeal.com"
+},
 "ACFL.webp": {
 "from": "as shown on www.apexfinancials.in",
 "kind": "shot",
@@ -489,6 +499,11 @@
 "kind": "apple",
 "site": "www.adventint.in"
 },
+"ADVENZYMES.webp": {
+"from": "https://www.advancedenzymes.com/wp-content/uploads/2018/02/enzyme-logo.png",
+"kind": "hand",
+"site": "www.advancedenzymes.com"
+},
 "ADVPETR_B.webp": {
 "from": "as shown on www.advancepetro.com",
 "kind": "shot+symbol",
@@ -528,6 +543,11 @@
 "from": "https://www.aeroflexindia.com/assets/frontend/images/logo2.svg",
 "kind": "page+symbol",
 "site": "www.aeroflexindia.com"
+},
+"AERON.webp": {
+"from": "https://www.aeroncomposite.com/images/logo.jpg",
+"kind": "hand+symbol",
+"site": "www.aeroncomposite.com"
 },
 "AERONEU.webp": {
 "from": "as shown on www.aeroflexneu.com",
@@ -619,6 +639,11 @@
 "kind": "page",
 "site": "www.allcargo.global"
 },
+"AGNI.webp": {
+"from": "https://agnipower.com/wp-content/uploads/2023/02/logo.png",
+"kind": "hand",
+"site": "www.agnipower.com"
+},
 "AGOL.webp": {
 "from": "https://ashapurigold.com/favicon.png",
 "kind": "icon",
@@ -688,6 +713,11 @@
 "from": "as shown on www.aimtron.in",
 "kind": "shot",
 "site": "www.aimtron.in"
+},
+"AIRAN.webp": {
+"from": "https://airanlimited.com/images/logo.png",
+"kind": "hand",
+"site": "www.airanlimited.in"
 },
 "AIRFLOA.webp": {
 "from": "https://www.airflow.co.in/wp-content/uploads/2020/02/logo-airflow-new-1.png",
@@ -769,6 +799,11 @@
 "kind": "shot",
 "site": "www.groupaki.com"
 },
+"AKSHAR.webp": {
+"from": "https://www.aksharspintex.in/images/logo@2x.png",
+"kind": "hand",
+"site": "www.aksharspintex.in"
+},
 "AKSHOPTFBR.webp": {
 "from": "https://akshoptifibre.com/img/logo.png",
 "kind": "page",
@@ -803,6 +838,11 @@
 "from": "https://www.alembiclimited.com/assets/img/Logo.gif",
 "kind": "page",
 "site": "www.alembiclimited.com"
+},
+"ALFATRAN.webp": {
+"from": "https://www.alfa.in/logo.png",
+"kind": "hand",
+"site": "www.alfa.in"
 },
 "ALGOQUANT.webp": {
 "from": "https://algoquantfin.com/favicon.ico",
@@ -994,6 +1034,11 @@
 "kind": "shot",
 "site": "www.amdindustries.com"
 },
+"AMEENJI.webp": {
+"from": "https://ameenji.com/wp-content/uploads/2024/09/Main_logo.svg",
+"kind": "hand",
+"site": "www.ameenji.com"
+},
 "AMEYA.webp": {
 "from": "https://ameyaengineers.com/wp-content/uploads/2025/12/favicon-for-ameya.jpg",
 "kind": "apple",
@@ -1023,6 +1068,11 @@
 "from": "as shown on www.amtechesters.com",
 "kind": "shot",
 "site": "www.amtechesters.com"
+},
+"AMWILL.webp": {
+"from": "https://www.amwillhealthcare.com/images/logo.png",
+"kind": "hand",
+"site": "www.amwillhealthcare.com"
 },
 "ANAND.webp": {
 "from": "https://www.anandseamless.com/wp-content/uploads/2025/07/fevicon-300x300.png",
@@ -1078,6 +1128,11 @@
 "from": "https://www.anjanifoods.in/assets/images/apple-touch-icon.png",
 "kind": "apple",
 "site": "www.anjanifoods.in"
+},
+"ANLON.webp": {
+"from": "https://www.anlon.co/assets/anlonlogo.png",
+"kind": "hand",
+"site": "www.anlon.co"
 },
 "ANMOL.webp": {
 "from": "https://www.anmolindialtd.com/assets/favicon-1.png",
@@ -1149,6 +1204,11 @@
 "kind": "apple",
 "site": "aonesteelgroup.com"
 },
+"APANA.webp": {
+"from": "https://www.apanalogistics.com/img/logo.png",
+"kind": "hand",
+"site": "www.apanalogistics.com"
+},
 "APARINDS.webp": {
 "from": "as shown on www.apar.com",
 "kind": "shot",
@@ -1173,6 +1233,11 @@
 "from": "as shown on www.apexecotech.com",
 "kind": "shot",
 "site": "www.apexecotech.com"
+},
+"APL.webp": {
+"from": "https://asstonpharmaceuticals.com/wp-content/uploads/2024/12/asston_logo1444.png",
+"kind": "hand",
+"site": "www.asstonpharmaceuticals.com"
 },
 "APLAPOLLO.webp": {
 "from": "https://aplapollo.com/_next/image?url=https%3A%2F%2Fmedia.aplapollo.com%2Fimages%2Fheader_icon.png&w=640&q=75",
@@ -1309,10 +1374,20 @@
 "kind": "shot+symbol",
 "site": "www.arhamtechnologies.co.in"
 },
+"ARIES.webp": {
+"from": "https://ariesagro.com/wp-content/uploads/2022/11/logo.svg",
+"kind": "hand",
+"site": "www.ariesagro.com"
+},
 "ARIHANT.webp": {
 "from": "as shown on www.arihantspaces.com",
 "kind": "shot",
 "site": "www.arihantspaces.com"
+},
+"ARIHANTACA.webp": {
+"from": "https://arihantacademy.com/wp-content/uploads/2023/03/Arihant-Academy-Logo-Final-New.svg",
+"kind": "hand",
+"site": "www.arihantacademy.com"
 },
 "ARIHANTSUP.webp": {
 "from": "https://www.asl.net.in/assets/img/Arihant%20Website%20-%20AOT/main-logo.webp",
@@ -1414,6 +1489,11 @@
 "kind": "hand",
 "site": "www.arvind.com"
 },
+"ARVINDPORT.webp": {
+"from": "https://arvindportinfra.com/images/logo.svg",
+"kind": "hand",
+"site": "www.arvindshipping.com"
+},
 "ARVSMART.webp": {
 "from": "as shown on www.arvindinfra.com",
 "kind": "shot",
@@ -1443,6 +1523,11 @@
 "from": "as shown on www.asarfi.in",
 "kind": "shot",
 "site": "www.asarfi.in"
+},
+"ASCOM.webp": {
+"from": "https://www.ascomfinance.com/images/logo.png",
+"kind": "hand",
+"site": "www.ascomfinance.com"
 },
 "ASHALOG.webp": {
 "from": "as shown on www.ashapura.in",
@@ -1474,6 +1559,11 @@
 "kind": "shot",
 "site": "www.ashokabuildcon.com"
 },
+"ASHOKAMET.webp": {
+"from": "https://www.ashokametcast.in/style/Ashoka_Logo.png",
+"kind": "hand",
+"site": "www.ashokametcast.in"
+},
 "ASHOKLEY.webp": {
 "from": "https://www.ashokleyland.com/pwa/img/FE/AL-512x512px.png",
 "kind": "manifest",
@@ -1489,10 +1579,20 @@
 "kind": "shot",
 "site": "www.ashwinimovers.com"
 },
+"ASIANHOTNR.webp": {
+"from": "https://www.asianhotelsnorth.com/img/logo.jpg",
+"kind": "hand",
+"site": "www.asianhotelsnorth.com"
+},
 "ASIANPAINT.webp": {
 "from": "as shown on www.asianpaints.com",
 "kind": "shot+symbol",
 "site": "www.asianpaints.com"
+},
+"ASIANTILES.webp": {
+"from": "https://aglasiangranito.com/media/images/Premium_ka_Pappa_Final_logo_240.svg",
+"kind": "hand",
+"site": "www.aglasiangranito.com"
 },
 "ASIANTNE.webp": {
 "from": "as shown on www.asianteaexports.com",
@@ -1709,6 +1809,11 @@
 "kind": "icon",
 "site": "www.austeresystems.com"
 },
+"AUTOIND.webp": {
+"from": "https://www.autolineind.com/media/logo.jpg",
+"kind": "hand",
+"site": "www.autolineind.com"
+},
 "AVADHSUGAR.webp": {
 "from": "https://avadhsugar.com/wp-content/uploads/2024/06/cropped-logo2-180x180.png",
 "kind": "apple",
@@ -1879,6 +1984,11 @@
 "kind": "shot",
 "site": "www.bahetiindustries.com"
 },
+"BAIDFIN.webp": {
+"from": "https://www.baidfinserv.com/wp-content/uploads/2024/06/logo1.png",
+"kind": "hand",
+"site": "www.baidfinserv.com"
+},
 "BAIKAKAJI.webp": {
 "from": "https://baikakajipolymers.com/assets/images/logo/baikakaji-final-logo_pages-to-jpg-0002-Photoroom.png",
 "kind": "page",
@@ -1933,6 +2043,11 @@
 "from": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2b/Bajaj_Auto_Ltd_logo.svg/330px-Bajaj_Auto_Ltd_logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
 "kind": "wiki",
 "site": "www.bajajauto.com"
+},
+"BAJEL.webp": {
+"from": "https://bajelprojects.com/images/bfl%20bajel%20projects_blue_172wx100h.gif",
+"kind": "hand",
+"site": "bajelprojects.com"
 },
 "BAJFINANCE.webp": {
 "from": "https://www.aboutbajajfinserv.com/next-public/baflicon.svg",
@@ -2199,6 +2314,11 @@
 "kind": "shot",
 "site": "www.benara-phb.com"
 },
+"BENCHMARK.webp": {
+"from": "https://benchmarksolution.com/wp-content/uploads/2025/05/logo.jpg",
+"kind": "hand",
+"site": "www.benchmarksolution.com"
+},
 "BENGALASM.webp": {
 "from": "as shown on www.bengalassam.com",
 "kind": "shot+symbol",
@@ -2238,6 +2358,11 @@
 "from": "as shown on www.bewltd.com",
 "kind": "shot",
 "site": "www.bewltd.com"
+},
+"BFINVEST.webp": {
+"from": "https://www.bfilpune.com/assets/img/investment%20logo.png",
+"kind": "hand+symbol",
+"site": "www.bfilpune.com"
 },
 "BGDL.webp": {
 "from": "as shown on www.bharatglobaldevelopers.com",
@@ -2309,10 +2434,20 @@
 "kind": "icon",
 "site": "www.bharatgroup.co.in"
 },
+"BHARATROHAN.webp": {
+"from": "inline drawing on bharatrohan.in",
+"kind": "hand",
+"site": "bharatrohan.in"
+},
 "BHARATSE.webp": {
 "from": "as shown on www.bharatseats.com",
 "kind": "shot",
 "site": "www.bharatseats.com"
+},
+"BHARATWIRE.webp": {
+"from": "https://www.bharatwireropes.com/newAssets/assets/images/icons/logo.png",
+"kind": "hand",
+"site": "www.bharatwireropes.com"
 },
 "BHARTIARTL.webp": {
 "from": "as shown on www.airtel.in",
@@ -2429,6 +2564,11 @@
 "kind": "shot",
 "site": "www.blackopalgroup.in"
 },
+"BLACKROSE.webp": {
+"from": "https://www.blackrosechemicals.com/assets/images/logo1.png",
+"kind": "hand",
+"site": "www.blackrosechemicals.com"
+},
 "BLAL.webp": {
 "from": "as shown on www.blal.in",
 "kind": "shot+symbol",
@@ -2474,6 +2614,11 @@
 "kind": "apple",
 "site": "www.bltlogistics.com"
 },
+"BLUECHIP.webp": {
+"from": "https://www.bluechipind.com/images/logo.png",
+"kind": "hand",
+"site": "www.bluechipind.com"
+},
 "BLUECLOUDS.webp": {
 "from": "https://bluecloudsoftech.com/wp-content/uploads/2026/01/cropped-favicon-bcs-1-1-180x180.jpg",
 "kind": "apple",
@@ -2509,6 +2654,11 @@
 "kind": "shot",
 "site": "www.bwl.co.in"
 },
+"BLUSPRING.webp": {
+"from": "https://www.bluspring.com/wp-content/uploads/2025/11/bluspring-logo-white.svg",
+"kind": "hand",
+"site": "www.bluspring.com"
+},
 "BMLL.webp": {
 "from": "https://biomedica.co.in/wp-content/uploads/2024/06/logo2.png",
 "kind": "page",
@@ -2528,6 +2678,11 @@
 "from": "as shown on www.bn-holdings.com",
 "kind": "shot",
 "site": "www.bn-holdings.com"
+},
+"BNALTD.webp": {
+"from": "https://www.barooahs.com/images/logo.png",
+"kind": "hand",
+"site": "www.barooahs.com"
 },
 "BODALCHEM.webp": {
 "from": "as shown on www.bodal.com",
@@ -2719,6 +2874,11 @@
 "kind": "shot",
 "site": "www.birlasoft.com"
 },
+"BTTL.webp": {
+"from": "https://www.bttl.co.in/images/bttl.png",
+"kind": "hand",
+"site": "www.bttl.co.in"
+},
 "BUILDPRO.webp": {
 "from": "as shown on shankarabuildpro.com",
 "kind": "shot",
@@ -2819,6 +2979,11 @@
 "kind": "icon",
 "site": "www.captainpipes.com"
 },
+"CAPTRUST.webp": {
+"from": "https://www.capitaltrust.in/static/media/CapitalNewLogo.7fd533717dbda07b2b1d.jpeg",
+"kind": "hand",
+"site": "www.capitaltrust.in"
+},
 "CARBORUNIV.webp": {
 "from": "https://upload.wikimedia.org/wikipedia/commons/8/86/Logo-cumi.JPG?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
 "kind": "wiki",
@@ -2833,6 +2998,16 @@
 "from": "as shown on www.cargosol.com",
 "kind": "shot",
 "site": "www.cargosol.com"
+},
+"CARGOTRANS.webp": {
+"from": "https://www.cargotrans.in/img/logo-light.png",
+"kind": "hand",
+"site": "www.cargotrans.in"
+},
+"CARRARO.webp": {
+"from": "inline drawing on www.carraroindia.com",
+"kind": "hand+symbol",
+"site": ""
 },
 "CARTRADE.webp": {
 "from": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f9/CarTrade_Logo.jpg/330px-CarTrade_Logo.jpg?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
@@ -2903,6 +3078,11 @@
 "from": "as shown on www.celebritygroup.com",
 "kind": "shot",
 "site": "www.celebritygroup.com"
+},
+"CELLECOR.webp": {
+"from": "https://cellecor.com/cdn/shop/files/WEBSITE_HEDWR_LOGO_340x.png?v=1685531228",
+"kind": "hand",
+"site": "cellecor.com"
 },
 "CELLO.webp": {
 "from": "as shown on www.corporate.celloworld.com",
@@ -3034,6 +3214,11 @@
 "kind": "page+symbol",
 "site": "www.chandrimamercantiles.co.in"
 },
+"CHATHA.webp": {
+"from": "https://www.cfpl.net.in/images/chatha-foods-logo-header.png",
+"kind": "hand",
+"site": "www.cfpl.net.in"
+},
 "CHAVDA.webp": {
 "from": "https://www.chavdainfra.com/assets/images/logo.png",
 "kind": "icon",
@@ -3064,6 +3249,11 @@
 "kind": "shot",
 "site": "www.chemcrux.com"
 },
+"CHEMFAB.webp": {
+"from": "https://chemfabalkalis.com/wp-content/uploads/2022/08/cropped-cropped-ccal-logo.png",
+"kind": "hand",
+"site": "www.chemfabalkalis.com"
+},
 "CHEMKART.webp": {
 "from": "https://chemkart.com/wp-content/uploads/2024/11/faviocn-300x300.png",
 "kind": "apple",
@@ -3083,6 +3273,11 @@
 "from": "https://chetanaeducation.com/wp-content/uploads/2025/12/cropped-Chetana-logo-1-180x180.webp",
 "kind": "apple",
 "site": "www.chetanaeducation.com"
+},
+"CHEVIOT.webp": {
+"from": "https://www.cheviotgroup.com/wp-content/uploads/2021/08/logo-white.png.webp",
+"kind": "hand",
+"site": "www.cheviotgroup.com"
 },
 "CHIRAHARIT.webp": {
 "from": "as shown on www.chiraharit.com",
@@ -3138,6 +3333,11 @@
 "from": "as shown on www.cie-india.com",
 "kind": "shot+symbol",
 "site": "www.cie-india.com"
+},
+"CIFL.webp": {
+"from": "https://www.capitalindia.com/wp-content/uploads/2024/10/logo.webp",
+"kind": "hand",
+"site": "www.capitalindia.com"
 },
 "CINELINE.webp": {
 "from": "as shown on www.moviemax.co.in",
@@ -3199,6 +3399,11 @@
 "kind": "apple",
 "site": "www.cleanmax.com"
 },
+"CLEDUCATE.webp": {
+"from": "https://www.cleducate.com/images/CLeducate-logo.png",
+"kind": "hand",
+"site": "www.cleducate.com"
+},
 "CLIOINFO.webp": {
 "from": "https://clioinfotech.com/_next/static/media/clio-logo-white.034_ib3-q1cbr.svg",
 "kind": "page",
@@ -3209,10 +3414,20 @@
 "kind": "shot",
 "site": "www.clnenergy.in"
 },
+"CLSEL.webp": {
+"from": "https://www.clsel.in/wp-content/uploads/2025/04/Logo-scaled.png",
+"kind": "hand",
+"site": "www.clsel.in"
+},
 "CLSL.webp": {
 "from": "as shown on croplifescience.com",
 "kind": "shot",
 "site": "croplifescience.com"
+},
+"CMLL.webp": {
+"from": "https://cmll.in/_next/image?url=%2Flogo.png&w=828&q=75&dpl=dpl_A2L5Xbjq9nMoB2cwzv5HKXMQdiYU",
+"kind": "hand",
+"site": "www.cmll.in"
 },
 "CMNL.webp": {
 "from": "https://cmlgrgroup.com/images/logo2.png",
@@ -3303,6 +3518,11 @@
 "from": "https://www.committedgroup.com/img/logo.png",
 "kind": "page",
 "site": "www.committedgroup.com"
+},
+"COMPEAU.webp": {
+"from": "https://www.competent-maruti.com/assets/images/newlogo.png",
+"kind": "hand",
+"site": "www.competent-maruti.com"
 },
 "COMPUSOFT.webp": {
 "from": "https://compucom.co.in/wp-content/uploads/2025/11/cropped-android-chrome-512x512-1-180x180.png",
@@ -3609,6 +3829,11 @@
 "kind": "shot+symbol",
 "site": "www.cwdin.com"
 },
+"CYBERMEDIA.webp": {
+"from": "https://cybermedia.co.in/wp-content/uploads/2017/08/CyberMedia-Logo-1.png",
+"kind": "hand",
+"site": "www.cybermedia.co.in"
+},
 "CYBERTECH.webp": {
 "from": "as shown on www.cybertech.com",
 "kind": "shot+symbol",
@@ -3628,6 +3853,11 @@
 "from": "as shown on www.dabur.com",
 "kind": "shot",
 "site": "www.dabur.com"
+},
+"DACHEPALLI.webp": {
+"from": "https://www.dachepalli.com/i/logo.png",
+"kind": "hand",
+"site": "www.dachepalli.com"
 },
 "DAICHI.webp": {
 "from": "as shown on www.dai-ichiindia.com",
@@ -3709,6 +3939,11 @@
 "kind": "svgicon",
 "site": "www.drealty.co.in"
 },
+"DBSTOCKBRO.webp": {
+"from": "https://www.dbonline.in/Images/Logo.png",
+"kind": "hand+symbol",
+"site": "www.dbonline.in"
+},
 "DCBBANK.webp": {
 "from": "as shown on www.dcbbank.com",
 "kind": "shot",
@@ -3758,6 +3993,16 @@
 "from": "https://dcxindia.com/wp-content/uploads/2026/01/DCX-logo-original-scaled.png",
 "kind": "apple",
 "site": "www.dcxindia.com"
+},
+"DDEVPLSTIK.webp": {
+"from": "https://www.ddevgroup.in/assets/images/ddev-logo.png",
+"kind": "hand",
+"site": "www.ddevgroup.in"
+},
+"DECCAN.webp": {
+"from": "https://www.deccanhealthcare.co.in/images/logo_white_deccan_healthcare.png",
+"kind": "hand",
+"site": "www.deccanhealthcare.co.in"
 },
 "DECCANCE.webp": {
 "from": "as shown on www.deccancements.com",
@@ -3828,6 +4073,11 @@
 "from": "https://www.delhivery.com/favicon.png",
 "kind": "icon",
 "site": "www.delhivery.com"
+},
+"DELPHIFX.webp": {
+"from": "https://www.indiaforexonline.com/images/Logo_Delphi.png",
+"kind": "hand",
+"site": "www.indiaforexonline.com"
 },
 "DELTACORP.webp": {
 "from": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/08/Delta_Corp_Limited.png/330px-Delta_Corp_Limited.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
@@ -3928,6 +4178,11 @@
 "from": "https://www.dhan.bank.in/images/dicgc.jpg?imwidth=128",
 "kind": "page",
 "site": "www.dhan.bank.in"
+},
+"DHANLAXMI.webp": {
+"from": "https://dhanlaxmiseeds.com/wp-content/themes/dhanlaxmi/img/footer-logo.png",
+"kind": "hand",
+"site": "www.dhanlaxmiseeds.com"
 },
 "DHANSA.webp": {
 "from": "as shown on dhansalabs.com",
@@ -4064,6 +4319,11 @@
 "kind": "apple",
 "site": "www.digjam.co.in"
 },
+"DIKSAT.webp": {
+"from": "https://www.diksattransworldlimited.in/images/diksatlogo.jpg",
+"kind": "hand",
+"site": "www.diksattransworldlimited.in"
+},
 "DIKSHA.webp": {
 "from": "as shown on www.dikshagroup.in",
 "kind": "shot",
@@ -4139,6 +4399,11 @@
 "kind": "shot",
 "site": "www.dlink.co.in"
 },
+"DLTNCBL.webp": {
+"from": "inline drawing on www.deltoncables.com",
+"kind": "hand",
+"site": "www.deltoncables.com"
+},
 "DMART.webp": {
 "from": "https://thumb.wikimedia.org/wikipedia/en/thumb/6/6d/DMart_Logo.svg/330px-DMart_Logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
 "kind": "wiki",
@@ -4179,6 +4444,11 @@
 "kind": "page",
 "site": "www.Dollex.In"
 },
+"DOLPHIN.webp": {
+"from": "https://dolphinoffshore.com/wp-content/uploads/2018/07/Logo_Dolphin-e1695699738644.jpg",
+"kind": "hand",
+"site": "www.dolphinoffshore.com"
+},
 "DOMS.webp": {
 "from": "https://domsindia.com/wp-content/uploads/2023/08/cropped-fevcon-180x180.png",
 "kind": "apple",
@@ -4188,6 +4458,11 @@
 "from": "https://donear.com/assets/frontend/img/logo.png",
 "kind": "page",
 "site": "www.donear.com"
+},
+"DPABHUSHAN.webp": {
+"from": "https://www.dpjewellers.com/_next/image?url=%2Fimages%2Flogo.png&w=640&q=75",
+"kind": "hand+symbol",
+"site": "www.dpjewellers.com"
 },
 "DPEL.webp": {
 "from": "https://static.wixstatic.com/media/52d928_a6859d2e9da64c04a513e59327a4129e%7Emv2.png/v1/fill/w_180%2Ch_180%2Clg_1%2Cusm_0.66_1.00_0.01/52d928_a6859d2e9da64c04a513e59327a4129e%7Emv2.png",
@@ -4213,6 +4488,11 @@
 "from": "https://www.drcsystems.com/wp-content/themes/drc2026/assets/images/logo.svg",
 "kind": "page+symbol",
 "site": "www.drcsystems.com"
+},
+"DREAMFOLKS.webp": {
+"from": "https://www.dreamfolks.in/images/dreamfolks-removebg-preview-1.png",
+"kind": "hand",
+"site": "www.dreamfolks.in"
 },
 "DREDGECORP.webp": {
 "from": "https://upload.wikimedia.org/wikipedia/en/0/06/Dredging_Corp_of_India_logo.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
@@ -4304,6 +4584,11 @@
 "kind": "shot+symbol",
 "site": "www.aspetindia.com"
 },
+"DWARKESH.webp": {
+"from": "https://www.dwarikesh.com/wp-content/uploads/2023/05/Untitled-1-4.png",
+"kind": "hand+symbol",
+"site": "www.dwarikesh.com"
+},
 "DYCL.webp": {
 "from": "https://www.dynamiccables.co.in/images/logo-light.png",
 "kind": "page+symbol",
@@ -4353,6 +4638,16 @@
 "from": "as shown on www.easemytrip.com",
 "kind": "shot",
 "site": "www.easemytrip.com"
+},
+"EASTSILK.webp": {
+"from": "as shown on www.easternsilk.com",
+"kind": "hand",
+"site": "www.easternsilk.com"
+},
+"EASUN.webp": {
+"from": "https://www.easuncapitalmarkets.com/img/logo.png",
+"kind": "hand",
+"site": "www.easuncapitalmarkets.com"
 },
 "EBGNG.webp": {
 "from": "as shown on www.electronicsbazaar.com",
@@ -4639,6 +4934,11 @@
 "kind": "shot",
 "site": "www.emudhra.com"
 },
+"ENCOMPAS.webp": {
+"from": "as shown on www.edipl.in",
+"kind": "hand",
+"site": "www.edipl.in"
+},
 "ENDURANCE.webp": {
 "from": "as shown on www.endurancegroup.com",
 "kind": "shot",
@@ -4688,6 +4988,11 @@
 "from": "as shown on www.enterohealthcare.com",
 "kind": "shot",
 "site": "www.enterohealthcare.com"
+},
+"ENVAIREL.webp": {
+"from": "https://envair.in/wp-content/uploads/2025/12/enworld_logo.png",
+"kind": "hand",
+"site": "www.envair.in"
 },
 "ENVIRO.webp": {
 "from": "https://www.envirotechltd.com/wp-content/uploads/2026/03/cropped-Envirotech_fevicon-180x180.png",
@@ -4839,6 +5144,16 @@
 "kind": "shot",
 "site": "www.eurekaindltd.com"
 },
+"EUROBOND.webp": {
+"from": "as shown on www.eurobondacp.com",
+"kind": "hand",
+"site": "www.eurobondacp.com"
+},
+"EUROLED.webp": {
+"from": "https://www.euroleder.com/images/logo.png",
+"kind": "hand",
+"site": "www.euroleder.com"
+},
 "EUROPRATIK.webp": {
 "from": "https://europratik.com/media/logo-white.png",
 "kind": "page+symbol",
@@ -4969,6 +5284,11 @@
 "kind": "apple",
 "site": "www.fairchem.in"
 },
+"FALCONTECH.webp": {
+"from": "https://www.falcongroupindia.com/data/2026/08/Falcon-Logo.jpg",
+"kind": "hand",
+"site": "www.falcongroupindia.com"
+},
 "FARMPEACE.webp": {
 "from": "https://farmpeace.in/wp-content/uploads/2026/09/cropped-download-180x180.png",
 "kind": "apple",
@@ -5003,6 +5323,11 @@
 "from": "as shown on www.federal.bank.in",
 "kind": "shot",
 "site": "www.federal.bank.in"
+},
+"FEDFINA.webp": {
+"from": "https://www.fedfina.com/site/templates/images/icons/fedfina-icon-white.png",
+"kind": "hand",
+"site": "www.fedfina.com"
 },
 "FEL.webp": {
 "from": "as shown on www.felindia.in",
@@ -5048,6 +5373,11 @@
 "from": "as shown on www.filatexfashions.co.in",
 "kind": "shot",
 "site": "www.filatexfashions.co.in"
+},
+"FILTRA.webp": {
+"from": "https://www.filtra.in/site/views/img/logo-resize.jpg",
+"kind": "hand",
+"site": "www.filtra.in"
 },
 "FINCABLES.webp": {
 "from": "https://www.finolex.com/favicon.ico",
@@ -5184,6 +5514,11 @@
 "kind": "shot",
 "site": "www.frontlinefsl.com"
 },
+"FRONTSP.webp": {
+"from": "https://frontiersprings.co.in/assets/img/logo.png?v=1781072130",
+"kind": "hand",
+"site": "www.frontiersprings.co.in"
+},
 "FSL.webp": {
 "from": "https://cdn.prod.website-files.com/6a229f2468ade1fcdeba3c6b/6a22a4152e2acfbd6df8e3eb_favicon-252.png",
 "kind": "apple",
@@ -5218,6 +5553,11 @@
 "from": "https://gabrielaftermarket.com/img/favicon.png",
 "kind": "apple",
 "site": "www.gabrielindia.com"
+},
+"GAEL.webp": {
+"from": "https://www.ambujagroup.com/assets/img/logo1.webp",
+"kind": "hand+symbol",
+"site": "www.ambujagroup.com"
 },
 "GAIL.webp": {
 "from": "as shown on www.gailonline.com",
@@ -5314,6 +5654,11 @@
 "kind": "shot",
 "site": "www.garwarefibres.com"
 },
+"GARGFUR.webp": {
+"from": "https://www.gargltd.com/images/logo.png",
+"kind": "hand",
+"site": "www.gargltd.com"
+},
 "GARGI.webp": {
 "from": "as shown on www.gargibypng.com",
 "kind": "shot",
@@ -5404,6 +5749,11 @@
 "kind": "manifest",
 "site": "www.geeceeventures.com"
 },
+"GEEKAYWIRE.webp": {
+"from": "https://www.geekaywires.com/assets/images/logo.png",
+"kind": "hand",
+"site": "www.geekaywires.com"
+},
 "GEMSI.webp": {
 "from": "as shown on www.gemstoneltd.com",
 "kind": "shot",
@@ -5489,6 +5839,16 @@
 "kind": "apple",
 "site": "www.ghvinfra.com"
 },
+"GICHSGFIN.webp": {
+"from": "https://www.gichfindia.com/png/logo%20(2).png",
+"kind": "hand",
+"site": "www.gichfindia.com"
+},
+"GICL.webp": {
+"from": "https://gicl.co/wp-content/uploads/2024/09/logo-2-3.png",
+"kind": "hand",
+"site": "www.gicl.co"
+},
 "GICRE.webp": {
 "from": "https://thumb.wikimedia.org/wikipedia/en/thumb/f/fa/General_Insurance_Corporation_of_India.svg/330px-General_Insurance_Corporation_of_India.svg.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
 "kind": "wiki",
@@ -5504,15 +5864,35 @@
 "kind": "apple",
 "site": "www.in.pg.com"
 },
+"GINNIFILA.webp": {
+"from": "https://ginnifilaments.com/wp-content/uploads/2015/12/ginni-logo-1.png",
+"kind": "hand",
+"site": "www.ginnifilaments.com"
+},
 "GIRIRAJ.webp": {
 "from": "https://giriraj.co/wp-content/uploads/2024/10/Giriraj-Logo-web-01-1.png",
 "kind": "page+symbol",
 "site": "www.giriraj.co"
 },
+"GKB.webp": {
+"from": "https://gkb.net/en/wp-content/uploads/hdr/logo.gif",
+"kind": "hand",
+"site": "www.gkb.net"
+},
 "GKENERGY.webp": {
 "from": "as shown on www.gkenergy.in",
 "kind": "shot",
 "site": "www.gkenergy.in"
+},
+"GKL.webp": {
+"from": "https://www.bhaktijewellery.com/image/logo_new.png",
+"kind": "hand",
+"site": "www.bhaktijewellery.com"
+},
+"GKP.webp": {
+"from": "https://www.gkpl.in/images/logo.jpg",
+"kind": "hand",
+"site": "www.gkpl.in"
 },
 "GKSL.webp": {
 "from": "https://www.gujaratsuperspecialityhospital.com/favicon.ico",
@@ -5639,6 +6019,11 @@
 "kind": "shot",
 "site": "www.gmrgroup.in"
 },
+"GMRP_UI.webp": {
+"from": "https://www.gmrpowerurbaninfra.com/media_1aa0b98651db888cbfd55ab10692a34da4940d6a8.svg?width=500&format=webply&optimize=medium",
+"kind": "hand",
+"site": "www.gmrpowerurbaninfra.com"
+},
 "GNA.webp": {
 "from": "http://gnaaxles.in/images/logo1.png",
 "kind": "page",
@@ -5658,6 +6043,11 @@
 "from": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/28/Goacarbonlogo.svg/330px-Goacarbonlogo.svg.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
 "kind": "wiki+symbol",
 "site": "www.goacarbon.com"
+},
+"GOBLIN.webp": {
+"from": "as shown on www.goblinindia.com",
+"kind": "hand",
+"site": "www.goblinindia.com"
 },
 "GOCLCORP.webp": {
 "from": "https://goclcorp.com/wp-content/uploads/2025/05/GOCLfavicon-1-300x300.jpg",
@@ -5699,6 +6089,11 @@
 "kind": "shot",
 "site": "www.bikafood.com"
 },
+"GOELCONS.webp": {
+"from": "https://goelconstruction.co.in/wp-content/uploads/2025/05/logo.png",
+"kind": "hand",
+"site": "www.goelconstruction.co.in"
+},
 "GOKUL.webp": {
 "from": "as shown on www.gokulgroup.com",
 "kind": "shot+symbol",
@@ -5708,6 +6103,11 @@
 "from": "https://www.goldcoinhealthfoods.in/wp-content/uploads/2023/08/GoldCoin-Logo-RGB.png",
 "kind": "page",
 "site": "www.goldcoinhealthfoods.in"
+},
+"GOLDIAM.webp": {
+"from": "https://www.goldiam.com/assets/img/logo.png",
+"kind": "hand+symbol",
+"site": "www.origemindia.com"
 },
 "GOLDSTAR.webp": {
 "from": "https://www.goldstarpower.com/wp-content/uploads/2022/05/cropped-logo-w-1-180x180.png",
@@ -5768,6 +6168,11 @@
 "from": "as shown on www.gabrielpetstraps.com",
 "kind": "shot",
 "site": "www.gabrielpetstraps.com"
+},
+"GPTHEALTH.webp": {
+"from": "https://www.ilshospitals.com/wp-content/uploads/2023/10/logo.png",
+"kind": "hand",
+"site": "www.ilshospitals.com"
 },
 "GPTINFRA.webp": {
 "from": "as shown on www.gptinfra.in",
@@ -5869,6 +6274,11 @@
 "kind": "apple",
 "site": "www.grmrice.com"
 },
+"GROBTEA.webp": {
+"from": "https://www.grobtea.com/Image/grob-logo1.png",
+"kind": "hand",
+"site": "www.grobtea.com"
+},
 "GROVY.webp": {
 "from": "https://www.grovyindia.com/wp-content/uploads/2019/11/cropped-grovy-1-180x180.png",
 "kind": "apple",
@@ -5948,6 +6358,11 @@
 "from": "https://thumb.wikimedia.org/wikipedia/en/thumb/4/48/GTL_Infrastructure_official_logo.jpg/330px-GTL_Infrastructure_official_logo.jpg?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
 "kind": "wiki",
 "site": "www.gtlinfra.com"
+},
+"GTPL.webp": {
+"from": "inline drawing on www.gtpl.net",
+"kind": "hand",
+"site": "www.gtpl.net"
 },
 "GUFICBIO.webp": {
 "from": "as shown on www.gufic.com",
@@ -6078,6 +6493,16 @@
 "from": "https://www.hanmanfit.com/assets/hanman-fitness-logo.png",
 "kind": "page",
 "site": "www.hanmanfit.com"
+},
+"HANNAH.webp": {
+"from": "https://hannahjosephhospital.com/wp-content/uploads/2026/01/logo_3.png",
+"kind": "hand",
+"site": "www.hannahjosephhospital.com"
+},
+"HANSUGAR.webp": {
+"from": "https://www.hanumansugar.com/images/logo.jpg",
+"kind": "hand",
+"site": "www.hanumansugar.com"
 },
 "HAPPSTMNDS.webp": {
 "from": "https://www.happiestminds.com/wp-content/uploads/2025/11/cropped-favicon-Happiest-Minds-180x180.png",
@@ -6213,6 +6638,11 @@
 "from": "https://thumb.wikimedia.org/wikipedia/en/thumb/8/8f/HDFC_Life_Logo.svg/330px-HDFC_Life_Logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
 "kind": "wiki",
 "site": "www.hdfclife.com"
+},
+"HDFIRE.webp": {
+"from": "https://www.hdfire.com/wp-content/uploads/2024/06/logo-17.png",
+"kind": "hand",
+"site": ""
 },
 "HDIL.webp": {
 "from": "http://hdil.in/wp-content/uploads/2015/04/cropped-logo-180x180.gif",
@@ -6434,6 +6864,11 @@
 "kind": "shot+symbol",
 "site": "www.hitechgroup.com"
 },
+"HITECHGEAR.webp": {
+"from": "https://www.thehitechgears.com/Content/images/logo.png",
+"kind": "hand",
+"site": "www.hitechgears.com"
+},
 "HITTCO.webp": {
 "from": "as shown on www.hittco.com",
 "kind": "shot",
@@ -6473,6 +6908,11 @@
 "from": "https://upload.wikimedia.org/wikipedia/en/8/86/Hindustan_Organic_Chemicals_Limited_%28logo%29.jpg?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
 "kind": "wiki",
 "site": ""
+},
+"HOLMARC.webp": {
+"from": "https://www.holmarc.com/images/bg_index_logo.png",
+"kind": "hand",
+"site": "www.holmarc.com"
 },
 "HOMEFIRST.webp": {
 "from": "as shown on www.homefirstindia.com",
@@ -6534,6 +6974,11 @@
 "kind": "shot+symbol",
 "site": "www.hrsaluglaze.com"
 },
+"HRYNSHP.webp": {
+"from": "https://www.hariyanagroup.com/images/top-logo.jpg",
+"kind": "hand",
+"site": "www.hariyanagroup.com"
+},
 "HSCL.webp": {
 "from": "as shown on www.himadri.com",
 "kind": "shot",
@@ -6579,6 +7024,11 @@
 "kind": "icon",
 "site": "www.hyundai.com"
 },
+"IBINFO.webp": {
+"from": "https://www.ibinfotech.net.in/images/logo.jpg",
+"kind": "hand",
+"site": "www.ibinfotech.net.in"
+},
 "IBLFL.webp": {
 "from": "https://iblfinance.in/wp-content/uploads/2023/03/cropped-ibl_logo-scaled-180x180-1.png",
 "kind": "apple",
@@ -6598,6 +7048,11 @@
 "from": "https://www.icelectricals.in/images/favicon.png",
 "kind": "icon",
 "site": "www.icelectricals.in"
+},
+"ICEMAKE.webp": {
+"from": "https://www.icemakeindia.com/wp-content/uploads/2019/09/logo-1.png",
+"kind": "hand",
+"site": "www.icemakeindia.com"
 },
 "ICICIAMC.webp": {
 "from": "https://www.icicipruamc.com/iciciPruLogo.svg",
@@ -6749,6 +7204,11 @@
 "kind": "page",
 "site": "www.iitlgroup.com"
 },
+"IITLPROJ.webp": {
+"from": "https://www.iitlprojects.com/App_Themes/images/IITLProjectsLogo.svg",
+"kind": "hand",
+"site": "www.iitlprojects.com"
+},
 "IKIO.webp": {
 "from": "https://ikiotech.com/assets/img/ikio.png?v=2",
 "kind": "page+symbol",
@@ -6888,6 +7348,11 @@
 "from": "as shown on www.indofarm.in",
 "kind": "shot",
 "site": "www.indofarm.in"
+},
+"INDOKEM.webp": {
+"from": "https://www.indokem.co.in/images/logo.png",
+"kind": "hand",
+"site": ""
 },
 "INDOMIM.webp": {
 "from": "as shown on www.indo-mim.com",
@@ -7049,6 +7514,16 @@
 "kind": "shot",
 "site": "www.innovacaptab.com"
 },
+"INNOVANA.webp": {
+"from": "as shown on www.innovanathinklabs.com",
+"kind": "hand",
+"site": "www.innovanathinklabs.com"
+},
+"INNOVATIVE.webp": {
+"from": "https://www.innovative.in/wp-content/uploads/2017/07/cropped-logo-3.png",
+"kind": "hand",
+"site": "www.innovative.in"
+},
 "INNOVATORS.webp": {
 "from": "as shown on www.innovators.in",
 "kind": "shot",
@@ -7113,6 +7588,11 @@
 "from": "as shown on www.interarchbuildings.com",
 "kind": "shot",
 "site": "www.interarchbuildings.com"
+},
+"INTSTOIL.webp": {
+"from": "https://isocl.in/wp-content/uploads/2022/06/cropped-cropped-logo.png",
+"kind": "hand+symbol",
+"site": "www.isocl.in"
 },
 "INVENTURE.webp": {
 "from": "as shown on www.inventuregrowth.com",
@@ -7239,6 +7719,11 @@
 "kind": "shot",
 "site": "www.ishandyes.com"
 },
+"ISHWATR.webp": {
+"from": "https://www.ishwarshakti.com/assets/img/logo.png",
+"kind": "hand",
+"site": "www.ishwarshakti.com"
+},
 "ISTLTD.webp": {
 "from": "https://www.istindia.com/images/logo/logo-ist.png",
 "kind": "page+symbol",
@@ -7278,6 +7763,11 @@
 "from": "http://www.innovativetyres.com/assets/images/logo.png",
 "kind": "page",
 "site": "www.innovativetyres.com"
+},
+"IVALUE.webp": {
+"from": "https://ivaluegroup.com/en-in/wp-content/uploads/sites/2/2023/01/ivalue-logo.png",
+"kind": "hand",
+"site": "www.ivaluegroup.com"
 },
 "IVP.webp": {
 "from": "https://www.ivpindia.com/assets/images/favicon/apple-touch-icon.png",
@@ -7334,6 +7824,11 @@
 "kind": "apple",
 "site": "www.jaimataglass.com"
 },
+"JAINAM.webp": {
+"from": "https://www.jainamferro.com/images/jainam-logo.png",
+"kind": "hand",
+"site": "www.jainamferro.com"
+},
 "JAINEX.webp": {
 "from": "as shown on www.jainexgroup.com",
 "kind": "shot",
@@ -7354,10 +7849,20 @@
 "kind": "wiki",
 "site": ""
 },
+"JAKHARIA.webp": {
+"from": "https://www.jakhariafabric.com/wp-content/uploads/2018/05/cropped-web-jakharia-logo-1-1.png",
+"kind": "hand+symbol",
+"site": ""
+},
 "JALAN.webp": {
 "from": "as shown on www.jalantransolutions.com",
 "kind": "shot",
 "site": "www.jalantransolutions.com"
+},
+"JARO.webp": {
+"from": "as shown on www.jaroeducation.com",
+"kind": "hand",
+"site": "www.jaroeducation.com"
 },
 "JASH.webp": {
 "from": "https://jashindia.com/wp-content/uploads/2021/10/cropped-01_Origional-Jash-Logo-180x180.png",
@@ -7494,6 +7999,11 @@
 "kind": "shot",
 "site": "www.jindalcapital.co.in"
 },
+"JINDRILL.webp": {
+"from": "https://www.jindal.com/img/jindal-home-logo-new.png",
+"kind": "hand",
+"site": "www.jindal.com"
+},
 "JINDWORLD.webp": {
 "from": "as shown on www.jindaltextiles.com",
 "kind": "shot",
@@ -7608,6 +8118,11 @@
 "from": "http://www.jointeca.com/assets/img/logo.png",
 "kind": "page",
 "site": "www.jointeca.com"
+},
+"JOJO.webp": {
+"from": "https://www.jojolimited.com/images/logos/JOJO.svg",
+"kind": "hand",
+"site": "www.jojolimited.com"
 },
 "JPL.webp": {
 "from": "as shown on www.jio.com",
@@ -7824,6 +8339,11 @@
 "kind": "apple",
 "site": "www.ksml.in"
 },
+"KALPATARU.webp": {
+"from": "inline drawing on www.kalpataru.com",
+"kind": "hand+symbol",
+"site": "www.kalpataru.com"
+},
 "KALYANI.webp": {
 "from": "as shown on www.kalyanicommercials.com",
 "kind": "shot",
@@ -7833,6 +8353,11 @@
 "from": "as shown on www.kalyanjewellers.net",
 "kind": "shot",
 "site": "www.kalyanjewellers.net"
+},
+"KAMANWALA.webp": {
+"from": "https://www.kamanwalahousing.com/images/logo.gif",
+"kind": "hand",
+"site": "www.kamanwalahousing.com"
 },
 "KAMATHOTEL.webp": {
 "from": "as shown on www.khil.com",
@@ -7848,6 +8373,11 @@
 "from": "https://www.kamdhenulimited.com/front/images/footer-logo.webp",
 "kind": "page",
 "site": "www.kamdhenulimited.com"
+},
+"KAMOPAINTS.webp": {
+"from": "https://www.kamdhenupaints.com/images/logo.png",
+"kind": "hand",
+"site": "www.kamdhenupaints.com"
 },
 "KANCHI.webp": {
 "from": "as shown on www.kklgroup.in",
@@ -7968,6 +8498,11 @@
 "from": "as shown on www.karnimatacoldstorage.in",
 "kind": "shot",
 "site": "www.karnimatacoldstorage.in"
+},
+"KDDL.webp": {
+"from": "https://www.kddl.com/wp-content/themes/kddl/assets/images/cropped-logo.png",
+"kind": "hand",
+"site": "www.kddl.com"
 },
 "KDL.webp": {
 "from": "as shown on koredigital.com",
@@ -8154,6 +8689,11 @@
 "kind": "shot",
 "site": "www.kirloskarpneumatic.com"
 },
+"KISSHT.webp": {
+"from": "https://www.kissht.com/_next/static/media/logo-blue.a53a9345.svg",
+"kind": "hand",
+"site": "www.kissht.com"
+},
 "KITEX.webp": {
 "from": "as shown on www.kitexgarments.com",
 "kind": "shot",
@@ -8198,6 +8738,11 @@
 "from": "as shown on www.kilburnengg.com",
 "kind": "shot+symbol",
 "site": "www.kilburnengg.com"
+},
+"KLL.webp": {
+"from": "https://www.kaushalya.co.in/images/banner/logo.png",
+"kind": "hand",
+"site": "www.kaushalya.co.in"
 },
 "KMCSHIL.webp": {
 "from": "as shown on www.kmcspecialityhospital.in",
@@ -8434,6 +8979,11 @@
 "kind": "shot",
 "site": "www.krupalumetals.com"
 },
+"KRYSTAL.webp": {
+"from": "https://krystal-group.com/wp-content/uploads/2026/10/Group-1.jpg",
+"kind": "hand",
+"site": "krystal-group.com"
+},
 "KSB.webp": {
 "from": "https://www.ksb.com/_node/android-chrome-512x512.png?v=2",
 "kind": "manifest",
@@ -8584,6 +9134,11 @@
 "kind": "svgicon",
 "site": "www.grouplandmark.in"
 },
+"LANDSMILL.webp": {
+"from": "https://www.excel-infoways.com/frontend/images/logo.png",
+"kind": "hand",
+"site": "www.excel-infoways.com"
+},
 "LAOPALA.webp": {
 "from": "https://www.laopala.in/uploads/images/6366b442a632d.jpg",
 "kind": "page",
@@ -8664,10 +9219,20 @@
 "kind": "shot",
 "site": "www.lenskart.com"
 },
+"LERTHAI.webp": {
+"from": "as shown on www.lerthaifinance.com",
+"kind": "hand",
+"site": "www.lerthaifinance.com"
+},
 "LESL.webp": {
 "from": "as shown on www.lesgroup.in",
 "kind": "shot",
 "site": "www.lesgroup.in"
+},
+"LEX.webp": {
+"from": "https://lexnimble.in/resources/lib/images/lex-nimble-solutions-ltd-logo.png",
+"kind": "hand",
+"site": "www.lexnimble.in"
 },
 "LEXGLOBAL.webp": {
 "from": "https://lexoraglobal.in/assets/img/favicon.png",
@@ -8688,6 +9253,11 @@
 "from": "https://www.laxmigroup.co/wp-content/uploads/2025/10/imgi_303_bottom_logo_footer-300x300.webp",
 "kind": "apple",
 "site": "www.laxmigroup.co"
+},
+"LGT.webp": {
+"from": "https://www.lgtholidays.com/wp-content/uploads/2023/10/lgt-holidays-logo.png",
+"kind": "hand",
+"site": "www.lgtholidays.com"
 },
 "LIBAS.webp": {
 "from": "as shown on www.riyazgangjilibasconsumerproductltd.com",
@@ -8794,6 +9364,11 @@
 "kind": "shot+symbol",
 "site": "www.logiciel.io"
 },
+"LOKESHMACH.webp": {
+"from": "https://www.lokeshmachines.com/images/logo.gif",
+"kind": "hand",
+"site": "www.lokeshmachines.com"
+},
 "LORDSMARK.webp": {
 "from": "https://lordsmarkindia.com/wp-content/uploads/fbrfg/apple-touch-icon.png",
 "kind": "apple",
@@ -8823,6 +9398,16 @@
 "from": "as shown on www.loyaltextiles.com",
 "kind": "shot",
 "site": "www.loyaltextiles.com"
+},
+"LPDC.webp": {
+"from": "https://www.landmarkproperty.in/images/logo.jpg",
+"kind": "hand",
+"site": "www.landmarkproperty.in"
+},
+"LRRPL.webp": {
+"from": "https://www.leadreclaim.com/wp-content/uploads/2023/06/header_logo.png",
+"kind": "hand",
+"site": "www.leadreclaim.com"
 },
 "LT.webp": {
 "from": "https://2025prodstorageaccount-eqdyc8g8hpccdfez.a02.azurefd.net/ltprod/media/d44ph50r/lt.svg",
@@ -8908,6 +9493,11 @@
 "from": "as shown on www.machtravelsolutions.com",
 "kind": "shot",
 "site": "www.machtravelsolutions.com"
+},
+"MACIND.webp": {
+"from": "https://www.machharind.com/img/logo.png",
+"kind": "hand",
+"site": "www.machharind.com"
 },
 "MACPOWER.webp": {
 "from": "as shown on macpowercnc.com",
@@ -9048,6 +9638,11 @@
 "from": "as shown on www.malpanipipes.com",
 "kind": "shot",
 "site": "www.malpanipipes.com"
+},
+"MALUPAPER.webp": {
+"from": "https://malupaper.com/wp-content/uploads/2020/08/logo23.png",
+"kind": "hand",
+"site": "www.malupaper.com"
 },
 "MAMATA.webp": {
 "from": "https://www.mamata.com/images/logo/mamata-logo.svg",
@@ -9324,6 +9919,11 @@
 "kind": "shot",
 "site": "www.mayuruniquoters.com"
 },
+"MAZDA.webp": {
+"from": "https://mazdalimited.com/wp-content/uploads/2024/07/LOGo-removebg-preview.png",
+"kind": "hand",
+"site": "www.mazdalimited.com"
+},
 "MAZDOCK.webp": {
 "from": "https://thumb.wikimedia.org/wikipedia/en/thumb/c/ce/Mazagon_Dock_Shipbuilders.svg/330px-Mazagon_Dock_Shipbuilders.svg.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
 "kind": "wiki",
@@ -9409,6 +10009,11 @@
 "kind": "page",
 "site": "www.medicamen.com"
 },
+"MEDICAPQ.webp": {
+"from": "https://www.medicaps.com/image/logo.png",
+"kind": "hand",
+"site": "www.medicaps.com"
+},
 "MEDICO.webp": {
 "from": "as shown on www.medicoremedies.com",
 "kind": "shot+symbol",
@@ -9463,6 +10068,11 @@
 "from": "as shown on www.mehulcolours.com",
 "kind": "shot",
 "site": "www.mehulcolours.com"
+},
+"MEIL.webp": {
+"from": "https://mangals.com/logo/logo-white.svg",
+"kind": "hand",
+"site": "www.mangals.com"
 },
 "MENNPIS.webp": {
 "from": "https://menonindia.in/wp-content/uploads/2023/07/favicon.png",
@@ -9594,15 +10204,30 @@
 "kind": "apple",
 "site": "www.miltonindustries.in"
 },
+"MINALIND.webp": {
+"from": "https://minalindustrieslimited.in/wp-content/uploads/2024/04/logo-01.png",
+"kind": "hand",
+"site": "www.minalindustrieslimited.in"
+},
 "MINDACORP.webp": {
 "from": "https://sparkminda.com/images/logo-2.jpg",
 "kind": "page",
 "site": "www.sparkminda.com"
 },
+"MINDPOOL.webp": {
+"from": "https://www.mindpooltech.com/assets/img/Logo.png",
+"kind": "hand",
+"site": "www.mindpooltech.com"
+},
 "MINDTECK.webp": {
 "from": "https://www.mindteck.com/android-chrome-512x512.png",
 "kind": "manifest",
 "site": "www.mindteck.com"
+},
+"MIRZAINT.webp": {
+"from": "https://www.mirza.co.in/assets/images/logo2.png",
+"kind": "hand",
+"site": "www.mirza.co.in"
 },
 "MISHDESIGN.webp": {
 "from": "https://mishindia.com/wp-content/uploads/2022/10/cropped-lo-180x180.jpg",
@@ -9679,6 +10304,11 @@
 "kind": "apple",
 "site": "www.mothernutrifoods.com"
 },
+"MNPLFIN.webp": {
+"from": "https://www.mfgroupco.com/images/logo/logo.png",
+"kind": "hand",
+"site": "www.mfgroupco.com"
+},
 "MOBIKWIK.webp": {
 "from": "https://thumb.wikimedia.org/wikipedia/en/thumb/d/dd/MobiKwik_logo.svg/330px-MobiKwik_logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
 "kind": "wiki",
@@ -9719,6 +10349,11 @@
 "kind": "icon",
 "site": "www.modison.com"
 },
+"MODMA.webp": {
+"from": "https://www.modernmalleables.com/img/logo1.png",
+"kind": "hand",
+"site": "www.modernmalleables.com"
+},
 "MODRNSH.webp": {
 "from": "https://modernshares.com/wp-content/uploads/2026/04/cropped-MSSL-Logo-512x512-1-180x180.png",
 "kind": "apple",
@@ -9758,6 +10393,11 @@
 "from": "https://www.momsbelief.com/icon-512.png",
 "kind": "manifest",
 "site": "www.momsbelief.com"
+},
+"MONARCH.webp": {
+"from": "https://www.mnclgroup.com/themes/lara-mag/images/mncl-logo.svg",
+"kind": "hand",
+"site": "www.mnclgroup.com"
 },
 "MONEYBOXX.webp": {
 "from": "https://moneyboxxfinance.com/storage/images/logo.svg",
@@ -10169,6 +10809,11 @@
 "kind": "wiki",
 "site": "www.natcopharma.co.in"
 },
+"NATHBIOGEN.webp": {
+"from": "https://nathbiogenes.com/wp-content/themes/nathbio/img/nbil-logo-a.svg",
+"kind": "hand",
+"site": "www.nathbiogenes.com"
+},
 "NATIONALUM.webp": {
 "from": "as shown on www.nalcoindia.com",
 "kind": "shot",
@@ -10183,6 +10828,11 @@
 "from": "https://www.navalimited.com/wp-content/uploads/2023/12/cropped-V-from-Logo-1-1-180x180.png",
 "kind": "apple",
 "site": "www.navalimited.com"
+},
+"NAVIGANT.webp": {
+"from": "https://www.navigantcorp.com//uploads/icon/a1.png",
+"kind": "hand",
+"site": "www.navigantcorp.com"
 },
 "NAVINFLUOR.webp": {
 "from": "as shown on www.nfil.in",
@@ -10223,6 +10873,11 @@
 "from": "as shown on www.nclind.com",
 "kind": "shot",
 "site": "www.nclind.com"
+},
+"NCLRESE.webp": {
+"from": "https://www.nclfin.com/assets/images/logo.png",
+"kind": "hand",
+"site": "www.nclfin.com"
 },
 "NCML.webp": {
 "from": "https://nilachalcoke.com/images/logo-white.png",
@@ -10329,6 +10984,11 @@
 "kind": "page+symbol",
 "site": "www.nw18.com"
 },
+"NEUEON.webp": {
+"from": "https://www.neueon.in/images/footer-logo.png",
+"kind": "hand",
+"site": "www.neueon.in"
+},
 "NEULANDLAB.webp": {
 "from": "as shown on www.neulandlabs.com",
 "kind": "shot+symbol",
@@ -10383,6 +11043,11 @@
 "from": "https://thumb.wikimedia.org/wikipedia/en/thumb/a/ac/Narayana_Health.svg/330px-Narayana_Health.svg.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
 "kind": "wiki",
 "site": "www.narayanahealth.org"
+},
+"NHCFOODS.webp": {
+"from": "https://www.nhcgroup.com/_next/image?url=%2Fmedia%2Flogo.png&w=1200&q=75",
+"kind": "hand",
+"site": "www.nhcgroup.com"
 },
 "NHL.webp": {
 "from": "as shown on www.naturewings.com",
@@ -10584,6 +11249,11 @@
 "kind": "manifest",
 "site": "www.novus-loyalty.com"
 },
+"NOVYRA.webp": {
+"from": "https://www.novyrapharmachemltd.com/assets/images/logo/logo.png",
+"kind": "hand",
+"site": "www.novyrapharmachemltd.com"
+},
 "NPRFIN.webp": {
 "from": "as shown on www.nprfinance.com",
 "kind": "shot",
@@ -10774,6 +11444,11 @@
 "kind": "shot",
 "site": "www.omara.in"
 },
+"OMAXAUTO.webp": {
+"from": "https://www.omaxauto.com/images/logo-web.svg",
+"kind": "hand",
+"site": "www.omaxauto.com"
+},
 "OMAXE.webp": {
 "from": "https://www.omaxe.com/assets/front/images/omaxe-logo.webp",
 "kind": "page",
@@ -10798,6 +11473,11 @@
 "from": "as shown on www.omnitecheng.com",
 "kind": "shot",
 "site": "www.omnitecheng.com"
+},
+"OMPOWER.webp": {
+"from": "https://ompowertransmission.com/wp-content/uploads/2026/01/logo.png",
+"kind": "hand",
+"site": "www.ompowertransmission.com"
 },
 "ONDOOR.webp": {
 "from": "https://www.ondoor.com/maint_img/ondoor-logo.jpg",
@@ -10899,6 +11579,11 @@
 "kind": "page",
 "site": "www.oriconenterprises.com"
 },
+"ORIENTBELL.webp": {
+"from": "as shown on www.orientbell.com",
+"kind": "hand",
+"site": "www.orientbell.com"
+},
 "ORIENTCABL.webp": {
 "from": "as shown on www.orientcables.in",
 "kind": "shot",
@@ -10989,6 +11674,11 @@
 "kind": "shot",
 "site": "www.oswalgreens.com"
 },
+"OSWALPUMPS.webp": {
+"from": "https://www.oswalpumps.com/images/oswal-logo-full-rounded.webp?v=11",
+"kind": "hand",
+"site": "oswalpumps.com"
+},
 "OSWALSEEDS.webp": {
 "from": "https://www.oswalseeds.com/images/logo/logo.jpg",
 "kind": "page",
@@ -11043,6 +11733,11 @@
 "from": "https://www.palmjewelsltd.com/front/images/logo.png",
 "kind": "page",
 "site": "www.palmjewelsltd.com"
+},
+"PALREDTEC.webp": {
+"from": "as shown on www.palred.com",
+"kind": "hand",
+"site": "www.palred.com"
 },
 "PALUCK.webp": {
 "from": "https://palucktechno.com/images/logo.png",
@@ -11164,6 +11859,11 @@
 "kind": "shot",
 "site": "www.theparkhotels.com"
 },
+"PARMESHWAR.webp": {
+"from": "https://www.parmeshwarmetal.com/wp-content/uploads/2024/07/logo-2024-1.png",
+"kind": "hand",
+"site": "www.parmeshwarmetal.com"
+},
 "PARNAXLAB.webp": {
 "from": "https://www.naxparlab.com/_next/image?url=%2Fnaxpar-branding%2Fnaxpar-logo.png&w=256&q=75&dpl=dpl_EuD8moML7gh9DEUfBkxVmW6MziwB",
 "kind": "page",
@@ -11193,6 +11893,11 @@
 "from": "as shown on www.parvatisweetners.co.in",
 "kind": "shot",
 "site": "www.parvatisweetners.co.in"
+},
+"PASHUPATI.webp": {
+"from": "https://www.pashupaticotspin.com/assets/img/pashupati_cotspin_logo.png",
+"kind": "hand",
+"site": "www.pashupaticotspin.com"
 },
 "PASUPTAC.webp": {
 "from": "as shown on www.pasupatiacrylon.com",
@@ -11444,6 +12149,11 @@
 "kind": "shot",
 "site": "www.pinelabs.com"
 },
+"PIONEEREMB.webp": {
+"from": "https://www.pelhakoba.com/wp-content/uploads/2022/04/hakoba-logo-1.png",
+"kind": "hand",
+"site": "www.pelhakoba.com"
+},
 "PIONRINV.webp": {
 "from": "as shown on www.pinc.co.in",
 "kind": "shot",
@@ -11473,6 +12183,11 @@
 "from": "as shown on www.patdiam.com",
 "kind": "shot",
 "site": "www.patdiam.com"
+},
+"PKTEA.webp": {
+"from": "https://www.periatea.com/wp-content/themes/PKT/images/logo-dark.png",
+"kind": "hand+symbol",
+"site": ""
 },
 "PLADAINFO.webp": {
 "from": "https://pladainfotech.com/wp-content/uploads/2024/12/cropped-Untitled-design-11-2-180x180.png",
@@ -11549,6 +12264,11 @@
 "kind": "shot+symbol",
 "site": "www.poel.in"
 },
+"POKARNA.webp": {
+"from": "https://www.pokarna.com/wp-content/themes/oldtwentytenforpokarnalimited/images/logo.png",
+"kind": "hand",
+"site": "www.pokarna.com"
+},
 "POLICYBZR.webp": {
 "from": "https://www.pbfintech.in//images/pb-fintech-logo.png",
 "kind": "page",
@@ -11558,6 +12278,11 @@
 "from": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/81/Polycab_India_logo.png/330px-Polycab_India_logo.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
 "kind": "wiki",
 "site": "www.polycab.com"
+},
+"POLYCON.webp": {
+"from": "https://polycon.in/assets/logo/polycon-logo.svg",
+"kind": "hand",
+"site": "www.polyconltd.com"
 },
 "POLYMAC.webp": {
 "from": "as shown on www.polymacthermoformers.com",
@@ -11679,6 +12404,11 @@
 "kind": "icon",
 "site": "www.pranavconstructions.com"
 },
+"PRANIK.webp": {
+"from": "https://pranikgroup.com/wp-content/uploads/2023/07/Pranik-Logo_vwa5pd4e.png",
+"kind": "hand",
+"site": "www.pranikgroup.com"
+},
 "PRARUH.webp": {
 "from": "https://praruh.in/wp-content/uploads/2024/06/logo_dark.png",
 "kind": "page",
@@ -11729,6 +12459,11 @@
 "kind": "page+symbol",
 "site": "www.premierenergies.com"
 },
+"PREMIERPOL.webp": {
+"from": "https://www.premierpoly.com/front/assets/images/logo.png",
+"kind": "hand",
+"site": "www.premierpoly.com"
+},
 "PREMIUM.webp": {
 "from": "https://premiumplast.in/wp-content/uploads/2023/09/premium-plast-logo.svg",
 "kind": "page+symbol",
@@ -11764,6 +12499,11 @@
 "kind": "shot",
 "site": "www.primesec.com"
 },
+"PRIMIND.webp": {
+"from": "https://primeindustrieslimited.in/wp-content/uploads/2026/09/Prime_Logo-scaled.png",
+"kind": "hand",
+"site": "www.primeindustrieslimited.com"
+},
 "PRIMO.webp": {
 "from": "https://primochemicals.in/wp-content/uploads/2023/08/cropped-favicon-180x180.png",
 "kind": "apple",
@@ -11783,6 +12523,11 @@
 "from": "as shown on www.pritihome.com",
 "kind": "shot+symbol",
 "site": "www.pritihome.com"
+},
+"PRITIKA.webp": {
+"from": "https://www.pritikaengineering.com/images/logo.png",
+"kind": "hand",
+"site": "www.pritikaengineering.com"
 },
 "PRITIKAUTO.webp": {
 "from": "https://www.pritikaautoindustries.com/images/logo.png",
@@ -12004,6 +12749,11 @@
 "kind": "hand",
 "site": "www.qualitypower.com"
 },
+"QRIL.webp": {
+"from": "https://qualityro.in/wp-content/uploads/2022/09/quality-ro-Logo.png",
+"kind": "hand",
+"site": "www.qualityro.in"
+},
 "QUADFUTURE.webp": {
 "from": "as shown on www.quadrantfuturetek.com",
 "kind": "shot+symbol",
@@ -12018,6 +12768,11 @@
 "from": "https://www.connectbroadband.in/wp-content/uploads/2024/06/Aao-Next-logo-1.png",
 "kind": "page",
 "site": "www.connectbroadband.in"
+},
+"QUESS.webp": {
+"from": "https://www.quesscorp.com/wp-content/uploads/2026/01/Logo.png",
+"kind": "hand",
+"site": "www.quesscorp.com"
 },
 "QUESTLAB.webp": {
 "from": "as shown on www.questlabltd.com",
@@ -12164,6 +12919,11 @@
 "kind": "shot",
 "site": "www.sawhneyauto.com"
 },
+"RALLIS.webp": {
+"from": "https://www.rallis.com/assets/img/logo/RallisLogo-white.png",
+"kind": "hand",
+"site": "www.rallis.com"
+},
 "RAMANEWS.webp": {
 "from": "https://ramanewsprint.com/images/logo.png",
 "kind": "page",
@@ -12173,6 +12933,11 @@
 "from": "as shown on www.ramasteel.com",
 "kind": "shot",
 "site": "www.ramasteel.com"
+},
+"RAMBHAJO.webp": {
+"from": "https://rambhajo.com/wp-content/uploads/2024/12/Green-1-scaled.png",
+"kind": "hand",
+"site": "www.rambhajo.com"
 },
 "RAMCOCEM.webp": {
 "from": "as shown on www.ramcocements.in",
@@ -12574,6 +13339,11 @@
 "kind": "page",
 "site": "ritezone.in"
 },
+"RITHWIKFMS.webp": {
+"from": "https://www.rithwik.co.in/wp-content/uploads/2024/02/rithwik-Logo.webp",
+"kind": "hand",
+"site": "www.rithwik.co.in"
+},
 "RIYAASAT.webp": {
 "from": "as shown on www.riyaasat.in",
 "kind": "shot",
@@ -12638,6 +13408,11 @@
 "from": "https://www.robokidz.co.in/apple-icon.png?apple-icon.1b0q8-uryidd-.png",
 "kind": "apple",
 "site": "www.robokidz.co.in"
+},
+"ROBU.webp": {
+"from": "as shown on www.robu.in",
+"kind": "hand+symbol",
+"site": "www.robu.in"
 },
 "ROCKINGDCE.webp": {
 "from": "as shown on www.rockingdeals.in",
@@ -12819,6 +13594,11 @@
 "kind": "manifest",
 "site": "www.rudratmx.com"
 },
+"RUDRAGAS.webp": {
+"from": "https://www.rudragasenterprise.com/wp-content/uploads/2024/12/rudra-gas-logo.jpg",
+"kind": "hand",
+"site": "www.rudragasenterprise.com"
+},
 "RUNWALENTR.webp": {
 "from": "as shown on www.runwalenterprises.com",
 "kind": "shot",
@@ -12863,6 +13643,11 @@
 "from": "https://www.sabarflex.com/wp-content/uploads/2024/03/LOGO-PNG-220mm-X-78mm_01c200620_5690@2x-2.jpg",
 "kind": "page",
 "site": "sabarflex.com"
+},
+"SACHEEROME.webp": {
+"from": "https://www.sacheerome.com/bhu1umediastorage/Sacheerome-New/logo-transparent.png",
+"kind": "hand",
+"site": "www.sacheerome.com"
 },
 "SADBHAV.webp": {
 "from": "https://www.sadbhaveng.com/wp-content/uploads/2024/11/sadbhav-logo.png",
@@ -13004,6 +13789,11 @@
 "kind": "page",
 "site": "www.salsteel.co.in"
 },
+"SALZERELEC.webp": {
+"from": "https://www.salzergroup.net/image/catalog/logo.jpg",
+"kind": "hand",
+"site": "www.salzergroup.net"
+},
 "SAMBANDAM.webp": {
 "from": "https://sambandam.com/wp-content/uploads/2022/07/cropped-sambandam-logo-white-1-180x180.png",
 "kind": "apple",
@@ -13118,6 +13908,11 @@
 "from": "as shown on www.sarautoproductsltd.com",
 "kind": "shot+symbol",
 "site": "www.sarautoproductsltd.com"
+},
+"SAPPHIRE.webp": {
+"from": "https://www.sapphirefoods.in/storage/app/media/sapphire-logo.png",
+"kind": "hand",
+"site": "www.sapphirefoods.in"
 },
 "SAPPL.webp": {
 "from": "https://www.shreeajit.com/Site/images/logo-r.png",
@@ -13369,6 +14164,11 @@
 "kind": "shot",
 "site": "www.sekuritindia.com"
 },
+"SELECTRIC.webp": {
+"from": "https://www.schneiderelectricpresident.com/images/SE_logo-LIO-white_header.svg",
+"kind": "hand",
+"site": "www.schneiderelectricpresident.com"
+},
 "SELLOWRAP.webp": {
 "from": "as shown on www.sellowrap.com",
 "kind": "shot",
@@ -13449,6 +14249,11 @@
 "kind": "apple",
 "site": "supremefacility.com"
 },
+"SFTL.webp": {
+"from": "https://www.springformtech.com/assets/img/logo1.png",
+"kind": "hand",
+"site": "www.springformtech.com"
+},
 "SGFIN.webp": {
 "from": "https://sgfinserve.com/favicon.ico",
 "kind": "icon",
@@ -13479,10 +14284,20 @@
 "kind": "shot",
 "site": "www.shadowfax.in"
 },
+"SHAHINVEST.webp": {
+"from": "https://www.sihl.in/_next/image?url=https%3A%2F%2Fwww.sihl.in%2Fimages%2Fsihllogo.png&w=640&q=75",
+"kind": "hand",
+"site": "www.sihl.in"
+},
 "SHAILY.webp": {
 "from": "as shown on www.shaily.com",
 "kind": "shot+symbol",
 "site": "www.shaily.com"
+},
+"SHAIVAL.webp": {
+"from": "https://www.shaivalgroup.ooo/imgs/logo.png",
+"kind": "hand",
+"site": "www.shaivalgroup.ooo"
 },
 "SHAKTIPOLY.webp": {
 "from": "https://shaktipolytarp.com/wp-content/uploads/2024/03/cropped-Screenshot-2026-09-07-175550-180x180.png",
@@ -13659,6 +14474,11 @@
 "kind": "shot+symbol",
 "site": "www.shivaagro.org"
 },
+"SHIVACEM.webp": {
+"from": "https://shivacement.com/wp-content/themes/shivacement/images/shivalogo.webp",
+"kind": "hand",
+"site": "www.shivacement.com"
+},
 "SHIVAEXPO.webp": {
 "from": "as shown on www.shivaexport.in",
 "kind": "shot",
@@ -13688,6 +14508,16 @@
 "from": "as shown on www.shivashritfoods.com",
 "kind": "shot",
 "site": "www.shivashritfoods.com"
+},
+"SHIVATEX.webp": {
+"from": "https://www.shivatex.in/assets/images/logo-styl.png",
+"kind": "hand+symbol",
+"site": "www.shivatex.co.in"
+},
+"SHIVAUM.webp": {
+"from": "https://www.shivaumsteels.com/img/demos/business-consulting-3/logo.png",
+"kind": "hand+symbol",
+"site": "www.shivaumsteels.com"
 },
 "SHIVCHEM.webp": {
 "from": "https://www.shivchemagro.com/assets/images/favicons/apple-touch-icon.png",
@@ -13723,6 +14553,11 @@
 "from": "as shown on www.shlokkadyes.com",
 "kind": "shot+symbol",
 "site": "www.shlokkadyes.com"
+},
+"SHOORA.webp": {
+"from": "https://www.shooradesigns.com/cdn/shop/files/Shoora_Designs1_1.png?height=90&v=1750244187",
+"kind": "hand",
+"site": "www.shooradesigns.com"
 },
 "SHOPERSTOP.webp": {
 "from": "https://www.shoppersstop.com/android-chrome-256x256.png",
@@ -13889,6 +14724,11 @@
 "kind": "shot",
 "site": "www.shukrapharmaceuticals.com"
 },
+"SHVSUIT.webp": {
+"from": "https://www.shivasuitings.com/Image/header.png",
+"kind": "hand+symbol",
+"site": "www.shivasuitings.com"
+},
 "SHYAM.webp": {
 "from": "as shown on www.venturaguaranty.com",
 "kind": "shot",
@@ -14019,6 +14859,11 @@
 "kind": "shot+symbol",
 "site": "www.silpl.rathigroup.info"
 },
+"SILVERPRL.webp": {
+"from": "https://www.silverpearlhospitality.com/assets/images/logo-dark.png",
+"kind": "hand",
+"site": "www.silverpearlhospitality.com"
+},
 "SILVERTUC.webp": {
 "from": "https://www.silvertouch.com/wp-content/themes/silvertouch/assets/images-new/STTL-White-Logo.svg",
 "kind": "page",
@@ -14043,6 +14888,11 @@
 "from": "as shown on www.simplex-group.com",
 "kind": "shot",
 "site": "www.simplex-group.com"
+},
+"SINCLAIR.webp": {
+"from": "https://www.sinclairsindia.com/images/logo.png",
+"kind": "hand",
+"site": "www.sinclairsindia.com"
 },
 "SINDHUTRAD.webp": {
 "from": "https://sindhutrade.com/wp-content/uploads/2021/10/cropped-index-180x180.jpg",
@@ -14284,6 +15134,11 @@
 "kind": "page",
 "site": "www.sollfege.com"
 },
+"SOLVEX.webp": {
+"from": "https://solvexedibles.in/wp-content/uploads/2023/01/Logo-01-01-scaled.png",
+"kind": "hand",
+"site": "www.solvexedibles.in"
+},
 "SOMANYCERA.webp": {
 "from": "https://d3joggurz1vobr.cloudfront.net/storefront/images/svg/new-somany-logo.svg",
 "kind": "page+symbol",
@@ -14323,6 +15178,11 @@
 "from": "https://sonuinfratech.com/assets/images/logo/sonu-infratech-logo.png",
 "kind": "page",
 "site": "www.sonuinfratech.com"
+},
+"SOTAC.webp": {
+"from": "https://sotacpharma.com/wp-content/uploads/2023/01/sotac-pharma-logo-main-logo.png",
+"kind": "hand",
+"site": "www.sotacpharma.com"
 },
 "SOTEFIN.webp": {
 "from": "https://www.sotefinbharat.com/wp-content/uploads/2024/06/cropped-fav-180x180-1.png",
@@ -14369,6 +15229,11 @@
 "kind": "shot+symbol",
 "site": "www.spacenetent.com"
 },
+"SPCL.webp": {
+"from": "https://shivalic.com/wp-content/uploads/elementor/thumbs/Shivalic-Logo-410-x-100-qkhfr5g68mqgfjzvisc7xixxo6ws5d10e2ss81k15s.png",
+"kind": "hand",
+"site": "shivalic.com"
+},
 "SPCON.webp": {
 "from": "https://www.srinibaspradhan.com/assets/img/sp_con_logo.png",
 "kind": "icon",
@@ -14378,6 +15243,11 @@
 "from": "as shown on www.speb7.com",
 "kind": "shot",
 "site": "www.speb7.com"
+},
+"SPECFOOD.webp": {
+"from": "https://spectrumfoodslimited.com/wp-content/uploads/2023/06/image-13.png",
+"kind": "hand",
+"site": "www.spectrumfoodslimited.com"
 },
 "SPECIALITY.webp": {
 "from": "as shown on www.speciality.co.in",
@@ -14544,6 +15414,11 @@
 "kind": "apple",
 "site": "www.silicongroup1.com"
 },
+"SRTL.webp": {
+"from": "https://shreeramtwistex.com/wp-content/uploads/2025/02/SHREERAM-LOGO.png",
+"kind": "hand",
+"site": "www.shreeramtwistex.com"
+},
 "SSDL.webp": {
 "from": "https://saraswatisareedepot.com/icon.png?3a956a581a1efaa9",
 "kind": "icon",
@@ -14554,10 +15429,20 @@
 "kind": "shot",
 "site": "www.srivarispices.com"
 },
+"SSL.webp": {
+"from": "https://sharesamadhan.com/assets/images/iepf/ShareSamdhan-Logo.png",
+"kind": "hand",
+"site": "www.sharesamadhan.com"
+},
 "SSPRL.webp": {
 "from": "https://silverstorm.in/wp-content/uploads/2024/02/resortlogo.png",
 "kind": "page",
 "site": "silverstorm.in"
+},
+"SSRETAIL.webp": {
+"from": "https://ssmobile.com/in/assets/img/site_setting/ss-mobile-logo_new_.jpg",
+"kind": "hand",
+"site": "www.ssmobile.com"
 },
 "SSTL.webp": {
 "from": "as shown on www.sssinfo.in",
@@ -14578,6 +15463,11 @@
 "from": "https://racksandrollers.com/wp-content/uploads/2019/04/icon.png",
 "kind": "apple",
 "site": "www.racksandrollers.com"
+},
+"STALLION.webp": {
+"from": "https://stallionfluorochemicals.com/wp-content/uploads/2023/09/grey-logo_website-big.png",
+"kind": "hand",
+"site": "www.stallionfluorochemicals.com"
 },
 "STANBIK.webp": {
 "from": "as shown on www.stanbikagro.com",
@@ -14674,6 +15564,11 @@
 "kind": "apple",
 "site": "www.stelholdings.com"
 },
+"STELLANT.webp": {
+"from": "https://www.stellantsecurities.com/images/logo.jpg",
+"kind": "hand",
+"site": "www.stellantsecurities.com"
+},
 "STELLAR.webp": {
 "from": "as shown on www.stellarcapital.in",
 "kind": "shot",
@@ -14683,6 +15578,11 @@
 "from": "https://stlfasteners.com/public/main-logo.svg",
 "kind": "apple",
 "site": "www.stlfasteners.com"
+},
+"STL.webp": {
+"from": "https://www.shreejitranslogistics.com/images/logo.png",
+"kind": "hand",
+"site": "www.shreejitranslogistics.com"
 },
 "STLNETWORK.webp": {
 "from": "https://inveniatech.com/wp-content/uploads/2024/08/favicon-nxt-300x300.png",
@@ -14814,6 +15714,11 @@
 "kind": "shot",
 "site": "www.sumedhafiscal.com"
 },
+"SUMEETINDS.webp": {
+"from": "https://www.sumeetindustries.com/wp-content/uploads/logo-main-1.png",
+"kind": "hand",
+"site": "www.sumeetindustries.com"
+},
 "SUMICHEM.webp": {
 "from": "https://www.sumichem.co.in/images/logo-sumitomo-white.svg?v=1.0",
 "kind": "page+symbol",
@@ -14823,6 +15728,16 @@
 "from": "https://sumitwoods.com/wp-content/uploads/2024/09/Sumit-Woods-Favicon.png",
 "kind": "apple",
 "site": "sumitwoods.com"
+},
+"SUMMITSEC.webp": {
+"from": "https://www.summitsecurities.net/images/SummitSecuritiesLogo.png",
+"kind": "hand",
+"site": "www.summitsecurities.net"
+},
+"SUNCLAY.webp": {
+"from": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAX8AAAAyCAYAAAC09dthAAAACXBIWXMAAAsTAAALEwEAmpwYAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAACEjSURBVHgB7X0LnBXVmee/bt17+wndvB+CXBQfGCIgGp8rlxV3B3dGIbsmxk2kMZlsJokBopnEJBuaxBh/2WSFrJPBxAgk8bGjCWiSQSdqX9QZRUUaohEB4fJqoBv6/bqvOnO+qlN9zz1dVX27AQ3j+cPpOnXPs87j+7",
+"kind": "hand+symbol",
+"site": "www.sundaram-clayton.com"
 },
 "SUNDARAM.webp": {
 "from": "as shown on www.sundaramgroups.in",
@@ -14879,6 +15794,11 @@
 "kind": "wiki",
 "site": "www.sunpharma.com"
 },
+"SUNRAJDI.webp": {
+"from": "https://www.sunrajdiamonds.com/image/final_sunraj_logo_width300.png",
+"kind": "hand",
+"site": "www.sunrajdiamonds.com"
+},
 "SUNREST.webp": {
 "from": "https://sunrestlifescience.com/wp-content/uploads/2023/06/SUNREST-LIMITED-LOGO-FINAL-1.png",
 "kind": "page",
@@ -14918,6 +15838,11 @@
 "from": "as shown on www.supersales.co.in",
 "kind": "shot",
 "site": "www.supersales.co.in"
+},
+"SUPERHOUSE.webp": {
+"from": "https://www.superhouse.in/images/logo.jpg",
+"kind": "hand",
+"site": "www.superhouse.in"
 },
 "SUPERIRON.webp": {
 "from": "https://superironfoundry.com/wp-content/uploads/2025/03/cropped-logo-180x180.png",
@@ -15199,6 +16124,11 @@
 "kind": "apple",
 "site": "www.taalent.co.in"
 },
+"TAC.webp": {
+"from": "https://tacsecurity.com/wp-content/uploads/2026/08/SocifyNewLogoNew-e90398.svg",
+"kind": "hand+symbol",
+"site": "tacsecurity.com"
+},
 "TAINWALCHM.webp": {
 "from": "as shown on www.tainwala.in",
 "kind": "shot",
@@ -15248,6 +16178,16 @@
 "from": "https://www.tapifood.com/image/fix-nav-logo.png",
 "kind": "page",
 "site": "www.tapifood.com"
+},
+"TARACHAND.webp": {
+"from": "https://tarachandindia.in/wp-content/uploads/2026/11/LOGO_TCLS_2023_175x100.svg",
+"kind": "hand",
+"site": "www.tarachandindia.in"
+},
+"TARAPUR.webp": {
+"from": "https://www.tarapurtransformers.com/images/logo.jpg",
+"kind": "hand",
+"site": "www.tarapurtransformers.com"
 },
 "TARC.webp": {
 "from": "https://www.tarc.in/images/tarc-logo.png",
@@ -15403,6 +16343,11 @@
 "from": "as shown on www.technichemorganics.com",
 "kind": "shot+symbol",
 "site": "www.technichemorganics.com"
+},
+"TECHNOCRAF.webp": {
+"from": "https://www.technocraftventures.com/frontend/images/logo.png",
+"kind": "hand+symbol",
+"site": "www.technocraftventures.com"
 },
 "TECHNOCRAT.webp": {
 "from": "as shown on www.technocratplasma.com",
@@ -15568,6 +16513,11 @@
 "from": "https://thumb.wikimedia.org/wikipedia/en/thumb/e/e0/Thermax_logo.svg/330px-Thermax_logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
 "kind": "wiki",
 "site": ""
+},
+"THESL.webp": {
+"from": "https://thes.in/wp-content/uploads/2024/05/thes-logo-light.png",
+"kind": "hand",
+"site": "www.thes.in"
 },
 "THOMASCOOK.webp": {
 "from": "https://www.thomascook.in/images/icons/icon-512x512.png",
@@ -15799,6 +16749,11 @@
 "kind": "page",
 "site": "www.tpiindia.in"
 },
+"TPLPLASTEH.webp": {
+"from": "as shown on www.tplplastech.in",
+"kind": "shot",
+"site": "www.tplplastech.in"
+},
 "TRACXN.webp": {
 "from": "https://cdn.tracxn.com/images/static/tracxn-logo-full-100x22.svg",
 "kind": "page+symbol",
@@ -15814,6 +16769,11 @@
 "kind": "shot+symbol",
 "site": "www.transchem.net"
 },
+"TRANSCOR.webp": {
+"from": "https://www.transcorpint.com/assets/images/primary-logo.png",
+"kind": "hand",
+"site": "www.transcorpint.com"
+},
 "TRANSPACT.webp": {
 "from": "https://transpact.in/wp-content/uploads/2018/12/finallogo.png",
 "kind": "page",
@@ -15828,6 +16788,11 @@
 "from": "as shown on www.transrail.in",
 "kind": "shot",
 "site": "www.transrail.in"
+},
+"TRANSTEEL.webp": {
+"from": "https://transteel.com/wp-content/uploads/2025/05/Transteel-Logo-edited-white.webp",
+"kind": "hand",
+"site": "www.transteel.com"
 },
 "TRANSVOY.webp": {
 "from": "as shown on www.transvoy.com",
@@ -15944,6 +16909,11 @@
 "kind": "apple",
 "site": "truecolorsgroup.com"
 },
+"TRUEGREEN.webp": {
+"from": "https://www.cnpcl.com/assets/images/logo2.png",
+"kind": "hand",
+"site": "www.cnpcl.com"
+},
 "TRUST.webp": {
 "from": "https://i0.wp.com/www.softtrust.com/wp-content/uploads/2023/03/trust-fintech-logo.webp?fit=180%2C172&#038;ssl=1",
 "kind": "apple",
@@ -16033,6 +17003,11 @@
 "from": "https://akm-img-a-in.tosshub.com/aajtak/resource/img/bemisaal-20-saal/512X512.png",
 "kind": "manifest",
 "site": "www.aajtak.intoday.in"
+},
+"TVVISION.webp": {
+"from": "https://www.tvvision.in/images/logotv.png",
+"kind": "hand",
+"site": "www.tvvision.in"
 },
 "TYPHOON.webp": {
 "from": "as shown on www.typhoonholdings.in",
@@ -16204,6 +17179,11 @@
 "kind": "shot",
 "site": "www.unitechgroup.com"
 },
+"UNITEDPOLY.webp": {
+"from": "https://www.upgl.in/images/logo1.png",
+"kind": "hand",
+"site": "www.upgl.in"
+},
 "UNITEDTEA.webp": {
 "from": "https://unitednilgiritea.com/wp-content/themes/uniteafinal/images/logo.png",
 "kind": "page",
@@ -16289,6 +17269,11 @@
 "kind": "page+symbol",
 "site": "utkalspeciality.com"
 },
+"UTSSAV.webp": {
+"from": "https://utssavjewels.com/wp-content/uploads/2024/03/utssav-logo.png.webp",
+"kind": "hand",
+"site": "www.utssavjewels.com"
+},
 "UTTAMSUGAR.webp": {
 "from": "https://www.uttamsugar.in/Images/Home/logo.png",
 "kind": "page",
@@ -16348,6 +17333,11 @@
 "from": "as shown on www.valencianutrition.com",
 "kind": "shot+symbol",
 "site": "www.valencianutrition.com"
+},
+"VALIANT.webp": {
+"from": "https://www.valiantcom.com/assets/img/v8.webp",
+"kind": "hand",
+"site": "www.valiantcom.com"
 },
 "VALIANTLAB.webp": {
 "from": "as shown on www.valiantlabs.in",
@@ -16553,6 +17543,16 @@
 "from": "as shown on www.verandalearning.com",
 "kind": "shot",
 "site": "www.verandalearning.com"
+},
+"VERITAAS.webp": {
+"from": "https://www.veritaasadvertising.com/public/storage/media/1665120288veritaas-logo-with-tm.jpg",
+"kind": "hand",
+"site": "www.veritaasadvertising.com"
+},
+"VERITAS.webp": {
+"from": "https://www.veritasindia.net/assets/img/logo_veritas.png",
+"kind": "hand",
+"site": "www.veritasindia.net"
 },
 "VERTEXPLUS.webp": {
 "from": "https://www.vertexplus.com/images/logo.svg",
@@ -16914,6 +17914,11 @@
 "kind": "shot",
 "site": "www.kairosoft.ai"
 },
+"VOLTAMP.webp": {
+"from": "https://www.voltamptransformers.com/assets/images/logo.svg",
+"kind": "hand+symbol",
+"site": "www.voltamptransformers.com"
+},
 "VOLTAS.webp": {
 "from": "as shown on www.voltas.com",
 "kind": "shot",
@@ -17153,6 +18158,11 @@
 "from": "https://cdn.prod.website-files.com/68bfaf2cc2ac3b37fb0404c4/69f9f84f117b9da624c4a429_Vertical%20Logo%203.png",
 "kind": "apple",
 "site": "www.winnyimmigration.com"
+},
+"WINROC.webp": {
+"from": "https://www.winrocommercial.com/src/images/logo.svg",
+"kind": "hand",
+"site": "www.winrocommercial.com"
 },
 "WINSOL.webp": {
 "from": "https://winsol.info/wp-content/uploads/2024/03/apple-icon-precomposed.png",
