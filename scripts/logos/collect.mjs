@@ -34,6 +34,9 @@ function targets() {
   const bse = JSON.parse(fs.readFileSync(path.join(WORK, "sites_bse.json"), "utf8"));
   const extraPath = path.join(WORK, "sites_extra.json");
   const extra = fs.existsSync(extraPath) ? JSON.parse(fs.readFileSync(extraPath, "utf8")) : {};
+  // A company's current address, when known, comes before the one in BSE's file (sites_sa.py).
+  const firstPath = path.join(WORK, "sites_first.json");
+  const first = fs.existsSync(firstPath) ? JSON.parse(fs.readFileSync(firstPath, "utf8")) : {};
   const by = new Map();
   for (const r of uni) {
     if (r.kind === "ETF" || !r.isin || r.listed === false) continue;
@@ -41,7 +44,7 @@ function targets() {
     const t = by.get(key) || { key, symbol: r.symbol, name: r.name, mc: -1, sites: [], symbols: [] };
     t.symbols.push(r.symbol);
     if ((r.mc || 0) > t.mc) { t.mc = r.mc || 0; t.symbol = r.symbol; t.name = r.name; }
-    for (const raw of [r.bseScripCd && bse[String(r.bseScripCd)], extra[r.symbol]]) {
+    for (const raw of [first[r.symbol], r.bseScripCd && bse[String(r.bseScripCd)], extra[r.symbol]]) {
       for (const s of cleanSites(raw)) if (!t.sites.includes(s)) t.sites.push(s);
     }
     by.set(key, t);

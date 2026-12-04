@@ -7,7 +7,9 @@ no website for them. stockanalysis.com's company page does ("contact:
 
 usage: python scripts/logos/sites_sa.py <work_dir>
   reads  <work_dir>/nosite.json  [{key, symbol, name}]
-  writes <work_dir>/sites_extra.json  {SYMBOL: address}   (adds; keeps what is there)
+  writes <work_dir>/sites_first.json  {SYMBOL: address}   (adds; keeps what is there)
+  collect.mjs tries these addresses first: an address in BSE's file can be
+  years old, and some old addresses now belong to someone else.
 """
 import json
 import re
@@ -39,7 +41,7 @@ def ask(symbol):
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     todo = json.loads((WORK / "nosite.json").read_text(encoding="utf-8"))
-    out_path = WORK / "sites_extra.json"
+    out_path = WORK / "sites_first.json"
     have = json.loads(out_path.read_text(encoding="utf-8")) if out_path.exists() else {}
     found = 0
     for i, t in enumerate(todo, 1):
