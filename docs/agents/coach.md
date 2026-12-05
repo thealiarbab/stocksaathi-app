@@ -187,3 +187,7 @@ message, a 5,000-word rulebook, reply checkers that rerun the turn). Rules:
 - The coach pop-up (coachPanel.js) has commands, cards, the guide, copy,
   feedback, regenerate/edit of the last turn (tombstones: ss.coachchat.pruned.v1).
 - No read-aloud (removed 19 Oct at the owner's request; do not add TTS back).
+
+## Crash-replay shared cache
+
+- A custom replay is built in the browser (`js/features/customCrash.js`) and the first signed-in user to ask writes it to `ai_response_cache` (bucket `crash_replay`) through `/api/ai?op=cache-put`; later users with the same query read that row. `api/_crashGate.js` checks every row on write and again on read: the key must be the hash of the stored query, every shown text (query, title, labels, description, narrations, the id slug) must have no links, handles, phone numbers, markup, tip wording or blocked words, and the frames must follow from the prices. A row that fails is a miss and may be replaced. The admin token (`scripts/pregen-crashes.mjs`) gets no exemption. Test: `node scripts/test-crash-gate.mjs` (`--live <queries.json>` checks production rows).

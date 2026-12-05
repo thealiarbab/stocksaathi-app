@@ -88,6 +88,11 @@ jobs:
       - name: Portfolio valuation — one rule for every total
         run: node scripts/test-valuation.mjs
 
+      # Crash replays in the shared cache are written by browsers: the gate
+      # every row passes on write and on read (api/_crashGate.js).
+      - name: Crash-replay cache gate
+        run: node scripts/test-crash-gate.mjs
+
       # The behaviour detectors, on the real trades that broke the old ones.
       - name: Behaviour detectors — biasCore regression suite
         run: node scripts/test-bias-core.mjs

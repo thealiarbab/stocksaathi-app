@@ -59,6 +59,7 @@ function recordUsage(row) {
 }
 import { liveGeminiModel, isGemini3 } from "./_models.js";
 import { lastSessionIst } from "./_session.js";
+import { crashRowProblem } from "./_crashGate.js";
 import { handleAuthEmailHook, handleAuthEmailFromDb } from "./_authEmail.js";
 import { withOps, opsSecretOk, opsCaught, opsForwardBrowser, opsSignupFlow, opsCanary, opsStatus } from "./_ops.js";
 import { scoreReportCard, benchmarkPl } from "../js/coach/reportCardCore.js";
@@ -140,6 +141,10 @@ function normalizeKey(s) {
   return String(s || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 400);
 }
 async function cacheGet(bucket, cacheKey) {
+  return (await cacheGetRow(bucket, cacheKey))?.payload ?? null;
+}
+// The whole row ({ payload, display_key, created_at }), or null.
+async function cacheGetRow(bucket, cacheKey) {
   if (EVAL.getStore()) return null;
   try {
     const path = `/rest/v1/ai_response_cache?select=payload,display_key,created_at&bucket=eq.${encodeURIComponent(bucket)}&cache_key=eq.${encodeURIComponent(cacheKey)}&limit=1`;
@@ -150,7 +155,7 @@ async function cacheGet(bucket, cacheKey) {
     // A hit is a model call that did not happen: recorded so the dashboard
     // can show each feature's hit rate next to its spend.
     await recordUsage({ route: "ai", op: bucket, upstream: "cache", ok: true, status: "cache_hit" });
-    return rows[0].payload;
+    return rows[0];
   } catch { return null; }
 }
 // Fire-and-forget: on Edge the write is cut off when the response returns,
@@ -433,7 +438,14 @@ async function opCacheGet(req, origin, url) {
   // decide whether the bottleneck is the Supabase RTT vs the LLM. See
   // PERF_AUDIT §1.
   const t0 = performance.now();
-  const payload = await cacheGet(bucket, key);
+  const row = await cacheGetRow(bucket, key);
+  let payload = row?.payload ?? null;
+  // A crash replay was written by a user's browser: it is served only while
+  // it still passes the gate it was stored under (api/_crashGate.js).
+  if (payload && bucket === "crash_replay") {
+    const why = await crashRowProblem({ key, display: row.display_key, payload });
+    if (why) { console.warn("[cache-get] crash_replay row refused:", key.slice(0, 12), why); payload = null; }
+  }
   const dur = Math.round(performance.now() - t0);
   const st = { "Server-Timing": `cache;dur=${dur};desc="${payload ? "hit" : "miss"}"` };
   if (!payload) return j(200, { payload: null, hit: false }, origin, true, st);
@@ -462,15 +474,6 @@ async function verifySupabaseUser(req) {
   } catch { return false; }
 }
 
-function crashReplayLooksValid(p) {
-  return !!p && typeof p === "object" && !Array.isArray(p)
-    && typeof p._promptVersion === "string" && p._promptVersion.length <= 40
-    && typeof p.id === "string" && p.id.length <= 120
-    && typeof p.title === "string" && p.title.length <= 80
-    && typeof p.description === "string" && p.description.length <= 2000
-    && Array.isArray(p.frames) && p.frames.length > 0 && p.frames.length <= 2000
-    && (p.narrations == null || Array.isArray(p.narrations));
-}
 
 async function opCachePut(req, origin) {
   // Writes need a known caller: the admin token (scripts/pregen-crashes.mjs)
@@ -487,13 +490,20 @@ async function opCachePut(req, origin) {
   const key = String(body.key || "");
   if (!CACHE_PUT_BUCKETS.has(bucket)) return j(403, { error: "bucket_not_writable" }, origin);
   if (!/^[a-f0-9]{12,64}$/.test(key)) return j(400, { error: "bad_key" }, origin);
-  if (!crashReplayLooksValid(body.payload)) return j(400, { error: "bad_payload" }, origin);
-  if (JSON.stringify(body.payload).length > CACHE_PUT_MAX_BYTES) return j(413, { error: "payload_too_large" }, origin);
+  if (JSON.stringify(body.payload ?? null).length > CACHE_PUT_MAX_BYTES) return j(413, { error: "payload_too_large" }, origin);
+  // The row is read by every later user who asks the same question, so it
+  // passes the same gate the read side applies (api/_crashGate.js): key =
+  // hash of the stated query, text without links, contacts or tips, a shape
+  // only buildScenario() produces. The admin token gets no exemption.
+  const problem = await crashRowProblem({ key, display: body.display, payload: body.payload });
+  if (problem) return j(400, { error: "bad_payload", detail: problem }, origin);
   // First good row wins: a row that already carries the same prompt
-  // version is never replaced. A row from an older version may be, since
-  // readers treat it as a miss anyway.
-  const existing = await cacheGet(bucket, key);
-  if (existing && existing._promptVersion === body.payload._promptVersion) {
+  // version and still passes the gate is never replaced. A row from an older
+  // version, or one the gate now refuses, may be: readers treat both as a miss.
+  const old = await cacheGetRow(bucket, key);
+  const existing = old?.payload;
+  if (existing && existing._promptVersion === body.payload._promptVersion
+      && !(await crashRowProblem({ key, display: old.display_key, payload: existing }))) {
     return j(200, { ok: true, kept: true }, origin);
   }
   // CRITICAL: must AWAIT the write. Vercel Edge runtime tears down the
