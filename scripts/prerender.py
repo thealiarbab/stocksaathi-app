@@ -636,7 +636,7 @@ def breadcrumb_node(url, crumbs):
 def webpage_node(page, extra=None):
     url = SITE + page["path"]
     node = {"@type": page.get("pageType", "WebPage"), "@id": url + "#webpage", "url": url,
-            "name": page["title"], "description": page["description"], "inLanguage": "en-IN",
+            "name": page["title"], "description": page["description"], "inLanguage": page.get("lang", "en-IN"),
             "isPartOf": {"@id": SITE_ID}, "primaryImageOfPage": OG_IMAGE}
     if page.get("crumbs"):
         node["breadcrumb"] = {"@id": url + "#breadcrumb"}
@@ -661,6 +661,11 @@ def faq_pairs(markup):
 
 # ─── head ───────────────────────────────────────────────────────────────────
 
+# A page's language: html lang / JSON-LD inLanguage -> (hreflang, og:locale).
+# share-market-kaise-sikhe is Hinglish (Hindi in Latin script), so it says so
+# instead of claiming en-IN. hreflang takes language-region, not a script.
+LANGS = {"en-IN": ("en-IN", "en_IN"), "hi-Latn": ("hi-IN", "hi_IN")}
+
 def head(page):
     url = SITE + page["path"]
     robots = ROBOTS_INDEX if page.get("index", True) else ROBOTS_NOINDEX
@@ -672,13 +677,13 @@ def head(page):
     if page.get("canonical", True):
         lines += [
             '<link rel="canonical" href="%s" />' % url,
-            '<link rel="alternate" hreflang="en-IN" href="%s" />' % url,
+            '<link rel="alternate" hreflang="%s" href="%s" />' % (LANGS[page.get("lang", "en-IN")][0], url),
             '<link rel="alternate" hreflang="x-default" href="%s" />' % url,
         ]
     og_type = page.get("ogType", "website")
     lines += [
         '<meta property="og:site_name" content="StockSaathi" />',
-        '<meta property="og:locale" content="en_IN" />',
+        '<meta property="og:locale" content="%s" />' % LANGS[page.get("lang", "en-IN")][1],
         '<meta property="og:type" content="%s" />' % og_type,
         '<meta property="og:title" content="%s" />' % e(page.get("ogTitle", page["title"])),
         '<meta property="og:description" content="%s" />' % e(page["description"]),
@@ -1200,7 +1205,7 @@ def build_pages():
             # Article is its own node; breadcrumb and primaryImageOfPage stay
             # on the WebPage, where schema.org allows them.
             graph.append(dict({"@type": "Article", "@id": url + "#article", "mainEntityOfPage": {"@id": url + "#webpage"},
-                               "description": p["description"], "inLanguage": "en-IN", "image": OG_IMAGE,
+                               "description": p["description"], "inLanguage": p.get("lang", "en-IN"), "image": OG_IMAGE,
                                "author": AUTHOR, "publisher": {"@id": ORG_ID}}, **art))
         graph += p.pop("extraGraph", [])
         graph += [website_node(), org_node(), founder_node()]
@@ -1361,7 +1366,7 @@ def build_pages():
         url = SITE + "/learn/" + a["slug"]
         faq = faq_pairs(a["body"])
         add(path="/learn/" + a["slug"], file="learn/%s.html" % a["slug"], priority="0.7", changefreq="monthly",
-            index=a["status"] == "live", ogType="article", learn=a,
+            index=a["status"] == "live", ogType="article", learn=a, lang=a.get("lang", "en-IN"),
             title=a["title"], description=a["description"],
             crumbs=[("Home", "/"), ("Learn", "/learn"), (a["headline"], "/learn/" + a["slug"])],
             article={"headline": a["headline"], "datePublished": iso_ist(a["datePublished"]),
@@ -1419,6 +1424,10 @@ def splice(doc, start, end, content):
 
 def render(page, template):
     doc = splice(template, "<!-- meta:start -->", "<!-- meta:end -->", head(page))
+    if page.get("lang", "en-IN") != "en-IN":
+        if doc.count('<html lang="en-IN"') != 1:
+            raise SystemExit("template: <html lang> not found")
+        doc = doc.replace('<html lang="en-IN"', '<html lang="%s"' % page["lang"], 1)
     if page.get("headOnly"):
         return doc
     components_link = '<link rel="stylesheet" href="/css/components.css" />'
