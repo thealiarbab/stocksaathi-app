@@ -323,25 +323,64 @@ def short_name(name):
     return re.sub(r"[\s,]+(Limited|Ltd\.?)$", "", name.strip(), flags=re.I)
 
 
-def stock_title(name, sym, limit=60):
+TITLE_LIMIT = 60
+CORP_SUFFIX = {"company", "corporation", "corp", "co", "limited", "ltd"}
+NAME_GLUE = {"and", "&", "of", "the", "for", "in"}
+
+
+def stock_title(name, sym, limit=TITLE_LIMIT, taken=frozenset()):
     """Longest title that fits in a search result (60 characters).
 
-    The company name is never cut (E4): dropping its last words named the
-    wrong company ("Mahindra & Mahindra (M&MFIN)" for Mahindra & Mahindra
-    Financial Services, "Gujarat (FLUOROCHEM)") or gave two companies one
-    name (two "Cholamandalam", two "ICICI Prudential"). The words after it
-    give way instead, and a name too long for any variant keeps the
-    shortest one, over the limit: search engines trim the display, not the
-    meaning.
+    Order of give: the words after the name, then " | StockSaathi", then
+    trailing corporate words (Company, Corporation), and only then name
+    words from the end. A cut name keeps at least 2 significant words and is
+    skipped if it equals another company's name (`taken`): v3's E4/P09 found
+    cuts that named the wrong company ("Mahindra & Mahindra (M&MFIN)" for
+    Mahindra & Mahindra Financial Services) or gave two companies one name.
+    Returns the shortest safe title; check_titles() fails the build if an
+    indexable one is still over the limit or two titles collide.
     """
     n = short_name(name)
-    variants = ("%s (%s) Paper Trading Simulator | StockSaathi", "%s (%s) Paper Trading | StockSaathi",
-                "%s (%s) | StockSaathi")
-    for t in variants:
-        title = t % (n, sym)
-        if len(title) <= limit:
-            return title
-    return variants[-1] % (n, sym)
+    for t in ("%s (%s) Paper Trading Simulator | StockSaathi", "%s (%s) Paper Trading | StockSaathi",
+              "%s (%s) | StockSaathi", "%s (%s)"):
+        if len(t % (n, sym)) <= limit:
+            return t % (n, sym)
+    words = n.split()
+    while len(words) > 2 and words[-1].lower().strip(".,") in CORP_SUFFIX:
+        words.pop()
+    best = " ".join(words)
+    while len("%s (%s)" % (" ".join(words), sym)) > limit:
+        cut = words[:-1]
+        while cut and cut[-1].lower() in NAME_GLUE:
+            cut.pop()
+        if sum(1 for w in cut if w.lower() not in NAME_GLUE) < 2 or " ".join(cut).lower() in taken:
+            break
+        words = cut
+        best = " ".join(words)
+    return "%s (%s)" % (best, sym)
+
+
+def fit_title(t, limit=TITLE_LIMIT):
+    """Drop " | StockSaathi" when the title would not fit with it."""
+    return t if len(t) <= limit else t.replace(" | StockSaathi", "")
+
+
+def check_titles(pages):
+    """Build gate: every indexable page has a title of at most 60 characters,
+    and no two indexable pages (no two stock pages at all) share a title."""
+    seen, stock_seen = {}, {}
+    for p in pages:
+        t = p["title"]
+        if p.get("index", True):
+            if len(t) > TITLE_LIMIT:
+                raise SystemExit("title %d/%d chars on %s: %r" % (len(t), TITLE_LIMIT, p["path"], t))
+            if t in seen:
+                raise SystemExit("duplicate title %r on %s and %s" % (t, seen[t], p["path"]))
+            seen[t] = p["path"]
+        if p["path"].startswith("/stocks/"):
+            if t in stock_seen:
+                raise SystemExit("two stock pages share the title %r: %s and %s" % (t, stock_seen[t], p["path"]))
+            stock_seen[t] = p["path"]
 
 
 def load_dips():
@@ -814,7 +853,7 @@ def stocks_hub_main(equities, etfs, paged):
                       for k in order)
     return f"""<article class="container static-page">
   {crumbs_html([("Home", "/"), ("Markets", "/stocks")])}
-  <h1 class="tight">Stock market simulator with 4,000+ NSE and BSE stocks</h1>
+  <h1 class="tight">4,000+ NSE and BSE stocks, ETFs and mutual funds to practise on</h1>
   <p class="lede">
     Practise trading real Indian stocks with ₹1,00,000 of virtual money. StockSaathi's markets cover more than
     4,000 stocks listed on the NSE and BSE, including NSE SME listings, plus 300+ ETFs and more than 8,000
@@ -1192,6 +1231,7 @@ def build_pages():
                    key=lambda r: r["name"].lower())
     rich = [r for r in paged if rich_page(r)]
     pages = []
+    taken_names = {short_name(r["name"]).lower() for r in equities}
 
     def add(**p):
         p.setdefault("index", True)
@@ -1214,7 +1254,7 @@ def build_pages():
 
     # Home: head only (main comes from partials/landing.html via build_landing.py).
     home = {"path": "/", "file": "index.html", "headOnly": True, "priority": "1.0", "changefreq": "weekly",
-            "title": "StockSaathi: Free Stock Market Simulator for Teens & Students in India",
+            "title": "StockSaathi: Free Stock Market Simulator for Teens in India",
             "description": ("Free paper trading for Indian teens (13–18) and students: ₹1,00,000 of virtual money "
                             "on real NSE & BSE stocks, with an AI coach that spots mistakes."),
             "images": [(SITE + "/images/og-image-v2.png", OG_ALT),
@@ -1222,13 +1262,13 @@ def build_pages():
                        (SITE + "/images/screenshot-narrow.png", "The StockSaathi home page on a phone")],
             "graph": [website_node(), org_node(), founder_node(), app_node(),
                       {"@type": "WebPage", "@id": SITE + "/#webpage", "url": SITE + "/",
-                       "name": "StockSaathi: Free Stock Market Simulator for Teens & Students in India", "inLanguage": "en-IN",
+                       "name": "StockSaathi: Free Stock Market Simulator for Teens in India", "inLanguage": "en-IN",
                        "isPartOf": {"@id": SITE_ID}, "about": {"@id": APP_ID}, "primaryImageOfPage": OG_IMAGE}],
             "index": True, "sitemap": True}
     pages.append(home)
 
     add(path="/stocks", file="stocks.html", priority="0.9", changefreq="weekly",
-        title="Stock Market Simulator: 4,000+ NSE & BSE Stocks | StockSaathi",
+        title="4,000+ NSE & BSE Stocks, ETFs and Mutual Funds | StockSaathi",
         description=("Browse 4,000+ NSE and BSE stocks, ETFs and mutual funds, and practise trading them with virtual "
                      "money at real market prices. Free for Indian teens."),
         crumbs=[("Home", "/"), ("Markets", "/stocks")],
@@ -1260,7 +1300,7 @@ def build_pages():
         # for people (noindex, follow) but stay out of search and the sitemap.
         add(path=stock_path(sym), file="stocks/%s.html" % sym, priority="0.5", changefreq="monthly",
             index=rich_page(r),
-            title=stock_title(name, sym),
+            title=stock_title(name, sym, taken=taken_names - {short_name(name).lower()}),
             ogTitle="Practice trading %s (%s) | StockSaathi" % (name, sym),
             description=stock_description(name, sym),
             crumbs=[("Home", "/"), ("Markets", "/stocks"), (name, stock_path(sym))],
@@ -1268,7 +1308,7 @@ def build_pages():
             main=stock_main(r, sib))
 
     add(path="/crash-replay", file="crash-replay.html", priority="0.9", changefreq="monthly",
-        title="Stock Market Crash Simulator: Replay Indian Crashes | StockSaathi",
+        title="Stock Market Crash Simulator: Replay Indian Crashes",
         description=("Relive the COVID-19 crash, the 2008 financial crisis and demonetisation day by day with a virtual "
                      "₹1,00,000 portfolio. See holding vs panic-selling. Free."),
         crumbs=[("Home", "/"), ("Crash replays", "/crash-replay")],
@@ -1285,7 +1325,7 @@ def build_pages():
               "provider": {"@id": ORG_ID}, "url": url}
         add(path="/crash-replay/" + c["id"], file="crash-replay/%s.html" % c["id"], priority="0.8",
             changefreq="yearly",
-            title="%s (%s) Replay: Hold or Panic-Sell? | StockSaathi" % (c["title"], year),
+            title=fit_title("%s (%s) Replay: Hold or Panic-Sell? | StockSaathi" % (c["title"], year)),
             description=("Replay the %s (%s) day by day with ₹1,00,000 of virtual money. The index fell %.0f%%. "
                          "See holding vs panic-selling. Free.") % (c["title"], year, abs(c["indexDrop"])),
             crumbs=[("Home", "/"), ("Crash replays", "/crash-replay"), (c["title"], "/crash-replay/" + c["id"])],
@@ -1293,7 +1333,7 @@ def build_pages():
             main=crash_main(c, [o for o in crashes if o is not c]))
 
     add(path="/chat", file="chat.html", priority="0.7", changefreq="monthly",
-        title="Ask Saathi: Free AI Stock Market Coach for Beginners | StockSaathi",
+        title="Ask Saathi: Free AI Stock Market Coach | StockSaathi",
         description=("Ask StockSaathi's AI coach anything about investing and Indian markets in plain English or "
                      "Hinglish. It explains, never gives tips. Free, no account needed."),
         crumbs=[("Home", "/"), ("AI coach", "/chat")], main=chat_main())
@@ -1322,7 +1362,7 @@ def build_pages():
     students_mod = "2026-11-08"
     add(path="/for-students", file="for-students.html", priority="0.8", changefreq="monthly",
         ogType="article",
-        title="Stock Market Simulator for School Students in India | StockSaathi",
+        title="Stock Market Simulator for School Students | StockSaathi",
         description=("A free stock market simulator and virtual stock market game for Indian students aged 13–18: "
                      "₹1,00,000 of virtual money, real NSE and BSE stocks and an AI coach."),
         crumbs=[("Home", "/"), ("For students", "/for-students")],
@@ -1549,6 +1589,7 @@ def main():
     template = (ROOT / "index.html").read_text(encoding="utf-8")
     state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
     pages = build_pages()
+    check_titles(pages)
 
     outputs = {}
     new_state = {}
