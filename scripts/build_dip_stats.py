@@ -53,6 +53,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "js" / "data" / "dipStats.js"
 REPORT = ROOT / "scripts" / "dip-quality.json"
+# Every 10% fall, one row each, for the table on indexable stock pages
+# (prerender.py). Same walk as dips(); prerender checks each stock's rows
+# reproduce its DIPS row before printing them.
+FALLS_OUT = ROOT / "scripts" / "data" / "dip_falls.json"
 CACHE = ROOT / "scripts" / ".dipcache"
 SINCE = "2011-01-01"
 BUCKETS = [5, 7, 10, 15, 20]
@@ -131,6 +135,34 @@ def dips(closes, pct):
     return done, start
 
 
+def falls(rows, pct=10):
+    """Each pct% fall as [start date, depth %, recovery days or None].
+
+    Exactly the walk in dips(): a fall starts on the first close pct% below
+    the running peak and ends on the first close back at that peak. depth is
+    the lowest close from the start to the recovery (to the last close for a
+    fall still open) against the peak, rounded to 0.1. recovery days counts
+    the same way as dips(); None while the fall is open.
+    """
+    out = []
+    peak, start, low = None, None, None
+    for i, (day, c, _v) in enumerate(rows):
+        if peak is None or (start is None and c > peak):
+            peak = c
+            continue
+        if start is None:
+            if c <= peak * (1 - pct / 100):
+                start, low = i, c
+        else:
+            low = min(low, c)
+            if c >= peak:
+                out.append([rows[start][0], round((1 - low / peak) * 100, 1), i - start])
+                peak, start, low = c, None, None
+    if start is not None:
+        out.append([rows[start][0], round((1 - low / peak) * 100, 1), None])
+    return out
+
+
 def stats(rows):
     """Per bucket [median, recovered, fastest, slowest, openDays] plus a NOW row.
 
@@ -181,7 +213,7 @@ def main():
     refresh = "--refresh" in sys.argv
     universe = json.loads((ROOT / "js" / "data" / "universeFull.json").read_text(encoding="utf-8"))
     equities = [r for r in universe if r.get("kind") == "EQUITY" and r.get("listed") is not False]
-    data, since, now, reasons = {}, {}, {}, {}
+    data, since, now, reasons, fall_rows = {}, {}, {}, {}, {}
 
     def work(r):
         return r, fetch(ticker(r), refresh)
@@ -194,6 +226,7 @@ def main():
             if not why:
                 data[sym], now[sym] = stats(rows)
                 since[sym] = rows[0][0]
+                fall_rows[sym] = falls(rows)
                 if data[sym].get(10, [0, 0])[1] < MIN_RECOVERED:
                     why = "few_recoveries"
             reasons[sym] = why or "ok"
@@ -232,6 +265,8 @@ def main():
            json.dumps(composite, separators=(",", ":")))
     )
     OUT.write_bytes(body.encode("utf-8"))
+    FALLS_OUT.write_text(json.dumps({"generated": dt.date.today().isoformat(), "falls": fall_rows},
+                                    sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
     print("wrote %s (%d KB)" % (OUT, len(body) // 1024))
 
 

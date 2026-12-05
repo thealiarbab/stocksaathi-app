@@ -45,6 +45,7 @@ import hashlib
 import html
 import json
 import re
+import statistics
 import sys
 from pathlib import Path
 
@@ -560,6 +561,52 @@ def dip_html(sym, name):
   </p>""" % (e(sym), "\n    ".join(paras), since)
 
 
+# Every 10% fall of a stock, from scripts/data/dip_falls.json (written by
+# build_dip_stats.py with dipStats.js). A table is printed only when the rows
+# give back the same record the page states from DIPS: same recovered falls,
+# same median, fastest and slowest, and the open fall starting on the date
+# dip_html names. A stale or partial file drops tables; it never prints one
+# that disagrees with the sentence above it.
+FALLS_FILE = ROOT / "scripts" / "data" / "dip_falls.json"
+FALLS = json.loads(FALLS_FILE.read_text(encoding="utf-8"))["falls"] if FALLS_FILE.exists() else {}
+
+
+def falls_match(f, row, now):
+    if not f or not row or not now:
+        return False
+    rec = [d for _s, _d, d in f if d is not None]
+    opened = [x for x in f if x[2] is None]
+    if len(rec) != row[1] or len(opened) > 1 or (opened and f[-1][2] is not None):
+        return False
+    if rec and [int(round(statistics.median(rec))), min(rec), max(rec)] != [row[0], row[2], row[3]]:
+        return False
+    if bool(opened) != bool(row[4]):
+        return False
+    return not opened or opened[0][0] == now[4]
+
+
+def falls_table_html(sym, name):
+    f, row, now = FALLS.get(sym), DIPS.get(sym, {}).get("10"), DIP_NOW.get(sym)
+    if not falls_match(f, row, now):
+        return ""
+    since = DIP_SINCE.get(sym, "")[:4]
+    trs = "".join(
+        '<tr><td>%s</td><td>%s</td><td>%s</td></tr>' % (
+            human_date(start),
+            ("−%.1f%%" % depth) + ("" if days is not None else " so far"),
+            format(days, ",") if days is not None else "Not yet")
+        for start, depth, days in reversed(f))
+    return """
+  <h2>Every 10%% fall in %s since %s</h2>
+  <figure class="data-table table-wrap">
+  <table class="compare falls">
+    <thead><tr><th scope="col">Fall began</th><th scope="col">Deepest point</th><th scope="col">Trading days to recover</th></tr></thead>
+    <tbody>%s</tbody>
+  </table>
+  <figcaption>Newest first. Yahoo Finance daily closes to %s.</figcaption>
+  </figure>""" % (e(sym), since, trs, human_date(now[3]))
+
+
 def stock_description(name, sym, limit=158):
     """Longest honest variant that fits in a search snippet."""
     for tail in (" A free stock market simulator for Indian teens.", " Free for Indian teens.", ""):
@@ -863,7 +910,7 @@ def stock_main(r, siblings):
   </ul>
   <p>
     {coach}
-  </p>{dip_html(sym, name)}
+  </p>{dip_html(sym, name)}{falls_table_html(sym, name) if rich_page(r) else ""}
   <h2>{e(sib_title)}</h2>
   <ul class="link-list">{sib}</ul>
   <p class="fineprint">Prices and charts load in the app and can be delayed. StockSaathi is an educational simulator, not a

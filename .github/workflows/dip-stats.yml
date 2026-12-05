@@ -70,7 +70,7 @@ jobs:
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add js/data/dipStats.js scripts/dip-quality.json
+          git add js/data/dipStats.js scripts/dip-quality.json scripts/data/dip_falls.json
           # Every file prerender.py owns, from the list it wrote itself. A list
           # kept by hand here missed /learn, left files unstaged, and
           # `git pull --rebase` then refused to run: no refresh from 8 Nov.
