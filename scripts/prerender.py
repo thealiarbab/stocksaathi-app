@@ -56,13 +56,15 @@ TODAY = dt.datetime.now(IST).date().isoformat()
 
 # <lastmod> follows the page's own content (title, description, robots and
 # <main>), not what every page shares: a new footer link, analytics script or
-# site-wide JSON-LD node must not date every page to today.
+# site-wide JSON-LD node must not date every page to today. Template cards
+# repeated on every page of a kind carry data-shared and are left out too.
+SHARED_BITS = re.compile(r'<a [^>]*\bdata-shared\b[^>]*>.*?</a>', re.S)
 DIGEST_PARTS = re.compile(r'<title>.*?</title>|<meta name="(?:description|robots)"[^>]*>'
                           r'|<!-- landing:start -->.*?<!-- landing:end -->', re.S)
 
 
 def content_digest(body):
-    text = "\n".join(DIGEST_PARTS.findall(body.replace("\r\n", "\n")))
+    text = "\n".join(DIGEST_PARTS.findall(SHARED_BITS.sub("", body.replace("\r\n", "\n"))))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 OG_IMAGE = SITE + "/images/og-image-v2.png"
@@ -1150,9 +1152,35 @@ def human_day(iso):
     return "%d %s %d" % (d.day, d.strftime("%B"), d.year)
 
 
+# Crash guides send the mid-article card to their replay (hub when none).
+CRASH_GUIDE_REPLAY = {"covid-crash-2020-nifty": "/crash-replay/COVID_2020", "2008-crash-india": "/crash-replay/GFC_2008",
+                      "demonetisation-stock-market": "/crash-replay/DEMO_2016", "stock-market-crashes-india": "/crash-replay",
+                      "yes-bank-crash-2020": "/crash-replay", "adani-hindenburg-2023-timeline": "/crash-replay",
+                      "harshad-mehta-scam-1992": "/crash-replay"}
+PRACTICE_PATHS = re.compile(r"^/(register|stocks|crash-replay)(/|$)")
+
+
+def learn_try_card(a):
+    """One practice card after Key takeaways (the end CTA stays). Target: the
+    crash replay for a crash guide, else the guide's own cta when it leads into
+    the app, else /register."""
+    href, label = a["cta"]["href"], a["cta"]["label"]
+    if a["slug"] in CRASH_GUIDE_REPLAY:
+        href = CRASH_GUIDE_REPLAY[a["slug"]]
+        cid = href.rsplit("/", 1)[-1]
+        label = ("Replay this crash day by day" if cid in ("COVID_2020", "GFC_2008", "DEMO_2016")
+                 else "Replay a real Indian market crash")
+    elif not PRACTICE_PATHS.match(href):
+        href, label = "/register", "Create a free account"
+    return ('<a class="feature-card learn-try" data-shared href="%s"><strong>Try it with ₹1,00,000 of practice money</strong>'
+            '<p>%s →</p></a>' % (e(href), e(label)))
+
+
 def learn_main(a, titles):
     path = "/learn/" + a["slug"]
     body = with_byline(a["body"], a["dateModified"])
+    kt = re.search(r'<div class="key-takeaways">.*?</div>', body, re.S)
+    body = body[:kt.end()] + learn_try_card(a) + body[kt.end():]
     src = "".join('<li><a href="%s" rel="noopener" target="_blank">%s</a> (accessed %s)</li>'
                   % (e(s["url"]), e(s["name"]), human_day(s["accessed"])) for s in a["sources"])
     rel = "".join('<li><a href="%s">%s</a></li>'
