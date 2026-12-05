@@ -45,12 +45,12 @@ Key takeaways:
 - On 30 October 2026, 3 of the 5 shares were still below their 24 January 2023 close.
 
 
-## Can a student open a demat account?
+## Can under-18s trade in India? Demat accounts for students
 
 URL: https://stocksaathi.co.in/learn/can-a-student-open-demat-account
 Updated: 2026-12-05
 
-Yes, if you are 18 or over. Being a student doesn't stop you: the rules look at your age and your KYC, and SEBI's booklet doesn't list a job among the requirements. Under 18, a demat account can exist in your name, but a guardian operates it and you can't trade through a broker.
+An under-18 can't trade independently in India, because SEBI says a minor can't contract with a stock broker. The legal route is a demat account in your name that a guardian operates. Until 18, you can practise free on a simulator with virtual money. From 18, being a student doesn't stop you opening your own account.
 
 Key takeaways:
 - Under the Majority Act, a person in India reaches majority at 18.

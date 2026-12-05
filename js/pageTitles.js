@@ -16,7 +16,7 @@ export const PAGE_TITLES = {
   "/learn/2008-crash-india": "2008 Stock Market Crash in India: When Selling Early Won",
   "/learn/52-week-high-anchoring": "What Is a 52-Week High? And the Anchoring Trap for Beginners",
   "/learn/adani-hindenburg-2023-timeline": "Adani Hindenburg 2023 Share Price Timeline: Key Dates",
-  "/learn/can-a-student-open-demat-account": "Can a Student Open a Demat Account? Age, Documents, Rules",
+  "/learn/can-a-student-open-demat-account": "Trading App for Under 18 in India? What Students Can Do",
   "/learn/classroom-stock-market-competition": "Stock Market Game for School Students: A Class Guide",
   "/learn/concentration-risk": "Concentration Risk: Why One Stock Can Sink a Portfolio",
   "/learn/covid-crash-2020-nifty": "COVID Crash 2020: What Happened to ₹1 Lakh in the Nifty",
