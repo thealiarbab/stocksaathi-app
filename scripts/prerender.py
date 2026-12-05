@@ -569,6 +569,37 @@ def stock_description(name, sym, limit=158):
     return d
 
 
+def stock_dip_description(name, sym, lo=130, hi=155):
+    """Indexable stock pages lead with the page's own fall record (the same
+    DIPS row and "since <year>" wording dip_html prints), then the practice
+    line. Searchers on /stocks/RELIANCE wanted the stock, not the app: 5,194
+    impressions, 5 clicks with the old "Practice trading..." text."""
+    row, now = DIPS.get(sym, {}).get("10"), DIP_NOW.get(sym)
+    if not row or not now:
+        return stock_description(name, sym)
+    since = DIP_SINCE.get(sym, "")[:4]
+    med, n, _fast, _slow, open_days = row
+    falls = n + (1 if open_days else 0)
+    times = {1: "once", 2: "twice"}.get(falls, "%d times" % falls)
+    short = short_name(name)
+    if open_days:
+        rec = ("has not recovered yet" if n == 0 else "recovered %s" % ({1: "once", 2: "twice"}.get(n, "%d times" % n)))
+        facts = ["%s fell 10%% or more %s since %s and %s; the latest fall began on %s." %
+                 (nm, times, since, rec, human_date(now[4])) for nm in (short, sym)]
+    elif n == 1:
+        facts = ["%s fell 10%% or more once since %s and recovered in %s trading days." %
+                 (nm, since, format(med, ",")) for nm in (short, sym)]
+    else:
+        facts = ["%s fell 10%% or more %s since %s and recovered every time, in a median %s trading days." %
+                 (nm, times, since, format(med, ",")) for nm in (short, sym)]
+    tails = (" Practise trading %s with ₹1,00,000 of virtual money." % sym,
+             " Practise trading %s with virtual money, free." % sym,
+             " Practise it with virtual money.", "")
+    fits = [f + t for f in facts for t in tails if len(f + t) <= hi]
+    good = [d for d in fits if len(d) >= lo]
+    return (good or fits or [stock_description(name, sym)])[0]
+
+
 # ─── JSON-LD ────────────────────────────────────────────────────────────────
 
 def org_node():
@@ -1330,7 +1361,7 @@ def build_pages():
             index=rich_page(r),
             title=stock_title(name, sym, taken=taken_names - {short_name(name).lower()}),
             ogTitle="Practice trading %s (%s) | StockSaathi" % (name, sym),
-            description=stock_description(name, sym),
+            description=stock_dip_description(name, sym) if rich_page(r) else stock_description(name, sym),
             crumbs=[("Home", "/"), ("Markets", "/stocks"), (name, stock_path(sym))],
             webpageExtra={"about": corp},
             main=stock_main(r, sib))
