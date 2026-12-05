@@ -244,7 +244,7 @@
   "lastmod": "2026-12-02"
  },
  "/stocks": {
-  "hash": "cb929d5f79b7ca6a",
+  "hash": "440eaa8fcec3017e",
   "lastmod": "2026-12-05"
  },
  "/stocks/20MICRONS": {
@@ -2958,10 +2958,6 @@
  "/stocks/HEGAM": {
   "hash": "aa5f8f592c084a69",
   "lastmod": "2026-10-24"
- },
- "/stocks/HEGRAPHITE": {
-  "hash": "5ad8f93054fac6eb",
-  "lastmod": "2026-11-27"
  },
  "/stocks/HEIDELBERG": {
   "hash": "e058db0723f79be2",
