@@ -368,6 +368,13 @@ def fit_title(t, limit=TITLE_LIMIT):
     return t if len(t) <= limit else t.replace(" | StockSaathi", "")
 
 
+# Owner's decision, 5 Dec 2026: the home title keeps "& Students in India"
+# (70) although Google cuts it after "Teens". It ranks; a title change on
+# 2 Nov was followed the same hour by the ChatGPT traffic drop. The one page
+# allowed past the limit.
+TITLE_LIMIT_EXEMPT = {"/"}
+
+
 def check_titles(pages):
     """Build gate: every indexable page has a title of at most 60 characters,
     and no two indexable pages (no two stock pages at all) share a title."""
@@ -375,7 +382,7 @@ def check_titles(pages):
     for p in pages:
         t = p["title"]
         if p.get("index", True):
-            if len(t) > TITLE_LIMIT:
+            if len(t) > TITLE_LIMIT and p["path"] not in TITLE_LIMIT_EXEMPT:
                 raise SystemExit("title %d/%d chars on %s: %r" % (len(t), TITLE_LIMIT, p["path"], t))
             if t in seen:
                 raise SystemExit("duplicate title %r on %s and %s" % (t, seen[t], p["path"]))
@@ -1361,7 +1368,7 @@ def build_pages():
 
     # Home: head only (main comes from partials/landing.html via build_landing.py).
     home = {"path": "/", "file": "index.html", "headOnly": True, "priority": "1.0", "changefreq": "weekly",
-            "title": "StockSaathi: Free Stock Market Simulator for Teens in India",
+            "title": "StockSaathi: Free Stock Market Simulator for Teens & Students in India",
             "description": ("Free paper trading for Indian teens (13–18) and students: ₹1,00,000 of virtual money "
                             "on real NSE & BSE stocks, with an AI coach that spots mistakes."),
             "images": [(SITE + "/images/og-image-v2.png", OG_ALT),
@@ -1369,7 +1376,7 @@ def build_pages():
                        (SITE + "/images/screenshot-narrow.png", "The StockSaathi home page on a phone")],
             "graph": [website_node(), org_node(), founder_node(), app_node(),
                       {"@type": "WebPage", "@id": SITE + "/#webpage", "url": SITE + "/",
-                       "name": "StockSaathi: Free Stock Market Simulator for Teens in India", "inLanguage": "en-IN",
+                       "name": "StockSaathi: Free Stock Market Simulator for Teens & Students in India", "inLanguage": "en-IN",
                        "isPartOf": {"@id": SITE_ID}, "about": {"@id": APP_ID}, "primaryImageOfPage": OG_IMAGE}],
             "index": True, "sitemap": True}
     pages.append(home)
