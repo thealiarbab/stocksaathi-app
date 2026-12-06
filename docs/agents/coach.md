@@ -40,8 +40,9 @@ Read before touching: `js/coach/`, `js/pages/chat.js`, `js/components/coachPanel
   (`streamed()`: a space at once and every 5 s, then the JSON, ended by a
   45 s hard bound), because the lead's 14 s cap plus the high-effort Gemini
   fallback (up to ~8 s) does not fit 22 s. Their status is 200 from the
-  first space on: a failure is `{error}` in the body and is reported to the
-  watcher with the old 502/504. A cached answer is plain JSON. Test:
+  first space on: a failure is `{error}` in the body, and the watcher counts
+  the request once when the body ends (`opsDefer`, see ops.md) with the old
+  502/504 and the full duration. A cached answer is plain JSON. Test:
   `node scripts/test-ai-stream.mjs` (virtual clock, mocked network). Do not
   shorten the cap or the effort to make a timeout rarer.
 - **Removed 1 Dec 2026:** `/api/ai` ops `stock-why` (the stock page card:

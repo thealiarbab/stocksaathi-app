@@ -53,6 +53,13 @@ Read before touching: `edge/ops-watch/`, the `ops_*` SQL functions, `api/_ops.js
   minutes adopts any that lost theirs.
 - **One endpoint, one name:** anything that names an endpoint in the
   collector goes through `signature.js` `routeLabel()`.
+- **A streamed reply is counted when its body ends.** `withOps` counts a
+  request when the handler returns, which for a stream is the first byte
+  (status 200, about 0.2 s). A streaming handler calls `opsDefer(req)`
+  (`api/_ops.js`) first; `withOps` then skips its own count and the returned
+  `finish(res, err)`, called once at the end with the reply the plain path
+  would have sent, counts it with its real status and full duration.
+  `/api/ai` mood and digest use it; `/api/chat`'s stream does not yet.
 - **A stylesheet that fails to load is an error only if the page did not
   recover** (`js/features/loadWatch.js`; rules in
   `scripts/test-load-watch.mjs`, the real page in

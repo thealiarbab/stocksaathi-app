@@ -61,7 +61,7 @@ import { liveGeminiModel, isGemini3 } from "./_models.js";
 import { lastSessionIst } from "./_session.js";
 import { crashRowProblem } from "./_crashGate.js";
 import { handleAuthEmailHook, handleAuthEmailFromDb } from "./_authEmail.js";
-import { withOps, opsSecretOk, opsCaught, opsAfter, opsRoute, opsForwardBrowser, opsSignupFlow, opsCanary, opsStatus } from "./_ops.js";
+import { withOps, opsSecretOk, opsCaught, opsDefer, opsForwardBrowser, opsSignupFlow, opsCanary, opsStatus } from "./_ops.js";
 import { scoreReportCard, benchmarkPl } from "../js/coach/reportCardCore.js";
 import { tradesWithFlags } from "../js/coach/biasLedger.js";
 import { factText, unlockText, pillarName, overallSummary } from "../js/coach/reportCardCopy.js";
@@ -1732,8 +1732,9 @@ const DEADLINE_MS = 22_000;
 // JSON. Once the first byte is out the 25 s limit no longer applies, so the
 // fallback runs to the end; STREAM_HARD_MS still ends a provider that never
 // answers. The status is 200 from the first space on, so a failure is told in
-// the body (both callers treat a body without a narrative as a failure) and
-// reported to the watcher with the status the old path answered. 45 s: the
+// the body (both callers treat a body without a narrative as a failure). The
+// watcher counts the request once, when the body ends (opsDefer), with the
+// status the old path would have answered and the full duration. 45 s: the
 // 14 s cap plus the slowest fallback seen (7.9 s), twice for mood's leak retry.
 const STREAM_HARD_MS = 45_000;
 const STREAM_BEAT_MS = 5_000;
@@ -1741,7 +1742,7 @@ function streamed(req, origin, work) {
   // An eval run puts its usage rows in a header, and a lockdown refusal must
   // stay the 503 the human check answers: both keep the plain path.
   if (EVAL.getStore() || CALLER.getStore()?.lockdown) return work();
-  const t0 = Date.now();
+  const finish = opsDefer(req);
   const op = new URL(req.url).searchParams.get("op") || "";
   const enc = new TextEncoder();
   const body = new ReadableStream({
@@ -1762,10 +1763,8 @@ function streamed(req, origin, work) {
         catch (e) { err = e; res = j(502, { error: "generation_failed" }, origin); }
         finally { clearInterval(beat); clearTimeout(hardTimer); }
         const text = await res.text();
-        if (err || res.status >= 500) {
-          const p = opsAfter(req, opsRoute(req, "/api/ai"), new Response(text, { status: res.status, headers: res.headers }), Date.now() - t0, err);
-          if (p) await p;
-        }
+        const p = finish(new Response(text, { status: res.status, headers: res.headers }), err);
+        if (p) await p;
         send(text);
         try { controller.close(); } catch { /* already cancelled */ }
       })();

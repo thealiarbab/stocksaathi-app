@@ -133,10 +133,30 @@ export function opsAfter(req, route, res, ms, err) {
   })();
 }
 
+// A streamed reply is 200 from its first byte, but how it ended is known only
+// when its body ends. Such a handler calls opsDefer(req) before it returns:
+// withOps then skips its own count, and the returned finish(res, err), called
+// once at the end with the reply the old path would have sent, counts the
+// request once with its real status and full duration.
+const started = new WeakMap();    // req -> { t0, ctx, base }, set by withOps
+const handedOver = new WeakSet();
+export function opsDefer(req) {
+  const s = started.get(req);
+  if (!s) return () => null;      // not under withOps (a test calling a handler directly)
+  handedOver.add(req);
+  return (res, err) => {
+    const p = opsAfter(req, opsRoute(req, s.base), res, Date.now() - s.t0, err || null);
+    if (!p) return null;
+    if (s.ctx && typeof s.ctx.waitUntil === "function") { s.ctx.waitUntil(p); return null; }
+    return p;
+  };
+}
+
 // Wraps an Edge handler so every request is counted and every failure reported.
 export function withOps(base, inner) {
   return async function handler(req, ctx) {
     const t0 = Date.now();
+    started.set(req, { t0, ctx, base });
     let res;
     try {
       res = await inner(req, ctx);
@@ -145,6 +165,7 @@ export function withOps(base, inner) {
       if (p) await p;
       throw e;
     }
+    if (handedOver.has(req)) return res;
     const p = opsAfter(req, opsRoute(req, base), res, Date.now() - t0, null);
     if (p) {
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(p);

@@ -14,6 +14,8 @@
 //      {error:"timeout"}, a deadline usage row and a timeout report
 //   4. a cached answer: plain JSON, no leading space, no wait
 //   5. another op (command) keeps its 22 s deadline and 504
+// In every case the watcher counts the request once (ok or failed) with its
+// full duration, not the moment the first space went out.
 //
 // Run: node scripts/test-ai-stream.mjs
 
@@ -22,6 +24,8 @@ import assert from "node:assert/strict";
 // ---- virtual clock ---------------------------------------------------------
 const real = { setImmediate: globalThis.setImmediate, setTimeout: globalThis.setTimeout };
 let vt = 0;
+const BASE = Date.now();
+Date.now = () => BASE + vt;       // durations the watcher measures follow the virtual clock
 let seq = 0;
 const timers = new Map();
 function handle(id) {
@@ -90,6 +94,8 @@ delete process.env.VERTEX_MESSAGES;
 let scene = {};
 let usage = [];
 let reports = [];
+let tallies = [];
+let pending = [];
 const ANSWER = JSON.stringify({ narrative: "Banks rose and metals slipped in the session.", temperature: "warm", mood: "up" });
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const hang = (signal) => new Promise((_, reject) => {
@@ -100,7 +106,11 @@ globalThis.fetch = async (input, init = {}) => {
   const url = typeof input === "string" ? input : input.url;
   const method = (init.method || "GET").toUpperCase();
   if (url.startsWith(OPS)) {
-    try { reports.push(...(JSON.parse(init.body).events || [])); } catch {}
+    try {
+      const pl = JSON.parse(init.body);
+      reports.push(...(pl.events || []).filter((e) => e.kind !== "canary"));
+      if (pl.tally) tallies.push(pl.tally);
+    } catch {}
     return json({ ok: true });
   }
   if (url.startsWith(SB)) {
@@ -122,6 +132,7 @@ globalThis.fetch = async (input, init = {}) => {
 const quiet = console.log;
 console.log = () => {};
 const { default: handler } = await import("../api/ai.js");
+const { opsCanary } = await import("../api/_ops.js");
 
 // ---- helpers ---------------------------------------------------------------
 const ORIGIN = "https://stocksaathi.co.in";
@@ -143,7 +154,7 @@ function call(op) {
   const req = new Request(`${ORIGIN}/api/ai?op=${op}`, {
     method: "POST", headers: { Origin: ORIGIN, "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
-  return handler(req, { waitUntil() {} });
+  return handler(req, { waitUntil(p) { pending.push(p); } });
 }
 // Reads the body chunk by chunk on the virtual clock.
 async function readAll(res) {
@@ -159,10 +170,24 @@ async function readAll(res) {
 // What the two callers do with an answer (js/pages/stocks.js fetchMarketMood,
 // js/features/portfolioDigest.js fetchDigest): a non-2xx or no narrative is a failure.
 const callerSees = (status, data) => (status >= 200 && status < 300 && data?.narrative ? "answer" : "failure");
+// The watcher's count for one op in this check: [ok, failed, total ms]. The
+// canary sends the tally at once instead of after ten minutes.
+async function counted(op) {
+  await until(Promise.all(pending));
+  tallies = [];
+  await until(opsCanary());
+  const row = [0, 0, 0];
+  for (const t of tallies) {
+    const r = t[`/api/ai?op=${op}`];
+    if (r) { row[0] += r[0]; row[1] += r[1]; row[2] += r[2]; }
+  }
+  return row;
+}
 
 let failed = 0;
 async function check(name, fn) {
-  scene = {}; usage = []; reports = []; vt = 0; timers.clear();
+  await until(opsCanary());       // empty the tally so each check counts only its own request
+  scene = {}; usage = []; reports = []; tallies = []; pending = []; vt = 0; timers.clear();
   try { await fn(); process.stdout.write(`ok   ${name}\n`); }
   catch (e) { failed += 1; process.stdout.write(`FAIL ${name}\n     ${e.message.split("\n").join("\n     ")}\n`); }
 }
@@ -183,6 +208,9 @@ for (const op of ["market-mood", "portfolio-digest"]) {
     assert.ok(rows.includes("messages:timeout") && rows.includes("gemini_json:ok"), `usage rows ${rows}`);
     assert.ok(!rows.some((r) => r.endsWith(":deadline")), `no deadline row expected, got ${rows}`);
     assert.equal(reports.filter((e) => e.status >= 500).length, 0, "nothing reported as broken");
+    const [ok, bad, ms] = await counted(op);
+    assert.deepEqual([ok, bad], [1, 0], `watcher count ok/failed ${ok}/${bad}`);
+    assert.ok(ms > 22_000, `counted with ${ms} ms: the moment the first space went out, not when the answer did`);
   });
 }
 
@@ -196,7 +224,9 @@ for (const op of ["market-mood", "portfolio-digest"]) {
     assert.equal(data.error, "generation_failed", text.trim());
     assert.equal(callerSees(res.status, data), "failure");
     const ev = reports.find((e) => e.status === 502);
-    assert.ok(ev && ev.route === `/api/ai?op=${op}`, `report ${JSON.stringify(reports)}`);
+    assert.ok(ev && ev.route === `/api/ai?op=${op}` && ev.ms >= 14_000, `report ${JSON.stringify(reports)}`);
+    const [ok, bad] = await counted(op);
+    assert.deepEqual([ok, bad], [0, 1], `watcher count ok/failed ${ok}/${bad}: one request, one failure`);
   });
 }
 
@@ -212,6 +242,9 @@ await check("market-mood: a hung fallback still ends at the hard bound, reported
   assert.ok(usage.some((r) => r.status === "deadline"), `usage ${usage.map((r) => r.status)}`);
   const ev = reports.find((e) => e.status === 504);
   assert.ok(ev && ev.kind === "timeout" && ev.route === "/api/ai?op=market-mood", `report ${JSON.stringify(reports)}`);
+  const [ok, bad, ms] = await counted("market-mood");
+  assert.deepEqual([ok, bad], [0, 1], `watcher count ok/failed ${ok}/${bad}`);
+  assert.ok(ms >= 45_000, `counted with ${ms} ms`);
 });
 
 // ---- 4. cached answer ------------------------------------------------------------
@@ -225,6 +258,9 @@ for (const op of ["market-mood", "portfolio-digest"]) {
     assert.ok(at < 1_000, `took ${at} ms`);
     assert.equal(text[0], "{", `must not stream: ${JSON.stringify(text.slice(0, 20))}`);
     assert.equal(JSON.parse(text).source, "cache");
+    const [ok, bad, ms] = await counted(op);
+    assert.deepEqual([ok, bad], [1, 0], `watcher count ok/failed ${ok}/${bad}`);
+    assert.ok(ms < 1_000, `counted with ${ms} ms`);
   });
 }
 
@@ -235,6 +271,9 @@ await check("command: still answers 504 timeout at the 22 s deadline", async () 
   assert.equal(res.status, 504);
   assert.ok(at >= 22_000 && at < 23_000, `answered at ${at} ms`);
   assert.equal((await res.json()).error, "timeout");
+  const [ok, bad, ms] = await counted("command");
+  assert.deepEqual([ok, bad], [0, 1], `watcher count ok/failed ${ok}/${bad}`);
+  assert.ok(ms >= 22_000, `counted with ${ms} ms`);
 });
 
 console.log = quiet;
