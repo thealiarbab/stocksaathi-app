@@ -110,6 +110,11 @@ jobs:
       - name: AI mood and digest outlast a slow lead model
         run: node scripts/test-ai-stream.mjs
 
+      # The coach chat's stream is counted by the ops watcher when it ends:
+      # a reply that breaks halfway is a failure, not ok at the first words.
+      - name: Chat stream counted when it ends
+        run: node scripts/test-chat-stream-count.mjs
+
       # A stylesheet failure is reported only when the page did not recover
       # from it, and every failure a tab reports names the tab's build.
       - name: Telemetry — held stylesheet failures and build ids

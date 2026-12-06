@@ -34,7 +34,7 @@
 import { liveGeminiModel } from "./_models.js";
 import { recordUsage, featureOf, normUsage, tapOpenAiSse } from "./_usage.js";
 import { callerHashes, isBlocked, noteBlockedIp, lockedOutBy, hasHumanPass } from "./_guard.js";
-import { withOps } from "./_ops.js";
+import { withOps, opsWatchStream } from "./_ops.js";
 import {
   messagesEnabled, vertexFallbackEnabled, messagesFetch, toMessagesBody, toChatCompletion, toChatSse, prevMsgIdOf,
   MESSAGES_MODEL, effortFor,
@@ -792,7 +792,9 @@ async function chatHandler(req) {
             total_ms: Math.round(performance.now() - tStream), stop_reason: stop || finish, ...normUsage(usage),
           }));
           const streamBody = isMessages ? toChatSse(r.res.body, "", done) : tapOpenAiSse(r.res.body, done);
-          return new Response(streamBody, { status: r.status, headers: outHeaders });
+          // Counted by the ops watcher when the stream ends, with how it ended
+          // (docs/agents/ops.md), not as ok the moment the first words go out.
+          return new Response(opsWatchStream(req, streamBody, r.status), { status: r.status, headers: outHeaders });
         }
         outHeaders.set("Content-Type", "application/json");
         const text = translatedText ?? await r.res.text();

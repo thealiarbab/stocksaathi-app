@@ -59,7 +59,16 @@ Read before touching: `edge/ops-watch/`, the `ops_*` SQL functions, `api/_ops.js
   (`api/_ops.js`) first; `withOps` then skips its own count and the returned
   `finish(res, err)`, called once at the end with the reply the plain path
   would have sent, counts it with its real status and full duration.
-  `/api/ai` mood and digest use it; `/api/chat`'s stream does not yet.
+  `/api/ai` mood and digest use it. `/api/chat`'s stream goes through
+  `opsWatchStream(req, body)`, which counts at the body's end: read to the
+  end = ok; an error while reading (the model's error event, a stream cut
+  before `message_stop`, a dropped connection) = failed and reported with
+  its message; the browser leaving first = ok. Test:
+  `node scripts/test-chat-stream-count.mjs`. **The usage log does not see
+  two of those breaks:** an error event or a dropped connection ends the
+  stream before `toChatSse`'s `flush`, so no `llm_usage` row is written.
+  Only a cut-short stream leaves a `stream_error` row. Count broken chats
+  from the watcher, not from `llm_usage`.
 - **A stylesheet that fails to load is an error only if the page did not
   recover** (`js/features/loadWatch.js`; rules in
   `scripts/test-load-watch.mjs`, the real page in

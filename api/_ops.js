@@ -152,6 +152,43 @@ export function opsDefer(req) {
   };
 }
 
+// A body passed through here is counted when it ends, not when the handler
+// returns: read to the end = ok; an error while reading (the model sent an
+// error, the stream was cut short, the connection dropped) = failed, with that
+// error's message; the browser leaving first = ok, since nothing broke.
+export function opsWatchStream(req, body, status = 200) {
+  const finish = opsDefer(req);
+  const reader = body.getReader();
+  let counted = false;
+  const count = async (res, err) => {
+    if (counted) return;
+    counted = true;
+    const p = finish(res, err);
+    if (p) await p;
+  };
+  return new ReadableStream({
+    async pull(controller) {
+      let r;
+      try { r = await reader.read(); }
+      catch (e) {
+        await count(new Response(null, { status: 502 }), e instanceof Error ? e : new Error(String(e)));
+        controller.error(e);
+        return;
+      }
+      if (r.done) {
+        await count(new Response(null, { status }));
+        controller.close();
+        return;
+      }
+      controller.enqueue(r.value);
+    },
+    async cancel(reason) {
+      await count(new Response(null, { status }));
+      try { await reader.cancel(reason); } catch { /* already closed */ }
+    },
+  });
+}
+
 // Wraps an Edge handler so every request is counted and every failure reported.
 export function withOps(base, inner) {
   return async function handler(req, ctx) {
