@@ -34,6 +34,16 @@ Read before touching: `js/coach/`, `js/pages/chat.js`, `js/components/coachPanel
   same chat (keyed by the chat's first student message). Misses show under
   Console > Caching and as `messages_cache_miss` lines in the Vercel log.
   The small `/api/ai` ops are below the minimum cacheable size and skip it.
+- **Time limits in `/api/ai`:** every op answers 504 `{error:"timeout"}`
+  at 22 s (`DEADLINE_MS`), under the platform's 25 s first-byte limit.
+  `market-mood` and `portfolio-digest` stream on a cache miss instead
+  (`streamed()`: a space at once and every 5 s, then the JSON, ended by a
+  45 s hard bound), because the lead's 14 s cap plus the high-effort Gemini
+  fallback (up to ~8 s) does not fit 22 s. Their status is 200 from the
+  first space on: a failure is `{error}` in the body and is reported to the
+  watcher with the old 502/504. A cached answer is plain JSON. Test:
+  `node scripts/test-ai-stream.mjs` (virtual clock, mocked network). Do not
+  shorten the cap or the effort to make a timeout rarer.
 - **Removed 1 Dec 2026:** `/api/ai` ops `stock-why` (the stock page card:
   91% of its notes said there was no clear reason) and `trade-nudge`
   (replaced by the instant heads-up line, see behaviour.md) answer 410 with

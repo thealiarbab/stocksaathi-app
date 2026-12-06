@@ -61,7 +61,7 @@ import { liveGeminiModel, isGemini3 } from "./_models.js";
 import { lastSessionIst } from "./_session.js";
 import { crashRowProblem } from "./_crashGate.js";
 import { handleAuthEmailHook, handleAuthEmailFromDb } from "./_authEmail.js";
-import { withOps, opsSecretOk, opsCaught, opsForwardBrowser, opsSignupFlow, opsCanary, opsStatus } from "./_ops.js";
+import { withOps, opsSecretOk, opsCaught, opsAfter, opsRoute, opsForwardBrowser, opsSignupFlow, opsCanary, opsStatus } from "./_ops.js";
 import { scoreReportCard, benchmarkPl } from "../js/coach/reportCardCore.js";
 import { tradesWithFlags } from "../js/coach/biasLedger.js";
 import { factText, unlockText, pillarName, overallSummary } from "../js/coach/reportCardCopy.js";
@@ -810,6 +810,10 @@ async function opPortfolioDigest(req, origin) {
   const key = `v1_${Array.from(dig.slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("")}`;
   const hit = await cacheGet("digest", key);
   if (hit?.narrative) return j(200, { ...hit, source: "cache" }, origin);
+  return streamed(req, origin, () => digestFresh(req, origin, { rm, userMsg, holdings, deltaPct: body.deltaPct, key }));
+}
+
+async function digestFresh(req, origin, { rm, userMsg, holdings, deltaPct, key }) {
   try {
     const text = await callLlm({ op: "portfolio-digest", hinglish: hinglishOf(req),
       messages: [{ role: "system", content: rm ? SYSTEM_PORTFOLIO_RM : SYSTEM_PORTFOLIO }, { role: "user", content: userMsg }],
@@ -818,7 +822,7 @@ async function opPortfolioDigest(req, origin) {
     const parsed = parseJsonLoose(text);
     if (!parsed) return j(502, { error: "non_json" }, origin);
     const narrative = typeof parsed.narrative === "string" ? parsed.narrative.trim().slice(0, 800) : "";
-    const mood = ["up", "down", "flat", "empty"].includes(parsed.mood) ? parsed.mood : (holdings.length === 0 ? "empty" : body.deltaPct > 1 ? "up" : body.deltaPct < -1 ? "down" : "flat");
+    const mood = ["up", "down", "flat", "empty"].includes(parsed.mood) ? parsed.mood : (holdings.length === 0 ? "empty" : deltaPct > 1 ? "up" : deltaPct < -1 ? "down" : "flat");
     if (!narrative) return j(502, { error: "no_narrative" }, origin);
     await cachePutAwait("digest", key, "digest", { narrative, mood });
     return j(200, { narrative, mood }, origin);
@@ -996,7 +1000,10 @@ async function opMarketMood(req, origin) {
   const key = `v3_${session.ymd}_${session.isToday ? "t" : "p"}_${slot}` + (hinglishOf(req) ? "_hi" : "");
   const hit = await cacheGet("market_mood", key);
   if (hit?.narrative) return j(200, { ...hit, source: "cache" }, origin);
+  return streamed(req, origin, () => moodFresh(req, origin, sectors, session, key));
+}
 
+async function moodFresh(req, origin, sectors, session, key) {
   // Build the allow-list of tickers the LLM can mention. Pulled from
   // the topUp / topDown strings — we extract just the leading token
   // (TECHM, DIXON, etc.) ignoring the +X.X% part.
@@ -1717,6 +1724,59 @@ async function opCommand(req, origin) {
 // the browser gets a bare 504. Answer first, at 22 s, with a JSON error the
 // page can show, and log the miss so it shows up next to the model calls.
 const DEADLINE_MS = 22_000;
+
+// Market mood and the portfolio digest (issues #52/#53): when the lead model
+// hits its 14 s cap, the high-effort fallback needs up to ~8 s more and the
+// 22 s deadline above cut it off. On a cache miss these two ops stream: a
+// space at once (JSON allows leading whitespace) and one every 5 s, then the
+// JSON. Once the first byte is out the 25 s limit no longer applies, so the
+// fallback runs to the end; STREAM_HARD_MS still ends a provider that never
+// answers. The status is 200 from the first space on, so a failure is told in
+// the body (both callers treat a body without a narrative as a failure) and
+// reported to the watcher with the status the old path answered. 45 s: the
+// 14 s cap plus the slowest fallback seen (7.9 s), twice for mood's leak retry.
+const STREAM_HARD_MS = 45_000;
+const STREAM_BEAT_MS = 5_000;
+function streamed(req, origin, work) {
+  // An eval run puts its usage rows in a header, and a lockdown refusal must
+  // stay the 503 the human check answers: both keep the plain path.
+  if (EVAL.getStore() || CALLER.getStore()?.lockdown) return work();
+  const t0 = Date.now();
+  const op = new URL(req.url).searchParams.get("op") || "";
+  const enc = new TextEncoder();
+  const body = new ReadableStream({
+    start(controller) {
+      const send = (s) => { try { controller.enqueue(enc.encode(s)); } catch { /* the browser left */ } };
+      send(" ");
+      const beat = setInterval(() => send(" "), STREAM_BEAT_MS);
+      let hardTimer;
+      const hard = new Promise((resolve) => {
+        hardTimer = setTimeout(async () => {
+          await recordUsageRaw({ route: "ai", op: op.replace(/-/g, "_"), upstream: "none", ok: false, status: "deadline", total_ms: STREAM_HARD_MS }, { capMs: 1500 });
+          resolve(j(504, { error: "timeout", retry: true }, origin));
+        }, STREAM_HARD_MS);
+      });
+      (async () => {
+        let res, err = null;
+        try { res = await Promise.race([work(), hard]); }
+        catch (e) { err = e; res = j(502, { error: "generation_failed" }, origin); }
+        finally { clearInterval(beat); clearTimeout(hardTimer); }
+        const text = await res.text();
+        if (err || res.status >= 500) {
+          const p = opsAfter(req, opsRoute(req, "/api/ai"), new Response(text, { status: res.status, headers: res.headers }), Date.now() - t0, err);
+          if (p) await p;
+        }
+        send(text);
+        try { controller.close(); } catch { /* already cancelled */ }
+      })();
+    },
+  });
+  const h = cors(origin);
+  h.set("Cache-Control", "no-store, no-transform");
+  h.set("X-Accel-Buffering", "no");
+  return new Response(body, { status: 200, headers: h });
+}
+
 // withOps counts every request and reports every failure (5xx or thrown
 // error) to the outside watcher; see api/_ops.js.
 export default withOps("/api/ai", handlerTimed);

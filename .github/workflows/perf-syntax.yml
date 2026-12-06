@@ -105,6 +105,11 @@ jobs:
       - name: Portfolio digest reuse rules
         run: node scripts/test-digest-reuse.mjs
 
+      # Market mood and the digest stream on a cache miss, so a fallback after
+      # the lead's 14 s cap is not cut at the 22 s deadline (issues #52/#53).
+      - name: AI mood and digest outlast a slow lead model
+        run: node scripts/test-ai-stream.mjs
+
       # A stylesheet failure is reported only when the page did not recover
       # from it, and every failure a tab reports names the tab's build.
       - name: Telemetry — held stylesheet failures and build ids
