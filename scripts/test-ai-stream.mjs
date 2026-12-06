@@ -20,7 +20,7 @@
 import assert from "node:assert/strict";
 
 // ---- virtual clock ---------------------------------------------------------
-const real = { setImmediate: globalThis.setImmediate };
+const real = { setImmediate: globalThis.setImmediate, setTimeout: globalThis.setTimeout };
 let vt = 0;
 let seq = 0;
 const timers = new Map();
@@ -45,12 +45,30 @@ async function advanceTo(target) {
     t.fn(...t.a);
   }
 }
-// Drive the clock until the promise settles (or the limit passes).
+// Drive the clock until the promise settles (or the limit passes): jump to the
+// next due timer. Work off the main thread (crypto.subtle hashes the digest
+// key) gets a few real milliseconds before any jump of over a second, so the
+// clock does not run ahead of it.
+const realTick = () => new Promise((r) => real.setTimeout(r, 1));
+function nextDue() {
+  let at = null;
+  for (const t of timers.values()) if (at == null || t.at < at) at = t.at;
+  return at;
+}
 async function until(promise, limitMs = 120_000) {
   let state = null;
   promise.then((v) => { state = { ok: true, v }; }, (e) => { state = { ok: false, e }; });
   const stop = vt + limitMs;
-  while (!state && vt < stop) await advanceTo(vt + 50);
+  while (!state && vt < stop) {
+    await flush();
+    if (state) break;
+    const next = nextDue();
+    if (next == null || next - vt > 1_000) {
+      for (let k = 0; k < 3 && !state; k++) { await realTick(); await flush(); }
+      if (state) break;
+    }
+    await advanceTo(next == null ? vt + 50 : Math.min(Math.max(next, vt), stop));
+  }
   await flush();
   if (!state) throw new Error(`still pending after ${limitMs} ms of virtual time`);
   if (!state.ok) throw state.e;
@@ -203,7 +221,8 @@ for (const op of ["market-mood", "portfolio-digest"]) {
     const { value: res, at } = await until(call(op));
     const text = await res.text();
     assert.equal(res.status, 200);
-    assert.ok(at < 100, `took ${at} ms`);
+    // No timer is waited on: the stream's first keep-alive would come at 5 s.
+    assert.ok(at < 1_000, `took ${at} ms`);
     assert.equal(text[0], "{", `must not stream: ${JSON.stringify(text.slice(0, 20))}`);
     assert.equal(JSON.parse(text).source, "cache");
   });
