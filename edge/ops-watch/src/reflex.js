@@ -16,6 +16,7 @@
 // them the timeline of a past outage.
 
 import { kvGet, kvPut } from "./core.js";
+import { dbBadMinutes } from "./senses.js";
 
 export const MODE = "tell_only";
 export const CLEAN_DAYS_NEEDED = 14;
@@ -23,6 +24,9 @@ export const CLEAN_DAYS_NEEDED = 14;
 const MIN = 60_000, HOUR = 3600_000, DAY = 86400_000;
 const DEPLOY_WINDOW = 15 * MIN;
 const LONG_JOB_S = 120, LONG_JOB_TIMES = 4, HOG_QUERY_S = 120, FLOOD_TIMES = 2;
+// A build is not put back while the database itself is struggling: this many
+// of the ten minutes before the problem was noticed slow or silent.
+export const DB_BAD_MINUTES = 3;
 
 // The only database jobs a reflex may ever name for a pause: reports, caches
 // and tidy-up. Anything that fills orders, takes snapshots of portfolios,
@@ -121,10 +125,19 @@ export function savedAnswersRule({ facts }) {
 
 // All four rules for one serious issue the agent cannot start for.
 //   facts === null means the database could not be asked.
-export function consider({ issue, deploys, db, facts }) {
+//   dbBad: of the ten minutes before the issue was noticed, how many the
+//   watcher's own check found the database slow or silent.
+// On 1 Dec 2026 database jobs starved the database at the market open, two
+// builds had gone live in the ten minutes before, and rule 1 named the newer
+// one. Putting it back would have undone the owner's work and changed
+// nothing. With the database struggling, the build is not the likely cause,
+// and a build that does overload the database is for the owner or the agent
+// to judge, not for a reflex: rule 1 stays silent and says why.
+export function consider({ issue, deploys, db, facts, dbBad = 0 }) {
   const tells = [], notes = [];
   const r = rollbackRule({ issue, deploys });
-  if (r) tells.push(r);
+  if (r && dbBad >= DB_BAD_MINUTES) notes.push(`no build is put back: the database was slow or silent in ${dbBad} of the ten minutes before this was noticed, so the build is not the likely cause (${r.because})`);
+  else if (r) tells.push(r);
   if (facts) {
     const p = pauseJobRule({ db, facts }); if (p.tell) tells.push(p.tell); notes.push(...p.notes);
     const c = cancelQueryRule({ db, facts }); if (c.tell) tells.push(c.tell); notes.push(...c.notes);
@@ -188,7 +201,8 @@ export async function runReflexes(env, deps, cands, db) {
   for (const { g, blocked } of cands.slice(0, 3)) {
     const seen = await env.DB.prepare("SELECT kind FROM reflex WHERE fp = ?1 AND at >= ?2").bind(g.fp, now - 6 * HOUR).all();
     const had = new Set((seen.results || []).map((x) => x.kind));
-    const { tells, notes } = consider({ issue: { opened: g.opened, area: g.area }, deploys, db: pulse, facts });
+    const dbBad = await dbBadMinutes(env, g.opened - 10 * MIN, g.opened + MIN);
+    const { tells, notes } = consider({ issue: { opened: g.opened, area: g.area }, deploys, db: pulse, facts, dbBad });
     const add = (kind, would, because, target, note) => set.push(env.DB.prepare(
       "INSERT INTO reflex (at, fp, issue_id, kind, why_blocked, would, because, target, note) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     ).bind(now, g.fp, g.id || null, kind, blocked, would, because, target, note));

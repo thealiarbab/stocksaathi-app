@@ -6,7 +6,7 @@ import { kvPut, kvGet } from "../src/core.js";
 import { runPulse } from "../src/pulse.js";
 import { setActive, setPaused } from "../src/gaterun.js";
 import * as reflex from "../src/reflex.js";
-import { MODE, CLEAN_DAYS_NEEDED, PAUSABLE, cannotStart, dbSlow, rollbackRule, pauseJobRule, cancelQueryRule, savedAnswersRule, consider, runReflexes, cleanDays, reflexView, setVerdict, reflexLines } from "../src/reflex.js";
+import { MODE, CLEAN_DAYS_NEEDED, DB_BAD_MINUTES, PAUSABLE, cannotStart, dbSlow, rollbackRule, pauseJobRule, cancelQueryRule, savedAnswersRule, consider, runReflexes, cleanDays, reflexView, setVerdict, reflexLines } from "../src/reflex.js";
 import { ASK_ID, askLink, ask } from "../src/ask.js";
 import { page } from "../src/page.js";
 import { growthLines } from "../src/brief.js";
@@ -142,6 +142,29 @@ test("replay 11 Nov 2026, 09:00 IST: the database was too small for market open"
   assert.match(sys.notes[0], /never cancels/);
 });
 
+test("replay 1 Dec 2026, 09:42 IST: database jobs starved the database at the market open", () => {
+  // From the watcher's own records of that morning (its minute checks, the
+  // builds it saw and what the reflex wrote). Two builds went live in the
+  // ten minutes before; the database had been answering in 2 to 3 seconds
+  // for three minutes and then not at all. The reflex said it would put the
+  // older build back in place of the newer one. Neither was at fault: the
+  // owner moved the achievement jobs out of market hours and both stayed.
+  const at = {
+    issue: { opened: IST(2026, 12, 1, 9, 42), area: "core" },
+    deploys: [{ sha: "61c5b15", t: IST(2026, 11, 30, 17, 41) }, { sha: "2025370", t: IST(2026, 12, 1, 9, 32) }, { sha: "681c068", t: IST(2026, 12, 1, 9, 41) }],
+    db: { ok: true, ms: 802, conns: 30, max_conn: 60, longest_s: 20 },
+    facts: { jobs: [{ name: "achievements-sweep", secs: 70, usual_s: 12, pid: 77 }], queries: [], ai: { tok_15m: 500_000, base_15m: 640_000, lockdown: false } },
+  };
+  assert.deepEqual(consider(at).tells.map((t) => t.kind), ["rollback"], "what it said that morning, not knowing about the database");
+  const out = consider({ ...at, dbBad: 4 });
+  assert.deepEqual(out.tells, [], "with the database struggling, no build is put back");
+  assert.match(out.notes[0], /no build is put back: the database was slow or silent in 4 of the ten minutes/);
+  assert.match(out.notes[0], /1 minute\(s\) after build 681c068/, "the note still names the build it looked at");
+  // A build that breaks things while the database is fine is still named.
+  assert.deepEqual(consider({ ...at, dbBad: 2 }).tells.map((t) => t.kind), ["rollback"]);
+  assert.equal(DB_BAD_MINUTES, 3);
+});
+
 // ---------- the runner ----------
 
 const cand = (w, over = {}) => ({ g: { fp: "f".repeat(20), id: 7, opened: w.t - 3 * MIN, area: "core", ...over }, blocked: "you are working in Claude, so the agent is held back" });
@@ -176,6 +199,34 @@ test("tell-only: a record and one mail, and nothing else happens", async () => {
   assert.equal((await w.env.DB.prepare("SELECT COUNT(*) n FROM reflex").first()).n, 1);
   assert.equal(w.mails.length, 1);
   assert.equal(w.wakes.length, 0);
+});
+
+test("the runner counts the database's bad minutes before the issue from its own minute checks", async () => {
+  const w = makeWorld();
+  w.reply = (name) => (name === "ops_reflex_facts" ? { ok: true, jobs: [], queries: [], ai: null } : undefined);
+  const opened = w.t - 3 * MIN, minute = (t) => Math.floor(t / MIN) * MIN;
+  await kvPut(w.env, "deploy:aaaaaaa", { told: 1 }, opened - 2 * DAY).run();
+  await kvPut(w.env, "deploy:bbbbbbb", { told: 1 }, opened - 4 * MIN).run();
+  const put = (t, db, ms) => w.env.DB.prepare("INSERT INTO pulse (t, site, site_ms, api, api_ms, db, db_ms, d) VALUES (?1, 1, 80, 1, 300, ?2, ?3, '{}')").bind(minute(t), db, ms).run();
+  await put(opened - 12 * MIN, 0, 7000);          // outside the ten minutes: not counted
+  await put(opened - 5 * MIN, 1, 400);
+  await put(opened - 3 * MIN, 1, 2700);
+  await put(opened - 2 * MIN, 1, 2300);
+  await put(opened - 1 * MIN, 0, 7000);
+  const fine = { ok: true, ms: 800, status: 200, data: { conns: 20, max_conn: 60, longest_s: 5 } };
+  await runReflexes(w.env, w.deps, [cand(w, { opened })], fine);
+  const row = await w.env.DB.prepare("SELECT kind, note FROM reflex").first();
+  assert.equal(row.kind, "none");
+  assert.match(row.note, /no build is put back: the database was slow or silent in 3 of the ten minutes/);
+  assert.equal(w.mails.length, 0);
+  // The same build with a healthy database: named as before.
+  const w2 = makeWorld();
+  w2.reply = w.reply;
+  const opened2 = w2.t - 3 * MIN;
+  await kvPut(w2.env, "deploy:aaaaaaa", { told: 1 }, opened2 - 2 * DAY).run();
+  await kvPut(w2.env, "deploy:bbbbbbb", { told: 1 }, opened2 - 4 * MIN).run();
+  await runReflexes(w2.env, w2.deps, [cand(w2, { opened: opened2 })], fine);
+  assert.equal((await w2.env.DB.prepare("SELECT kind FROM reflex").first()).kind, "rollback");
 });
 
 test("nothing fits: written down once, no mail", async () => {

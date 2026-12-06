@@ -45,6 +45,20 @@ test("verdict by rate: one repeat after a sharp fall is not 'no effect'; a day i
   // Lower but never quiet: said so after 14 days, not left hanging.
   const tail = fixVerdict(before, { ms: 14 * DAY, hits: 5, quietMs: HOUR, liveMs: 14 * DAY }, { wait: 24 * HOUR });
   assert.equal(tail.verdict, "no_effect"); assert.match(tail.why, /lower but not gone after 14 days/);
+  // Too rare to prove by counting: twice, four days apart, asks for 40 quiet
+  // days, and a change is watched for 21. Never seen again in 14 days of
+  // watching: held (its next report reopens it), not left "fix live" for good.
+  const twice = { hits: 2, firstSeen: 0, lastSeen: 4 * DAY, activity: 0 };
+  assert.equal(fixVerdict(twice, { ms: 13 * DAY, hits: 0 }).verdict, null, "not before 14 days");
+  const rare = fixVerdict(twice, { ms: 14 * DAY + HOUR, hits: 0 });
+  assert.equal(rare.verdict, "held"); assert.match(rare.why, /no repeat in 14 days of watching.*next report reopens it/);
+  // The same for one failure of a nightly job, fixed four days later (attempt
+  // 34): page activity since can never add up to five expected repeats.
+  const once = { hits: 1, firstSeen: 0, lastSeen: 0, activity: 400_000 };
+  assert.match(fixVerdict(once, { ms: 5 * DAY, hits: 0, activity: 500_000 }).why, /too little traffic/);
+  assert.equal(fixVerdict(once, { ms: 14 * DAY + HOUR, hits: 0, activity: 1_400_000 }).verdict, "held");
+  // One repeat inside those 14 days is not "no repeat": the old rules decide.
+  assert.equal(fixVerdict(twice, { ms: 14 * DAY + HOUR, hits: 1, quietMs: 2 * DAY, liveMs: 13 * DAY }, { wait: HOUR }).verdict, null);
   // Who waits how long.
   assert.deepEqual(lagOf({ src: "browser", kind: "error" }), { settle: 10 * MIN, wait: 24 * HOUR, builds: true });
   assert.deepEqual(lagOf({ src: "vital", kind: "vital" }), { settle: 3 * HOUR, wait: 24 * HOUR, builds: false });

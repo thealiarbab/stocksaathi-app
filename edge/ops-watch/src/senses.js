@@ -166,6 +166,14 @@ export async function windowStats(env, from, to) {
   return { errRate: (e?.n || 0) / mins, siteMs: p?.sm || 0, dbMs: p?.dm || 0, n: p?.n || 0, trades: p?.tr || 0 };
 }
 
+// Minutes in which the watcher's own check found the database slow (two
+// seconds or more; it usually answers in under half a second) or silent.
+export const DB_STRAIN_MS = 2000;
+export async function dbBadMinutes(env, from, to) {
+  const r = await env.DB.prepare("SELECT COUNT(*) n FROM pulse WHERE t >= ?1 AND t < ?2 AND (db = 0 OR db_ms >= ?3)").bind(from, to, DB_STRAIN_MS).first();
+  return r?.n || 0;
+}
+
 // Robot steps that worked before `from` and failed at least twice since.
 async function robotBroke(env, from, to) {
   const r = await env.DB.prepare("SELECT step, COUNT(*) n FROM robot_run WHERE t >= ?1 AND t < ?2 AND ok = 0 GROUP BY step HAVING COUNT(*) >= 2").bind(from, to).all();
@@ -198,7 +206,10 @@ export async function deployWatch(env, st, now, cur) {
       found.push({
         kind: "pulse", sig: "pulse|deploy_regress", severity: "high",
         title: "The site got worse right after a new build went live",
-        sample: { t: now, suspect_commit: dep.sha, first_seen_live: iso(dep.at), minutes_after: Math.round(age / MIN), what_got_worse: worse },
+        // A struggling database is rarely the build's doing (1 Dec 2026: jobs
+        // at the market open). Said here so the build is not blamed unread.
+        sample: { t: now, suspect_commit: dep.sha, first_seen_live: iso(dep.at), minutes_after: Math.round(age / MIN), what_got_worse: worse,
+          database_slow_or_silent_minutes: await dbBadMinutes(env, dep.at - 10 * MIN, now + MIN) },
       });
       dep.stage = "done";
     } else if (age >= 15 * MIN) {
@@ -222,7 +233,8 @@ export async function deployWatch(env, st, now, cur) {
         found.push({
           kind: "pulse", sig: "pulse|deploy_open_regress", severity: "high",
           title: "The first market open after a new build is worse than the one before",
-          sample: { t: now, suspect_commits: due.map((d) => d.sha), market_open: iso(open), compared_with_open: iso(before), what_got_worse: worse },
+          sample: { t: now, suspect_commits: due.map((d) => d.sha), market_open: iso(open), compared_with_open: iso(before), what_got_worse: worse,
+            database_slow_or_silent_minutes: await dbBadMinutes(env, open, open + 30 * MIN) },
         });
       }
     }

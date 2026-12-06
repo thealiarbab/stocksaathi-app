@@ -349,6 +349,7 @@ test("deploy watch: a build that breaks things is named within 15 minutes", asyn
   assert.ok(p, "the regression is raised");
   const s = p.evidence.last_samples[0];
   assert.equal(s.suspect_commit, "abc1234"); assert.match(s.what_got_worse.join(" "), /new server crash/);
+  assert.equal(s.database_slow_or_silent_minutes, 0, "the database was fine: nothing else to look at first");
   assert.equal((await w.env.DB.prepare("SELECT area FROM gate WHERE fp = ?1").bind(p.fp).first()).area, "core");
   for (let i = 0; i < 20; i++) { w.tick(); await runPulse(w.env, w.deps); }
   assert.equal(w.calls("ops_issue_upsert").filter((c) => /right after a new build/.test(c.p.title)).length, 1, "raised once");

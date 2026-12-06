@@ -171,6 +171,13 @@ export const WATCH_GIVE_UP = 14 * DAY_MS;
 //              of what the old rate would have produced: not clearly lower
 //   (nothing)  lower than half the old rate but not gone: keep watching;
 //              after 14 days of that, "lower but not gone" is no_effect
+//   held       also: no counted repeat at all in 14 days of watching, when
+//              the problem was too rare before to be proven gone by counting.
+//              "Quiet long enough" asks for ten of the old gaps; for
+//              something seen every few days that is longer than a change is
+//              watched at all, and the issue stayed "fix live" for good,
+//              where a comeback is not noticed. As fixed, its next report
+//              reopens it.
 // Reports from builds older than the fix and reports inside the settle time
 // are left out by the caller and arrive here only as `stale`, for the note.
 //   before: { hits, firstSeen, lastSeen, activity }  (activity = site events in that span)
@@ -206,10 +213,13 @@ export function fixVerdict(before, since, opts = {}) {
   const quietMs = k > 0 ? since.quietMs ?? 0 : since.ms;
   const quietActivity = k > 0 ? since.quietActivity : since.activity;
   const sofar = k > 0 ? `${k} repeat(s) since, well under the old rate; quiet again for ${hours(quietMs)} h` : "quiet so far";
-  if (quietMs < needMs) return { verdict: null, why: `${sofar}; needs ${Math.ceil((needMs - quietMs) / HOUR_MS)} more hour(s)${left}` };
+  const rare = k === 0 && since.ms >= WATCH_GIVE_UP
+    ? { verdict: "held", why: `no repeat in ${Math.floor(since.ms / DAY_MS)} days of watching; it was too rare before the change to be sure by counting, so its next report reopens it${left}` }
+    : null;
+  if (quietMs < needMs) return rare || { verdict: null, why: `${sofar}; needs ${Math.ceil((needMs - quietMs) / HOUR_MS)} more hour(s)${left}` };
   if (byTraffic && Number.isFinite(quietActivity)) {
     const exp = expected(quietMs, quietActivity);
-    if (exp < 5) return { verdict: null, why: `quiet, but too little traffic since to be sure (${exp.toFixed(1)} repeats expected, need 5)${left}` };
+    if (exp < 5) return rare || { verdict: null, why: `quiet, but too little traffic since to be sure (${exp.toFixed(1)} repeats expected, need 5)${left}` };
     return { verdict: "held", why: `quiet for ${hours(quietMs)} h; ${exp.toFixed(0)} repeats would have been expected at the old rate${left}` };
   }
   return { verdict: "held", why: `quiet for ${hours(quietMs)} h (traffic numbers missing, judged on time alone)${left}` };

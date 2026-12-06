@@ -19,6 +19,16 @@ Read before touching: `edge/ops-watch/`, the `ops_*` SQL functions, `api/_ops.js
   signs) at least two counted repeats and at least half the old rate; in
   between it keeps watching, 14 days at most. Reports in a vital sign's
   first three hours are not counted (its check looks back that far).
+  No counted repeat at all in 14 days of watching is held too: "quiet long
+  enough" asks for ten of the old gaps, which for something seen every few
+  days is longer than the 21 days a change is watched, and the issue stayed
+  `fix_live` for good, where a comeback is not noticed.
+- **A slow database is not blamed on a build.** The rollback reflex
+  (`reflex.js` `consider`, tell-only) stays silent and says why when the
+  watcher's own check found the database slow or silent in 3 of the 10
+  minutes before the issue; the two build alarms carry that count as
+  `database_slow_or_silent_minutes` (`senses.js` `dbBadMinutes`). Read it
+  before rolling a build back.
 - **Browser reports name their build.** `telemetry.js` adds `props.b` =
   `__SS_BUILD__`, which `build/bundle.mjs` sets to the first seven characters
   of the commit (the same value `api/_ops.js` `deploy()` sends). Reports from
