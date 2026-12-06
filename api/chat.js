@@ -788,9 +788,10 @@ async function chatHandler(req, ctx) {
           outHeaders.set("Server-Timing", `ttft;dur=${r.ttftMs};desc="${desc.label}"`);
           const tStream = r.t0;
           // One row however the stream ends (api/_usage.js atBodyEnd). The
-          // browser leaving first is "client_left": the tokens were still
-          // spent and the abuse watcher counts rows. waitUntil keeps the
-          // write alive after the connection has gone.
+          // reader cancelling first is "client_left". On Vercel a browser
+          // that leaves does not cancel: the reply runs to its end, costs
+          // its full tokens and is logged "ok". waitUntil keeps the write
+          // alive after the connection has gone.
           const done = ({ usage, stop, finish, ok = true, left = false }) => {
             const p = recordUsage(usageRow(desc, {
               ok, status: left ? "client_left" : ok ? "ok" : "stream_error", stream: true, ttft_ms: r.ttftMs,

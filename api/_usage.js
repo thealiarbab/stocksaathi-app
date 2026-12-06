@@ -134,10 +134,11 @@ export function tapOpenAiSse(body, onDone) {
 
 // Runs onEnd(how, err) exactly once when a body ends, however it ends: "done"
 // (read to the end), "error" (reading failed: the model sent an error or the
-// connection dropped) or "left" (the reader cancelled: the browser went
-// away). A TransformStream's flush() runs only for "done", so a usage row
-// written there alone is missing for the other two, and the abuse watcher,
-// which counts rows, never saw a chat whose reader left early.
+// connection dropped) or "left" (the reader cancelled). A TransformStream's
+// flush() runs only for "done", so a usage row written there alone is missing
+// for the other two. On Vercel a browser that leaves does not cancel the
+// body: the reply is read to its end and ends "done" (measured 6 Dec 2026),
+// so "left" is for a runtime that does pass the cancel on.
 export function atBodyEnd(body, onEnd) {
   const reader = body.getReader();
   let ended = false;

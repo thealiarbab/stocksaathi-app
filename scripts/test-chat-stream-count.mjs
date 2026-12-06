@@ -13,8 +13,9 @@
 //   5. the browser leaves halfway: ok (nothing broke), counted once
 //   6. the Gemini fallback's stream: ok, with the full time
 // And the usage log (llm_usage) gets exactly one row for each of them, with
-// the tokens seen so far: before the fix 2, 4 and 5 wrote no row at all, so
-// the abuse watcher, which counts rows, never saw a chat whose reader left.
+// the tokens seen so far: before the fix 2, 4 and 5 wrote no row at all.
+// (5 is how Node behaves. On Vercel a browser that leaves does not cancel the
+// stream: the reply runs to its end and is logged ok. See docs/agents/ops.md.)
 //
 // Run: node scripts/test-chat-stream-count.mjs
 

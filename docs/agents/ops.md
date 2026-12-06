@@ -66,10 +66,15 @@ Read before touching: `edge/ops-watch/`, the `ops_*` SQL functions, `api/_ops.js
   its message; the browser leaving first = ok. Test:
   `node scripts/test-chat-stream-count.mjs`. The usage log writes one
   `llm_usage` row for each of those endings too: `stream_error` for a break,
-  `client_left` (ok) when the browser left first (`atBodyEnd` in
-  `api/_usage.js`). Before 6 Dec 2026 only a normal end and a cut-short
-  stream left a row, so older `llm_usage` data undercounts broken and
-  abandoned chats.
+  `client_left` (ok) when the reader cancelled first (`atBodyEnd` in
+  `api/_usage.js`). Before 6 Dec 2026 a model error event or a dropped
+  connection left no row, so older `llm_usage` data undercounts broken
+  chats. **On Vercel a browser that leaves mid-reply does not cancel the
+  stream** (measured 6 Dec 2026: left at 2 s, the row says `ok`, 6.1 s,
+  1173 output tokens): the reply is generated and paid for in full and
+  counted as a normal chat, so leaving early hides nothing from the abuse
+  watcher. `client_left` shows only in the test and on a runtime that
+  passes the cancel on.
 - **A stylesheet that fails to load is an error only if the page did not
   recover** (`js/features/loadWatch.js`; rules in
   `scripts/test-load-watch.mjs`, the real page in
