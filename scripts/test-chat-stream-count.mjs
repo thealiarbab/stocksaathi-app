@@ -12,7 +12,9 @@
 //   4. the connection drops halfway: failed
 //   5. the browser leaves halfway: ok (nothing broke), counted once
 //   6. the Gemini fallback's stream: ok, with the full time
-// The usage rows for 1 and 3 are written as before.
+// And the usage log (llm_usage) gets exactly one row for each of them, with
+// the tokens seen so far: before the fix 2, 4 and 5 wrote no row at all, so
+// the abuse watcher, which counts rows, never saw a chat whose reader left.
 //
 // Run: node scripts/test-chat-stream-count.mjs
 
@@ -144,6 +146,15 @@ async function run(name, { leaveAfter = 0 } = {}) {
   return { status: res.status, headersMs, bodyMs, text, broke, tally: row, reports: [...reports], usage: [...usage] };
 }
 
+// The one usage row a streamed chat must leave.
+function oneRow(r, status, ok) {
+  const rows = r.usage.filter((u) => u.route === "chat" && u.stream === true);
+  assert.equal(rows.length, 1, `one usage row, got ${JSON.stringify(rows.map((u) => u.status))}`);
+  assert.equal(rows[0].status, status);
+  assert.equal(rows[0].ok, ok);
+  return rows[0];
+}
+
 let failed = 0;
 async function check(name, fn) {
   try { await fn(); quiet(`ok   ${name}`); }
@@ -158,7 +169,7 @@ await check("a reply that finishes is ok, timed to its end", async () => {
   assert.ok(r.tally[2] >= r.bodyMs - 60, `timed to the end of the body (${r.bodyMs} ms), got ${r.tally[2]} ms`);
   assert.ok(r.tally[2] > r.headersMs + 300, `not the first-byte time (${r.headersMs} ms), got ${r.tally[2]} ms`);
   assert.equal(r.reports.length, 0, "no failure report");
-  assert.ok(r.usage.some((u) => u.route === "chat" && u.status === "ok" && u.stream === true), "usage row as before");
+  assert.equal(oneRow(r, "ok", true).output_tokens, 6, "final token count");
 });
 
 await check("the model's error halfway is a failure, with its message", async () => {
@@ -168,6 +179,7 @@ await check("the model's error halfway is a failure, with its message", async ()
   assert.equal(r.reports.length, 1, "one report");
   assert.equal(r.reports[0].route, "/api/chat");
   assert.match(r.reports[0].msg, /Overloaded/);
+  assert.equal(oneRow(r, "stream_error", false).input_tokens, 12, "tokens sent are kept");
 });
 
 await check("a stream cut before the end mark is a failure", async () => {
@@ -176,7 +188,7 @@ await check("a stream cut before the end mark is a failure", async () => {
   assert.deepEqual(r.tally.slice(0, 2), [0, 1], `counted once as failed, got ${JSON.stringify(r.tally)}`);
   assert.equal(r.reports.length, 1, "one report");
   assert.match(r.reports[0].msg, /truncated/);
-  assert.ok(r.usage.some((u) => u.status === "stream_error"), "usage row as before");
+  oneRow(r, "stream_error", false);
 });
 
 await check("a dropped connection halfway is a failure", async () => {
@@ -185,6 +197,7 @@ await check("a dropped connection halfway is a failure", async () => {
   assert.deepEqual(r.tally.slice(0, 2), [0, 1], `counted once as failed, got ${JSON.stringify(r.tally)}`);
   assert.equal(r.reports.length, 1, "one report");
   assert.match(r.reports[0].msg, /network connection lost/);
+  assert.equal(oneRow(r, "stream_error", false).input_tokens, 12, "tokens sent are kept");
 });
 
 await check("the browser leaving halfway is ok, counted once", async () => {
@@ -192,6 +205,7 @@ await check("the browser leaving halfway is ok, counted once", async () => {
   assert.deepEqual(r.tally.slice(0, 2), [1, 0], `counted once as ok, got ${JSON.stringify(r.tally)}`);
   assert.ok(r.tally[2] > r.headersMs + 150, `timed to when it left, got ${r.tally[2]} ms`);
   assert.equal(r.reports.length, 0, "no failure report");
+  assert.equal(oneRow(r, "client_left", true).input_tokens, 12, "tokens sent are kept");
 });
 
 await check("the Gemini fallback's stream is ok, timed to its end", async () => {
@@ -200,6 +214,15 @@ await check("the Gemini fallback's stream is ok, timed to its end", async () => 
   assert.ok(r.text.includes("[DONE]"), "the whole reply arrives");
   assert.deepEqual(r.tally.slice(0, 2), [1, 0], `counted once as ok, got ${JSON.stringify(r.tally)}`);
   assert.ok(r.tally[2] > r.headersMs + 300, `not the first-byte time (${r.headersMs} ms), got ${r.tally[2]} ms`);
+  const rows = r.usage.filter((u) => u.stream === true && u.upstream !== "messages");
+  assert.deepEqual(rows.map((u) => u.status), ["ok"], "one ok row for the fallback");
+  assert.equal(rows[0].output_tokens, 4, "final token count");
+});
+
+await check("the browser leaving the Gemini fallback's stream leaves one row", async () => {
+  const r = await run("gemini", { leaveAfter: 2 });
+  const rows = r.usage.filter((u) => u.stream === true && u.upstream !== "messages");
+  assert.deepEqual(rows.map((u) => u.status), ["client_left"], "one client_left row");
 });
 
 console.log = quiet;

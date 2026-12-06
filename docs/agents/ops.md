@@ -64,11 +64,12 @@ Read before touching: `edge/ops-watch/`, the `ops_*` SQL functions, `api/_ops.js
   end = ok; an error while reading (the model's error event, a stream cut
   before `message_stop`, a dropped connection) = failed and reported with
   its message; the browser leaving first = ok. Test:
-  `node scripts/test-chat-stream-count.mjs`. **The usage log does not see
-  two of those breaks:** an error event or a dropped connection ends the
-  stream before `toChatSse`'s `flush`, so no `llm_usage` row is written.
-  Only a cut-short stream leaves a `stream_error` row. Count broken chats
-  from the watcher, not from `llm_usage`.
+  `node scripts/test-chat-stream-count.mjs`. The usage log writes one
+  `llm_usage` row for each of those endings too: `stream_error` for a break,
+  `client_left` (ok) when the browser left first (`atBodyEnd` in
+  `api/_usage.js`). Before 6 Dec 2026 only a normal end and a cut-short
+  stream left a row, so older `llm_usage` data undercounts broken and
+  abandoned chats.
 - **A stylesheet that fails to load is an error only if the page did not
   recover** (`js/features/loadWatch.js`; rules in
   `scripts/test-load-watch.mjs`, the real page in

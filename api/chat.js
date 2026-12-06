@@ -523,7 +523,7 @@ async function callMessagesUpstream(desc, payload, ctx) {
 // withOps counts every request and reports every failure (5xx or thrown
 // error) to the outside watcher; see api/_ops.js.
 export default withOps("/api/chat", chatHandler);
-async function chatHandler(req) {
+async function chatHandler(req, ctx) {
   const origin = req.headers.get("Origin") || "";
 
   if (req.method === "OPTIONS") {
@@ -787,10 +787,18 @@ async function chatHandler(req) {
           outHeaders.set("X-Accel-Buffering", "no");  // disable proxy buffering
           outHeaders.set("Server-Timing", `ttft;dur=${r.ttftMs};desc="${desc.label}"`);
           const tStream = r.t0;
-          const done = ({ usage, stop, finish, ok = true }) => recordUsage(usageRow(desc, {
-            ok, status: ok ? "ok" : "stream_error", stream: true, ttft_ms: r.ttftMs,
-            total_ms: Math.round(performance.now() - tStream), stop_reason: stop || finish, ...normUsage(usage),
-          }));
+          // One row however the stream ends (api/_usage.js atBodyEnd). The
+          // browser leaving first is "client_left": the tokens were still
+          // spent and the abuse watcher counts rows. waitUntil keeps the
+          // write alive after the connection has gone.
+          const done = ({ usage, stop, finish, ok = true, left = false }) => {
+            const p = recordUsage(usageRow(desc, {
+              ok, status: left ? "client_left" : ok ? "ok" : "stream_error", stream: true, ttft_ms: r.ttftMs,
+              total_ms: Math.round(performance.now() - tStream), stop_reason: stop || finish, ...normUsage(usage),
+            }));
+            try { ctx?.waitUntil?.(p); } catch {}
+            return p;
+          };
           const streamBody = isMessages ? toChatSse(r.res.body, "", done) : tapOpenAiSse(r.res.body, done);
           // Counted by the ops watcher when the stream ends, with how it ended
           // (docs/agents/ops.md), not as ok the moment the first words go out.

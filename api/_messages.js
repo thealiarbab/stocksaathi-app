@@ -35,6 +35,8 @@
 // path that runs on Edge, in the Cloudflare Worker, and in `node --check`.
 // =============================================================================
 
+import { atBodyEnd } from "./_usage.js";
+
 const env = () => globalThis.process?.env || {};
 
 export const MESSAGES_MODEL = () => env().MESSAGES_MODEL || "claude-haiku-5-5";
@@ -455,8 +457,10 @@ export function toChatCompletion(msg) {
 // Messages SSE -> OpenAI SSE. Translates text deltas, tool_use blocks, and input_json_delta.
 // Maintains contiguous 0-based tool call indexing. Emits terminal chunk with finish_reason
 // on message_stop, never synthesizing a fake stop on dropped or erroring streams.
-// onDone({ usage, stop, ok }) runs once the stream has ended, before the
-// stream closes, so the usage ledger sees the final token counts.
+// onDone({ usage, stop, ok, left }) runs exactly once when the stream ends,
+// before it closes, with the token counts seen so far: at the normal end, when
+// the model sends an error, when the connection drops, and when the browser
+// leaves first (left: true, ok: true since nothing broke).
 export function toChatSse(upstreamBody, id = "", onDone = null) {
   const enc = new TextEncoder();
   const dec = new TextDecoder();
@@ -468,6 +472,12 @@ export function toChatSse(upstreamBody, id = "", onDone = null) {
   let savedUsage = null;
   let receivedMessageStop = false;
   let hasError = false;
+  let reported = false;
+  const report = async (left = false) => {
+    if (reported || !onDone) return;
+    reported = true;
+    try { await onDone({ usage: savedUsage, stop: savedStopReason, ok: left || (receivedMessageStop && !hasError), left }); } catch {}
+  };
 
   // Map Anthropic content_block index -> contiguous OpenAI tool_call index
   const toolCallIndexByBlockIndex = new Map();
@@ -568,7 +578,7 @@ export function toChatSse(upstreamBody, id = "", onDone = null) {
     }
   };
 
-  return upstreamBody.pipeThrough(new TransformStream({
+  return atBodyEnd(upstreamBody.pipeThrough(new TransformStream({
     transform(bytes, controller) {
       buf += dec.decode(bytes, { stream: true }).replace(/\r\n/g, "\n");
       let i;
@@ -579,9 +589,7 @@ export function toChatSse(upstreamBody, id = "", onDone = null) {
     },
     async flush(controller) {
       if (buf.trim()) handle(buf, controller);
-      if (onDone) {
-        try { await onDone({ usage: savedUsage, stop: savedStopReason, ok: receivedMessageStop && !hasError }); } catch {}
-      }
+      await report();
       if (hasError) return;
       if (receivedMessageStop) {
         controller.enqueue(enc.encode("data: [DONE]\n\n"));
@@ -590,7 +598,7 @@ export function toChatSse(upstreamBody, id = "", onDone = null) {
         controller.error(new Error("upstream_stream_truncated_prematurely"));
       }
     },
-  }));
+  })), (how) => report(how === "left"));
 }
 
 // -----------------------------------------------------------------------------

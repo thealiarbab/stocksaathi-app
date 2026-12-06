@@ -104,7 +104,13 @@ export function tapOpenAiSse(body, onDone) {
   let tail = "";
   let usage = null;
   let finish = null;
-  return body.pipeThrough(new TransformStream({
+  let reported = false;
+  const report = async (extra) => {
+    if (reported) return;
+    reported = true;
+    await onDone({ usage, finish, ...extra });
+  };
+  return atBodyEnd(body.pipeThrough(new TransformStream({
     transform(bytes, controller) {
       controller.enqueue(bytes);
       tail = (tail + dec.decode(bytes, { stream: true })).slice(-8192);
@@ -121,7 +127,39 @@ export function tapOpenAiSse(body, onDone) {
       }
     },
     async flush() {
-      await onDone({ usage, finish });
+      await report();
     },
-  }));
+  })), (how) => report(how === "left" ? { left: true } : how === "error" ? { ok: false } : undefined));
+}
+
+// Runs onEnd(how, err) exactly once when a body ends, however it ends: "done"
+// (read to the end), "error" (reading failed: the model sent an error or the
+// connection dropped) or "left" (the reader cancelled: the browser went
+// away). A TransformStream's flush() runs only for "done", so a usage row
+// written there alone is missing for the other two, and the abuse watcher,
+// which counts rows, never saw a chat whose reader left early.
+export function atBodyEnd(body, onEnd) {
+  const reader = body.getReader();
+  let ended = false;
+  const end = async (how, err) => {
+    if (ended) return;
+    ended = true;
+    try { await onEnd(how, err); } catch { /* a usage row must never break a reply */ }
+  };
+  return new ReadableStream({
+    async pull(controller) {
+      let r;
+      try { r = await reader.read(); }
+      catch (e) { await end("error", e); controller.error(e); return; }
+      if (r.done) { await end("done"); controller.close(); return; }
+      controller.enqueue(r.value);
+    },
+    async cancel(reason) {
+      // Marked before the inner cancel: cancelling resolves a read that is
+      // still waiting as "done", which must not be taken for a normal end.
+      const told = end("left");
+      try { await reader.cancel(reason); } catch { /* already closed */ }
+      await told;
+    },
+  });
 }

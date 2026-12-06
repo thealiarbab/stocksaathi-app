@@ -13,6 +13,12 @@ ids) via `api/_usage.js`, from `api/chat.js` (all lanes, stream and not) and
 caller with an `X-Saathi-Feature` header. Cost is priced at read time from
 `llm_prices` (+ `llm_settings.usd_inr`) by `admin_llm_usage()`; /a → "AI cost"
 tab. Any new LLM call site must record a row the same way.
+A streamed chat writes its row when the body ends, however it ends
+(`atBodyEnd`): `ok`, `stream_error` (model error, cut stream, dropped
+connection) or `client_left` (the browser left first; ok, tokens seen so
+far). Never write a streamed row from a TransformStream's `flush()` alone:
+it runs only for a normal end. Before 6 Dec 2026 broken and abandoned chats
+left no row.
 `MESSAGES_EFFORT_FORCE` (Vercel env, low..max) overrides every lane and caller
 effort for A/B runs; unset to restore the per-op settings.
 
