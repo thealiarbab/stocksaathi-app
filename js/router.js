@@ -49,6 +49,7 @@ function titleFor(r) {
                 : `${r.params.symbol} | StockSaathi`;
   }
   if (r.name === "admin-slug") return "StockSaathi";
+  if (r.name === "vault") return APP_TITLES["404"];
   return APP_TITLES[r.name] || DEFAULT_TITLE;
 }
 
@@ -123,6 +124,8 @@ const ROUTES = [
   // route only shows the console if the slug was validated in this tab;
   // otherwise it renders the same "Page not found" as any unknown path. The
   // server has no rewrite for /a, so a reload of /a is a genuine 404.
+  // Owner-only page (js/pages/vault.js). Non-owners get the same 404 view.
+  { name: "vault",         match: /^\/vault\/?$/,                          load: () => import("./pages/vault.js").then(m => m.renderVault), public: true },
   { name: "admin-clean",   match: /^\/a\/?$/,                              load: () => import("./pages/admin.js").then(m => m.renderAdminClean), public: true },
 ];
 
@@ -151,7 +154,7 @@ export function matchRoute(pathname) {
   return { name: "404", params: {}, render: render404, public: true };
 }
 
-function render404(main) {
+export function render404(main) {
   main.innerHTML = `
     <div class="empty-state">
       <span class="emoji">🔍</span>
