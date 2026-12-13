@@ -28,6 +28,9 @@ HOSTS = [
     "https://query2.finance.yahoo.com/v8/finance/chart",
 ]
 
+# fetch_one's answer for a symbol Yahoo did not answer for (not "no data").
+FAILED = "failed"
+
 MAX_SYMBOLS = 60
 WORKERS = 40   # higher concurrency — one thread per symbol so tail latency = slowest single call
 
@@ -41,6 +44,11 @@ def fetch_one(symbol):
     # the common case), then fall back to ".BO". Costs one extra request
     # only for symbols that were previously returning no price at all.
     tickers = [symbol] if "." in symbol else [f"{symbol}.NS", f"{symbol}.BO"]
+    # "Yahoo has no such symbol / no price" (None) is told apart from "Yahoo
+    # did not answer" (FAILED: timeout, dropped connection, 429, 5xx), as in
+    # quote.py. The browser asks the first kind again one by one and leaves
+    # the second for its next poll.
+    failed = False
     for ticker, base in ((t, b) for t in tickers for b in HOSTS):
         try:
             url = f"{base}/{url_quote(ticker, safe='.')}?interval=1d&range=5d"
@@ -89,9 +97,14 @@ def fetch_one(symbol):
                 "currency": meta.get("currency") or "INR",
                 "source": "yahoo",
             }
-        except Exception:
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                failed = True
             continue
-    return None
+        except Exception:
+            failed = True
+            continue
+    return FAILED if failed else None
 
 
 class handler(BaseHTTPRequestHandler):
@@ -109,21 +122,28 @@ class handler(BaseHTTPRequestHandler):
         # TimeoutError on one slow symbol, failing the whole request after
         # waiting for every thread anyway. See live-quote.fetch_yahoo_batch.
         quotes = {s: None for s in syms}
+        # Symbols Yahoo did not answer for in time: a real failure, or still
+        # running when the wait ended.
+        failed = set(syms)
         ex = concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS)
         try:
             fut = {ex.submit(fetch_one, s): s for s in syms}
             done, _ = concurrent.futures.wait(fut, timeout=9)
             for f in done:
                 try:
-                    quotes[fut[f]] = f.result()
+                    got = f.result()
                 except Exception:
-                    pass
+                    continue
+                if got != FAILED:
+                    failed.discard(fut[f])
+                    quotes[fut[f]] = got
         finally:
             ex.shutdown(wait=False, cancel_futures=True)
 
         apply_eod_prev(quotes)
         hits = sum(1 for v in quotes.values() if v)
-        self._json(200, {"ok": True, "quotes": quotes, "hits": hits, "total": len(syms)})
+        self._json(200, {"ok": True, "quotes": quotes, "hits": hits, "total": len(syms),
+                         "failed": [s for s in syms if s in failed]})
 
     def do_OPTIONS(self):
         self.send_response(204)

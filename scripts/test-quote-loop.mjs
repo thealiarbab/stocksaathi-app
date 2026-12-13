@@ -14,6 +14,10 @@ globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} }
 
 const LIVE = "RELIANCE";   // priced by /api/live-quote
 const DEAD = "TCS";        // priced by nothing
+const SLOW = "INFY";       // the batch says the price source did not answer for it
+const HUNG = "WIPRO";      // the batch itself runs into the browser's 7 s limit
+const BROKE = "SBIN";      // the batch fails at once (a 500): not a slow source
+let skew = 0;              // moves the clock, for the batch that "takes" 7 s
 const calls = [];
 let cap = 200;             // hard stop so the old bug fails instead of hanging
 
@@ -24,6 +28,10 @@ globalThis.fetch = async (url) => {
   const json = (o) => ({ ok: true, status: 200, json: async () => o, text: async () => JSON.stringify(o) });
   if (u.pathname === "/api/live-quote" || u.pathname === "/api/quotes") {
     const syms = (u.searchParams.get("symbols") || "").split(",");
+    const base = (w) => w.replace(/\.(NS|BO)$/, "");
+    if (u.pathname === "/api/quotes" && syms.some((w) => base(w) === HUNG)) { skew += 7_000; return { ok: false, status: 504, json: async () => null, text: async () => "" }; }
+    if (u.pathname === "/api/quotes" && syms.some((w) => base(w) === BROKE)) return { ok: false, status: 500, json: async () => null, text: async () => "" };
+    if (u.pathname === "/api/quotes" && syms.some((w) => base(w) === SLOW)) return json({ ok: true, quotes: {}, failed: syms.filter((w) => base(w) === SLOW) });
     const quotes = {};
     for (const w of syms) if (w.replace(/\.(NS|BO)$/, "") === LIVE) quotes[w] = { price: 1234.5, prev_close: 1200, ts_ms: Date.now() };
     return json({ ok: true, quotes });
@@ -70,6 +78,30 @@ Date.now = () => realNow() + 200_000;
 calls.length = 0;
 const b = await withCap(md.getQuoteBatch([LIVE, DEAD]));
 check("batch: live priced, dead synthetic, bounded", b[LIVE]?.pricePaise === 123450 && b[DEAD]?.source === "synthetic" && calls.length <= 6, `${calls.length} requests`);
+Date.now = realNow;
+
+// 6. A slow price source is not asked again one symbol at a time (8 Dec 2026:
+// 19 /api/quote calls from one visit, 11-13 s each, all dropped at 7 s).
+const paths = () => calls.map((c) => new URL(c, "https://x.test").pathname).join(" ");
+const oneByOne = () => calls.some((c) => c.startsWith("/api/quote?") || c.startsWith("/api/yahoo"));
+Date.now = () => realNow() + 400_000 + skew;
+calls.length = 0;
+let r = await withCap(md.getQuoteBatch([SLOW]));
+check("source did not answer in the batch: not asked one by one", !oneByOne() && calls.length === 2, paths());
+check("source did not answer in the batch: flagged as not a price", r[SLOW]?.source === "synthetic" && r[SLOW]?.stale === true, JSON.stringify(r[SLOW] && { s: r[SLOW].source, st: r[SLOW].stale }));
+calls.length = 0;
+await withCap(md.getQuoteBatch([SLOW]));
+check("source did not answer in the batch: left alone for 60 s", calls.length === 0, paths());
+
+calls.length = 0;
+r = await withCap(md.getQuoteBatch([HUNG]));
+check("batch ran into the 7 s limit: not asked one by one", !oneByOne() && calls.length === 2, paths());
+
+// A batch that fails at once says nothing about the source: the one-by-one
+// fill still runs, as before.
+calls.length = 0;
+r = await withCap(md.getQuoteBatch([BROKE]));
+check("batch failed at once: still asked one by one", calls.some((c) => c.startsWith("/api/quote?")), paths());
 Date.now = realNow;
 
 console.log(failed ? `\n${failed} failed` : "\nall passed");

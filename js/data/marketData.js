@@ -372,10 +372,14 @@ export async function getQuote(symbol, opts = {}) {
     return fallback;
   }
 
-  // 3. Nothing priced it this time. A real price already in the cache stays:
-  // an old real price is still a price, and writing the chart walk over it
-  // turned every total that reads the cache back to "at cost" (and was saved
-  // to localStorage that way). It is marked stale so the UI can say so.
+  return _unpriced(symbol);
+}
+
+// 3. Nothing priced it this time. A real price already in the cache stays:
+// an old real price is still a price, and writing the chart walk over it
+// turned every total that reads the cache back to "at cost" (and was saved
+// to localStorage that way). It is marked stale so the UI can say so.
+function _unpriced(symbol) {
   _noPriceUntil.set(symbol, Date.now() + NO_PRICE_TTL_MS);
   const prev = _quoteCache.get(symbol);
   if (prev?.data && prev.data.source !== "synthetic" && prev.data.pricePaise > 0) {
@@ -498,7 +502,16 @@ async function _getQuoteBatchInner(symbols) {
     return w;
   });
   const batchUrl = `/api/quotes?symbols=${encodeURIComponent(batchWireSyms.join(","))}`;
+  const batchAt = Date.now();
   const batch = await fetchJsonWithTimeout(batchUrl);
+  // The price source did not answer for these in the batch (it lists them as
+  // `failed`), or the whole batch ran into our own time limit. Asking again
+  // one symbol at a time only repeats the wait against the same slow source:
+  // on 8 Dec 2026 one visit sent 19 /api/quote calls that took 11-13 s each on
+  // the server, every one dropped by the 7 s limit here. They keep their last
+  // real price, marked stale, and are asked again after NO_PRICE_TTL_MS.
+  const sourceSlow = new Set(!batch && Date.now() - batchAt >= FETCH_TIMEOUT_MS - 250 ? need
+    : (Array.isArray(batch?.failed) ? batch.failed : []).map(w => batchWireToOurs[w]));
   if (batch?.ok && batch.quotes) {
     let any = false;
     for (const w of batchWireSyms) {
@@ -520,6 +533,7 @@ async function _getQuoteBatchInner(symbols) {
 
   // Fill any remaining misses one by one (usually empty). fromBatch: these
   // must not come back into getQuoteBatch (see getQuote).
+  for (const s of need) if (!out[s] && sourceSlow.has(s)) out[s] = _unpriced(s);
   const missing = need.filter(s => !out[s]);
   if (missing.length) {
     const results = await Promise.all(missing.map(s => getQuote(s, { fromBatch: true }).catch(() => null)));
