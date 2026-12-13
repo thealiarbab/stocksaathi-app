@@ -1,4 +1,5 @@
-// /api/ai market-mood and portfolio-digest on a slow model day (issues #52/#53).
+// /api/ai market-mood, portfolio-digest and report-card on a slow model day
+// (issues #52/#53).
 //
 // The real handler (api/ai.js) runs against a mocked network on a virtual
 // clock: the lead model hangs until its 14 s cap, then the Gemini fallback
@@ -6,7 +7,7 @@
 // answered 504 at its 22 s deadline and the fallback's answer was lost.
 //
 // Checks:
-//   1. mood and digest: headers at once, a space first, the answer at ~23 s;
+//   1. mood, digest and report card: headers at once, a space first, the answer at ~23 s;
 //      the usage rows are the same as on the old path (lead timeout, Gemini ok)
 //   2. every provider fails: 200 with {error}, which both callers treat as a
 //      failure, and the watcher still gets the 502
@@ -144,6 +145,8 @@ const BODIES = {
   "portfolio-digest": { totalRupees: 101234.5, deltaPct: 1.23, cashRupees: 40000, holdings: [
     { symbol: "TCS", name: "Tata Consultancy", sector: "IT", qty: 3, avgRupees: 3900, curRupees: 4010.5, dayPct: 0.42, plPct: 0.028 },
   ] },
+  "report-card": { totalTrades: 14, winRate: 0.5, wins: 3, losses: 3, evens: 0, biggestWin: 900, biggestLoss: 400, avgHoldDays: 6,
+    portfolioReturnPct: 2.4, topSectors: ["IT"], biasFlags: [], startedAt: "01/11/2026", card: ["Grade: B (71 of 100)"] },
   "command": { query: "what is a stock" },
 };
 let n = 0;
@@ -167,8 +170,9 @@ async function readAll(res) {
     chunks.push({ text: dec.decode(r.value, { stream: true }), at });
   }
 }
-// What the two callers do with an answer (js/pages/stocks.js fetchMarketMood,
-// js/features/portfolioDigest.js fetchDigest): a non-2xx or no narrative is a failure.
+// What the callers do with an answer (js/pages/stocks.js fetchMarketMood,
+// js/features/portfolioDigest.js fetchDigest, js/pages/reportCard.js
+// fetchAiCard): a non-2xx or no narrative is a failure.
 const callerSees = (status, data) => (status >= 200 && status < 300 && data?.narrative ? "answer" : "failure");
 // The watcher's count for one op in this check: [ok, failed, total ms]. The
 // canary sends the tally at once instead of after ten minutes.
@@ -193,7 +197,7 @@ async function check(name, fn) {
 }
 
 // ---- 1. slow fallback finishes -------------------------------------------------
-for (const op of ["market-mood", "portfolio-digest"]) {
+for (const op of ["market-mood", "portfolio-digest", "report-card"]) {
   await check(`${op}: lead hits its 14 s cap, fallback answers at 23 s, the student gets it`, async () => {
     const { value: res, at: headersAt } = await until(call(op));
     assert.equal(res.status, 200, `status ${res.status} at ${headersAt} ms (the old path answered 504 at 22 s)`);
@@ -215,7 +219,7 @@ for (const op of ["market-mood", "portfolio-digest"]) {
 }
 
 // ---- 2. every provider fails ---------------------------------------------------
-for (const op of ["market-mood", "portfolio-digest"]) {
+for (const op of ["market-mood", "portfolio-digest", "report-card"]) {
   await check(`${op}: every provider fails, the body says so and the watcher hears a 502`, async () => {
     scene.gemini = "fail";
     const { value: res } = await until(call(op));
@@ -248,7 +252,7 @@ await check("market-mood: a hung fallback still ends at the hard bound, reported
 });
 
 // ---- 4. cached answer ------------------------------------------------------------
-for (const op of ["market-mood", "portfolio-digest"]) {
+for (const op of ["market-mood", "portfolio-digest", "report-card"]) {
   await check(`${op}: a cached answer is plain JSON at once`, async () => {
     scene.cached = { narrative: "Saved paragraph.", temperature: "mild", mood: "flat" };
     const { value: res, at } = await until(call(op));

@@ -36,10 +36,10 @@ Read before touching: `js/coach/`, `js/pages/chat.js`, `js/components/coachPanel
   The small `/api/ai` ops are below the minimum cacheable size and skip it.
 - **Time limits in `/api/ai`:** every op answers 504 `{error:"timeout"}`
   at 22 s (`DEADLINE_MS`), under the platform's 25 s first-byte limit.
-  `market-mood` and `portfolio-digest` stream on a cache miss instead
-  (`streamed()`: a space at once and every 5 s, then the JSON, ended by a
-  45 s hard bound), because the lead's 14 s cap plus the high-effort Gemini
-  fallback (up to ~8 s) does not fit 22 s. Their status is 200 from the
+  `market-mood`, `portfolio-digest` and `report-card` stream on a cache miss
+  instead (`streamed()`: a space at once and every 5 s, then the JSON, ended
+  by a 45 s hard bound), because the lead's 14 s cap plus the high-effort
+  Gemini fallback (up to ~8 s) does not fit 22 s. Their status is 200 from the
   first space on: a failure is `{error}` in the body, and the watcher counts
   the request once when the body ends (`opsDefer`, see ops.md) with the old
   502/504 and the full duration. A cached answer is plain JSON. Test:

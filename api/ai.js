@@ -1165,6 +1165,13 @@ async function opReportCard(req, origin) {
   const rcKey = `v1_${Array.from(rcDig.slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("")}`;
   const rcHit = await cacheGet("report_card", rcKey);
   if (rcHit?.narrative) return j(200, { ...rcHit, source: "cache" }, origin);
+  // Streams like the mood and the digest (see streamed()): after the lead's
+  // 14 s cap the fallback's 5-7 s ended at the 22 s deadline for 5 of the 12
+  // capped calls in a week (615 cards written, 6-13 Dec 2026).
+  return streamed(req, origin, () => reportFresh(req, origin, userMsg, rcKey));
+}
+
+async function reportFresh(req, origin, userMsg, rcKey) {
   // A second request for the same card while the first is still being written
   // (a reload, a second tab) waits for that answer instead of paying again: 88
   // of 820 calls in a week came 0.5-8 s after an identical one that took 5-11 s.
