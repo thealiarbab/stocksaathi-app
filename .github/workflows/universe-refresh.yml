@@ -114,6 +114,12 @@ jobs:
       - name: Add company sizes
         run: node scripts/universe-size.mjs
 
+      # A new listing has no logo file yet: it goes on NO_LOGO in the same
+      # commit, or scripts/check-logos.mjs fails CI on every push until the
+      # next logo build.
+      - name: New listings ask for no logo file
+        run: node scripts/logos/sync-list.mjs
+
       - name: Rebuild MF universe
         run: node scripts/build-mf-universe.mjs
         continue-on-error: true
