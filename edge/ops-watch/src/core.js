@@ -19,6 +19,7 @@ INSERT INTO sig (fp, ver, sig, src, kind, route, title, trusted, state, first_se
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'watch', ?9, ?9, ?10, ?11, ?11, json_array(json(?12)), json_array(json(?13)))
 ON CONFLICT(fp) DO UPDATE SET
   last_seen = ?9, hits = hits + ?10, last_deploy = COALESCE(?11, last_deploy),
+  title = CASE WHEN title LIKE '[TEST] %' AND ?7 NOT LIKE '[TEST] %' THEN ?7 ELSE title END,
   first_samples = CASE WHEN json_array_length(first_samples) < 5 THEN json_insert(first_samples, '$[#]', json(?12)) ELSE first_samples END,
   last_samples = json_insert(CASE WHEN json_array_length(last_samples) >= 5 THEN json_remove(last_samples, '$[0]') ELSE last_samples END, '$[#]', json(?13)),
   dirty = CASE WHEN state IN ('open', 'fixing', 'fix_live') THEN 1 ELSE dirty END
@@ -382,7 +383,8 @@ export async function issuePayload(env, row, day, event, d = {}) {
     source: SOURCE[row.src] || "pulse",
     kind: row.kind,
     component: row.route || null,
-    title: row.title,
+    // A drill says so itself, whatever title the signature was first seen with.
+    title: String(d.title || "").startsWith("[TEST] ") ? d.title : row.title,
     severity: d.severity || severityOf(row.kind),
     trusted: !!row.trusted,
     first_seen: new Date(row.first_seen).toISOString(),

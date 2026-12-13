@@ -28,6 +28,9 @@ export const LEARN_KINDS = new Set(["api4", "apislow", "form", "slow"]);
 const SEVERITY = { exc: "high", http: "medium", timeout: "medium", slow: "low", error: "medium", api5: "high", api4: "low", apislow: "low", form: "low", cron_failed: "high", cron_failed_minutely: "high", cron_missed: "high", net: "medium", pulse: "critical", vital: "high" };
 export const severityOf = (kind) => SEVERITY[kind] || "medium";
 
+// The watcher's own "is not answering" alarms.
+const DOWN = /^pulse\|(site|api|db)_down$/;
+
 export function crossed(kind, day) {
   const t = OPEN_AT[kind] || { hits: 3 };
   if (t.hits && day.hits >= t.hits) return true;
@@ -67,6 +70,10 @@ export function decide(sig, day, ctx) {
   if (state === "ignored" || state === "muted") {
     // Parked for good ("not a fault of ours at this rate"): it comes back
     // only when a day goes well above the rate it was parked at.
+    // An outage alarm is not a rate. Parked, it means "that time was a false
+    // alarm"; the next time the site, API or database stops answering it is
+    // back on its first report, also on a day it already came back once.
+    if (sig.parked_at && DOWN.test(sig.sig || "")) return { action: "unpark" };
     if (sig.parked_at) return sig.spike_day !== ctx.today && wellAbove(sig, day) ? { action: "unpark" } : { action: "none" };
     // A mute stops being trusted when the thing it hides grows tenfold.
     if (sig.spike_day !== ctx.today && day.hits >= 30 && peak > 0 && day.hits >= 10 * peak) return { action: "unmute" };

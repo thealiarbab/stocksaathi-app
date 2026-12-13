@@ -40,6 +40,7 @@ export function makeWorld(start = Date.UTC(2026, 10, 12, 6, 0, 0)) {
     reply: null,           // function (rpcName, p) -> data, to script any other database function
     wakeReply: null,       // what the agent's start address answers; default: started
     dbUp: true, siteUp: true, apiUp: true,
+    downStatus: 0,         // what a down site or API answers; default 503
     nextId: 100,
     pulse: null,           // function (p) -> data for ops_db_pulse
     env: null,
@@ -50,7 +51,7 @@ export function makeWorld(start = Date.UTC(2026, 10, 12, 6, 0, 0)) {
     async fetch(url, init) {
       w.fetches.push({ url, init });
       const up = url.includes("/api/") ? w.apiUp : w.siteUp;
-      if (!up || url.includes("__ops_watch_test_")) return { status: 503 };
+      if (!up || url.includes("__ops_watch_test_")) return { status: w.downStatus || 503 };
       return { status: 200 };
     },
     async rpc(name, p) {

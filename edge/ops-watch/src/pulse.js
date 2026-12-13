@@ -14,6 +14,15 @@ import { signupCheck, nightlySenses, deployWatch, noteDeploy, windowStats } from
 import { robotSince } from "./robot.js";
 
 const MIN = 60_000, HOUR = 3600_000;
+// A 530 is Cloudflare's own answer ("could not reach or resolve the address"),
+// given in a few milliseconds: the request never got as far as the site. The
+// watcher runs on Cloudflare, so most often it is the watcher's side: on 9 and
+// 10 Dec 2026 the pulse got it three times, two minutes each, while visitors
+// and the robot were served. A dead domain looks the same, so it is believed
+// once it has lasted this many minutes in a row.
+export const EDGE_MISSES = 5;
+// A miss that counts: not one that is still only the edge's word.
+const missed = (c) => !c.ok && !c.unsure;
 // Told to the main database on every call: 2 = judges fixes by rate, knows
 // the parked state. An older collector gets no withdrawn verdicts to judge.
 export const COLLECTOR_V = 2;
@@ -64,6 +73,11 @@ export async function runPulse(env, deps) {
   const db = { ok: !!(dbr.ok && dbr.data && dbr.data.ok), ms: dbr.ms ?? deps.now() - t0, status: dbr.status || 0, data: dbr.data || null };
   if (test?.db) db.ok = false;
   st.last_db_ms = db.ms;
+  st.edge ||= {};
+  for (const [k, c] of [["site", site], ["api", api]]) {
+    st.edge[k] = !c.ok && c.status === 530 ? (st.edge[k] || 0) + 1 : 0;
+    c.unsure = st.edge[k] > 0 && st.edge[k] < EDGE_MISSES;
+  }
   const items = [];
 
   // --- outages: two misses in a row ---
@@ -71,6 +85,7 @@ export async function runPulse(env, deps) {
   const NAMES = { site: "The website", api: "The API", db: "The database" };
   for (const k of ["site", "api", "db"]) {
     const c = checks[k];
+    if (c.unsure) continue;
     if (c.ok) { st.fail[k] = 0; st.good[k]++; } else { st.fail[k]++; st.good[k] = 0; }
     if (st.fail[k] >= 2) {
       if (!st.down[k]) st.down[k] = now - MIN;
@@ -140,7 +155,7 @@ export async function runPulse(env, deps) {
   // really created. And every new build is watched.
   const found = [];
   if (db.ok && minute % 10 === 6 && !test) { try { found.push(...await signupCheck(env, deps, now)); } catch {} }
-  if (db.ok) { try { found.push(...await deployWatch(env, st, now, { down: !site.ok || !api.ok })); } catch {} }
+  if (db.ok) { try { found.push(...await deployWatch(env, st, now, { down: missed(site) || missed(api) })); } catch {} }
   for (const f of found) items.push(item(f.kind, f.sig, f.title, f.sample, { severity: f.severity, outside: f.outside }));
 
   // --- error reporting itself: an hourly test report must arrive ---
@@ -354,7 +369,7 @@ async function judgeWatches(env, deps, st, watches, cur) {
       const b = await windowStats(env, liveAt, now);
       const a = await windowStats(env, liveAt - 10 * MIN, liveAt);
       b.newCrashes = (await env.DB.prepare("SELECT COUNT(*) n FROM sig WHERE kind = 'exc' AND first_seen >= ?1 AND hits >= 3").bind(liveAt).first())?.n || 0;
-      b.down = !cur.site.ok || !cur.api.ok || !cur.db.ok;
+      b.down = missed(cur.site) || missed(cur.api) || !cur.db.ok;
       const worse = watchWindow(a, b);
       if (worse.length) {
         await tell("made_worse", { ...b, at: now }, worse.join("; "));

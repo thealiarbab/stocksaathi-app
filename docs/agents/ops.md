@@ -41,6 +41,13 @@ Read before touching: `edge/ops-watch/`, the `ops_*` SQL functions, `api/_ops.js
   three times it, counted in different people for browser reports). A mute
   has an end date and comes back as open when it ends: only for something
   that should be looked at again. A mute never reopens on new reports.
+- **The three "is not answering" alarms** (`pulse|site_down`, `api_down`,
+  `db_down`) are not rates. Parked, one is back on its first report
+  (`rules.js` `DOWN`), so parking a false alarm is safe. Do not leave one at
+  `needs_owner`: that status stops the judge from starting the agent for the
+  next outage. A 530 answer is Cloudflare's own and counts as an outage only
+  after `EDGE_MISSES` minutes in a row (`pulse.js`); until then it also does
+  not count against a fix or a build being watched.
 - **The plan limit is never estimated.** `gate.js` `usageNow` gives the last
   reading as read; it is not "fresh" once the owner has worked in Claude
   after it, or after its own reset.
