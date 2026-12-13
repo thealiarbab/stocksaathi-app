@@ -764,7 +764,7 @@ export async function changePassword({ currentPassword, newPassword }) {
       if (authErr) throw new Error("Current password is incorrect.");
     }
     const { error } = await client.auth.updateUser({ password: newPassword });
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(prettifySbError(error.message));
     // Same as a reset: other signed-in devices are signed out.
     try { await client.auth.signOut({ scope: "others" }); } catch {}
     return true;
@@ -867,6 +867,9 @@ function prettifySbError(msg) {
   }
   if (/invalid email/i.test(msg)) return "That email doesn't look valid.";
   if (/password should be/i.test(msg)) return "Password must be at least 6 characters.";
+  // Leaked-password check (Supabase "Prevent use of leaked passwords", on since
+  // 13 Dec 2026): the password is on a public list of breached passwords.
+  if (/weak and easy to guess|pwned|weak_password/i.test(msg)) return "This password has shown up in data leaks from other sites, so it is easy to guess. Pick a different one, or continue with Google.";
   if (/rate limit/i.test(msg) || /too many requests/i.test(msg)) return "Too many attempts. Wait a minute and try again.";
   if (/email.*disabled/i.test(msg)) return "Email sign-up is paused right now. Try again later.";
   return msg;
