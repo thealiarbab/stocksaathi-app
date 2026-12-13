@@ -949,7 +949,8 @@ begin
     limit 10;
 end;
 $$;
-grant execute on function public.search_public_profiles(text) to authenticated, anon;
+-- Blocked 13 Dec 2026: it showed students' schools to any signed-in account. See migrations/2026-12-13a_block_profile_search.sql.
+revoke execute on function public.search_public_profiles(text) from public, anon, authenticated;
 
 -- Resolve a single profile by username for transfer UX (returns only safe
 -- columns — never email/parent_email).
