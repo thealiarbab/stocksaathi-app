@@ -290,9 +290,13 @@ async function freshTradeQuote(inst, { force = false } = {}) {
   try {
     // force: the server said its copy is over a minute old (apply_trade's
     // rule), so skip every cache and ask the source.
-    const r = await fetch(`/api/live-quote?symbols=${encodeURIComponent(wire)}${force ? "&nocache=1" : ""}`, { cache: "no-store", signal: ctrl.signal });
+    // The bare symbol, not the .BO wire name: apply_trade books
+    // quote_cache[inst.symbol], and live-quote writes the row under the name
+    // it was asked for (it tries .NS, then .BO). Asking for SYMBOL.BO left
+    // the row apply_trade reads stale, so BSE-only stocks were refused twice.
+    const r = await fetch(`/api/live-quote?symbols=${encodeURIComponent(inst.symbol)}${force ? "&nocache=1" : ""}`, { cache: "no-store", signal: ctrl.signal });
     const d = await r.json();
-    const q = d?.quotes?.[wire];
+    const q = d?.quotes?.[inst.symbol];
     if (!q || !(q.price > 0)) return null;
     return {
       pricePaise: Math.round(q.price * 100),
