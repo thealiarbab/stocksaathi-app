@@ -190,7 +190,12 @@ async function loadStats() {
   st.loading = true;
   st.statsAttemptAt = Date.now();
   try {
-    st.stats = await st.adminGet("/api/admin-signup-stats");
+    // First load: the saved snapshot, which answers in well under a second.
+    // The rebuild (2.8 s on average, 8 s at worst) runs only when that
+    // snapshot is more than five minutes old, and repaints when it lands.
+    const first = !st.stats;
+    st.stats = await st.adminGet("/api/admin-signup-stats" + (first ? "?cached=1" : ""));
+    if (first && Date.now() - (Date.parse(st.stats.computedAt || "") || 0) > STATS_MAX_AGE_MS) setTimeout(loadStats, 0);
     const computedAt = Date.parse(st.stats.computedAt || "");
     st.statsAt = Number.isFinite(computedAt) ? computedAt : Date.now();
     st.error = null;
@@ -532,11 +537,22 @@ function recentTable(rows) {
 }
 
 function allDaysTable(days) {
-  const rows = days.slice().reverse();
+  // A run of 30 or more empty days becomes one line. One account dated
+  // 1 Jan 2020 used to put 2,300 rows of zeros in this table, which was most
+  // of what the tab had to draw.
+  const kept = [];
+  for (let i = 0; i < days.length; i++) {
+    if (days[i].n) { kept.push(days[i]); continue; }
+    let j = i;
+    while (j < days.length && !days[j].n) j++;
+    if (j - i >= 30) kept.push({ gap: j - i, n: 0 }); else kept.push(...days.slice(i, j));
+    i = j - 1;
+  }
+  const rows = kept.reverse();
   let run = days.reduce((a, b) => a + b.n, 0);
   return `<div class="admin-table-wrap" style="max-height:360px;overflow:auto"><table class="admin-table">
     <thead><tr><th>Day</th><th style="text-align:right">Signups</th><th style="text-align:right">Total after the day</th></tr></thead>
-    <tbody>${rows.map(d => { const tot = run; run -= d.n; return `<tr><td>${fmtDayY(d.t)}</td><td class="tabular" style="text-align:right">${fmtInt(d.n)}</td><td class="tabular dim" style="text-align:right">${fmtInt(tot)}</td></tr>`; }).join("")}</tbody>
+    <tbody>${rows.map(d => { const tot = run; run -= d.n; if (d.gap) return `<tr><td class="dim" colspan="3">${fmtInt(d.gap)} days with no signups</td></tr>`; return `<tr><td>${fmtDayY(d.t)}</td><td class="tabular" style="text-align:right">${fmtInt(d.n)}</td><td class="tabular dim" style="text-align:right">${fmtInt(tot)}</td></tr>`; }).join("")}</tbody>
   </table></div>`;
 }
 

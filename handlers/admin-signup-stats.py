@@ -106,6 +106,11 @@ class handler(BaseHTTPRequestHandler):
             try:
                 if _market:
                     raise RuntimeError("market_hours_skip")
+                # ?cached=1: the browser wants the saved snapshot now. It
+                # paints that at once and asks again, without the flag, only
+                # when the snapshot is more than five minutes old.
+                if "cached=1" in (self.path.split("?", 1) + [""])[1].split("&"):
+                    raise RuntimeError("cached_only")
                 status, raw = supabase_request(
                     "POST",
                     "/rest/v1/rpc/refresh_admin_signup_stats",
@@ -121,7 +126,8 @@ class handler(BaseHTTPRequestHandler):
             except Exception as exc:
                 # A previously committed snapshot is still useful. The
                 # response marks it as skipped so the browser retries later.
-                print("[admin-signup-stats] refresh_failed", type(exc).__name__, flush=True)
+                if str(exc) not in ("market_hours_skip", "cached_only"):
+                    print("[admin-signup-stats] refresh_failed", type(exc).__name__, flush=True)
 
             status, raw = supabase_request(
                 "POST",

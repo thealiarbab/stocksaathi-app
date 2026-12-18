@@ -1915,6 +1915,8 @@ async function route(req) {
       case "admin-ai-cache":      return await opAdminAiCache(req, origin, url);
       case "admin-quote-cache":   return await opAdminQuoteCache(req, origin);
       case "admin-llm-usage":     return await opAdminLlmUsage(req, origin, url);
+      case "admin-machines":      return await opAdminMachines(req, origin);
+      case "admin-replay":        return await opAdminReplay(req, origin, url);
       case "admin-growth":        return await opAdminGrowth(req, origin, url);
       case "admin-retention-tracking": return await opAdminRetentionTracking(req, origin, url);
       case "admin-coach-quality": return await opAdminCoachQuality(req, origin, url);
@@ -3072,6 +3074,64 @@ async function opAdminLlmUsage(req, origin, url) {
       method: "POST",
       body: JSON.stringify({ p_since: new Date(Date.now() - days * 86400000).toISOString(), p_until: new Date(Date.now() + 60000).toISOString() }),
     });
+    if (!r.ok) return j(502, { error: "query_failed", detail: (await r.text()).slice(0, 200) }, origin);
+    return j(200, await r.json(), origin);
+  } catch (e) {
+    return j(502, { error: "query_failed", detail: String(e.message).slice(0, 120) }, origin);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// op: admin-machines — one call for the Machines & money tab (migration
+// 2026-12-18a): database, scheduled jobs and price cache from Postgres, the
+// live Vercel deployment and the last 30 GitHub workflow runs. A part that
+// fails comes back as { error } and the rest still shows.
+// -----------------------------------------------------------------------------
+async function opAdminMachines(req, origin) {
+  const gate = checkAdmin(req);
+  if (!gate.ok) return j(401, { error: gate.reason }, origin);
+  const env = globalThis.process?.env || {};
+  const part = (p) => p.catch((e) => ({ error: String(e?.message || e).slice(0, 120) }));
+  const db = part(sbAdminFetch(`/rest/v1/rpc/admin_machines`, { method: "POST", body: "{}" })
+    .then(async (r) => (r.ok ? r.json() : { error: `db_${r.status}` })));
+  const vercel = !env.VERCEL_TOKEN ? Promise.resolve({ error: "not_configured" }) : part(
+    vercelFetch(`/v6/deployments?projectId=${encodeURIComponent(vercelProjectId())}&limit=10&target=production`)
+      .then(async (r) => {
+        if (!r.ok) return { error: `vercel_${r.status}` };
+        const list = (await r.json()).deployments || [];
+        const live = list.find((d) => (d.readyState || d.state) === "READY") || list[0] || null;
+        return {
+          live: live && { sha: String(live.meta?.githubCommitSha || "").slice(0, 7), message: String(live.meta?.githubCommitMessage || "").split("\n")[0].slice(0, 90), at: live.created || live.createdAt || null, state: live.readyState || live.state || "" },
+          failed: list.filter((d) => (d.readyState || d.state) === "ERROR").length,
+          recent: list.length,
+        };
+      }));
+  const github = !env.GITHUB_TOKEN ? Promise.resolve({ error: "not_configured" }) : part(
+    ghFetch(`/repos/${ghRepo()}/actions/runs?per_page=30`).then(async (r) => {
+      if (!r.ok) return { error: `github_${r.status}` };
+      const by = {};
+      for (const run of (await r.json()).workflow_runs || []) {
+        const w = (by[run.name] ||= { name: run.name, runs: 0, failed: 0, last_at: run.created_at, url: run.html_url });
+        w.runs++;
+        if (run.conclusion === "failure") w.failed++;
+      }
+      return { workflows: Object.values(by) };
+    }));
+  const [d, v, g] = await Promise.all([db, vercel, github]);
+  return j(200, { at: new Date().toISOString(), db: d, vercel: v, github: g, region: env.VERCEL_REGION || "", sha: String(env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 7) }, origin);
+}
+
+// -----------------------------------------------------------------------------
+// op: admin-replay — one Indian day in 96 quarter-hour slots, with the same
+// weekday a week earlier (migration 2026-12-18a). ?day=YYYY-MM-DD, default today.
+// -----------------------------------------------------------------------------
+async function opAdminReplay(req, origin, url) {
+  const gate = checkAdmin(req);
+  if (!gate.ok) return j(401, { error: gate.reason }, origin);
+  const day = String(url.searchParams.get("day") || "");
+  const body = /^\d{4}-\d{2}-\d{2}$/.test(day) ? { p_day: day } : {};
+  try {
+    const r = await sbAdminFetch(`/rest/v1/rpc/admin_day_replay`, { method: "POST", body: JSON.stringify(body) });
     if (!r.ok) return j(502, { error: "query_failed", detail: (await r.text()).slice(0, 200) }, origin);
     return j(200, await r.json(), origin);
   } catch (e) {

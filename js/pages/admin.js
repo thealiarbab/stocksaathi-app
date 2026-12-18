@@ -36,6 +36,7 @@ import { renderAchievementsTab } from "./adminAchievements.js";
 import { renderHeardTab } from "./adminHeard.js";
 import { toast } from "../components/toast.js";
 import { mountThemedSelect } from "../components/themedSelect.js";
+import { ensureDeckStyle, renderDeckTab, renderMachinesTab, renderReplayTab, deckOnEvents, deckKey, deckRefresh, replayKey, tickerMount, tickerPush, openJump } from "./adminDeck.js";
 
 const TOKEN_KEY = "ss.adminToken.v1";
 const LAST_TAB_KEY = "ss.adminLastTab.v1";
@@ -70,7 +71,7 @@ const state = {
   sort: { by: "createdAt", dir: "desc" },
 };
 
-let currentTab = "overview";
+let currentTab = "deck";
 
 // Set once the server has accepted the URL slug in THIS tab. Lives only in
 // memory: a reload or a new tab starts false, so a bare /a is a 404 unless
@@ -113,7 +114,7 @@ export function renderAdminClean(main) {
 
 function showConsole(main) {
   if (!getToken()) return renderTokenForm(main);
-  currentTab = getLastTab() || "overview";
+  currentTab = TAB_LABEL[getLastTab()] ? getLastTab() : "deck";
   renderTabbedShell(main);
 }
 
@@ -215,56 +216,55 @@ async function loadOverview() {
 // -----------------------------------------------------------------------------
 // Tabbed shell
 // -----------------------------------------------------------------------------
+// Three screens of their own, then the older tabs in three groups. A group's
+// tabs show in a second row while one of them is open.
+const NAV = [
+  { id: "deck", label: "Deck" },
+  { id: "machines", label: "Machines & money" },
+  { id: "replay", label: "Replay" },
+  { group: "Growth", tabs: [["signups", "Signups"], ["funnel", "Funnel"], ["growth", "Retention"], ["behaviour", "Behaviour"], ["heard", "Heard from"]] },
+  { group: "Students", tabs: [["users", "Users"], ["activity", "Activity"], ["coachq", "Coach"], ["achievements", "Achievements"], ["auth", "Logins"], ["overview", "Totals and leaderboards"]] },
+  { group: "Tools", tabs: [["issues", "Issues"], ["aicost", "AI cost"], ["markets", "Markets"], ["database", "Database"], ["deploy", "Deploy"], ["repo", "Repo"], ["audit", "Audit"]] },
+];
+const TAB_LABEL = Object.fromEntries(NAV.flatMap(n => n.group ? n.tabs : [[n.id, n.label]]));
+const groupOf = (tab) => NAV.find(n => n.group && n.tabs.some(t => t[0] === tab)) || null;
+// These tabs keep a timer or a live list going, so they are drawn again on
+// every visit and emptied on leaving (an empty pane stops their timers).
+// Every other tab stays as it was left: coming back to it costs nothing.
+const REDRAW = new Set(["signups", "behaviour", "activity", "issues"]);
+const FLUSH = new Set(["deck"]);
+const userNames = () => { const m = new Map(); for (const u of state.overview?.users || []) m.set(u.id, u.username); return m; };
+let nameMap = null;
+const who = (id) => { if (!nameMap && state.overview) nameMap = userNames(); return nameMap?.get(id) || ""; };
+
 function renderTabbedShell(main) {
-  const tabs = [
-    { id: "overview", label: "Overview" },
-    { id: "issues",   label: "Issues" },
-    { id: "signups",  label: "Signups" },
-    { id: "funnel",   label: "Funnel" },
-    { id: "growth",   label: "Growth" },
-    { id: "behaviour", label: "Behaviour" },
-    { id: "users",    label: "Users" },
-    { id: "activity", label: "Activity" },
-    { id: "database", label: "Database" },
-    { id: "auth",     label: "Auth" },
-    { id: "markets",  label: "Markets" },
-    { id: "aicost",   label: "AI cost" },
-    { id: "coachq",   label: "Coach" },
-    { id: "achievements", label: "Achievements" },
-    { id: "heard",    label: "Heard from" },
-    { id: "deploy",   label: "Deploy" },
-    { id: "repo",     label: "Repo" },
-    { id: "audit",    label: "Audit" },
-  ];
+  ensureDeckStyle();
   main.innerHTML = `
-    <div class="admin-shell">
-      <header class="admin-shell-head">
+    <div class="admin-shell adm">
+      <header class="adm-top">
+        <div><h1>Admin</h1><nav class="adm-nav" id="adm-nav">${NAV.map(n => n.group
+          ? `<button class="adm-grp" data-group="${n.group}">${n.group}</button>`
+          : `<button class="admin-tab" data-tab="${n.id}">${n.label}</button>`).join("")}</nav></div>
         <div>
-          <h1 style="margin:0;">Admin</h1>
-          <p class="muted" style="margin:4px 0 0 0;">God-mode ops. Every write is audit-logged.</p>
-        </div>
-        <div class="flex gap-2 items-center">
-          <span id="tail-indicator" class="tail-indicator ${state.tailConnected ? "live" : "off"}">${state.tailConnected ? "● LIVE" : "○ paused"}</span>
-          <button class="btn btn-ghost btn-sm" id="tail-toggle">${state.tailConnected ? "Pause tail" : "Live tail"}</button>
-          <button class="btn btn-ghost btn-sm" id="admin-refresh">↻ Refresh</button>
-          <button class="btn btn-ghost btn-sm" id="admin-logout">Sign out</button>
+          <button class="adm-live" id="tail-toggle" title="Live events. Press to pause or resume."><i></i><span id="tail-indicator"></span></button>
+          <button class="adm-btn" id="adm-jump"><span class="adm-hide-s">Jump to a tab or a student</span><span class="adm-show-s">Jump</span><kbd>Ctrl K</kbd></button>
+          <button class="adm-btn" id="admin-refresh" title="Load this tab again">Refresh</button>
+          <button class="adm-btn adm-hide-s" id="admin-logout">Sign out</button>
         </div>
       </header>
-      <nav class="admin-tabs">
-        ${tabs.map(t => `<button class="admin-tab ${currentTab === t.id ? "active" : ""}" data-tab="${t.id}">${t.label}</button>`).join("")}
-      </nav>
-      <div class="admin-tab-body" id="admin-tab-body"></div>
+      <nav class="adm-sub" id="adm-sub"></nav>
+      <div class="adm-body" id="adm-panes"></div>
+      <footer class="adm-tape" id="adm-tape" title="Hover to hold the tape"><div class="adm-track"></div></footer>
     </div>`;
-  main.querySelectorAll(".admin-tab").forEach(btn => {
-    btn.addEventListener("click", () => {
-      currentTab = btn.dataset.tab;
-      setLastTab(currentTab);
-      renderTabBody(main);
-      main.querySelectorAll(".admin-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === currentTab));
-    });
+  main.querySelector(".adm").addEventListener("click", (e) => {
+    const tab = e.target.closest(".admin-tab");
+    if (tab) return openTab(main, tab.dataset.tab);
+    const grp = e.target.closest(".adm-grp");
+    if (grp) { const g = NAV.find(n => n.group === grp.dataset.group); openTab(main, lastInGroup[g.group] || g.tabs[0][0]); }
   });
   main.querySelector("#admin-refresh").addEventListener("click", async () => {
-    await loadOverview().catch(() => {});
+    if (currentTab === "deck") return void deckRefresh();
+    if (currentTab === "overview" || currentTab === "users") { await loadOverview().catch(() => {}); nameMap = null; }
     renderTabBody(main);
   });
   main.querySelector("#admin-logout").addEventListener("click", () => {
@@ -273,24 +273,81 @@ function renderTabbedShell(main) {
     state.overview = null;
     renderTokenForm(main);
   });
+  main.querySelector("#adm-jump").addEventListener("click", () => jump(main));
   tailVisibilityMain = main;
   main.querySelector("#tail-toggle").addEventListener("click", () => {
-    if (state.tailWanted) stopTail(); else openTail(main);
+    if (state.tailWanted) { stopTail(); state.tailPaused = true; } else { state.tailPaused = false; openTail(main); }
     updateTailBadge(main);
   });
-  // Re-entering the console with the tail still switched on reconnects it.
-  if (state.tailWanted && !state.tail) connectTail(main);
+  tickerMount(main.querySelector("#adm-tape"));
+  tickerPush(state.activity.slice(-20), who);
+  // The ticker and the Deck's live lists run off the tail, so it starts with
+  // the console unless it was paused by hand. It still stops when the tab is
+  // hidden and after 30 minutes (see connectTail).
+  if (!state.tailWanted && !state.tailPaused) openTail(main);
+  else if (state.tailWanted && !state.tail) connectTail(main);
   updateTailBadge(main);
-  renderTabBody(main);
+  if (!state.activity.length) adminGet("/api/ai?op=admin-activity-feed&limit=60").then(d => addActivity(d?.events || [])).catch(() => {});
+  openTab(main, currentTab);
 }
 
+const lastInGroup = {};
+function openTab(main, tab) {
+  if (!TAB_LABEL[tab]) tab = "deck";
+  const panes = main.querySelector("#adm-panes");
+  if (!panes) return;
+  const leaving = panes.querySelector(".adm-pane.on");
+  if (leaving && leaving.dataset.pane !== tab && REDRAW.has(leaving.dataset.pane)) leaving.innerHTML = "";
+  currentTab = tab;
+  setLastTab(tab);
+  const g = groupOf(tab);
+  if (g) lastInGroup[g.group] = tab;
+  main.querySelectorAll("#adm-nav .admin-tab").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+  main.querySelectorAll(".adm-grp").forEach(b => b.classList.toggle("active", !!g && b.dataset.group === g.group));
+  main.querySelector("#adm-sub").innerHTML = g ? g.tabs.map(t => `<button class="admin-tab ${t[0] === tab ? "active" : ""}" data-tab="${t[0]}">${t[1]}</button>`).join("") : "";
+  let pane = panes.querySelector(`.adm-pane[data-pane="${tab}"]`);
+  const fresh = !pane;
+  if (fresh) {
+    pane = document.createElement("div");
+    pane.className = "admin-tab-body adm-pane" + (FLUSH.has(tab) ? " adm-flush" : "");
+    pane.dataset.pane = tab;
+    panes.appendChild(pane);
+  }
+  panes.querySelectorAll(".adm-pane").forEach(p => p.classList.toggle("on", p === pane));
+  if (fresh || REDRAW.has(tab) || !pane.firstChild || pane.querySelector("[data-wait]")) renderTabBody(main);
+}
+
+function jump(main) {
+  openJump(() => {
+    const tabs = Object.entries(TAB_LABEL).map(([id, name]) => ({ name, hint: groupOf(id)?.group || "Tab", tab: id }));
+    const users = (state.overview?.users || []).map(u => ({ name: "@" + u.username, hint: u.school || "Student", user: u.id }));
+    return tabs.concat(users);
+  }, (it) => { if (it.tab) openTab(main, it.tab); else openUserModal(it.user); });
+  // Usernames come with the Users data. Fetch it once, quietly, for the next search.
+  if (!state.overview && !state.overviewLoading) loadOverview().then(() => { nameMap = null; }).catch(() => {});
+}
+
+document.addEventListener("keydown", (e) => {
+  const main = tailVisibilityMain;
+  if (!main || !consoleMounted(main)) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (!document.querySelector(".adm-jump-veil")) jump(main); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "") || e.target?.isContentEditable) return;
+  if (document.querySelector(".adm-jump-veil") || document.getElementById("modal-root")?.firstChild) return;
+  if ((currentTab === "deck" && deckKey(e)) || (currentTab === "replay" && replayKey(e))) e.preventDefault();
+});
+
+// Draw the open tab into its pane, from scratch.
 function renderTabBody(main) {
-  const host = main.querySelector("#admin-tab-body");
+  const host = main.querySelector(`.adm-pane[data-pane="${currentTab}"]`);
   if (!host) return;
   host.innerHTML = "";
+  const deckCtx = { adminGet: countingGet, open: (t) => openTab(main, t), who, events: () => state.activity, students: () => state.overview?.users?.length || deckStudents };
   switch (currentTab) {
+    case "deck":     return renderDeckTab(host, deckCtx);
+    case "machines": return renderMachinesTab(host, deckCtx);
+    case "replay":   return renderReplayTab(host, deckCtx);
     case "overview": return renderOverview(host, main);
-    case "signups":  return renderSignupsTab(host, { adminGet, onOpenUser: id => openUserModal(id) });
+    case "signups":  return renderSignupsTab(host, { adminGet: countingGet, onOpenUser: id => openUserModal(id) });
     case "funnel":   return renderFunnelTab(host, { adminGet, onOpenUser: id => openUserModal(id) });
     case "issues":   return renderIssuesTab(host, { adminGet, adminPost });
     case "behaviour": return renderBehaviourTab(host, { adminGet });
@@ -307,8 +364,16 @@ function renderTabBody(main) {
     case "deploy":   return renderDeployTab(host, main);
     case "repo":     return renderRepoTab(host, main);
     case "audit":    return renderAuditTab(host, main);
-    default:         return renderOverview(host, main);
+    default:         return renderDeckTab(host, deckCtx);
   }
+}
+// The student count, for "per student" on Machines & money, from whichever
+// call brought it first.
+let deckStudents = 0;
+async function countingGet(path) {
+  const r = await adminGet(path);
+  if (r?.totals?.total) deckStudents = r.totals.total;
+  return r;
 }
 
 function renderPlaceholder(host, title, hint) {
@@ -328,7 +393,7 @@ function ensureOverview(host, main, loadingText) {
     loadOverview().catch(() => {}).finally(() => renderTabBody(main));
   }
   if (state.overviewLoading || !state.overviewError) {
-    host.innerHTML = `<div class="card"><div class="muted">${escapeHtml(loadingText)}</div></div>`;
+    host.innerHTML = `<div class="card" data-wait><div class="muted">${escapeHtml(loadingText)}</div></div>`;
     return false;
   }
   host.innerHTML = `<div class="card">
@@ -940,7 +1005,7 @@ function renderActivityTab(host, main) {
         </div>
       </div>
       <div id="activity-list" class="activity-list">
-        <div class="muted text-sm" style="padding: var(--sp-3);">Open Live tail at the top to start streaming events.</div>
+        <div class="muted text-sm" style="padding: var(--sp-3);">No events yet.</div>
       </div>
     </div>`;
   mountThemedSelect(host.querySelector("#act-filter"), {
@@ -1023,7 +1088,7 @@ function connectTail(main) {
   if (Date.now() - state.tailStartedAt > TAIL_MAX_MS) {
     stopTail();
     updateTailBadge(main);
-    toast({ kind: "info", message: "Live tail paused after 30 minutes. Switch it on again to resume." });
+    toast({ kind: "info", message: "Live events paused after 30 minutes. Press Paused at the top to resume." });
     return;
   }
   const token = getToken();
@@ -1071,11 +1136,11 @@ function closeTail() {
 function updateTailBadge(main) {
   const el = main.querySelector("#tail-indicator");
   const btn = main.querySelector("#tail-toggle");
-  const label = state.tailConnected ? "● LIVE"
-    : !state.tailWanted ? "○ paused"
-    : document.hidden ? "○ paused (tab hidden)" : "○ connecting";
-  if (el) { el.className = `tail-indicator ${state.tailConnected ? "live" : "off"}`; el.textContent = label; }
-  if (btn) btn.textContent = state.tailWanted ? "Pause tail" : "Live tail";
+  const label = state.tailConnected ? "Live"
+    : !state.tailWanted ? "Paused"
+    : document.hidden ? "Paused, tab hidden" : "Connecting";
+  if (el) el.textContent = label;
+  if (btn) btn.classList.toggle("live", state.tailConnected);
 }
 // Hidden tab: drop the stream. Visible again: reconnect if still switched on.
 let tailVisibilityMain = null;
@@ -1089,6 +1154,10 @@ document.addEventListener("visibilitychange", () => {
 // Merge events from the feed and the tail without duplicates, oldest first.
 function addActivity(events) {
   const seen = new Set(state.activity.map(activityKey));
+  const seen0 = new Set(seen);
+  // Only events that arrive on the live tail move the Deck's numbers; a batch
+  // fetched to fill the feed is already inside them.
+  const wasLive = events.length === 1 && state.tailConnected;
   for (const ev of events) {
     const k = activityKey(ev);
     if (seen.has(k)) continue;
@@ -1098,6 +1167,8 @@ function addActivity(events) {
   state.activity.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
   if (state.activity.length > 500) state.activity.splice(0, state.activity.length - 500);
   if (currentTab === "activity") repaintActivity();
+  const added = events.filter(ev => !seen0.has(activityKey(ev)));
+  if (added.length) { tickerPush(added, who); if (wasLive) deckOnEvents(added); }
 }
 function activityKey(ev) {
   const p = ev.payload || ev.row || {};
