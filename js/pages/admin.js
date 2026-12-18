@@ -295,6 +295,7 @@ function renderTabbedShell(main) {
     if (state.tailWanted) { stopTail(); state.tailPaused = true; } else { state.tailPaused = false; openTail(main); }
     updateTailBadge(main);
   });
+  fitShell();
   tickerMount(main.querySelector("#adm-tape"));
   learnNames(state.activity.slice(-20)).then(() => tickerPush(state.activity.slice(-20), who));
   // The ticker and the Deck's live lists run off the tail, so it starts with
@@ -306,6 +307,19 @@ function renderTabbedShell(main) {
   if (!state.activity.length) adminGet("/api/ai?op=admin-activity-feed&limit=60").then(d => addActivity(d?.events || [])).catch(() => {});
   openTab(main, currentTab);
 }
+
+// The console is laid out for a 1280-wide window and scaled up to fill a wider
+// one: 1.5 times on a 1920 screen, at most 2. Below 1280 nothing is scaled and
+// the phone layout takes over under 900. The Deck is told when the scaled
+// window is too short to hold its panes, and scrolls instead.
+function fitShell() {
+  const shell = document.querySelector(".adm");
+  if (!shell) return;
+  const z = Math.max(1, Math.min(2, innerWidth / 1280));
+  document.documentElement.style.setProperty("--adm-zoom", z.toFixed(3));
+  shell.classList.toggle("adm-short", innerHeight / z < 820);
+}
+addEventListener("resize", fitShell);
 
 const lastInGroup = {};
 function openTab(main, tab) {
@@ -1028,10 +1042,10 @@ function renderActivityTab(host, main) {
     value: state.activityFilter,
     options: [
       { value: "all", label: "All events" },
-      { value: "trades", label: "🟢 Trades" },
-      { value: "coach", label: "💬 Coach" },
-      { value: "orders", label: "📊 Orders" },
-      { value: "signups", label: "✨ Signups" },
+      { value: "trades", label: "Trades" },
+      { value: "coach", label: "Coach" },
+      { value: "orders", label: "Orders" },
+      { value: "signups", label: "Signups" },
     ],
     onChange: v => { state.activityFilter = v; repaintActivity(); },
   });

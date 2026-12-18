@@ -457,8 +457,8 @@ function setPos(p) {
   if (!d || !host.querySelector("#adm-rp-line")) return;
   R.pos = p;
   const atNow = R.day === istToday() && p >= nowSlot();
-  const lane = host.querySelector(".adm-rp-lane div"), box = lane.getBoundingClientRect(), wrap = host.querySelector("#adm-rp-lanes").getBoundingClientRect();
-  host.querySelector("#adm-rp-line").style.left = (box.left - wrap.left + (p + 1) / 96 * box.width).toFixed(1) + "px";
+  const lane = host.querySelector(".adm-rp-lane div");
+  host.querySelector("#adm-rp-line").style.left = (lane.offsetLeft + (p + 1) / 96 * lane.offsetWidth).toFixed(1) + "px";
   host.querySelector("#adm-rp-line").classList.toggle("end", p > 86);
   host.querySelector("#adm-rp-line b").textContent = atNow ? "Now" : slotTime(p + 1 > 95 ? 95 : p + 1);
   odo(host.querySelector("#adm-rp-clock"), atNow ? hm(Date.now()) : slotTime(Math.min(95, p + 1)));
@@ -530,6 +530,7 @@ export function ensureDeckStyle() {
   const el = document.createElement("style");
   el.id = "admin-deck-style";
   el.textContent = `
+.adm, .adm-jump-veil { zoom: var(--adm-zoom, 1); }
 .adm { position: fixed; inset: 0; z-index: 50; background: var(--bg); color: var(--text); display: flex; flex-direction: column; font-size: var(--text-sm); }
 body:has(.adm) { overflow: hidden; }
 .adm-up { color: var(--positive); } .adm-down { color: var(--negative); } .adm-amb { color: var(--warning); } .adm-muted { color: var(--text-muted); } .adm-dim { color: var(--text-dim); }
@@ -602,6 +603,44 @@ body:has(.adm) { overflow: hidden; }
 .adm-pane .admin-table td { padding: 8px; font-variant-numeric: tabular-nums; }
 .adm-pane .admin-table tbody tr:hover { background: var(--surface); }
 
+/* The other tabs share a few building blocks under different prefixes (bh- Behaviour, fn- Funnel,
+   is- Issues, ac- Achievements). Each block gets the Deck's form once, here. */
+.adm-pane .bh-root, .adm-pane .fn-root, .adm-pane .is-root, .adm-pane .ac-root { gap: 0; }
+.adm-pane .bh-top, .adm-pane .fn-top, .adm-pane .is-top, .adm-pane .ac-top { padding-bottom: var(--sp-3); }
+.adm-pane .bh-seg, .adm-pane .fn-seg, .adm-pane .is-seg, .adm-pane .ac-seg { border: 0; border-radius: 0; gap: 2px; }
+.adm-pane .bh-seg button, .adm-pane .fn-seg button, .adm-pane .is-seg button, .adm-pane .ac-seg button { height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-muted); font-size: var(--text-sm); font-weight: 500; }
+.adm-pane .bh-seg button.on, .adm-pane .fn-seg button.on, .adm-pane .is-seg button.on, .adm-pane .ac-seg button.on { background: var(--surface-elev); color: var(--text); font-weight: 500; }
+.adm-pane .fn-card, .adm-pane .is-card, .adm-pane .ac-card { background: none; border: 0; border-top: 1px solid var(--divider); border-radius: 0; padding: var(--sp-4) 0; }
+.adm-pane .is-card.is-warn { border-top-color: var(--negative); }
+.adm-pane .fn-h, .adm-pane .is-h, .adm-pane .bh-head h3 { font-size: var(--text-base); font-weight: 600; }
+.adm-pane .fn-sub, .adm-pane .is-sub { font-size: var(--text-xs); text-transform: none; letter-spacing: 0; color: var(--text-muted); font-weight: 500; }
+.adm-pane .bh-big { font-family: var(--font-sans); font-size: var(--text-4xl); font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.adm-pane .bh-tiles, .adm-pane .is-tiles { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: var(--sp-3) 0; margin-left: calc(var(--sp-4) * -1); overflow: hidden; }
+.adm-pane .bh-tiles .stat-tile, .adm-pane .is-tile { background: none; border: 0; border-left: 1px solid var(--divider); border-radius: 0; padding: 2px var(--sp-4); }
+.adm-pane .is-tv { font-size: var(--text-xl); font-variant-numeric: tabular-nums; } .adm-pane .is-tl, .adm-pane .bh-sub { font-size: var(--text-xs); color: var(--text-muted); }
+.adm-pane .fn-tr, .adm-pane .is-tr, .adm-pane .ac-tr { padding: 7px 0; border-bottom: 1px solid var(--divider); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.adm-pane .fn-tr:hover, .adm-pane .is-tr:hover { background: var(--surface); }
+.adm-pane .fn-th, .adm-pane .is-th.is-tr, .adm-pane .ac-th { font-size: var(--text-xs); font-weight: 500; color: var(--text-dim); }
+.adm-pane .fn-th:hover, .adm-pane .is-th.is-tr:hover { background: none; }
+.adm-pane .fn-li, .adm-pane .is-li, .adm-pane .is-att { border-bottom: 1px solid var(--divider); padding: 4px 0; }
+.adm-pane .fn-track { height: 4px; border-radius: 2px; background: var(--surface-elev); } .adm-pane .fn-fill { background: var(--positive); border-radius: 2px; }
+.adm-pane .is-pre { border-radius: var(--r-sm); background: var(--surface); }
+.adm-pane .bh-journey details, .adm-pane .bh-mapwrap canvas { border-color: var(--divider); border-radius: var(--r-sm); }
+/* Buttons, pills, inputs and lists that every tab uses. */
+.adm-pane .btn.btn-sm { height: 28px; padding: 0 10px; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: var(--text-sm); font-weight: 500; box-shadow: none; }
+.adm-pane .btn.btn-sm:hover { border-color: var(--border-strong); }
+.adm-pane .btn.btn-sm.btn-ghost { border-color: transparent; background: none; color: var(--text-muted); }
+.adm-pane .btn.btn-sm.btn-ghost:hover, .adm-pane .btn.btn-sm.active-btn { background: var(--surface-elev); color: var(--text); }
+.adm-pane .card-head { align-items: center; margin-bottom: var(--sp-2); }
+.adm-pane .input, .adm-pane input[type="text"], .adm-pane input[type="search"], .adm-pane textarea { border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface); box-shadow: none; }
+.adm-pane .admin-kv { padding: 5px 0; border-bottom: 1px solid var(--divider); font-size: var(--text-sm); } .adm-pane .admin-kv span:first-child { color: var(--text-muted); }
+.adm-pane .admin-lb li { padding: 6px 0; border-bottom: 1px solid var(--divider); font-variant-numeric: tabular-nums; } .adm-pane .admin-lb a { font-weight: 500; color: var(--text); }
+.adm-pane .admin-coach-row { border: 0; border-bottom: 1px solid var(--divider); border-radius: 0; background: none; }
+.adm-pane .activity-row { padding: 6px 0; border-bottom: 1px solid var(--divider); background: none; border-radius: 0; }
+.adm-pane .act-icon { display: none; }
+.adm-pane .act-kind { font-size: var(--text-xs); text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--text-muted); }
+.adm-pane h3 .dim, .adm-pane h3 .muted { font-weight: 400; }
+
 /* Signups, drawn the Deck way: one big number, figures in strips on a hairline, quiet controls. */
 .adm-pane .sg-live { padding-bottom: var(--sp-2); }
 .adm-pane .sg-big { font-family: var(--font-sans); font-size: var(--text-4xl); font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
@@ -653,12 +692,12 @@ body:has(.adm) { overflow: hidden; }
 .adm-jump { width: min(520px, 92vw); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface); overflow: hidden; }
 .adm-jump input { width: 100%; height: 46px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--divider); background: none; color: var(--text); font: inherit; font-size: var(--text-base); outline: 0; }
 .adm-jump-list { padding: 6px; } .adm-jump-list button { display: flex; justify-content: space-between; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font: inherit; cursor: pointer; } .adm-jump-list button.on, .adm-jump-list button:hover { background: var(--surface-elev); } .adm-jump-list small { color: var(--text-dim); } .adm-jump-list p { padding: 8px 10px; margin: 0; }
-/* A short window (a laptop, or a browser zoomed to 150%): the Deck scrolls instead of squeezing its panes. */
-@media (min-width: 900px) and (max-height: 820px) {
-  .adm-deck { height: auto; grid-template-rows: auto auto auto; padding-bottom: var(--sp-4); }
-  .adm-bars { min-height: 210px; }
-  .adm-quad { grid-template-rows: auto auto; } .adm-quad > div { overflow: visible; padding-bottom: 10px; }
-  .adm-low > div, .adm-low > div:last-child { overflow: hidden; max-height: 330px; padding-bottom: 10px; }
+/* A short window: the Deck scrolls instead of squeezing its panes. The shell sets .adm-short from the scaled height. */
+@media (min-width: 900px) {
+  .adm-short .adm-deck { height: auto; grid-template-rows: auto auto auto; padding-bottom: var(--sp-4); }
+  .adm-short .adm-bars { min-height: 210px; }
+  .adm-short .adm-quad { grid-template-rows: auto auto; } .adm-short .adm-quad > div { overflow: visible; padding-bottom: 10px; }
+  .adm-short .adm-low > div, .adm-short .adm-low > div:last-child { overflow: hidden; max-height: 330px; padding-bottom: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .adm-roll i, .adm-g .new { animation: none; } .adm-bars i, .adm-fun u, .adm-use u, .adm-hbar i { transition: none; } }
 @media (max-width: 899px) {
