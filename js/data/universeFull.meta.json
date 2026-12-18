@@ -1,9 +1,9 @@
 {
-  "builtAt": "2026-12-13T16:27:43.699Z",
-  "rowCount": 5039,
-  "equityCount": 4659,
-  "etfCount": 380,
-  "etfListed": 368,
+  "builtAt": "2026-12-18T18:32:52.811Z",
+  "rowCount": 5057,
+  "equityCount": 4674,
+  "etfCount": 383,
+  "etfListed": 369,
   "etfSource": "nse_file",
   "nifty50": 50,
   "nifty100": 100,
@@ -11,9 +11,9 @@
   "niftyMid150": 150,
   "niftySmall250": 250,
   "industryCoverage": 751,
-  "buildDurationMs": 83736,
-  "sha8": "d88e2e29",
-  "rawBytes": 1179897,
-  "brotliBytes": 112215,
-  "sizesAt": "2026-12-13T16:27:53.798Z"
+  "buildDurationMs": 11745,
+  "sha8": "e982e509",
+  "rawBytes": 1128471,
+  "brotliBytes": 104586,
+  "sizesAt": "2026-12-18T18:32:59.514Z"
 }
