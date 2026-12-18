@@ -640,6 +640,7 @@ body:has(.adm) { overflow: hidden; }
 .adm-pane .btn.btn-sm.btn-ghost { border-color: transparent; background: none; color: var(--text-muted); }
 .adm-pane .btn.btn-sm.btn-ghost:hover { background: var(--surface-elev); color: var(--text); }
 .adm-pane .btn.btn-sm.active-btn { background: var(--surface-elev) !important; border-color: transparent !important; color: var(--text) !important; }
+.adm-note { align-self: center; }
 .adm-pane .themed-select { border: 0; padding: 0; background: none; box-shadow: none; }
 .adm-pane .themed-select .ts-trigger { min-height: 32px; padding: 4px 10px; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface); box-shadow: none; font-size: var(--text-sm); }
 .adm-pane .admin-coach-row summary { padding: 7px 0; } .adm-pane .admin-coach-row summary strong { font-weight: 600; }

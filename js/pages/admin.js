@@ -1867,7 +1867,7 @@ async function renderAiCacheView(body) {
     <div class="flex gap-2 wrap" style="margin-bottom: var(--sp-3);">
       <div id="mkt-bucket" style="min-width: 280px;"></div>
       <button class="btn btn-ghost btn-sm" id="mkt-purge-bucket" ${marketsState.aiBucket ? "" : "disabled"}>Delete every answer of this kind</button>
-      <span class="dim text-xs" style="align-self:center;">An AI answer is saved the first time it is written and reused after that. Deleting one makes the site write it again.</span>
+      <span class="dim text-xs adm-note">An AI answer is saved the first time it is written and reused after that. Deleting one makes the site write it again.</span>
     </div>
     <div class="flex-col gap-2">
       ${rows.slice(0, 100).map(r => `
