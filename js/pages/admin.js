@@ -304,7 +304,8 @@ function renderTabbedShell(main) {
   if (!state.tailWanted && !state.tailPaused) openTail(main);
   else if (state.tailWanted && !state.tail) connectTail(main);
   updateTailBadge(main);
-  if (!state.activity.length) adminGet("/api/ai?op=admin-activity-feed&limit=60").then(d => addActivity(d?.events || [])).catch(() => {});
+  if (!state.activity.length) for (const kind of ["trades", "coach", "signups"])
+    adminGet("/api/ai?op=admin-activity-feed&limit=40&filter=" + kind).then(d => addActivity(d?.events || [])).catch(() => {});
   openTab(main, currentTab);
 }
 
@@ -318,6 +319,7 @@ function fitShell() {
   const z = Math.max(1, Math.min(2, innerWidth / 1280));
   document.documentElement.style.setProperty("--adm-zoom", z.toFixed(3));
   shell.classList.toggle("adm-short", innerHeight / z < 820);
+  document.documentElement.classList.add("adm-on");
 }
 addEventListener("resize", fitShell);
 
@@ -1223,7 +1225,7 @@ function renderDatabaseTab(host, main) {
       <div class="card-head">
         <h3>Supabase god mode</h3>
         <div class="flex gap-2">
-          ${["browser","sql","rpc","schema","stats"].map(v => `<button class="btn btn-ghost btn-sm ${dbState.view === v ? "active-btn" : ""}" data-db-view="${v}">${v}</button>`).join("")}
+          ${["browser","sql","rpc","schema","stats"].map(v => `<button class="btn btn-ghost btn-sm ${dbState.view === v ? "active-btn" : ""}" data-db-view="${v}">${VIEW_LABEL[v] || v}</button>`).join("")}
         </div>
       </div>
       <div id="db-view-body"></div>
@@ -1613,7 +1615,7 @@ async function renderDeployTab(host, main) {
       <div class="card-head">
         <h3>Vercel</h3>
         <div class="flex gap-2">
-          ${["deployments","envs","domains"].map(v => `<button class="btn btn-ghost btn-sm ${deployState.view === v ? "active-btn" : ""}" data-dep-view="${v}">${v}</button>`).join("")}
+          ${["deployments","envs","domains"].map(v => `<button class="btn btn-ghost btn-sm ${deployState.view === v ? "active-btn" : ""}" data-dep-view="${v}">${VIEW_LABEL[v] || v}</button>`).join("")}
         </div>
       </div>
       <div id="dep-body"></div>
@@ -1759,7 +1761,7 @@ async function renderRepoTab(host, main) {
       <div class="card-head">
         <h3>GitHub</h3>
         <div class="flex gap-2">
-          ${["commits","prs","issues","runs","branches","contributors"].map(v => `<button class="btn btn-ghost btn-sm ${repoState.view === v ? "active-btn" : ""}" data-repo-view="${v}">${v}</button>`).join("")}
+          ${["commits","prs","issues","runs","branches","contributors"].map(v => `<button class="btn btn-ghost btn-sm ${repoState.view === v ? "active-btn" : ""}" data-repo-view="${v}">${VIEW_LABEL[v] || v}</button>`).join("")}
         </div>
       </div>
       <div id="repo-body"></div>
@@ -1831,13 +1833,18 @@ async function renderRepoTab(host, main) {
 // Markets / AI cache tab
 // -----------------------------------------------------------------------------
 const marketsState = { aiCache: null, aiBucket: "", quoteCache: null, dhan: null, view: "ai-cache" };
+const VIEW_LABEL = { "ai-cache": "Saved AI answers", "quote-cache": "Saved prices", dhan: "Dhan IDs", deployments: "Deployments", envs: "Settings", domains: "Domains", log: "Log", system: "System", browser: "Tables", sql: "SQL", rpc: "Functions", schema: "Structure", stats: "Sizes", commits: "Commits", prs: "Pull requests", issues: "Issues", runs: "Workflow runs", branches: "Branches", contributors: "Contributors" };
+const BUCKET_LABEL = { news_tldr: "News summary", market_mood: "Market mood", stock_why: "Why a stock moved", crash_replay: "Crash replay", crash_sugg_v2: "Crash suggestions", history: "History", nl_search: "Search in plain words" };
+const bucketName = (b) => BUCKET_LABEL[b] || String(b || "").replace(/_v\d+$/, "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+const rupees2 = (paise) => "\u20B9" + ((paise || 0) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const ageText = (ms) => ms == null ? "\u2014" : ms < 90_000 ? Math.floor(ms / 1000) + " s" : ms < 5_400_000 ? Math.floor(ms / 60_000) + " min" : Math.floor(ms / 3_600_000) + " h";
 async function renderMarketsTab(host, main) {
   host.innerHTML = `
     <div class="card" style="margin-bottom: var(--sp-3);">
       <div class="card-head">
-        <h3>Markets &amp; AI cache</h3>
+        <h3>Saved answers and prices</h3>
         <div class="flex gap-2">
-          ${["ai-cache","quote-cache","dhan"].map(v => `<button class="btn btn-ghost btn-sm ${marketsState.view === v ? "active-btn" : ""}" data-mkt-view="${v}">${v}</button>`).join("")}
+          ${["ai-cache","quote-cache","dhan"].map(v => `<button class="btn btn-ghost btn-sm ${marketsState.view === v ? "active-btn" : ""}" data-mkt-view="${v}">${VIEW_LABEL[v] || v}</button>`).join("")}
         </div>
       </div>
       <div id="mkt-body"></div>
@@ -1849,40 +1856,41 @@ async function renderMarketsTab(host, main) {
   if (marketsState.view === "dhan") return renderDhanView(body);
 }
 async function renderAiCacheView(body) {
-  body.innerHTML = `<div class="muted">Loading AI cache…</div>`;
+  body.innerHTML = `<div class="muted">Loading saved AI answers…</div>`;
   try {
     const url = `/api/ai?op=admin-ai-cache&limit=500${marketsState.aiBucket ? `&bucket=${encodeURIComponent(marketsState.aiBucket)}` : ""}`;
     marketsState.aiCache = await adminGet(url);
   } catch (e) { body.innerHTML = `<div style="color:var(--negative);">${escapeHtml(e.message)}</div>`; return; }
   const { rows, bucketStats } = marketsState.aiCache;
-  const buckets = Object.keys(bucketStats).sort();
+  const buckets = Object.keys(bucketStats || {}).sort();
   body.innerHTML = `
     <div class="flex gap-2 wrap" style="margin-bottom: var(--sp-3);">
       <div id="mkt-bucket" style="min-width: 280px;"></div>
-      <button class="btn btn-ghost btn-sm" id="mkt-purge-bucket" ${marketsState.aiBucket ? "" : "disabled"}>Purge bucket</button>
+      <button class="btn btn-ghost btn-sm" id="mkt-purge-bucket" ${marketsState.aiBucket ? "" : "disabled"}>Delete every answer of this kind</button>
+      <span class="dim text-xs" style="align-self:center;">An AI answer is saved the first time it is written and reused after that. Deleting one makes the site write it again.</span>
     </div>
     <div class="flex-col gap-2">
       ${rows.slice(0, 100).map(r => `
         <details class="admin-coach-row">
           <summary>
-            <strong>${escapeHtml(r.bucket)}</strong> · <span class="dim text-xs">${escapeHtml(r.display_key || r.cache_key)}</span>
-            <span class="dim text-xs" style="float:right;">${r.hit_count} hits · ${formatDateShort(r.created_at)}
-              <button class="btn btn-ghost btn-sm" data-cache-del="ai_response_cache" data-bucket="${escapeAttr(r.bucket)}" data-key="${escapeAttr(r.cache_key)}">del</button>
+            <strong>${escapeHtml(bucketName(r.bucket))}</strong> <span class="dim text-xs">${escapeHtml(r.display_key || r.cache_key)}</span>
+            <span class="dim text-xs" style="float:right;">used ${r.hit_count} ${r.hit_count === 1 ? "time" : "times"}, saved ${formatDateShort(r.created_at)}
+              <button class="btn btn-ghost btn-sm" data-cache-del="ai_response_cache" data-bucket="${escapeAttr(r.bucket)}" data-key="${escapeAttr(r.cache_key)}">Delete</button>
             </span>
           </summary>
           <pre class="admin-coach-payload">${escapeHtml(JSON.stringify(r.payload, null, 2))}</pre>
         </details>
       `).join("")}
     </div>
-    ${rows.length === 0 ? '<div class="muted text-sm">No cache entries yet.</div>' : ""}`;
+    ${rows.length === 0 ? '<div class="muted text-sm">No saved answers yet.</div>' : ""}`;
   mountThemedSelect(body.querySelector("#mkt-bucket"), {
     value: marketsState.aiBucket,
     options: [
-      { value: "", label: "All buckets" },
+      { value: "", label: "All kinds" },
       ...buckets.map(b => ({
         value: b,
-        label: b,
-        hint: `${bucketStats[b].count} rows · ${bucketStats[b].totalHits} hits`,
+        label: bucketName(b),
+        hint: `${bucketStats[b].count} saved, used ${bucketStats[b].totalHits} times`,
       })),
     ],
     onChange: v => { marketsState.aiBucket = v; marketsState.aiCache = null; renderAiCacheView(body); },
@@ -1904,32 +1912,32 @@ async function renderAiCacheView(body) {
   }));
 }
 async function renderQuoteCacheView(body) {
-  body.innerHTML = `<div class="muted">Loading quote cache…</div>`;
+  body.innerHTML = `<div class="muted">Loading saved prices…</div>`;
   try { marketsState.quoteCache = marketsState.quoteCache || await adminGet("/api/ai?op=admin-quote-cache"); }
   catch (e) { body.innerHTML = `<div style="color:var(--negative);">${escapeHtml(e.message)}</div>`; return; }
   const rows = marketsState.quoteCache.rows || [];
   body.innerHTML = `
-    <div class="dim text-xs" style="margin-bottom: 6px;">${rows.length} symbols cached</div>
+    <div class="dim text-xs" style="margin-bottom: 6px;">${rows.length} prices saved. Clearing one makes the site fetch that price again.</div>
     <div class="admin-table-wrap">
       <table class="admin-table">
-        <thead><tr><th>Symbol</th><th>Price</th><th>Change %</th><th>Day H/L</th><th title="Number of shares traded today">Shares traded</th><th>Source</th><th>Age</th><th>Act</th></tr></thead>
+        <thead><tr><th>Symbol</th><th>Price</th><th>Change</th><th>Day high and low</th><th title="Number of shares traded today">Shares traded</th><th>From</th><th>Fetched</th><th></th></tr></thead>
         <tbody>
           ${rows.slice(0, 500).map(r => `<tr>
             <td class="font-semi">${escapeHtml(r.symbol)}</td>
-            <td class="tabular">${formatRupees(r.price_paise || 0)}</td>
+            <td class="tabular">${rupees2(r.price_paise)}</td>
             <td class="tabular ${(r.change_pct || 0) >= 0 ? "positive" : "negative"}">${(r.change_pct || 0).toFixed(2)}%</td>
-            <td class="dim text-xs">${formatRupees(r.day_high_paise || 0, { compact: true })} / ${formatRupees(r.day_low_paise || 0, { compact: true })}</td>
+            <td class="dim text-xs">${rupees2(r.day_high_paise)} and ${rupees2(r.day_low_paise)}</td>
             <td class="tabular">${(r.volume || 0).toLocaleString("en-IN")}</td>
             <td class="dim text-xs">${escapeHtml(r.source || "—")}</td>
-            <td class="dim text-xs">${r.staleMs != null ? Math.floor(r.staleMs / 1000) + "s" : "—"}</td>
-            <td><button class="btn btn-ghost btn-sm" data-quote-invalidate="${escapeAttr(r.symbol)}">reset</button></td>
+            <td class="dim text-xs">${r.staleMs != null ? ageText(r.staleMs) + " ago" : "—"}</td>
+            <td><button class="btn btn-ghost btn-sm" data-quote-invalidate="${escapeAttr(r.symbol)}">Clear</button></td>
           </tr>`).join("")}
         </tbody>
       </table>
     </div>`;
   body.querySelectorAll("[data-quote-invalidate]").forEach(b => b.addEventListener("click", async () => {
     const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
-    try { await adminPost("/api/ai?op=admin-cache-invalidate", { table: "quote_cache", symbol: b.dataset.quoteInvalidate, reason }); toast({ kind: "success", message: "Invalidated." }); marketsState.quoteCache = null; renderQuoteCacheView(body); }
+    try { await adminPost("/api/ai?op=admin-cache-invalidate", { table: "quote_cache", symbol: b.dataset.quoteInvalidate, reason }); toast({ kind: "success", message: "Cleared." }); marketsState.quoteCache = null; renderQuoteCacheView(body); }
     catch (e) { toast({ kind: "error", message: e.message }); }
   }));
 }
@@ -1939,16 +1947,16 @@ async function renderDhanView(body) {
   catch (e) { body.innerHTML = `<div style="color:var(--negative);">${escapeHtml(e.message)}</div>`; return; }
   const rows = marketsState.dhan.rows || [];
   body.innerHTML = `
-    <div class="dim text-xs" style="margin-bottom: 6px;">${rows.length} symbols mapped to Dhan security IDs</div>
+    <div class="dim text-xs" style="margin-bottom: 6px;">Dhan is the price supplier the site is set to move to. ${rows.filter(r => r.security_id != null).length} of ${rows.length} symbols listed here have a Dhan ID so far.</div>
     <div class="admin-table-wrap">
       <table class="admin-table">
-        <thead><tr><th>Symbol</th><th>Security ID</th><th>Segment</th><th>Type</th><th>Lot size</th><th>Updated</th></tr></thead>
+        <thead><tr><th>Symbol</th><th>Dhan ID</th><th>Exchange</th><th>Type</th><th>Lot size</th><th>Updated</th></tr></thead>
         <tbody>${rows.slice(0, 500).map(r => `<tr>
           <td class="font-semi">${escapeHtml(r.symbol)}</td>
-          <td class="tabular">${r.security_id}</td>
-          <td class="dim text-xs">${escapeHtml(r.exchange_segment || "—")}</td>
+          <td class="tabular">${r.security_id ?? "—"}</td>
+          <td class="dim text-xs">${escapeHtml(String(r.exchange_segment || "—").replace(/_EQ$/, ""))}</td>
           <td class="dim text-xs">${escapeHtml(r.instrument_type || "—")}</td>
-          <td class="tabular">${r.lot_size}</td>
+          <td class="tabular">${r.lot_size ?? "—"}</td>
           <td class="dim text-xs">${formatDateShort(r.updated_at)}</td>
         </tr>`).join("")}</tbody>
       </table>
@@ -1965,7 +1973,7 @@ async function renderAuditTab(host, main) {
       <div class="card-head">
         <h3>Audit &amp; System</h3>
         <div class="flex gap-2">
-          ${["log","system"].map(v => `<button class="btn btn-ghost btn-sm ${auditState.view === v ? "active-btn" : ""}" data-audit-view="${v}">${v}</button>`).join("")}
+          ${["log","system"].map(v => `<button class="btn btn-ghost btn-sm ${auditState.view === v ? "active-btn" : ""}" data-audit-view="${v}">${VIEW_LABEL[v] || v}</button>`).join("")}
         </div>
       </div>
       <div id="audit-body"></div>

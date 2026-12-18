@@ -98,7 +98,15 @@ export function tickerPush(events, who) {
     if (tape.seen.has(key)) continue;
     tape.seen.add(key);
     const t = eventText(ev, who);
-    tape.track.insertAdjacentHTML("beforeend", `<span class="adm-ev"><time>${ev.ts ? hms(ev.ts) : ""}</time><span class="${t.cls}">${esc(t.text)}</span><em>${esc(t.sub)}</em></span>`);
+    const last = tape.track.lastElementChild;
+    if (last && last.dataset.line === t.text) {
+      const n = (+last.dataset.n || 1) + 1;
+      last.dataset.n = n;
+      last.querySelector("em").textContent = n + " times";
+      if (ev.ts) last.querySelector("time").textContent = hms(ev.ts);
+      continue;
+    }
+    tape.track.insertAdjacentHTML("beforeend", `<span class="adm-ev" data-line="${esc(t.text)}"><time>${ev.ts ? hms(ev.ts) : ""}</time><span class="${t.cls}">${esc(t.text)}</span><em>${esc(t.sub)}</em></span>`);
   }
   while (tape.track.children.length > 60) { tape.x += tape.track.firstElementChild.offsetWidth; tape.track.firstElementChild.remove(); }
 }
@@ -530,7 +538,7 @@ export function ensureDeckStyle() {
   const el = document.createElement("style");
   el.id = "admin-deck-style";
   el.textContent = `
-.adm, .adm-jump-veil { zoom: var(--adm-zoom, 1); }
+.adm, .adm-jump-veil, html.adm-on .term-pop-overlay, html.adm-on .modal-overlay { zoom: var(--adm-zoom, 1); }
 .adm { position: fixed; inset: 0; z-index: 50; background: var(--bg); color: var(--text); display: flex; flex-direction: column; font-size: var(--text-sm); }
 body:has(.adm) { overflow: hidden; }
 .adm-up { color: var(--positive); } .adm-down { color: var(--negative); } .adm-amb { color: var(--warning); } .adm-muted { color: var(--text-muted); } .adm-dim { color: var(--text-dim); }
@@ -630,7 +638,11 @@ body:has(.adm) { overflow: hidden; }
 .adm-pane .btn.btn-sm { height: 28px; padding: 0 10px; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: var(--text-sm); font-weight: 500; box-shadow: none; }
 .adm-pane .btn.btn-sm:hover { border-color: var(--border-strong); }
 .adm-pane .btn.btn-sm.btn-ghost { border-color: transparent; background: none; color: var(--text-muted); }
-.adm-pane .btn.btn-sm.btn-ghost:hover, .adm-pane .btn.btn-sm.active-btn { background: var(--surface-elev); color: var(--text); }
+.adm-pane .btn.btn-sm.btn-ghost:hover { background: var(--surface-elev); color: var(--text); }
+.adm-pane .btn.btn-sm.active-btn { background: var(--surface-elev) !important; border-color: transparent !important; color: var(--text) !important; }
+.adm-pane .themed-select { border: 0; padding: 0; background: none; box-shadow: none; }
+.adm-pane .themed-select .ts-trigger { min-height: 32px; padding: 4px 10px; border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface); box-shadow: none; font-size: var(--text-sm); }
+.adm-pane .admin-coach-row summary { padding: 7px 0; } .adm-pane .admin-coach-row summary strong { font-weight: 600; }
 .adm-pane .card-head { align-items: center; margin-bottom: var(--sp-2); }
 .adm-pane .input, .adm-pane input[type="text"], .adm-pane input[type="search"], .adm-pane textarea { border-radius: var(--r-sm); border: 1px solid var(--border); background: var(--surface); box-shadow: none; }
 .adm-pane .admin-kv { padding: 5px 0; border-bottom: 1px solid var(--divider); font-size: var(--text-sm); } .adm-pane .admin-kv span:first-child { color: var(--text-muted); }
@@ -685,6 +697,7 @@ body:has(.adm) { overflow: hidden; }
 .adm-rp-low { display: grid; grid-template-columns: 1fr 1fr; gap: 36px; padding-top: 18px; }
 
 .adm-tape { flex: none; height: 38px; border-top: 1px solid var(--divider); overflow: hidden; position: relative; background: var(--bg-soft); }
+.adm-track:empty::before { content: "No student activity in the latest records"; padding: 0 var(--sp-6); color: var(--text-dim); font-size: var(--text-sm); white-space: nowrap; }
 .adm-track { display: flex; position: absolute; top: 0; left: 0; height: 100%; align-items: center; will-change: transform; }
 .adm-ev { display: flex; gap: 8px; padding: 0 20px; white-space: nowrap; border-right: 1px solid var(--divider); height: 100%; align-items: center; }
 .adm-ev time { color: var(--text-dim); font-family: var(--font-mono); font-size: var(--text-xs); } .adm-ev em { font-style: normal; color: var(--text-dim); }
