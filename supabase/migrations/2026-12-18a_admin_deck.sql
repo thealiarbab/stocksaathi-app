@@ -137,3 +137,11 @@ as $$
 $$;
 revoke all on function public.admin_email_stats() from public, anon, authenticated;
 grant execute on function public.admin_email_stats() to service_role;
+
+-- Gemini (the fallback model) had calls but no price row, so its spend
+-- counted as zero. Google list prices, standard paid tier, text, per 1M
+-- tokens, read from ai.google.dev/gemini-api/docs/pricing on 19 Dec 2026.
+insert into public.llm_prices (model, in_usd, out_usd, cache_read_usd, cache_write_usd, note, updated_at) values
+ ('gemini-3.1-flash-lite', 0.25, 1.50, null, null, 'Google list price, standard paid tier, text; ai.google.dev/gemini-api/docs/pricing read 19 Dec 2026', now()),
+ ('gemini-3-flash-preview', 0.50, 3.00, 0.05, null, 'Google list price, standard paid tier, text; ai.google.dev/gemini-api/docs/pricing read 19 Dec 2026', now())
+on conflict (model) do nothing;
