@@ -7,6 +7,7 @@ import { mountNav } from "./components/nav.js";
 import { mountCoachLauncher } from "./components/coachLauncher.js";
 import { mountEventMarquee } from "./components/eventMarquee.js";
 import { mountRouter } from "./router.js";
+import { installAds } from "./ads.js";
 import { currentUser, refreshCurrentUser } from "./auth/accounts.js";
 import { bootSync } from "./db/sync.js";
 import { startOrderEvents } from "./features/limitOrders.js";
@@ -106,6 +107,7 @@ function mountApp() {
   mountCommandPalette();
   mountMarketStatusPopover();
   mountRouter();
+  installAds();
   subscribe(syncCoachPanel);
   window.addEventListener("ss:navigate", syncCoachPanel);
   syncCoachPanel();
