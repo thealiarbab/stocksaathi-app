@@ -618,23 +618,87 @@ async function fetchNseEmergeAllEquity() {
 // took their pages down (SPICEJET B -> Z, 7NR/BMW/ADCINDIA -> X; 8 stocks
 // still trading daily, Oct 2026).
 let BSE_FETCH_FAILED = false;
+
+// BSE's daily price file (UDiFF bhavcopy), in the shape of the stock master.
+// From 14 Dec 2026 api.bseindia.com answers 403 "Access Denied" (Akamai) to
+// the master download, from GitHub and from a home connection alike, while
+// this file on www.bseindia.com still downloads; bse-eod.yml reads it every
+// night. It has the scrip code, ticker, ISIN, group and name of every stock
+// that traded that day, which is all the build needs. No face value in it:
+// the build's default (10) applies, as it does for a master row without one.
+// Groups kept are the equity ones the master lists; debt, government paper
+// and fund units (F, G, E, IF and the rest) are left out.
+const BSE_EQUITY_GROUPS = new Set(["A", "B", "T", "M", "MT", "X", "XT", "Z"]);
+async function fetchBseFromBhavcopy() {
+  // The price file writes names in capitals ("ABB INDIA LIMITED"). A stock
+  // already in the list keeps the name it has.
+  const names = new Map();
+  try {
+    const prior = JSON.parse(await fs.readFile(OUT_JSON, "utf8"));
+    // BSE rows first: two rows can share an ISIN (an old ticker kept as unlisted).
+    for (const pass of [r => r.exchange === "BSE" && r.listed !== false, () => true]) {
+      for (const r of prior) if (r?.isin && r?.name && pass(r) && !names.has(r.isin)) names.set(r.isin, r.name);
+    }
+  } catch (_) { /* first build */ }
+  for (let back = 0; back < 7; back++) {
+    const d = new Date(Date.now() + 19800000 - back * 864e5);
+    const ymd = d.toISOString().slice(0, 10).replace(/-/g, "");
+    const url = `https://www.bseindia.com/download/BhavCopy/Equity/BhavCopy_BSE_CM_0_0_0_${ymd}_F_0000.CSV`;
+    try {
+      const text = await fetchText(url, { referer: "https://www.bseindia.com/" });
+      const lines = text.trim().split(/\r?\n/);
+      const head = lines[0].split(",");
+      const col = Object.fromEntries(head.map((h, i) => [h.trim(), i]));
+      if (col.FinInstrmId == null || col.ISIN == null || lines.length < 500) continue;
+      const out = [];
+      for (const line of lines.slice(1)) {
+        const c = line.split(",");
+        if (c[col.FinInstrmTp] !== "STK") continue;
+        const group = String(c[col.SctySrs] || "").trim().toUpperCase();
+        if (!BSE_EQUITY_GROUPS.has(group)) continue;
+        // Fund units trade in the equity groups too, under names cut to 30
+        // letters that the ETF name test misses. Their ISINs start INF;
+        // shares start INE. Left in, 19 of them replaced NSE's ETF rows.
+        if (!/^INE/i.test(String(c[col.ISIN] || "").trim())) continue;
+        const name = names.get(String(c[col.ISIN] || "").trim().toUpperCase()) || String(c[col.FinInstrmNm] || "").trim();
+        out.push({ SCRIP_CD: c[col.FinInstrmId], scrip_id: c[col.TckrSymb], Issuer_Name: name, Scrip_Name: name, ISIN_NUMBER: c[col.ISIN], GROUP: group, FACE_VALUE: "" });
+      }
+      console.log(`[bse] stock master refused; using the price file of ${ymd}: ${out.length} equity rows`);
+      return out;
+    } catch (e) {
+      console.warn(`[bse] price file ${ymd}: ${e.message}`);
+    }
+  }
+  console.warn("[bse] no price file in the last 7 days either");
+  return null;
+}
 async function fetchBseAllEquity(known = new Set()) {
   console.log("[bse] fetching BSE main-board equity master…");
   try {
     const url = "https://api.bseindia.com/BseIndiaAPI/api/ListofScripData/w?Group=&Scripcode=&industry=&segment=Equity&status=Active";
     // Warm bseindia.com so Akamai sees an in-flow GET first; then fetch.
     await warmHost("www.bseindia.com");
-    const text = await fetchText(url, {
-      referer: "https://www.bseindia.com/",
-    });
-    if (text.trim().startsWith("<")) {
-      console.warn("[bse] response is HTML — bot challenge or redirect. Skipping.");
-      return [];
+    let arr = null;
+    try {
+      const text = await fetchText(url, {
+        referer: "https://www.bseindia.com/",
+      });
+      if (text.trim().startsWith("<")) console.warn("[bse] response is HTML — bot challenge or redirect.");
+      else {
+        const parsed = JSON.parse(text);
+        if (Array.isArray(parsed)) arr = parsed;
+        else console.warn("[bse] response wasn't an array.");
+      }
+    } catch (e) {
+      console.warn("[bse] stock master failed:", e.message);
     }
-    const arr = JSON.parse(text);
-    if (!Array.isArray(arr)) {
-      console.warn("[bse] response wasn't an array. Skipping.");
-      return [];
+    if (!arr) {
+      // The master is the full list. Without it, the day's price file gives
+      // every stock that traded, and step 6c keeps the rest from the last
+      // build (BSE_FETCH_FAILED), so nothing is dropped as "unlisted".
+      BSE_FETCH_FAILED = true;
+      arr = await fetchBseFromBhavcopy();
+      if (!arr) return [];
     }
     const rows = [];
     let dropX = 0, dropZ = 0, dropNoIsin = 0, dropEtf = 0, keptXZ = 0;
