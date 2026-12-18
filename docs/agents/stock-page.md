@@ -20,6 +20,7 @@ A page that hosts the order code calls `setOrderRedraw(render)` once, so the ord
 
 - **Busy state lives in a module variable, and the template reads it.** `_tradeBusy` (order button, in `stock/orderFlow.js`) and `_refresh` (Refresh price, in `stockDetail.js`). Set them through `setTradeBusy()` or by assigning `_refresh` and calling `render()`. Never set `btn.disabled` or `btn.textContent` alone.
 - **A widget that draws itself is marked `data-keep`.** `morphHtml` leaves a node alone, children included, when both the page and the new HTML carry `data-keep`. The quantity box is one: the template holds only `<div id="qty-container" data-keep></div>`, and `render()` calls `qtySelectorHandle.update(opts)` with the new price, cash and side. It mounts a new box only when the container is new and empty.
+- **Ad slots (`[data-ss-ad]`, `js/ads.js`) are not part of the template.** `morphHtml` skips them: never matched, changed or removed. Without that, a redraw deleted the ad or turned it into page content. Details: `docs/agents/ads.md`.
 - **The quantity box is built once and patched.** `setQty` changes values in place. Do not go back to rebuilding its HTML on a change: the button under the finger gets replaced and taps are lost.
 - **An async handler checks `_cancelToken.cancelled` before it calls `render()`**, or it draws the stock page over wherever the student went next.
 

@@ -82,28 +82,34 @@ function morphNode(o, n) {
   morphChildren(o, n);
 }
 
+// An ad slot (js/ads.js) is not part of the page's HTML. It is never matched,
+// changed or removed here: matching it would turn the ad into page content,
+// and removing it would throw away an ad that was already shown.
+const isAdSlot = (n) => n && n.nodeType === 1 && n.hasAttribute("data-ss-ad");
+const skipAds = (n) => { while (isAdSlot(n)) n = n.nextSibling; return n; };
+
 function morphChildren(oldParent, newParent) {
-  let o = oldParent.firstChild;
+  let o = skipAds(oldParent.firstChild);
   let n = newParent.firstChild;
   while (n) {
     const nNext = n.nextSibling;
     if (!o) { oldParent.appendChild(n); n = nNext; continue; }
-    if (same(o, n)) { morphNode(o, n); o = o.nextSibling; n = nNext; continue; }
+    if (same(o, n)) { morphNode(o, n); o = skipAds(o.nextSibling); n = nNext; continue; }
     // The old list may have nodes the new one dropped: look a few ahead.
-    let scan = o.nextSibling, found = null;
-    for (let hops = 0; scan && hops < 8; hops++, scan = scan.nextSibling) {
+    let scan = skipAds(o.nextSibling), found = null;
+    for (let hops = 0; scan && hops < 8; hops++, scan = skipAds(scan.nextSibling)) {
       if (same(scan, n)) { found = scan; break; }
     }
     if (found) {
-      while (o !== found) { const gone = o; o = o.nextSibling; gone.remove(); }
+      while (o !== found) { const gone = o; o = o.nextSibling; if (!isAdSlot(gone)) gone.remove(); }
       morphNode(o, n);
-      o = o.nextSibling;
+      o = skipAds(o.nextSibling);
     } else {
       oldParent.insertBefore(n, o);
     }
     n = nNext;
   }
-  while (o) { const gone = o; o = o.nextSibling; gone.remove(); }
+  while (o) { const gone = o; o = o.nextSibling; if (!isAdSlot(gone)) gone.remove(); }
 }
 
 export function morphHtml(el, html, { syncInputs = false } = {}) {
