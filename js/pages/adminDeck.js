@@ -207,7 +207,7 @@ function paintDeck() {
     </div>
     <div class="adm-low">
       <div><h2>Latest signups <button data-open="signups">All</button></h2><div class="adm-g adm-g-su" id="adm-lsu">${(s.recent || []).slice(0, 12).map((r) => suRow(r)).join("")}</div></div>
-      <div><h2>Trades, live <button data-open="activity">All</button></h2><div class="adm-g adm-g-tr" id="adm-ltr">${D.ctx.events().filter((e) => e.kind === "trade").slice(-12).reverse().map((e) => trRow(e)).join("") || `<span class="adm-muted adm-g-none">No trades in the feed yet.</span>`}</div></div>
+      <div><h2>Trades, live <button data-open="activity">All</button></h2><div class="adm-g adm-g-tr" id="adm-ltr">${tradesHtml()}</div></div>
       <div><h2>Needs you <span>${need.length || ""}</span></h2><div id="adm-need">${need.map((n) => `<button class="adm-need" data-open="${n[3]}"><i class="adm-bg-${n[0]}"></i><span>${esc(n[1])}<small>${esc(n[2])}</small></span></button>`).join("") || `<p class="adm-muted">Nothing needs you right now.</p>`}</div></div>
     </div></div>`;
   host.querySelectorAll("u[data-w]").forEach((u) => { u.style.width = u.dataset.w + "%"; });
@@ -225,6 +225,13 @@ const suRow = (r, c = "") => `<span class="adm-dim ${c}">${hm(r.ts)}</span><span
 function trRow(e, c = "") {
   const p = e.payload || {}, u = D.ctx.who(e.userId || p.user_id);
   return `<span class="adm-dim ${c}">${hms(e.ts)}</span><span class="${p.side === "BUY" ? "adm-up" : "adm-down"} ${c}">${esc(p.side)}</span><span class="${c}">${esc(p.symbol)}</span><span class="${c}">${qty(p.qty)}</span><span class="${c}">${paise(p.price_paise)}</span><span class="adm-muted ${c}">${u ? "@" + esc(u) : ""}</span>`;
+}
+
+const tradesHtml = () => D.ctx.events().filter((e) => e.kind === "trade").slice(-12).reverse().map((e) => trRow(e)).join("") || `<span class="adm-muted adm-g-none">No trades in the feed yet.</span>`;
+/** The first batch of the feed arrived after the Deck was drawn: fill the trades list once. */
+export function deckTrades() {
+  const g = D.host?.isConnected ? D.host.querySelector("#adm-ltr") : null;
+  if (g) g.innerHTML = tradesHtml();
 }
 
 function selectMetric(i, first) {
@@ -317,6 +324,7 @@ function paintMachines() {
   if (!M.data) { host.innerHTML = `<div class="adm-empty"><p class="adm-muted">Asking each service</p></div>`; return; }
   const { mach, llm, web } = M.data, db = mach?.db && !mach.db.error ? mach.db : null, ver = mach?.vercel && !mach.vercel.error ? mach.vercel : null;
   const gh = mach?.github?.workflows || null, t = llm?.totals, set = bills(), students = M.ctx.students();
+  const em = mach?.email && !mach.email.error ? mach.email : null;
   const models = llm?.by_model || [];
   const cost = (pred) => sum(models.filter(pred).map((m) => m.inr || 0)), calls = (pred) => sum(models.filter(pred).map((m) => m.calls || 0));
   const isGem = (m) => /gemini/i.test(m.model || ""), gemUnpriced = models.some((m) => isGem(m) && !m.priced);
@@ -333,7 +341,7 @@ function paintMachines() {
     ["github", "GitHub", `code and ${gh ? gh.length : ""} scheduled workflows`, gh ? `${int(ghFail)} of the last ${int(ghRuns)} runs failed` : "no answer", [gh && ghRuns ? (ghRuns - ghFail) / ghRuns * 100 : null, gh ? `${int(ghRuns - ghFail)} of ${int(ghRuns)} runs passed` : ""], 0, gh ? (ghFail ? "warn" : "ok") : "warn"],
     ["yahoo", "Yahoo Finance", "live prices", db ? `${int(db.quotes.stale)} prices older than 2 days` : "no answer", [db && db.quotes.total ? (db.quotes.total - db.quotes.stale) / db.quotes.total * 100 : null, db ? `${int(db.quotes.total - db.quotes.stale)} of ${int(db.quotes.total)} prices are fresh` : ""], 0, db ? (db.quotes.stale ? "warn" : "ok") : "warn"],
     ["nse", "NSE and BSE files", "end-of-day prices, every night", eod.length ? eod.map((x) => `${x.name} ${x.runs - x.failed} of ${x.runs}`).join(", ") + " passed" : "no runs in the last 30", [null, ""], 0, eod.some((x) => x.failed) ? "warn" : "ok"],
-    ["resend", "Resend", "sign-up and order emails", "no feed yet", [null, "emails sent and the monthly limit"], null, "none"],
+    ["resend", "Resend", "order and weekly report emails", em ? `${int(em.today)} emails sent today` : "no answer", [null, em ? `${int(em.d30)} in 30 days, ${int(em.failed_30d)} bounced` : ""], null, em ? (em.failed_30d / Math.max(1, em.d30) > 0.02 ? "warn" : "feed") : "warn"],
     ["cloudflare", "Cloudflare", "runs the ops watcher every minute", "no feed yet", [null, "needs a read-only key"], null, "none"],
     ["godaddy", "GoDaddy", "the stocksaathi.co.in name", "no feed yet", [null, "renewal date"], null, "none"],
     ["zoho", "Zoho Mail", "the business@ mailbox", "no feed yet", [null, "needs a read-only key"], null, "none"],
@@ -360,6 +368,7 @@ function paintMachines() {
       <section><h2>AI spend by feature <span>30 days</span></h2>${feats.length ? hb(feats, rs, "adm-bg-amb") : `<p class="adm-muted">AI usage did not load.</p>`}</section>
       <section><h2>Database, biggest tables <span>${db ? mb(db.db_bytes) + " in all" : ""}</span></h2>${db ? hb(db.tables.map((r) => [r[0], r[1]]), mb, "adm-bg-edge") : `<p class="adm-muted">The database did not answer.</p>`}</section>
       <section><h2>Scheduled jobs <span>${db ? int(db.cron.active) + " running" : ""}</span></h2>${db ? row("Runs in 24 hours", int(db.cron.runs_24h)) + row("Failed", int(db.cron.failed_24h), db.cron.failed_24h ? "adm-down" : "adm-up") + jobs.slice(0, 4).map((j) => row("Slow: " + esc(j.name), `${Number(j.avg_s).toFixed(1)} s on average`, j.avg_s > 20 ? "adm-amb" : "")).join("") : ""}</section>
+      <section><h2>Emails sent <span>30 days</span></h2>${em ? em.kinds.map((k) => row(esc(String(k[0]).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())), int(k[1]))).join("") + row("Opened a link", int(em.clicked_30d)) + row("Bounced", int(em.failed_30d), em.failed_30d ? "adm-amb" : "adm-up") : `<p class="adm-muted">The email log did not answer.</p>`}</section>
       <section><h2>GitHub workflows <span>last 30 runs</span></h2>${gh ? gh.slice().sort((a, b) => b.failed - a.failed || b.runs - a.runs).map((x) => row(esc(x.name), x.failed ? `${x.failed} of ${x.runs} failed` : `${x.runs} of ${x.runs}`, x.failed ? "adm-down" : "adm-up")).join("") : `<p class="adm-muted">GitHub did not answer.</p>`}</section>
     </aside></div>`;
   host.querySelectorAll("[data-w]").forEach((u) => { u.style.width = u.dataset.w + "%"; });
@@ -575,6 +584,19 @@ body:has(.adm) { overflow: hidden; }
 .adm-g .adm-g-none { grid-column: 1 / -1; border: 0; } .adm-g .new { animation: adm-new 1.2s ease-out; } @keyframes adm-new { 0%, 25% { background: var(--surface-elev); } }
 .adm-need { display: grid; grid-template-columns: 3px 1fr; gap: 10px; width: 100%; padding: 6px 0; border: 0; border-bottom: 1px solid var(--divider); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .adm-need i { border-radius: 2px; } .adm-need small { display: block; color: var(--text-dim); font-size: var(--text-xs); } .adm-need:hover span { color: var(--text-strong, var(--text)); }
+
+/* The older tabs, drawn inside the new shell: flat sections on a hairline, quiet labels. */
+.adm-pane .card { background: none; border: 0; border-top: 1px solid var(--divider); border-radius: 0; box-shadow: none; padding: var(--sp-4) 0; margin: 0; }
+.adm-pane > .card:first-child, .adm-pane > div > .card:first-child { border-top: 0; padding-top: 0; }
+.adm-pane .card .card { border-top: 1px solid var(--divider); }
+.adm-pane .card-head h3, .adm-pane .card > h3, .adm-pane .sg-card-head h3 { font-size: var(--text-base); font-weight: 600; }
+.adm-pane .stat-tile { border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); }
+.adm-pane .stat-tile .l { font-size: var(--text-xs); color: var(--text-muted); text-transform: none; letter-spacing: 0; font-weight: 500; }
+.adm-pane .stat-tile .v { font-family: var(--font-sans); font-weight: 600; font-variant-numeric: tabular-nums; }
+.adm-pane .admin-table-wrap { margin: var(--sp-3) 0 0; padding: 0; }
+.adm-pane .admin-table th { font-size: var(--text-xs); font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--text-dim); padding: 8px; }
+.adm-pane .admin-table td { padding: 8px; font-variant-numeric: tabular-nums; }
+.adm-pane .admin-table tbody tr:hover { background: var(--surface); }
 
 .adm-mm { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 36px; align-items: start; }
 .adm-sum3 { display: flex; flex-wrap: wrap; gap: 14px 44px; padding-bottom: 14px; } .adm-sum3 div { display: flex; flex-direction: column; } .adm-sum3 b { font-size: var(--text-2xl); font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; } .adm-sum3 span { color: var(--text-muted); }

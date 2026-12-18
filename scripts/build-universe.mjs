@@ -617,6 +617,7 @@ async function fetchNseEmergeAllEquity() {
 // BSE moves it there: dropping it marked live, trading stocks "unlisted" and
 // took their pages down (SPICEJET B -> Z, 7NR/BMW/ADCINDIA -> X; 8 stocks
 // still trading daily, Oct 2026).
+let BSE_FETCH_FAILED = false;
 async function fetchBseAllEquity(known = new Set()) {
   console.log("[bse] fetching BSE main-board equity master…");
   try {
@@ -687,6 +688,7 @@ async function fetchBseAllEquity(known = new Set()) {
     return rows;
   } catch (e) {
     console.warn("[bse] fetch failed, continuing without BSE:", e.message);
+    BSE_FETCH_FAILED = true;
     return [];
   }
 }
@@ -943,7 +945,11 @@ async function main() {
 
   // 6b. Compare vs existing artifact — warn on >10% row-count drop
   try {
-    const existing = JSON.parse(await fs.readFile(OUT_JSON, "utf8")).filter(r => r?.listed !== false);
+    // With the BSE download down, its stocks are kept from the last build
+    // (step 6c), so they are left out of both sides here. The check still
+    // refuses a build whose NSE download failed.
+    const keptBse = r => BSE_FETCH_FAILED && r?.exchange === "BSE" && r?.kind !== "ETF";
+    const existing = JSON.parse(await fs.readFile(OUT_JSON, "utf8")).filter(r => r?.listed !== false && !keptBse(r));
     const delta = liveCount - existing.length;
     const pct = existing.length ? (delta / existing.length) * 100 : 0;
     if (existing.length > 100 && delta / existing.length < -0.1) {
@@ -973,10 +979,16 @@ async function main() {
     // stay exactly as they were, listed ones listed. A failed download is not
     // a delisting.
     const keepEtfs = etfs.rows.length === 0;
-    let carried = 0, keptEtfs = 0;
+    // Same for BSE: when its download fails (403 from the GitHub runner every
+    // day from 14 Dec 2026), the BSE-only stocks of the last build stay as
+    // they were. Dropping them cut the list by a quarter, the row-count check
+    // above refused to write, and the NSE changes of those days never landed.
+    const keepBse = BSE_FETCH_FAILED;
+    let carried = 0, keptEtfs = 0, keptBse = 0;
     for (const r of prior) {
       if (!r?.symbol || live.has(r.symbol)) continue;
       if (keepEtfs && r.kind === "ETF") { out.push(r); keptEtfs++; continue; }
+      if (keepBse && r.exchange === "BSE" && r.kind !== "ETF") { out.push(r); keptBse++; continue; }
       const since = r.unlistedSince || today;
       if (since < cutoff) continue;
       out.push({ ...r, idx: 0, listed: false, unlistedSince: since });
@@ -984,6 +996,7 @@ async function main() {
     }
     if (carried) console.log(`[build] carried forward ${carried} unlisted row(s) as listed:false`);
     if (keptEtfs) console.log(`[build] kept ${keptEtfs} ETF row(s) from the last build unchanged`);
+    if (keptBse) console.log(`[build] BSE download failed: kept ${keptBse} BSE row(s) from the last build unchanged`);
   } catch (_) {
     // No previous artifact: nothing to carry.
   }

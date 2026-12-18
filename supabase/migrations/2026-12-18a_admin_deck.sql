@@ -116,3 +116,24 @@ as $$
 $$;
 revoke all on function public.admin_day_replay(date) from public, anon, authenticated;
 grant execute on function public.admin_day_replay(date) to service_role;
+
+-- Emails the site sent through Resend, from our own log: today (Indian day),
+-- the last 30 days, how many bounced, and the split by kind.
+create or replace function public.admin_email_stats()
+returns jsonb
+language sql
+stable security definer
+set search_path to ''
+as $$
+  select jsonb_build_object(
+    'today', count(*) filter (where sent_at >= ((now() at time zone 'Asia/Kolkata')::date::timestamp at time zone 'Asia/Kolkata')),
+    'd30', count(*),
+    'failed_30d', count(*) filter (where last_event in ('bounced', 'complained', 'failed')),
+    'clicked_30d', count(*) filter (where click_count > 0),
+    'kinds', coalesce((select jsonb_agg(jsonb_build_array(k.kind, k.n) order by k.n desc) from (
+        select kind, count(*) as n from public.email_log where sent_at > now() - interval '30 days' group by kind) k), '[]'::jsonb)
+  )
+  from public.email_log where sent_at > now() - interval '30 days';
+$$;
+revoke all on function public.admin_email_stats() from public, anon, authenticated;
+grant execute on function public.admin_email_stats() to service_role;

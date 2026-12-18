@@ -36,7 +36,7 @@ import { renderAchievementsTab } from "./adminAchievements.js";
 import { renderHeardTab } from "./adminHeard.js";
 import { toast } from "../components/toast.js";
 import { mountThemedSelect } from "../components/themedSelect.js";
-import { ensureDeckStyle, renderDeckTab, renderMachinesTab, renderReplayTab, deckOnEvents, deckKey, deckRefresh, replayKey, tickerMount, tickerPush, openJump } from "./adminDeck.js";
+import { ensureDeckStyle, renderDeckTab, renderMachinesTab, renderReplayTab, deckOnEvents, deckTrades, deckKey, deckRefresh, replayKey, tickerMount, tickerPush, openJump } from "./adminDeck.js";
 
 const TOKEN_KEY = "ss.adminToken.v1";
 const LAST_TAB_KEY = "ss.adminLastTab.v1";
@@ -233,9 +233,24 @@ const groupOf = (tab) => NAV.find(n => n.group && n.tabs.some(t => t[0] === tab)
 // Every other tab stays as it was left: coming back to it costs nothing.
 const REDRAW = new Set(["signups", "behaviour", "activity", "issues"]);
 const FLUSH = new Set(["deck"]);
-const userNames = () => { const m = new Map(); for (const u of state.overview?.users || []) m.set(u.id, u.username); return m; };
+// Usernames for the ticker and the live trade rows: from the Users data when
+// it is loaded, otherwise asked for by id, 100 at a time (op=admin-names).
+const names = new Map();
 let nameMap = null;
-const who = (id) => { if (!nameMap && state.overview) nameMap = userNames(); return nameMap?.get(id) || ""; };
+const who = (id) => {
+  if (!nameMap && state.overview) { nameMap = true; for (const u of state.overview.users || []) names.set(u.id, u.username); }
+  return names.get(id) || "";
+};
+const eventUser = (ev) => ev.kind === "signup" ? null : (ev.userId || ev.payload?.user_id || null);
+async function learnNames(events) {
+  who("");
+  const ids = [...new Set(events.map(eventUser).filter(id => id && !names.has(id)))].slice(0, 100);
+  if (!ids.length) return;
+  try {
+    const r = await adminGet("/api/ai?op=admin-names&ids=" + ids.join(","));
+    for (const id of ids) names.set(id, r?.names?.[id] || "");
+  } catch { for (const id of ids) names.set(id, ""); }
+}
 
 function renderTabbedShell(main) {
   ensureDeckStyle();
@@ -264,7 +279,7 @@ function renderTabbedShell(main) {
   });
   main.querySelector("#admin-refresh").addEventListener("click", async () => {
     if (currentTab === "deck") return void deckRefresh();
-    if (currentTab === "overview" || currentTab === "users") { await loadOverview().catch(() => {}); nameMap = null; }
+    if (currentTab === "overview" || currentTab === "users") { await loadOverview().catch(() => {}); nameMap = null; who(""); }
     renderTabBody(main);
   });
   main.querySelector("#admin-logout").addEventListener("click", () => {
@@ -280,7 +295,7 @@ function renderTabbedShell(main) {
     updateTailBadge(main);
   });
   tickerMount(main.querySelector("#adm-tape"));
-  tickerPush(state.activity.slice(-20), who);
+  learnNames(state.activity.slice(-20)).then(() => tickerPush(state.activity.slice(-20), who));
   // The ticker and the Deck's live lists run off the tail, so it starts with
   // the console unless it was paused by hand. It still stops when the tab is
   // hidden and after 30 minutes (see connectTail).
@@ -324,7 +339,7 @@ function jump(main) {
     return tabs.concat(users);
   }, (it) => { if (it.tab) openTab(main, it.tab); else openUserModal(it.user); });
   // Usernames come with the Users data. Fetch it once, quietly, for the next search.
-  if (!state.overview && !state.overviewLoading) loadOverview().then(() => { nameMap = null; }).catch(() => {});
+  if (!state.overview && !state.overviewLoading) loadOverview().then(() => { nameMap = null; who(""); }).catch(() => {});
 }
 
 document.addEventListener("keydown", (e) => {
@@ -1168,7 +1183,8 @@ function addActivity(events) {
   if (state.activity.length > 500) state.activity.splice(0, state.activity.length - 500);
   if (currentTab === "activity") repaintActivity();
   const added = events.filter(ev => !seen0.has(activityKey(ev)));
-  if (added.length) { tickerPush(added, who); if (wasLive) deckOnEvents(added); }
+  // Names first, so a row is written once with its username and never redrawn.
+  if (added.length) learnNames(added).then(() => { tickerPush(added, who); if (wasLive) deckOnEvents(added); else deckTrades(); });
 }
 function activityKey(ev) {
   const p = ev.payload || ev.row || {};

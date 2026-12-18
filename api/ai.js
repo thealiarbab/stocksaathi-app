@@ -1916,6 +1916,7 @@ async function route(req) {
       case "admin-quote-cache":   return await opAdminQuoteCache(req, origin);
       case "admin-llm-usage":     return await opAdminLlmUsage(req, origin, url);
       case "admin-machines":      return await opAdminMachines(req, origin);
+      case "admin-names":         return await opAdminNames(req, origin, url);
       case "admin-replay":        return await opAdminReplay(req, origin, url);
       case "admin-growth":        return await opAdminGrowth(req, origin, url);
       case "admin-retention-tracking": return await opAdminRetentionTracking(req, origin, url);
@@ -3117,8 +3118,31 @@ async function opAdminMachines(req, origin) {
       }
       return { workflows: Object.values(by) };
     }));
-  const [d, v, g] = await Promise.all([db, vercel, github]);
-  return j(200, { at: new Date().toISOString(), db: d, vercel: v, github: g, region: env.VERCEL_REGION || "", sha: String(env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 7) }, origin);
+  const email = part(sbAdminFetch(`/rest/v1/rpc/admin_email_stats`, { method: "POST", body: "{}" })
+    .then(async (r) => (r.ok ? r.json() : { error: `db_${r.status}` })));
+  const [d, v, g, m] = await Promise.all([db, vercel, github, email]);
+  return j(200, { at: new Date().toISOString(), db: d, vercel: v, github: g, email: m, region: env.VERCEL_REGION || "", sha: String(env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 7) }, origin);
+}
+
+// -----------------------------------------------------------------------------
+// op: admin-names — usernames for up to 100 user ids (?ids=a,b,c), so live
+// trade rows and the ticker can say who without loading every user.
+// -----------------------------------------------------------------------------
+async function opAdminNames(req, origin, url) {
+  const gate = checkAdmin(req);
+  if (!gate.ok) return j(401, { error: gate.reason }, origin);
+  const ids = [...new Set(String(url.searchParams.get("ids") || "").split(","))]
+    .filter((x) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x)).slice(0, 100);
+  if (!ids.length) return j(200, { names: {} }, origin);
+  try {
+    const r = await sbAdminFetch(`/rest/v1/profiles?select=id,username&id=in.(${ids.join(",")})`);
+    if (!r.ok) return j(502, { error: "query_failed" }, origin);
+    const names = {};
+    for (const row of await r.json()) names[row.id] = row.username || "";
+    return j(200, { names }, origin);
+  } catch (e) {
+    return j(502, { error: "query_failed", detail: String(e.message).slice(0, 120) }, origin);
+  }
 }
 
 // -----------------------------------------------------------------------------

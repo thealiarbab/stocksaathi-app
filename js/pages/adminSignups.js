@@ -446,7 +446,13 @@ function windowTiles(s, total) {
   return ["1h", "6h", "24h", "48h", "7d", "30d", "90d"].map(k => {
     const [cur, prev] = W[k] || [0, 0];
     return tile(lab[k], fmtInt(cur), vs(cur, prev, prevLab[k]));
-  }).join("") + tile("Since launch", `<span id="sg-total">${fmtInt(Math.max(total, st.count || 0))}</span>`, `${fmtInt(daysSince(s.totals.firstAt))} days · ${(total / Math.max(1, daysSince(s.totals.firstAt))).toFixed(1)}/day on average`);
+  }).join("") + tile("Since launch", `<span id="sg-total">${fmtInt(Math.max(total, st.count || 0))}</span>`, `${fmtInt(daysSince(launchIso(s)))} days · ${(total / Math.max(1, daysSince(launchIso(s)))).toFixed(1)}/day on average`);
+}
+// Launch day: the first day with ten or more signups. One test account dated
+// 1 Jan 2020 is the oldest row, and counting from it gave "2,543 days, 4.3 a day".
+function launchIso(s) {
+  const i = (s.daily?.n || []).findIndex(n => n >= 10);
+  return i < 0 ? s.totals.firstAt : new Date(parseDay(s.daily.start) + i * dayMs).toISOString();
 }
 const daysSince = iso => Math.max(1, Math.floor((Date.now() - Date.parse(iso)) / dayMs));
 
