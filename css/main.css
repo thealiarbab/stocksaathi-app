@@ -810,3 +810,16 @@ textarea.input { min-height: 88px; resize: vertical; }
 /* Auto ads that loaded on an allowed page stay in the DOM after in-app
    navigation; js/ga.js sets this class on routes where ads must not show. */
 html.ss-noads ins.adsbygoogle, html.ss-noads .google-auto-placed { display: none !important; }
+/* A page whose only content is "not found" or an error carries no ads. */
+html:has(#main > .empty-state) ins.adsbygoogle,
+html:has(#main > .empty-state) .google-auto-placed { display: none !important; }
+/* A unit Google could not fill takes no space (Google's own advice). */
+ins.adsbygoogle[data-ad-status="unfilled"] { display: none !important; }
+
+/* Fixed slots (js/ads.js). No height and no margin until Google fills the
+   unit, so an empty slot is never a visible box. */
+.ss-ad { display: block; width: 100%; margin: 0; padding: 0; }
+.ss-ad ins.adsbygoogle { display: block; width: 100%; }
+.ss-ad.is-filled { margin: var(--sp-6) 0; }
+.stocks-grid > .ss-ad { grid-column: 1 / -1; }
+.stocks-grid > .ss-ad.is-filled { margin: var(--sp-4) 0; }

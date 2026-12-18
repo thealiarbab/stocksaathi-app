@@ -77,12 +77,21 @@ window.ssAfterLoad = function (fn) {
   });
 })();
 
-// Google AdSense (auto ads). Was a <script async> in every page's <head>.
+// Google AdSense. Was a <script async> in every page's <head>.
 // Only content pages load it. Auto ads cannot be kept out of a form, the
 // coach chat or admin, so every other route never fetches the script.
 (function () {
+  // The one switch for ads on the whole site.
+  //   "off"    no AdSense script, no ad slots.
+  //   "auto"   the script on the pages below (auto ads, set in the AdSense
+  //            dashboard); no fixed slots.
+  //   "manual" the same, plus the fixed slots js/ads.js places on each page.
+  //            A slot with an empty ID in js/ads.js is never placed.
+  var ADS_MODE = "auto";
+  var CLIENT = "ca-pub-6383385864830785";
+
   var EXACT = { "/": 1, "/stocks": 1, "/portfolio": 1, "/learn-stock-market": 1 };
-  var PREFIX = ["/crash-replay", "/learn"]; // the page itself and anything under it
+  var PREFIX = ["/crash-replay", "/learn", "/stocks"]; // the page itself and anything under it
   // Pages that are only a login form to a visitor who is not signed in.
   // They carry ads for signed-in users only, so nobody ever gets the ad
   // script on a screen with no content of ours (Google's rule for ads on
@@ -111,20 +120,53 @@ window.ssAfterLoad = function (fn) {
     return false;
   };
 
+  function allowedHere() {
+    return location.pathname.indexOf("/a/") !== 0 && window.ssAdsAllowed(location.pathname);
+  }
+
+  // The script is fetched once per page load, on the first page of the visit
+  // that may carry ads: the landing page, or a later in-app move into one.
+  // A "not found" or error screen (main holds only an .empty-state) has no
+  // content of ours, so it never fetches the script; css/main.css hides any
+  // auto ad on such a screen when the script came with an earlier page.
+  function noContent() { return !!document.querySelector("#main > .empty-state"); }
+  // The check runs when the page has gone quiet; an in-app move may not have
+  // drawn the new page yet, so a "not found" seen then is looked at again.
+  var requested = false;
+  var pending = false;
+  var retries = 0;
+  function load() {
+    if (requested || pending || ADS_MODE === "off" || !allowedHere()) return;
+    pending = true;
+    window.ssAfterLoad(function () {
+      pending = false;
+      if (requested || !allowedHere()) return;
+      if (noContent()) {
+        if (retries++ < 3) setTimeout(load, 1500);
+        return;
+      }
+      requested = true;
+      var s = document.createElement("script");
+      s.async = true;
+      s.crossOrigin = "anonymous";
+      s.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=" + CLIENT;
+      document.head.appendChild(s);
+    });
+  }
+
+  // js/ads.js reads the mode and the client from here.
+  window.ssAds = {
+    mode: ADS_MODE,
+    client: CLIENT,
+    requested: function () { return requested; },
+  };
+
   // In-app navigation keeps the script and any auto-placed units in the
   // DOM. This class hides them (css/main.css) on routes the list blocks.
   function sync() {
     document.documentElement.classList.toggle("ss-noads", !window.ssAdsAllowed(location.pathname));
   }
   sync();
-  window.addEventListener("ss:navigate", sync);
-
-  if (location.pathname.indexOf("/a/") === 0 || !window.ssAdsAllowed(location.pathname)) return;
-  window.ssAfterLoad(function () {
-    var s = document.createElement("script");
-    s.async = true;
-    s.crossOrigin = "anonymous";
-    s.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6383385864830785";
-    document.head.appendChild(s);
-  });
+  window.addEventListener("ss:navigate", function () { sync(); retries = 0; load(); });
+  load();
 })();
