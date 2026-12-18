@@ -114,7 +114,8 @@ export function renderAdminClean(main) {
 
 function showConsole(main) {
   if (!getToken()) return renderTokenForm(main);
-  currentTab = TAB_LABEL[getLastTab()] ? getLastTab() : "deck";
+  // The console always opens on the Deck. The last tab is one click away.
+  currentTab = "deck";
   renderTabbedShell(main);
 }
 

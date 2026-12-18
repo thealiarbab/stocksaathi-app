@@ -87,9 +87,13 @@ function eventText(ev, who) {
   return { cls: "", text: ev.kind, sub: "" };
 }
 
+// The ops watcher's own test account trades every few minutes. It is not a student.
+const isRobot = (ev, who) => /^ops_robot/i.test((who && who(ev.userId || ev.payload?.user_id)) || ev.payload?.username || "");
+
 export function tickerPush(events, who) {
   if (!tape.track || !tape.el?.isConnected) return;
   for (const ev of events) {
+    if (isRobot(ev, who)) continue;
     const key = ev.kind + ":" + ((ev.payload || {}).id || "") + ":" + (ev.ts || "");
     if (tape.seen.has(key)) continue;
     tape.seen.add(key);
@@ -226,7 +230,7 @@ function trRow(e, c = "") {
   return `<span class="adm-dim ${c}">${hms(e.ts)}</span><span class="${p.side === "BUY" ? "adm-up" : "adm-down"} ${c}">${esc(p.side)}</span><span class="${c}">${esc(p.symbol)}</span><span class="${c}">${qty(p.qty)}</span><span class="${c}">${paise(p.price_paise)}</span><span class="adm-muted ${c}">${u ? "@" + esc(u) : ""}</span>`;
 }
 
-const tradesHtml = () => D.ctx.events().filter((e) => e.kind === "trade").slice(-12).reverse().map((e) => trRow(e)).join("") || `<span class="adm-muted adm-g-none">No trades in the feed yet.</span>`;
+const tradesHtml = () => D.ctx.events().filter((e) => e.kind === "trade" && !isRobot(e, D.ctx.who)).slice(-12).reverse().map((e) => trRow(e)).join("") || `<span class="adm-muted adm-g-none">No trades in the feed yet.</span>`;
 /** The first batch of the feed arrived after the Deck was drawn: fill the trades list once. */
 export function deckTrades() {
   const g = D.host?.isConnected ? D.host.querySelector("#adm-ltr") : null;
@@ -274,6 +278,7 @@ export function deckOnEvents(events) {
   const bump = (mi) => { for (const r of ["h", "d", "m"]) { const s = D.metrics[mi].s[r]; if (s?.v.length) s.v[s.v.length - 1] += 1; } odo(D.host.querySelector("#adm-tv" + mi), D.metrics[mi].value()); if (D.cur === mi) drawBars(false); };
   for (const e of events) {
     const p = e.payload || {};
+    if (isRobot(e, D.ctx.who)) continue;
     if (e.kind === "signup") {
       const s = D.data.stats;
       if (s.totals) s.totals.total += 1;
@@ -597,6 +602,27 @@ body:has(.adm) { overflow: hidden; }
 .adm-pane .admin-table td { padding: 8px; font-variant-numeric: tabular-nums; }
 .adm-pane .admin-table tbody tr:hover { background: var(--surface); }
 
+/* Signups, drawn the Deck way: one big number, figures in strips on a hairline, quiet controls. */
+.adm-pane .sg-live { padding-bottom: var(--sp-2); }
+.adm-pane .sg-big { font-family: var(--font-sans); font-size: var(--text-4xl); font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.adm-pane .sg-h { margin: var(--sp-4) 0 0; padding: var(--sp-3) 0 var(--sp-2); border-top: 1px solid var(--divider); font-size: var(--text-sm); font-weight: 600; }
+.adm-pane .sg-h span { font-weight: 400; }
+.adm-pane .sg-tiles { grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: var(--sp-3) 0; margin-left: calc(var(--sp-4) * -1); overflow: hidden; }
+.adm-pane .sg-tiles .stat-tile { background: none; border: 0; border-left: 1px solid var(--divider); border-radius: 0; padding: 2px var(--sp-4); }
+.adm-pane .sg-tile .v { font-size: var(--text-xl); }
+.adm-pane .sg-sub { font-size: var(--text-xs); margin-top: 2px; }
+.adm-pane .sg-card { margin-top: var(--sp-4); }
+.adm-pane .sg-seg { border: 0; border-radius: 0; gap: 2px; }
+.adm-pane .sg-seg button, .adm-pane .sg-toggle { height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-sm); font-size: var(--text-sm); font-weight: 500; color: var(--text-muted); background: none; }
+.adm-pane .sg-seg button + button { border-left: 0; }
+.adm-pane .sg-seg button.on, .adm-pane .sg-toggle.on { background: var(--surface-elev); color: var(--text); }
+.adm-pane .sg-toggle::before { content: ""; }
+.adm-pane .sg-f-track { height: 4px; border-radius: 2px; background: var(--surface-elev); }
+.adm-pane .sg-f-fill { background: var(--positive); border-radius: 2px; }
+.adm-pane .sg-f-num { font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
+.adm-pane .sg-inline-bar { height: 4px; border-radius: 2px; background: var(--text-muted); opacity: 1; }
+.adm-pane .sg-tile-fc .sg-sub { font-family: var(--font-sans); }
+
 .adm-mm { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 36px; align-items: start; }
 .adm-sum3 { display: flex; flex-wrap: wrap; gap: 14px 44px; padding-bottom: 14px; } .adm-sum3 div { display: flex; flex-direction: column; } .adm-sum3 b { font-size: var(--text-2xl); font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; } .adm-sum3 span { color: var(--text-muted); }
 .adm-svc { display: grid; grid-template-columns: 200px minmax(0, 1fr) 190px 110px 64px; column-gap: 18px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--divider); }
@@ -627,6 +653,13 @@ body:has(.adm) { overflow: hidden; }
 .adm-jump { width: min(520px, 92vw); border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface); overflow: hidden; }
 .adm-jump input { width: 100%; height: 46px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--divider); background: none; color: var(--text); font: inherit; font-size: var(--text-base); outline: 0; }
 .adm-jump-list { padding: 6px; } .adm-jump-list button { display: flex; justify-content: space-between; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font: inherit; cursor: pointer; } .adm-jump-list button.on, .adm-jump-list button:hover { background: var(--surface-elev); } .adm-jump-list small { color: var(--text-dim); } .adm-jump-list p { padding: 8px 10px; margin: 0; }
+/* A short window (a laptop, or a browser zoomed to 150%): the Deck scrolls instead of squeezing its panes. */
+@media (min-width: 900px) and (max-height: 820px) {
+  .adm-deck { height: auto; grid-template-rows: auto auto auto; padding-bottom: var(--sp-4); }
+  .adm-bars { min-height: 210px; }
+  .adm-quad { grid-template-rows: auto auto; } .adm-quad > div { overflow: visible; padding-bottom: 10px; }
+  .adm-low > div, .adm-low > div:last-child { overflow: hidden; max-height: 330px; padding-bottom: 10px; }
+}
 @media (prefers-reduced-motion: reduce) { .adm-roll i, .adm-g .new { animation: none; } .adm-bars i, .adm-fun u, .adm-use u, .adm-hbar i { transition: none; } }
 @media (max-width: 899px) {
   .adm-top { padding: 0 12px; gap: 8px; } .adm-top > div { gap: 8px; } .adm-top > div:first-child { flex: 1; } .adm-top > div:last-child { flex: none; } .adm-top h1, .adm-btn kbd, .adm-live span, .adm-hide-s { display: none; } .adm-show-s { display: inline; } .adm-sub { padding: 6px 12px; }
