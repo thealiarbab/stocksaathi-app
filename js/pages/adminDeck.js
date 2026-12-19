@@ -114,7 +114,11 @@ export function tickerPush(events, who) {
 // ---------------------------------------------------------------------------
 // Deck
 // ---------------------------------------------------------------------------
-const D = { host: null, ctx: null, data: null, err: null, loading: false, at: 0, cur: 0, range: "m", hover: -1, metrics: [] };
+const D = { host: null, ctx: null, data: null, err: null, loading: false, at: 0, cur: 0, range: "m", hover: -1, metrics: [], snapAt: 0, extra: { su: 0, co: 0 }, timer: 0 };
+// The signup summary is a snapshot rebuilt every 10 minutes. Signups and coach
+// messages that the live feed saw after it was built are counted here and
+// added on top, so the Deck moves with the site without asking the database.
+const countLive = (e) => !isRobot(e, D.ctx.who) && Date.parse(e.ts) > D.snapAt && (e.kind === "signup" || e.kind === "coach");
 const SPAN = { h: "the last 24 hours", d: "the last 7 days", m: "the last 30 days" };
 
 const settle = (p) => p.then((v) => v, (e) => ({ __err: e?.message || String(e) }));
@@ -133,8 +137,11 @@ async function loadDeck() {
   D.err = null;
   D.data = { stats, llm: good(llm), web: web && web.ok ? web : null, mach: good(mach), issues: good(issues) };
   D.at = Date.now();
+  D.snapAt = Date.parse(stats.computedAt || "") || Date.now();
+  D.extra = { su: 0, co: 0 };
+  for (const e of D.ctx.events()) if (countLive(e)) D.extra[e.kind === "signup" ? "su" : "co"] += 1;
   buildMetrics();
-  paintDeck();
+  if (D.host?.querySelector(".adm-deck")) softPaint(); else paintDeck();
 }
 
 /** The last n values of an array that starts on a known day, with a label for each. */
@@ -161,12 +168,15 @@ function buildMetrics() {
   const tr = days("traders"), co = days("coach");
   const avg7 = vis.m.v.length > 1 ? sum(vis.m.v.slice(-8, -1)) / Math.min(7, vis.m.v.length - 1) : 0;
   D.metrics = [
-    { name: "Students", value: () => int(s.totals?.total), sub: `+${int(cal.today)} today, ${int(cal.yesterdaySameTime)} by now yesterday`, tone: (cal.today || 0) >= (cal.yesterdaySameTime || 0) ? "adm-up" : "adm-down", agg: "sum", verb: "joined", f: int, colour: "up", s: su },
+    { name: "Students", value: () => int((s.totals?.total || 0) + D.extra.su), sub: `+${int((cal.today || 0) + D.extra.su)} today, ${int(cal.yesterdaySameTime)} by now yesterday`, tone: (cal.today || 0) + D.extra.su >= (cal.yesterdaySameTime || 0) ? "adm-up" : "adm-down", agg: "sum", verb: "joined", f: int, colour: "up", s: su },
     { name: "Visitors", value: () => (web ? int(last(vis.m)) : "no data"), sub: web ? `${int(avg7)} a day, last 7` : "Vercel Analytics did not answer", tone: "adm-muted", agg: "avg", verb: "visitors", f: int, colour: "up", s: vis },
     { name: "Traded", value: () => int(last(tr.m)), sub: `${int(before(tr.m))} the day before`, tone: last(tr.m) >= before(tr.m) ? "adm-up" : "adm-down", agg: "avg", verb: "students traded", f: int, colour: "up", s: tr },
     { name: "Coach messages", value: () => int(last(co.m)), sub: `${int(before(co.m))} the day before`, tone: last(co.m) >= before(co.m) ? "adm-up" : "adm-down", agg: "sum", verb: "coach messages", f: int, colour: "up", s: co },
     { name: "AI spend", value: () => (llm ? rs(last(ai.m)) : "no data"), sub: llm ? `${rs(sum(ai.m.v) / Math.max(1, ai.m.v.length))} a day, last 30` : "AI usage did not load", tone: "adm-muted", agg: "sum", verb: "spent on AI", f: rs, colour: "amb", s: ai },
   ];
+  const add = (m, n, ranges) => { for (const r of ranges) { const v = D.metrics[m].s[r]?.v; if (v?.length) v[v.length - 1] += n; } };
+  add(0, D.extra.su, ["h", "d", "m"]);
+  add(3, D.extra.co, ["d", "m"]);
   if (!D.metrics[D.cur].s[D.range]) D.range = "m";
 }
 
@@ -187,22 +197,14 @@ function needs() {
   return out;
 }
 
-function paintDeck() {
-  const host = D.host;
-  if (!host?.isConnected) return;
-  if (!D.data) {
-    host.innerHTML = D.err
-      ? `<div class="adm-empty"><p>${esc(D.err)}</p><button class="btn btn-ghost btn-sm" id="adm-deck-retry">Try again</button></div>`
-      : `<div class="adm-empty"><p class="adm-muted">Loading the deck</p></div>`;
-    host.querySelector("#adm-deck-retry")?.addEventListener("click", () => { D.err = null; paintDeck(); loadDeck(); });
-    return;
-  }
+/** The Deck's markup, from D.data and the live counts. */
+function deckHtml() {
   const { stats: s, llm, mach } = D.data, w = s.windows || {}, tot = s.totals || {}, t = llm?.totals;
   const db = mach?.db && !mach.db.error ? mach.db : null, gh = mach?.github?.workflows, need = needs();
-  const win = (k, label) => row(label, `${int(w[k]?.[0])}${pctHtml(w[k]?.[0], w[k]?.[1])}`);
+  const win = (k, label) => { const n = (w[k]?.[0] || 0) + D.extra.su; return row(label, `${int(n)}${pctHtml(n, w[k]?.[1])}`); };
   const fun = [["Confirmed email", tot.confirmed], ["Finished setup", tot.onboarded], ["Used the coach", tot.coached], ["Made a trade", tot.traded], ["Came back another day", tot.returned]];
   const ghRuns = gh ? sum(gh.map((x) => x.runs)) : 0, ghFail = gh ? sum(gh.map((x) => x.failed)) : 0;
-  host.innerHTML = `<div class="adm-deck">
+  return `<div class="adm-deck">
     <div class="adm-tiles" id="adm-tiles">${D.metrics.map((m, i) => `<button class="adm-tile" data-i="${i}"><span class="adm-tile-n">${m.name}</span><kbd>${i + 1}</kbd><span class="adm-tile-v" id="adm-tv${i}"></span><span class="adm-tile-d ${m.tone}">${esc(m.sub)}</span>${spark(m.s.m.v.slice(-14), m.colour === "amb" ? "adm-amb" : m.tone === "adm-down" ? "adm-down" : "adm-up")}</button>`).join("")}</div>
     <div class="adm-mid">
       <div class="adm-stage">
@@ -221,6 +223,19 @@ function paintDeck() {
       <div><h2>Trades, live <button data-open="activity">All</button></h2><div class="adm-g adm-g-tr" id="adm-ltr">${tradesHtml()}</div></div>
       <div><h2>Needs you <span>${need.length || ""}</span></h2><div id="adm-need">${need.map((n) => `<button class="adm-need" data-open="${n[3]}"><i class="adm-bg-${n[0]}"></i><span>${esc(n[1])}<small>${esc(n[2])}</small></span></button>`).join("") || `<p class="adm-muted">Nothing needs you right now.</p>`}</div></div>
     </div></div>`;
+}
+
+function paintDeck() {
+  const host = D.host;
+  if (!host?.isConnected) return;
+  if (!D.data) {
+    host.innerHTML = D.err
+      ? `<div class="adm-empty"><p>${esc(D.err)}</p><button class="btn btn-ghost btn-sm" id="adm-deck-retry">Try again</button></div>`
+      : `<div class="adm-empty"><p class="adm-muted">Loading the deck</p></div>`;
+    host.querySelector("#adm-deck-retry")?.addEventListener("click", () => { D.err = null; paintDeck(); loadDeck(); });
+    return;
+  }
+  host.innerHTML = deckHtml();
   host.querySelectorAll("u[data-w]").forEach((u) => { u.style.width = u.dataset.w + "%"; });
   D.metrics.forEach((m, i) => odo(host.querySelector("#adm-tv" + i), m.value()));
   const tiles = host.querySelector("#adm-tiles"), bars = host.querySelector("#adm-bars");
@@ -283,26 +298,51 @@ function setHover(i) {
 export function deckOnEvents(events) {
   if (!D.host?.isConnected || !D.data || !D.host.querySelector(".adm-deck")) return;
   const push = (id, html, per, keep) => { const g = D.host.querySelector(id); if (!g) return; g.querySelector(".adm-g-none")?.remove(); g.insertAdjacentHTML("afterbegin", html); while (g.children.length > keep * per) g.lastElementChild.remove(); };
-  const bump = (mi) => { for (const r of ["h", "d", "m"]) { const s = D.metrics[mi].s[r]; if (s?.v.length) s.v[s.v.length - 1] += 1; } odo(D.host.querySelector("#adm-tv" + mi), D.metrics[mi].value()); if (D.cur === mi) drawBars(false); };
+  let counted = false;
   for (const e of events) {
     const p = e.payload || {};
     if (isRobot(e, D.ctx.who)) continue;
-    if (e.kind === "signup") {
-      const s = D.data.stats;
-      if (s.totals) s.totals.total += 1;
-      if (s.calendar) s.calendar.today += 1;
-      for (const k of ["1h", "6h", "24h", "7d"]) if (s.windows?.[k]) s.windows[k][0] += 1;
-      bump(0);
-      push("#adm-lsu", suRow({ ts: e.ts, username: p.username, school: "", provider: "" }, "new"), 4, 12);
-    } else if (e.kind === "trade") push("#adm-ltr", trRow(e, "new"), 6, 12);
-    else if (e.kind === "coach") bump(3);
+    if (countLive(e)) { D.extra[e.kind === "signup" ? "su" : "co"] += 1; counted = true; }
+    if (e.kind === "signup") push("#adm-lsu", suRow({ ts: e.ts, username: p.username, school: "", provider: "" }, "new"), 4, 12);
+    else if (e.kind === "trade") push("#adm-ltr", trRow(e, "new"), 6, 12);
   }
+  if (counted) { buildMetrics(); softPaint(); }
+}
+
+/** Bring the painted Deck up to date without redrawing it: each part is
+ *  replaced only when its markup changed, numbers roll, bars resize. */
+function softPaint() {
+  const host = D.host, cur = host?.querySelector(".adm-deck");
+  if (!cur) return paintDeck();
+  const next = document.createElement("div");
+  next.innerHTML = deckHtml();
+  next.querySelectorAll("u[data-w]").forEach((u) => { u.style.width = u.dataset.w + "%"; });
+  const swap = (a, b) => { if (a && b && a.outerHTML !== b.outerHTML) a.replaceWith(b); };
+  const oldTiles = cur.querySelectorAll(".adm-tile"), newTiles = next.querySelectorAll(".adm-tile");
+  oldTiles.forEach((t, i) => {
+    const n = newTiles[i];
+    if (!n) return;
+    [...t.children].forEach((c, k) => { if (!c.id?.startsWith("adm-tv")) swap(c, n.children[k]); });
+    odo(t.querySelector("#adm-tv" + i), D.metrics[i].value());
+  });
+  const oldQ = cur.querySelectorAll(".adm-quad > div"), newQ = next.querySelectorAll(".adm-quad > div");
+  oldQ.forEach((q, i) => { if (newQ[i] && q.innerHTML !== newQ[i].innerHTML) q.innerHTML = newQ[i].innerHTML; });
+  const needOld = cur.querySelector(".adm-low > div:last-child"), needNew = next.querySelector(".adm-low > div:last-child");
+  if (needOld && needNew && needOld.innerHTML !== needNew.innerHTML) needOld.innerHTML = needNew.innerHTML;
+  // Latest signups: the snapshot's list, unless live rows were added since.
+  const lsu = cur.querySelector("#adm-lsu");
+  if (lsu && !lsu.querySelector(".new")) { const n = next.querySelector("#adm-lsu"); if (n && lsu.innerHTML !== n.innerHTML) lsu.innerHTML = n.innerHTML; }
+  drawBars(false);
 }
 
 export function renderDeckTab(host, ctx) {
   D.host = host; D.ctx = ctx;
   paintDeck();
-  if (!D.data || Date.now() - D.at > 5 * 60000) loadDeck();
+  if (!D.data || Date.now() - D.at > 2 * 60000) loadDeck();
+  if (!D.timer) D.timer = setInterval(() => {
+    if (document.hidden || !D.host?.isConnected || !D.host.offsetParent || Date.now() - D.at < 110000) return;
+    loadDeck();
+  }, 30000);
 }
 export function deckKey(e) {
   if (!D.host?.isConnected || !D.host.offsetParent || !D.data) return false;

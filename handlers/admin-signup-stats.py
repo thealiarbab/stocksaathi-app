@@ -96,13 +96,13 @@ class handler(BaseHTTPRequestHandler):
             # atomically replaces the snapshot. Cap network wait below the
             # Python function's configured 60-second maximum.
             refresh_code = None
-            # Market hours (Mon-Fri 08:30-16:30 IST): serve the saved snapshot.
-            # The live rebuild costs seconds of DB time per view and starved
-            # the Micro database at the 1 Dec open; the cron job refreshes it
-            # outside these hours.
+            # Market open (Mon-Fri 09:00-09:29 IST): serve the saved snapshot.
+            # A rebuild costs about 6 s of DB time and the open is when the
+            # database was overloaded on 1 Dec. The scheduled job skips the
+            # same half hour and rebuilds every 10 minutes otherwise.
             _ist = time.gmtime(time.time() + 19800)
             _mins = _ist.tm_hour * 60 + _ist.tm_min
-            _market = _ist.tm_wday < 5 and 510 <= _mins < 990
+            _market = _ist.tm_wday < 5 and 540 <= _mins < 570
             try:
                 if _market:
                     raise RuntimeError("market_hours_skip")
