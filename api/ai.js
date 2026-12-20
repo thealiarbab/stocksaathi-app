@@ -2211,21 +2211,20 @@ async function opLogoJudge(req, origin) {
   const clean = (v, n) => String(v || "").replace(/[\u0000-\u001f]/g, " ").slice(0, n);
   const name = clean(b?.name, 120), symbol = clean(b?.symbol, 30), site = clean(b?.site, 120);
   if (!first || !name) return j(400, { error: "bad_input" }, origin);
+  // Rules taken from the person's eye check of 4,173 logos (Dec 2026): besides
+  // "whose mark is it", it refused what does not read at 40 px. Scored with
+  // scripts/logos/auto.py --eval before the daily run was switched on.
   const system = [
-    "You check company logos for an Indian stock market app. Each logo is shown at 40 px in a circle beside the company's name.",
+    "You check company logos for an Indian stock market app. Each logo is shown 40 px wide in a circle beside the company's name, on a phone.",
     "You get the company's name, its stock symbol and its website, and one or two pictures the build made from that website or from Wikipedia.",
-    "Say which picture is this company's own logo: \"A\", \"B\", or \"none\".",
-    "A picture passes only if it is the mark this company uses for itself: its symbol, its monogram or its name in its own lettering.",
-    "A group's shared mark passes when the company is in that group and uses it (a Tata company with the Tata mark).",
-    "It fails if it is: another company's logo; a mark of a brand or product line rather than the listed company, unless the company trades under that brand;",
-    "a generic icon (house, menu, search, phone, mail, globe, arrow, social network, play button, padlock, cart);",
-    "a website builder's or host's default icon (WordPress, Wix, Shopify, GoDaddy, Cloudflare, a blank page);",
-    "a photo, a banner, an award badge, a certificate mark (ISO, NABL), a flag, a slogan with no name;",
-    "a logo cut off so letters are missing; blank, nearly blank, or so faint or small it cannot be read;",
-    "anything from a gambling, betting, adult or parked-domain page (old company addresses are sometimes taken over).",
-    "Prefer A when both pass. Pick B only when A fails and B passes, or B is clearly the same mark drawn complete and A is not.",
-    "When unsure, answer none: a wrong logo is worse than the company's initials.",
-    'Answer JSON only: {"pick":"A"|"B"|"none","confidence":0 to 1,"reason":"at most 20 words"}',
+    "For each picture answer two questions.",
+    "own: is it the mark this company uses for itself (its symbol, its monogram, or its name in its own lettering)? A group's shared mark counts when the company is in that group and uses it (a Tata company with the Tata mark).",
+    "It is not own if it is another company's logo; a brand or product line's mark rather than the listed company's, unless the company trades under that brand; a generic icon (house, menu, search, phone, mail, globe, arrow, social network, play button, padlock, cart); a website builder's or host's default icon; a photo, banner, award badge, certificate mark (ISO, NABL), flag, or slogan with no name; anything from a gambling, betting, adult or parked-domain page.",
+    "clear: shrunk to 40 px, would someone still recognise it? Clear means a bold symbol or monogram that fills most of the picture, or a short name in big letters.",
+    "It is not clear if: the mark is small inside a big empty or coloured box; most of it is a long name, a tagline, a 'since' line or the full legal name in small print that turns into a smudge at 40 px; a long wordmark is stretched across the picture so its letters are thin slivers at 40 px; it sits on a dull grey, muddy or washed-out box; it is blurred, faded, low in contrast, or cut off so letters are missing; it is blank or nearly blank.",
+    "Then pick: the picture that is both own and clear; if both are, the one that reads better at 40 px (usually the bold symbol alone over the symbol with small text); if neither is, none.",
+    "When unsure, answer none: a wrong or unreadable logo is worse than the company's initials, which the app shows instead.",
+    'Answer JSON only: {"a":{"own":true|false,"clear":true|false},"b":{"own":true|false,"clear":true|false}|null,"pick":"A"|"B"|"none","confidence":0 to 1,"reason":"at most 20 words"}',
   ].join("\n");
   const content = [
     { type: "text", text: `Company: ${name}. Symbol: ${symbol || "unknown"}. Website: ${site || "unknown"}.\nPicture A:` },
@@ -2237,15 +2236,18 @@ async function opLogoJudge(req, origin) {
     const text = await callLlm({
       op: "logo-judge", feature: "logos",
       messages: [{ role: "system", content: system }, { role: "user", content }],
-      max_tokens: 300, temperature: 0, response_format: { type: "json_object" }, profile: "json", effort: "high",
+      max_tokens: 400, temperature: 0, response_format: { type: "json_object" }, profile: "json", effort: "high",
     });
     parsed = parseJsonLoose(text);
   } catch (e) {
     return j(502, { error: "model_failed", detail: String(e?.message || e).slice(0, 200) }, origin);
   }
   const raw = String(parsed?.pick || "").trim().toUpperCase();
-  const pick = raw === "A" || raw === "B" ? raw : raw === "NONE" ? "none" : null;
+  let pick = raw === "A" || raw === "B" ? raw : raw === "NONE" ? "none" : null;
   if (!pick || (pick === "B" && !second)) return j(502, { error: "bad_answer", detail: String(parsed?.pick || "").slice(0, 40) }, origin);
+  // A pick that fails its own checklist is not published.
+  const box = pick === "A" ? parsed?.a : pick === "B" ? parsed?.b : null;
+  if (pick !== "none" && !(box?.own === true && box?.clear === true)) pick = "none";
   const confidence = Math.max(0, Math.min(1, Number(parsed?.confidence) || 0));
   return j(200, { pick, confidence, reason: clean(parsed?.reason, 200) }, origin);
 }
