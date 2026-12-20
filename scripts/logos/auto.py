@@ -120,14 +120,17 @@ def evaluate():
     could = sum(1 for r in rows if r[1] in ("A", "B"))
     lines = ["cases %d | answered %d | person passed A %d, B %d, neither %d" % (
         len(rows), len(answered), *(sum(1 for r in rows if r[1] == w) for w in ("A", "B", "none")))]
-    lines.append("bar   publishes  wrong  wrong%  good logos found")
+    # "refused": a picture the person turned down is published (the harm).
+    # "other crop": both were the company's own mark; the judge chose the other.
+    lines.append("bar   publishes  refused  other crop  good logos found")
     table = []
     for bar in (0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95):
         shipped = [r for r in answered if r[2] in ("A", "B") and r[3] >= bar]
-        wrong = [r for r in shipped if r[2] != r[1]]
-        good = len(shipped) - len(wrong)
-        table.append((bar, len(shipped), len(wrong), good))
-        lines.append("%.2f  %9d  %5d  %5.1f%%  %d of %d" % (bar, len(shipped), len(wrong), 100 * len(wrong) / max(1, len(shipped)), good, could))
+        refused = sum(1 for r in shipped if r[1] == "none")
+        other = sum(1 for r in shipped if r[1] != "none" and r[2] != r[1])
+        good = len(shipped) - refused - other
+        table.append((bar, len(shipped), refused, other, good))
+        lines.append("%.2f  %9d  %7d  %10d  %d of %d" % (bar, len(shipped), refused, other, good, could))
     lines.append("judge disagrees with the person (any confidence):")
     for r in rows:
         if r[2] != r[1]:
@@ -136,9 +139,9 @@ def evaluate():
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as fh:
-            fh.write("## Logo judge against the eye check\n\n%s\n\n| Bar | Publishes | Wrong | Good logos found |\n|---|---|---|---|\n" % lines[0])
-            for bar, n, w, g in table:
-                fh.write("| %.2f | %d | %d | %d of %d |\n" % (bar, n, w, g, could))
+            fh.write("## Logo judge against the eye check\n\n%s\n\n| Bar | Publishes | Refused picture published | Other crop of the own mark | Good logos found |\n|---|---|---|---|---|\n" % lines[0])
+            for bar, n, h, o, g in table:
+                fh.write("| %.2f | %d | %d | %d | %d of %d |\n" % (bar, n, h, o, g, could))
 
 
 def main():
