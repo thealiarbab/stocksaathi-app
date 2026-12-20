@@ -58,7 +58,7 @@ function loadGa({ path = "/", signedIn = false } = {}) {
   const out = loadGa();
   const allowed = out.win.ssAdsAllowed;
   const cases = [
-    ["/", true], ["/stocks", true], ["/stocks/", true], ["/stocks/RELIANCE", true], ["/stocks/M%26M", true],
+    ["/", true], ["/stocks", true], ["/stocks/", true], ["/stocks/RELIANCE", false], ["/stocks/M%26M", false],
     ["/learn", true], ["/learn/what-is-a-stock", true], ["/learn-stock-market", true],
     ["/crash-replay", true], ["/crash-replay/COVID_2020", true],
     ["/learn/warren-buffett-investing-lessons", false], ["/learn/warren-buffett-investing-lessons/", false],
@@ -84,6 +84,9 @@ function loadGa({ path = "/", signedIn = false } = {}) {
   a.go("/chat");
   check("still no script on another blocked page", a.adScripts().length === 0);
   a.go("/stocks/RELIANCE");
+  check("no script on a stock page", a.adScripts().length === 0);
+  check("stock page carries ss-noads", a.classes.has("ss-noads"));
+  a.go("/learn/what-is-a-stock");
   check("script loads on the first ad page reached in-app", a.adScripts().length === 1);
   check("ad page drops ss-noads", !a.classes.has("ss-noads"));
   a.go("/learn");

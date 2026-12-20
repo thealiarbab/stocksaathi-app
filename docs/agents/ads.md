@@ -14,7 +14,7 @@ Turning on fixed slots after AdSense approves the site: create one display ad un
 
 ## Which pages
 
-`ssAdsAllowed(path)` in `js/ga.js`: `EXACT`, `PREFIX` (includes `/stocks`, so every stock page), `SIGNED_IN_ONLY` (`/portfolio` is a login form to a visitor who is signed out), `NO_ADS` (the Buffett page, also a full page load in `navigation.js` `FULL_LOAD`). Anything else, `/a/` included, never fetches the script.
+`ssAdsAllowed(path)` in `js/ga.js`: `EXACT`, `PREFIX` (`/stocks/X` stock pages left out until AdSense approves the site; the `/stocks` list page is in `EXACT`), `SIGNED_IN_ONLY` (`/portfolio` is a login form to a visitor who is signed out), `NO_ADS` (the Buffett page, also a full page load in `navigation.js` `FULL_LOAD`). Anything else, `/a/` included, never fetches the script.
 
 A screen whose `#main` holds only an `.empty-state` ("not found", the error card) has no content of ours: the script is not fetched for it, and `css/main.css` hides any ad on it (`html:has(#main > .empty-state)`).
 

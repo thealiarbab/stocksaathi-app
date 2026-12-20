@@ -91,7 +91,10 @@ window.ssAfterLoad = function (fn) {
   var CLIENT = "ca-pub-6383385864830785";
 
   var EXACT = { "/": 1, "/stocks": 1, "/portfolio": 1, "/learn-stock-market": 1 };
-  var PREFIX = ["/crash-replay", "/learn", "/stocks"]; // the page itself and anything under it
+  // Stock pages (/stocks/X) are left out until AdSense approves the site:
+  // 426 pages built from one layout and data. Add "/stocks" back here to
+  // put ads on them. The /stocks list page stays in EXACT.
+  var PREFIX = ["/crash-replay", "/learn"]; // the page itself and anything under it
   // Pages that are only a login form to a visitor who is not signed in.
   // They carry ads for signed-in users only, so nobody ever gets the ad
   // script on a screen with no content of ours (Google's rule for ads on
