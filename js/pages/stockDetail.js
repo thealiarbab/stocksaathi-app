@@ -25,6 +25,7 @@ import { headsUpInPanel, headsUpFor, panelOrder, noteHeadsUp, headsUpSlotHtml, p
 import { escapeHtml, escapeAttr } from "./stock/html.js";
 import { _tradeBusy, placeMfOrder, orderStart, toast, promptSignupToTrade, openWhen, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw } from "./stock/orderFlow.js";
 import { ui, qtySelectorHandle, setUi, setQtySelectorHandle } from "./stock/store.js";
+import { mountOrderSteps } from "./stock/orderSteps.js";
 import { isUi2 } from "../features/ui2.js";
 import { stockView2 } from "./stock/view2.js";
 import { icon as lineIcon } from "../components/icons.js";
@@ -260,12 +261,14 @@ if (typeof window !== "undefined") {
 // closes the sheet instead of leaving the page (navigation.js ignores a pop
 // that lands on the same URL).
 let _sheetRerender = null;
+let _steps = null;            // the order steps in the sheet (stock/orderSteps.js)
 
 function openOrderSheet(rerender, inst, side) {
   if (ui.side !== side) { ui.side = side; ui.qty = inst.kind === "MF" ? 0.5 : 1; }
   ui.sheet = true;
   ui.sellWhy = false;
   _sheetRerender = rerender;
+  _steps?.open?.();
   document.documentElement.classList.add("u2-sheet-open");
   if (!history.state?.ssSheet) history.pushState({ ...(history.state || {}), ssSheet: 1 }, "", location.href);
   rerender();
@@ -442,6 +445,8 @@ export function renderStockDetail(main, params) {
   liveFundamentals = null;
   qtySelectorHandle?.destroy?.();
   setQtySelectorHandle(null);
+  _steps?.destroy?.();
+  _steps = null;
   clearTradeBusy();
   _refresh = { busy: false, note: "" };
 
@@ -1450,6 +1455,28 @@ function render(inst, symbol) {
   }
   // The new quantity box may have clamped the quantity (e.g. to what is held).
   if (huPanel) paintHeadsUp(main, inst, symbol, curPrice);
+
+  // The new look's order steps: built once per page, then handed fresh
+  // numbers on every redraw (they patch text, never rebuild).
+  if (u2 && inst.kind !== "MF") {
+    try {
+      const box = main.querySelector("#o2");
+      if (box) {
+        const ctx = {
+          inst, symbol, curPrice, holding,
+          cashPaise: state.portfolio?.cashPaise ?? 0,
+          isAuthed: !!state.isAuthed,
+          marketOpen: !!ms.open, openWhen: openWhen(ms),
+          rights: isRightsEntitlement(inst),
+          onClose: () => closeOrderSheet(),
+        };
+        if (_steps?.el === box && box.firstChild) _steps.update(ctx);
+        else { _steps?.destroy?.(); _steps = mountOrderSteps(box, ctx); }
+      }
+    } catch (e) {
+      console.error("[stockDetail] order steps failed:", e);
+    }
+  }
 }
 
 function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessionWindow) {

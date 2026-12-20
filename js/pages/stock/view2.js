@@ -215,59 +215,12 @@ function blockedNotice(c) {
     </div>`;
 }
 
-// What the fine print under the order button says.
-function fineLine(c) {
-  const { ui, ms } = c;
-  const buy = ui.side === "BUY";
-  if (!buy && !c.holding) return `You hold no ${escapeHtml(c.inst.symbol || c.symbol)}, so there is nothing to sell.`;
-  if (!ms.open) {
-    if (ui.orderType === "LIMIT") return `Queues now. Fills from the open (${escapeHtml(c.openWhen)}) once the price reaches your price.`;
-    return `Fills at the first price after the open, ${escapeHtml(c.openWhen)}.${buy ? " 20% extra is set aside in case it opens higher. What is not used comes back." : ""}`;
-  }
-  return ui.orderType === "LIMIT"
-    ? "Waits until the price reaches your price. You confirm on the next step."
-    : "Fills at the market price. You confirm on the next step.";
-}
-
-function orderForm(c) {
-  const { inst, ui, ms, holding } = c;
-  const buy = ui.side === "BUY";
-  const limit = ui.orderType === "LIMIT";
-  const short = escapeHtml(shortName(inst, c.symbol));
-  const total = Math.round(ui.qty * c.curPrice);
-  const cash = c.cashPaise;
-  const held = holding ? `You hold ${formatQty(holding.qty, inst.kind)}` : "You hold none";
-  return `
-    <div class="s2-head"><b>${buy ? "Buy" : "Sell"} ${short}</b><span class="u-num">${buy ? (c.isAuthed ? `Cash ${formatPrice(cash)}` : "") : held}</span></div>
-    ${inst.listed === false ? `<p class="s2-note"><b>Not on StockSaathi's stock list${inst.unlistedSince ? ` since ${escapeHtml(new Date(inst.unlistedSince).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }))}` : ""}.</b> It dropped out of the NSE and BSE files the app follows. It is kept so you can see what you hold, and it trades here only while the exchange still gives a real price.</p>` : ""}
-    ${c.rights ? `<p class="s2-note"><b>Rights entitlement.</b> A temporary security from a rights issue. It trades for a couple of weeks and then stops for good.</p>` : ""}
-    ${!ms.open ? `<p class="s2-closed">${icon("clock", { size: 16 })}Market is closed. Opens ${escapeHtml(c.openWhen)}.</p>` : ""}
-    <div class="u-seg trade-tabs s2-side-seg" role="group" aria-label="Buy or sell">
-      <button type="button" class="${buy ? "on b" : ""}" data-side="BUY" aria-pressed="${buy}">Buy</button>
-      <button type="button" class="${buy ? "" : "on s"}" data-side="SELL" aria-pressed="${!buy}">Sell</button>
-    </div>
-    <div class="u-seg" role="group" aria-label="Price">
-      <button type="button" class="${limit ? "" : "on"}" data-otype="MARKET" aria-pressed="${!limit}">${ms.open ? "Market price" : "At the open"}</button>
-      <button type="button" class="${limit ? "on" : ""}" data-otype="LIMIT" aria-pressed="${limit}">My price</button>
-    </div>
-    ${limit ? `<div class="s2-field">
-      <label for="limit-price-input">My price (₹)<small class="u-num">Now ${formatPrice(c.curPrice)}</small></label>
-      <input class="input u-num" id="limit-price-input" type="number" min="0.01" step="0.05" inputmode="decimal"
-        placeholder="${(c.curPrice / 100).toFixed(2)}" value="${escapeAttr(ui.limitPrice || (c.curPrice / 100).toFixed(2))}" />
-      <p>${!ms.open
-        ? `Fills from the open once the price is ${buy ? "at or below" : "at or above"} this. It must be within 20% of the last price.`
-        : buy ? "Buys when the price is at or below this." : "Sells when the price is at or above this."}</p>
-    </div>` : ""}
-    <div id="qty-container" data-keep></div>
-    <div class="s2-sum">
-      <div><span>Price per share</span><b class="u-num">${formatPrice(c.curPrice)}</b></div>
-      <div><span>${buy ? "Estimated cost" : "You get about"}</span><b class="u-num" id="os-total">${formatPrice(total)}</b></div>
-      ${!ms.open && !limit && buy ? `<div><span>Set aside until it fills (20% extra)</span><b class="u-num" id="os-hold">${formatPrice(Math.round(total * 1.2))}</b></div>` : ""}
-    </div>
-    ${c.huHtml}
-    <button type="button" class="u-pb ${buy ? "buy" : "sell"}" id="place-trade-btn" data-track="s2_place_${buy ? "buy" : "sell"}"
-      ${c.tradeBusy ? "disabled data-busy" : (!buy && !holding ? "disabled" : "")}>${c.tradeBusy ? escapeHtml(c.tradeBusy) : escapeHtml(c.tradeLabel)}</button>
-    <p class="s2-fine">${fineLine(c)}</p>`;
+// The order steps (./orderSteps.js, the owner's pick of 21 Dec 2026) build
+// themselves inside this box once. A redraw leaves it alone (data-keep) and
+// the page hands the steps fresh numbers, so a price tick never rebuilds the
+// number pad under a finger or the slider under a drag.
+function orderForm() {
+  return `<div class="o2" id="o2" data-keep></div>`;
 }
 
 // The Sell / Buy bar a phone keeps at the bottom of the screen.
@@ -337,7 +290,7 @@ export function stockView2(c) {
           <div class="s2-veil" data-sheet-close></div>
           <aside class="s2-sheet trade-box" tabindex="-1" aria-label="${fund ? "Invest or redeem" : "Place an order"}"${c.blockReason ? " hidden" : ""}>
             <button type="button" class="s2-grab" data-sheet-close aria-label="Close" data-track="s2_sheet_close"><i></i></button>
-            ${c.blockReason ? "" : fund ? `<div class="s2-mf">${c.mfBoxHtml}</div>` : orderForm(c)}
+            ${c.blockReason ? "" : fund ? `<div class="s2-mf">${c.mfBoxHtml}</div>` : orderForm()}
           </aside>
         </div>
       </div>

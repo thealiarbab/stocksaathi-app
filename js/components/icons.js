@@ -23,6 +23,8 @@ const PATHS = {
   "clock": "<circle cx='12' cy='12' r='8.5'/><path d='M12 7.5V12l3 2'/>",
   "close": "<path d='m6 6 12 12M18 6 6 18'/>",
   "down": "<path d='M12 4.5v15'/><path d='m6 13.5 6 6 6-6'/>",
+  "rise": "<path d='m3.5 17 5.5-5.5 4 3.5 7.5-8.5'/><path d='M15 6.5h5.5V12'/>",
+  "drop": "<path d='m3.5 7 5.5 5.5 4-3.5 7.5 8.5'/><path d='M15 17.5h5.5V12'/>",
   "erase": "<path d='M9 5.5h10.5a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9L3.5 12z'/><path d='m11.5 9.5 5 5M16.5 9.5l-5 5'/>",
   "expand": "<path d='M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'/>",
   "home": "<path d='M3.5 10.5 12 3.5l8.5 7V20a.5.5 0 0 1-.5.5h-5V14h-6v6.5H4a.5.5 0 0 1-.5-.5z'/>",

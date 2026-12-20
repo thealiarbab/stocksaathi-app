@@ -94,7 +94,7 @@ CRAWLER_PAGES = {
     "/login": (None, False),          # app shell
     "/portfolio": (None, False),
     "/stocks/AANCHALISP": (None, False),  # failed the data-quality gate, no page: shell, noindex
-    "/stocks/SPICEJET": ("SpiceJet", False),  # outside the Nifty 500: own page, but noindex
+    "/stocks/SOUTHBANK": ("South Indian Bank", False),  # outside the Nifty 500: own page, but noindex (SPICEJET lost its page on 13 Dec)
     "/stocks/AAIL": ("Akar Auto", False),     # BSE-only, outside the Nifty 500: own page, noindex
 }
 

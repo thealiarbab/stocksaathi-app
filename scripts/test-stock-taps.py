@@ -17,8 +17,8 @@ and checks that a tap is answered at once and survives the page's own redraws:
      once, and a refusal is shown to the student.
   7. The new look (ss.ui2 = 1): Sell / Buy sit on the first screen, Buy opens
      the order sheet, the sheet and a typed quantity outlive a price-poll
-     redraw, the Confirm box sends one order, and the phone's Back button
-     closes the sheet without leaving the page.
+     redraw, a half slide sends nothing and a full one sends one order, and
+     the phone's Back button closes the sheet without leaving the page.
   8. The new-look portfolio: the Cancel checks of part 5 again, holdings and
      trades as rows, and every rupee amount with two decimals.
   9. The new-look Markets list: rows on the first screen, one row height,
@@ -707,7 +707,11 @@ def order_paths(browser):
     page.evaluate("() => document.querySelectorAll('.toast').forEach(t => t.click())")
     page.locator('[data-otype="LIMIT"]').tap()
     page.wait_for_selector("#limit-price-input", timeout=5000)
-    page.fill("#limit-price-input", "1320")
+    # 3% under the price the page shows (the sample price follows the daily
+    # universe file, so a fixed number ends up above the market and the page
+    # rightly asks "Limit is past the market price" first).
+    shown = float(page.input_value("#limit-price-input") or page.get_attribute("#limit-price-input", "placeholder"))
+    page.fill("#limit-price-input", "%.2f" % (shown * 0.97))
     page.wait_for_timeout(400)
     before = log["rpc"].count("place_limit_order")
     btn = page.locator("#place-trade-btn")
@@ -782,8 +786,9 @@ LOOK2 = """() => {
   const shown = (sel) => { const e = document.querySelector(sel); return !!e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0; };
   return { vh: innerHeight, path: location.pathname, page: !!document.querySelector('.s2'),
     open: !!document.querySelector('.s2.sheet-open'), buy: r('[data-open-side="BUY"]'), sell: r('[data-open-side="SELL"]'),
-    place: r('#place-trade-btn'), label: document.querySelector('#place-trade-btn')?.textContent.trim(),
-    qty: document.querySelector('#qty-input')?.value, h1: document.querySelectorAll('h1').length,
+    next: r('.o2-next'), title: document.querySelector('.o2-title')?.textContent.trim(), step: document.querySelector('#o2')?.dataset.step,
+    qty: document.querySelector('.o2-n')?.textContent.trim(), err: document.querySelector('.o2-err')?.hidden ? '' : document.querySelector('.o2-err')?.textContent,
+    slide: document.querySelector('.o2-slide')?.className, h1: document.querySelectorAll('h1').length,
     siteBar: shown('#nav-root'), tabs: shown('.mobile-bottom-nav'), why: document.querySelector('.s2-why')?.textContent.trim() || '',
     overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     emoji: (document.querySelector('.s2')?.innerText.match(/[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/gu) || []).join('') };
@@ -853,32 +858,44 @@ def new_look(browser):
     page.locator('[data-open-side="BUY"]').tap()
     page.wait_for_timeout(600)
     s = page.evaluate(LOOK2)
-    check("Buy opens the order sheet", s["open"], s)
-    check("the order button is on screen in the sheet", bool(s["place"]) and 0 <= s["place"]["top"] and s["place"]["bottom"] <= s["vh"], s["place"])
-    check("market hours: the button reads Review Buy order", s["label"] == "Review Buy order", s["label"])
-    page.fill("#qty-input", "3")
+    check("Buy opens the order sheet at step 1", s["open"] and s["step"] == "1" and (s["title"] or "").startswith("Buy"), s)
+    check("Next is on screen in the sheet", bool(s["next"]) and 0 <= s["next"]["top"] and s["next"]["bottom"] <= s["vh"], s["next"])
+    page.locator('[data-o2-key="3"]').tap()
     page.wait_for_timeout(13500)      # a price poll redraws the page
     s = page.evaluate(LOOK2)
     check("the sheet outlives a price-poll redraw", s["open"], s)
-    check("a typed quantity outlives the redraw", s["qty"] in ("3", "3.0", "3.00"), s["qty"])
+    check("a typed quantity outlives the redraw", s["qty"] == "3", s["qty"])
 
-    page.locator("#place-trade-btn").tap()
-    try:
-        page.wait_for_selector("#confirm-btn", timeout=12000)
-        box = page.evaluate("() => document.querySelector('#confirm-overlay').innerText.replace(/\\s+/g, ' ')")
-    except Exception:
-        box = ""
-    check("the Confirm box opens over the sheet", "Confirm your buy" in box, box[:160] or page.evaluate(TOASTS))
-    if box:
-        page.locator("#confirm-btn").tap()
-        page.wait_for_timeout(2500)
-        check("Confirm sent one apply_trade", log["rpc"].count("apply_trade") == 1, log["rpc"].count("apply_trade"))
-        while held:
-            json_route(held.pop(), REFUSAL, 400)
-        page.wait_for_timeout(1500)
-        t = page.evaluate(TOASTS)
-        check("a refusal is shown to the student", any("Test refusal" in x for x in t), t)
-        check("after a refusal the sheet is still open", page.evaluate(LOOK2)["open"])
+    # Step 2 and the slider: half way springs back with nothing sent; all the
+    # way sends one order; a refusal is said in the sheet.
+    page.locator(".o2-next").tap()
+    page.wait_for_timeout(900)
+    check("Next opens step 2", page.evaluate(LOOK2)["step"] == "2")
+
+    def slide(frac):
+        kb = page.locator(".o2-knob").bounding_box()
+        sb = page.locator(".o2-slide").bounding_box()
+        x, y = kb["x"] + kb["width"] / 2, kb["y"] + kb["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        for i in range(1, 13):
+            page.mouse.move(x + (sb["width"] - 50) * frac * i / 12, y)
+            page.wait_for_timeout(16)
+        page.mouse.up()
+
+    slide(0.5)
+    page.wait_for_timeout(900)
+    check("a half slide sends nothing", log["rpc"].count("apply_trade") == 0, log["rpc"].count("apply_trade"))
+    slide(1.0)
+    page.locator(".o2-knob").click()        # a tap on top of the slide
+    page.wait_for_timeout(2500)
+    check("a full slide sent one apply_trade", log["rpc"].count("apply_trade") == 1, log["rpc"].count("apply_trade"))
+    while held:
+        json_route(held.pop(), REFUSAL, 400)
+    page.wait_for_timeout(1500)
+    s = page.evaluate(LOOK2)
+    check("a refusal is shown in the sheet", "Test refusal" in (s["err"] or ""), s)
+    check("after a refusal the sheet is still open", s["open"])
 
     page.evaluate("() => document.querySelectorAll('.toast').forEach(t => t.click())")
     page.go_back()
@@ -889,7 +906,7 @@ def new_look(browser):
     page.locator('[data-open-side="SELL"]').tap()
     page.wait_for_timeout(500)
     s = page.evaluate(LOOK2)
-    check("Sell opens the sheet on the sell side", s["open"] and s["label"] == "Review Sell order", s["label"])
+    check("Sell opens the sheet on the sell side", s["open"] and (s["title"] or "").startswith("Sell") and s["step"] == "1", s)
     page.evaluate("() => window.dispatchEvent(new Event('ss:order-placed'))")
     page.wait_for_timeout(600)
     check("the sheet closes when an order goes through", not page.evaluate(LOOK2)["open"])

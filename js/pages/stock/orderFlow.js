@@ -358,26 +358,40 @@ function setTradeBusy(label) {
 }
 
 async function _reviewTrade(inst, symbol, curPrice, holding) {
-  const qty = qtySelectorHandle?.get?.() ?? ui.qty;
+  const plan = await checkOrder(inst, symbol, curPrice, holding);
+  if (!plan) return;
+  if (plan.path === "market") { showConfirm(inst, symbol, plan.pricePaise, plan.qty); return; }
+  await sendOrder(inst, symbol, plan);
+}
+
+// Every check before an order, and how it will go in. Returns a plan
+//   { path: "amo" | "limit" | "market", side, qty, ... }
+// or null after telling the student why not (say: a toast, unless the new
+// look's order steps show it in place). Changes nothing on the server.
+async function checkOrder(inst, symbol, curPrice, holding, {
+  qty = qtySelectorHandle?.get?.() ?? ui.qty,
+  short = !!qtySelectorHandle?.short?.(),
+  say = toast,
+} = {}) {
+  const side = ui.side;
   // Cash does not cover one whole share: say that, not "Enter a valid quantity."
-  if (ui.side === "BUY" && qtySelectorHandle?.short?.()) {
+  if (side === "BUY" && short) {
     const cashPaise = getState().portfolio?.cashPaise || 0;
-    toast({ kind: "info", duration: 6000, message: `One share of ${symbol} is ${formatRupees(curPrice, { showDecimals: true })} and you have ${formatRupees(cashPaise, { showDecimals: true })} in cash. Shares are bought whole, so pick one priced under your cash.` });
-    return;
+    say({ kind: "info", duration: 6000, message: `One share of ${symbol} is ${formatRupees(curPrice, { showDecimals: true })} and you have ${formatRupees(cashPaise, { showDecimals: true })} in cash. Shares are bought whole, so pick one priced under your cash.` });
+    return null;
   }
-  if (!qty || qty <= 0) { toast({ kind: "error", message: "Enter a valid quantity." }); return; }
-  if (ui.side === "SELL" && (!holding || holding.qty < qty - 1e-9)) {
-    toast({ kind: "error", message: `You only hold ${holding?.qty || 0}.` });
-    return;
+  if (!qty || qty <= 0) { say({ kind: "error", message: "Enter a valid quantity." }); return null; }
+  if (side === "SELL" && (!holding || holding.qty < qty - 1e-9)) {
+    say({ kind: "error", message: `You only hold ${holding?.qty || 0}.` });
+    return null;
   }
-  if (ui.side === "SELL" && inst.kind !== "MF") {
+  if (side === "SELL" && inst.kind !== "MF") {
     const queued = await queuedSellQty(symbol);
     if (queued > 0 && holding.qty - queued < qty - 1e-9) {
-      toast({ kind: "error", message: `You hold ${formatQty(holding.qty, inst.kind)} but ${formatQty(queued, inst.kind)} are already queued to sell. Cancel that order first.`, duration: 6000 });
-      return;
+      say({ kind: "error", message: `You hold ${formatQty(holding.qty, inst.kind)} but ${formatQty(queued, inst.kind)} are already queued to sell. Cancel that order first.`, duration: 6000 });
+      return null;
     }
   }
-
 
   // ---- After-hours AMO path --------------------------------------------
   // Mirror Groww: when NSE is closed, we never call apply_trade — we queue
@@ -396,44 +410,117 @@ async function _reviewTrade(inst, symbol, curPrice, holding) {
       : fallbackRupees;
     const limitPaise = Math.round(limitRupees * 100);
     if (!Number.isFinite(limitPaise) || limitPaise <= 0) {
-      toast({ kind: "error", message: "Couldn't read the AMO price. Edit the limit price field and try again." });
-      return;
+      say({ kind: "error", message: "Couldn't read the AMO price. Edit the limit price field and try again." });
+      return null;
     }
     const amoBand = inst.kind === "MF" || atOpen ? null : limitBandError(limitPaise, curPrice);
-    if (amoBand) { toast({ kind: "error", message: amoBand, duration: 6000 }); return; }
+    if (amoBand) { say({ kind: "error", message: amoBand, duration: 6000 }); return null; }
     const holdPaise = Math.round(qty * limitPaise * (atOpen ? 1.2 : 1));
-    if (ui.side === "BUY" && holdPaise > (getState().portfolio?.cashPaise || 0)) {
-      toast({ kind: "error", message: atOpen
+    if (side === "BUY" && holdPaise > (getState().portfolio?.cashPaise || 0)) {
+      say({ kind: "error", message: atOpen
         ? `Not enough cash. The price can open higher tomorrow, so this order needs ${formatRupees(holdPaise, { showDecimals: true })} (20% more than now) set aside until it fills; you get the rest back. Buy fewer shares, or choose Limit and set your own price.`
         : "Not enough cash to reserve for this AMO.", duration: 6000 });
-      return;
+      return null;
     }
+    return { path: "amo", side, qty, atOpen, limitPaise, limitRupees, holdPaise, pricePaise: curPrice, when: openWhen(ms) };
+  }
+
+  // ---- Limit order path — DB RPC reserves cash and records order --------
+  if (ui.orderType === "LIMIT") {
+    const limitRupees = parseFloat(ui.limitPrice);
+    if (!Number.isFinite(limitRupees) || limitRupees <= 0) {
+      say({ kind: "error", message: "Enter a valid limit price." });
+      return null;
+    }
+    const limitPaise = Math.round(limitRupees * 100);
+    const band = inst.kind === "MF" ? null : limitBandError(limitPaise, curPrice);
+    if (band) { say({ kind: "error", message: band, duration: 6000 }); return null; }
+    console.info("[limit] click fired", { symbol, side, qty, limitRupees, limitPaise, curPrice });
+    // Basic UX sanity: BUY limit above current price or SELL limit below
+    // current price would fire immediately — still valid, but warn once.
+    const wouldFireNow =
+      (side === "BUY" && curPrice <= limitPaise) ||
+      (side === "SELL" && curPrice >= limitPaise);
+    if (wouldFireNow) {
+      // An in-app box, not the native confirm() (O14): a mobile WebView can
+      // dismiss confirm() with no input at all, which read as a dead button.
+      const ok = "ok" === await askChoice({
+        title: "Limit is past the market price",
+        body: `Your ${side === "BUY" ? "buy" : "sell"} limit of ₹${limitRupees.toFixed(2)} is already ${side === "BUY" ? "above" : "below"} the market (${formatRupees(curPrice)}), so it will fill straight away at about the market price.`,
+        okLabel: "Place anyway",
+        cancelLabel: "Edit price",
+      });
+      if (!ok) {
+        orderEnd("cancelled", { at: "limit_past_market" });
+        const input = document.getElementById("limit-price-input");
+        if (input) { input.focus(); input.select?.(); }
+        return null;
+      }
+    }
+    return { path: "limit", side, qty, limitPaise, limitRupees, pricePaise: curPrice };
+  }
+
+  // ---- Market order path — existing flow --------------------------------
+  // Market orders book the server's latest price, so there must be a live
+  // one. Stocks with no feed today (mostly SME) can only take limit orders.
+  const fresh = await freshTradeQuote(inst);
+  if (fresh && !fresh.live) {
+    // Do the switch for them. The old toast said "Switch to Limit" and
+    // stayed up for 7 s, so a user who did switch saw it sitting over the
+    // Limit tab and read it as the Limit order failing too.
+    ui.orderType = "LIMIT";
+    ui.limitPrice = (fresh.pricePaise / 100).toFixed(2);
+    render(inst, symbol);
+    say({ kind: "info", message: `${symbol} hasn't traded yet today, so there's no live price for a market order. Switched to Limit at the last price (₹${ui.limitPrice}). Check the price, then place it.`, duration: 7000 });
+    return null;
+  }
+  if (fresh) curPrice = fresh.pricePaise;
+  if (side === "BUY" && Math.round(qty * curPrice) > getState().portfolio.cashPaise) {
+    say({ kind: "error", message: "Not enough cash." });
+    return null;
+  }
+  return { path: "market", side, qty, pricePaise: curPrice };
+}
+
+// Send a plan from checkOrder. A market order goes straight in here (the old
+// look asks in its Confirm box first, see showConfirm). o.quiet: the order
+// steps say how it went in their own slider: o.onBooked(message, result) once
+// the order is in, o.onFailed(message) if it is not, and no toast either way.
+async function sendOrder(inst, symbol, plan, o = {}) {
+  if (plan.path === "market") return executeTrade(inst, plan.side, plan.qty, plan.pricePaise, o);
+  const { side, qty } = plan;
+  const fail = (message, duration) => {
+    if (o.quiet) { orderEnd("error", { error: String(message).slice(0, 200) }); o.onFailed?.(message); }
+    else toast({ kind: "error", message, ...(duration ? { duration } : {}) });
+  };
+
+  if (plan.path === "amo") {
+    const { atOpen, limitPaise, limitRupees } = plan;
     // The button says what is happening while the order is sent. reviewTrade
     // clears it when this returns, whichever way it ends.
-    setTradeBusy("Queuing your order…");
+    if (!o.quiet) setTradeBusy("Queuing your order…");
     try {
-      console.log("[AMO] placing", { symbol, side: ui.side, qty, limitPaise });
+      console.log("[AMO] placing", { symbol, side, qty, limitPaise });
       // Generous 25 s timeout. Supabase cold-start + edge-function
       // routing from India to an EU/US region can legitimately take
       // 8-15 s the first time in a session; 12 s was too tight and
       // made successful AMOs look like failures. At 25 s anything
       // that hasn't come back is genuinely broken.
       const res = await withRequestTimeout(
-        () => placeLimitOrder({ symbol, side: ui.side, qty, limitPricePaise: limitPaise, orderType: atOpen ? "AMO_MARKET" : "LIMIT" }),
+        () => placeLimitOrder({ symbol, side, qty, limitPricePaise: limitPaise, orderType: atOpen ? "AMO_MARKET" : "LIMIT" }),
         { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
       ).catch(async (e) => {
-        if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(symbol, ui.side, qty)) return { recovered: true };
+        if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(symbol, side, qty)) return { recovered: true };
         throw e;
       });
       console.log("[AMO] placed", res);
-      headsUpPlaced(symbol, ui.side);
-      toast({
-        kind: "success",
-        message: atOpen
-          ? `Queued: ${ui.side} ${formatQty(qty, inst.kind)} ${symbol} at the open (${openWhen(ms)}).`
-          : `AMO queued: ${ui.side} ${formatQty(qty, inst.kind)} ${symbol} @ ₹${limitRupees.toFixed(2)}. Fills from the open (${openWhen(ms)}) once the price gets there.`,
-        duration: 5000,
-      });
+      headsUpPlaced(symbol, side);
+      const message = atOpen
+        ? `Queued: ${side} ${formatQty(qty, inst.kind)} ${symbol} at the open (${plan.when}).`
+        : `AMO queued: ${side} ${formatQty(qty, inst.kind)} ${symbol} @ ₹${limitRupees.toFixed(2)}. Fills from the open (${plan.when}) once the price gets there.`;
+      // The steps play their "queued" moment before the page changes.
+      if (o.quiet) await o.onBooked?.(message, { pricePaise: atOpen ? plan.pricePaise : limitPaise });
+      else toast({ kind: "success", message, duration: 5000 });
       // Refresh local state from DB so the user sees the cash reservation
       // reflected in the UI (portfolio cashPaise drops by the reserve
       // amount). Without this, the page still shows full cash and the
@@ -448,102 +535,89 @@ async function _reviewTrade(inst, symbol, curPrice, holding) {
       // "Pending limit orders" card — gives the user concrete evidence
       // the AMO landed, not just a toast.
       go("/portfolio");
-      if (!await noteAfterOrder({ symbol, side: ui.side, qty, pricePaise: atOpen ? curPrice : limitPaise }))
-        offerPushLater({ symbol, path: "amo", when: openWhen(ms) });
+      if (!await noteAfterOrder({ symbol, side, qty, pricePaise: atOpen ? plan.pricePaise : limitPaise }))
+        offerPushLater({ symbol, path: "amo", when: plan.when });
     } catch (e) {
       console.error("[AMO] placeLimitOrder failed:", e);
-      toast({
-        kind: "error",
-        message: e?.message || "Could not queue AMO. Check console for details.",
-        duration: 6000,
-      });
+      fail(e?.message || "Could not queue AMO. Check console for details.", 6000);
     }
     return;
   }
 
-  // ---- Limit order path — DB RPC reserves cash and records order --------
-  if (ui.orderType === "LIMIT") {
-    const limitRupees = parseFloat(ui.limitPrice);
-    if (!Number.isFinite(limitRupees) || limitRupees <= 0) {
-      toast({ kind: "error", message: "Enter a valid limit price." });
-      return;
-    }
-    const limitPaise = Math.round(limitRupees * 100);
-    const band = inst.kind === "MF" ? null : limitBandError(limitPaise, curPrice);
-    if (band) { toast({ kind: "error", message: band, duration: 6000 }); return; }
-    console.info("[limit] click fired", { symbol, side: ui.side, qty, limitRupees, limitPaise, curPrice });
-    // Basic UX sanity: BUY limit above current price or SELL limit below
-    // current price would fire immediately — still valid, but warn once.
-    const wouldFireNow =
-      (ui.side === "BUY" && curPrice <= limitPaise) ||
-      (ui.side === "SELL" && curPrice >= limitPaise);
-    if (wouldFireNow) {
-      // An in-app box, not the native confirm() (O14): a mobile WebView can
-      // dismiss confirm() with no input at all, which read as a dead button.
-      const ok = "ok" === await askChoice({
-        title: "Limit is past the market price",
-        body: `Your ${ui.side === "BUY" ? "buy" : "sell"} limit of ₹${limitRupees.toFixed(2)} is already ${ui.side === "BUY" ? "above" : "below"} the market (${formatRupees(curPrice)}), so it will fill straight away at about the market price.`,
-        okLabel: "Place anyway",
-        cancelLabel: "Edit price",
-      });
-      if (!ok) {
-        orderEnd("cancelled", { at: "limit_past_market" });
-        const input = document.getElementById("limit-price-input");
-        if (input) { input.focus(); input.select?.(); }
-        return;
-      }
-    }
-    // Mirror AMO's 25-s Promise.race timeout pattern. The LIMIT path
-    // previously did a bare `await placeLimitOrder(...)` with no
-    // timeout, and placeLimitOrder calls a Supabase RPC that is KNOWN
-    // to hang indefinitely when the session has silently expired (see
-    // the comment block at features/limitOrders.js:62-64). With no
-    // timeout, the await never resolves, no success toast fires, no
-    // catch runs — button permanently stuck at "Processing…".
-    // The 25-s race guarantees one of three toasts: success, explicit
-    // error, or timeout-error.
-    setTradeBusy("Placing your limit order…");
-    try {
-      await withRequestTimeout(
-        () => placeLimitOrder({ symbol, side: ui.side, qty, limitPricePaise: limitPaise }),
-        { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
-      ).catch(async (e) => {
-        if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(symbol, ui.side, qty)) return { recovered: true };
-        throw e;
-      });
-      headsUpPlaced(symbol, ui.side);
-      toast({ kind: "success", message: `${ui.side} limit placed: ${formatQty(qty, inst.kind)} ${symbol} @ ₹${limitRupees.toFixed(2)}. Fills automatically when market crosses.` });
-      if (!await noteAfterOrder({ symbol, side: ui.side, qty, pricePaise: limitPaise }))
-        offerPushLater({ symbol, path: "limit" });
-    } catch (e) {
-      console.error("[limit] placeLimitOrder failed:", e);
-      toast({ kind: "error", message: e?.message || "Could not place limit order." });
-    }
-    return;
+  // Limit, market open. Mirror AMO's 25-s Promise.race timeout pattern. The
+  // LIMIT path previously did a bare `await placeLimitOrder(...)` with no
+  // timeout, and placeLimitOrder calls a Supabase RPC that is KNOWN
+  // to hang indefinitely when the session has silently expired (see
+  // the comment block at features/limitOrders.js:62-64). With no
+  // timeout, the await never resolves, no success toast fires, no
+  // catch runs — button permanently stuck at "Processing…".
+  // The 25-s race guarantees one of three toasts: success, explicit
+  // error, or timeout-error.
+  const { limitPaise, limitRupees } = plan;
+  if (!o.quiet) setTradeBusy("Placing your limit order…");
+  try {
+    await withRequestTimeout(
+      () => placeLimitOrder({ symbol, side, qty, limitPricePaise: limitPaise }),
+      { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
+    ).catch(async (e) => {
+      if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(symbol, side, qty)) return { recovered: true };
+      throw e;
+    });
+    headsUpPlaced(symbol, side);
+    const message = `${side} limit placed: ${formatQty(qty, inst.kind)} ${symbol} @ ₹${limitRupees.toFixed(2)}. Fills automatically when market crosses.`;
+    if (o.quiet) o.onBooked?.(message, { pricePaise: limitPaise });
+    else toast({ kind: "success", message });
+    if (!await noteAfterOrder({ symbol, side, qty, pricePaise: limitPaise }))
+      offerPushLater({ symbol, path: "limit" });
+  } catch (e) {
+    console.error("[limit] placeLimitOrder failed:", e);
+    fail(e?.message || "Could not place limit order.");
   }
-
-  // ---- Market order path — existing flow --------------------------------
-  // Market orders book the server's latest price, so there must be a live
-  // one. Stocks with no feed today (mostly SME) can only take limit orders.
-  const fresh = await freshTradeQuote(inst);
-  if (fresh && !fresh.live) {
-    // Do the switch for them. The old toast said "Switch to Limit" and
-    // stayed up for 7 s, so a user who did switch saw it sitting over the
-    // Limit tab and read it as the Limit order failing too.
-    ui.orderType = "LIMIT";
-    ui.limitPrice = (fresh.pricePaise / 100).toFixed(2);
-    render(inst, symbol);
-    toast({ kind: "info", message: `${symbol} hasn't traded yet today, so there's no live price for a market order. Switched to Limit at the last price (₹${ui.limitPrice}). Check the price, then place it.`, duration: 7000 });
-    return;
-  }
-  if (fresh) curPrice = fresh.pricePaise;
-  if (ui.side === "BUY" && Math.round(qty * curPrice) > getState().portfolio.cashPaise) {
-    toast({ kind: "error", message: "Not enough cash." });
-    return;
-  }
-
-  showConfirm(inst, symbol, curPrice, qty);
 }
+
+// The new look's order steps (./orderSteps.js). Step 1 asks for a plan, step
+// 2 shows it, and the slider sends it. One order at a time, as reviewTrade.
+async function checkForSteps(inst, symbol, curPrice, holding, opts) {
+  if (_tradeInFlight) {
+    track("order_result", symbol, { outcome: "ignored_in_flight", ok: false, side: ui.side, path: orderPath(inst) });
+    return null;
+  }
+  _tradeInFlight = true;
+  orderStart(symbol, {
+    side: ui.side, path: orderPath(inst), qty: opts.qty, steps: true,
+    price_paise: curPrice || null,
+    limit_paise: ui.orderType === "LIMIT" && parseFloat(ui.limitPrice) > 0 ? Math.round(parseFloat(ui.limitPrice) * 100) : null,
+    market_open: !!marketStatus().open,
+  });
+  try {
+    return await checkOrder(inst, symbol, curPrice, holding, opts);
+  } finally {
+    _tradeInFlight = false;
+  }
+}
+
+// Busy from the slide until the order is in or has failed; not through the
+// coach's reply after a fill, which can take seconds.
+async function sendFromSteps(inst, symbol, plan, { onBooked, onFailed } = {}) {
+  if (_tradeInFlight) { onFailed?.("Another order is still being placed. Wait for it, then try again."); return; }
+  _tradeInFlight = true;
+  let held = true;
+  const release = () => { if (held) { held = false; _tradeInFlight = false; } };
+  try {
+    await sendOrder(inst, symbol, plan, {
+      quiet: true,
+      onBooked: (message, res) => { release(); return onBooked?.(message, res); },
+      onFailed: (message) => { release(); onFailed?.(message); },
+    });
+  } finally {
+    release();
+  }
+}
+
+/** The steps gave up on an order (back, close): end the attempt that was started. */
+function stepsCancelled(at) { orderEnd("cancelled", { at }); }
+/** The steps showed a check's error in place of a toast: record it as the toast would. */
+function stepsError(message) { orderEnd("error", { error: String(message || "").slice(0, 200) }); }
 
 function showConfirm(inst, symbol, curPrice, qty) {
   const modalRoot = document.getElementById("modal-root");
@@ -616,12 +690,18 @@ function showConfirm(inst, symbol, curPrice, qty) {
 }
 
 
-async function executeTrade(inst, side, qty, pricePaise) {
+async function executeTrade(inst, side, qty, pricePaise, o = {}) {
   // Market order: the server books its own latest quote (apply_trade), so
   // the toast and the coach use the price it returns, not the screen's.
   // dbApplyTrade re-asks the server when a call is slow; say so, so nobody
   // taps again thinking it froze.
   const onSlow = () => toast({ kind: "info", message: "Slow connection, still placing your order. Don't tap again.", duration: 5000 });
+  // Quiet (the order steps): the slider says how it went, not a toast.
+  let booked = false;
+  const fail = (message) => {
+    if (o.quiet) { orderEnd("error", { error: String(message).slice(0, 200) }); o.onFailed?.(message); }
+    else toast({ kind: "error", message });
+  };
   window.addEventListener("ss:trade-slow", onSlow);
   try {
     // Key is generated ONCE at call time — deterministic for this click
@@ -631,7 +711,7 @@ async function executeTrade(inst, side, qty, pricePaise) {
     const clickTs = Date.now();
     const idempotencyKey = `${clickTs}_${inst.symbol}_${side}_${qty}`;
 
-    toast({ kind: "info", message: `Placing ${side.toLowerCase()} order…`, duration: 900 });
+    if (!o.quiet) toast({ kind: "info", message: `Placing ${side.toLowerCase()} order…`, duration: 900 });
 
     // The price may have ticked while the confirm box was open. Free when
     // the page's quote is under 20 s old (see freshTradeQuote); otherwise
@@ -644,7 +724,7 @@ async function executeTrade(inst, side, qty, pricePaise) {
     // with no seed series AND no live upstream), refuse the trade rather
     // than debit NaN from cash. This is the B3 NaN-fillPrice fix.
     if (!Number.isFinite(fillPrice) || fillPrice <= 0) {
-      toast({ kind: "error", message: "No live price available right now — try again in a moment." });
+      fail("No live price available right now. Try again in a moment.");
       return;
     }
 
@@ -673,15 +753,14 @@ async function executeTrade(inst, side, qty, pricePaise) {
       if (again?.pricePaise > 0) fillPrice = again.pricePaise;
       txn = await place();
     }
+    booked = true;
     const bookedPaise = Number(txn?.pricePaise) > 0 ? txn.pricePaise : fillPrice;
     const movedText = txn?.priceAdjusted
       ? ` (price moved from ${formatRupees(txn.shownPaise)})`
       : "";
-    toast({
-      kind: "success",
-      message: `Filled: ${side === "BUY" ? "Bought" : "Sold"} ${formatQty(qty, inst.kind)} ${inst.symbol} @ ${formatRupees(bookedPaise)}${movedText}`,
-      duration: 4500,
-    });
+    const filled = `Filled: ${side === "BUY" ? "Bought" : "Sold"} ${formatQty(qty, inst.kind)} ${inst.symbol} @ ${formatRupees(bookedPaise)}${movedText}`;
+    if (o.quiet) o.onBooked?.(filled, { pricePaise: bookedPaise, moved: !!txn?.priceAdjusted });
+    else toast({ kind: "success", message: filled, duration: 4500 });
 
     const state = getState();
     const isFirstTrade = state.transactions.length === 1;
@@ -694,11 +773,12 @@ async function executeTrade(inst, side, qty, pricePaise) {
     const note = pickNote(biases);
     if (note) showTradeNote(note, { name: inst.symbol });
   } catch (e) {
-    toast({ kind: "error", message: e.message || "Trade failed" });
+    if (booked) console.error("[trade] after the fill:", e);
+    else fail(e.message || "Trade failed");
     console.error(e);
   } finally {
     window.removeEventListener("ss:trade-slow", onSlow);
   }
 }
 
-export { _tradeBusy, placeMfOrder, orderStart, toast, promptSignupToTrade, openWhen, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw };
+export { _tradeBusy, placeMfOrder, orderStart, toast, promptSignupToTrade, openWhen, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw, checkForSteps, sendFromSteps, stepsCancelled, stepsError };

@@ -1,0 +1,581 @@
+// The new look's way to buy or sell a share (the owner's pick, 21 Dec 2026:
+// the stock page of direction A, the buying of direction B, and a slider in
+// place of the last button). Two steps inside the order sheet:
+//   1  "How many shares?"  a number pad, 25% / 50% / 75% / Max, the price type
+//   2  "Check your order"  what it costs, Saathi's line, and a slider whose
+//      track is a price line that turns green (red for a sale) as the knob
+//      moves. Let go before the end and the knob springs back: nothing is sent.
+//
+// The page draws an empty <div id="o2" data-keep> in the sheet and mounts this
+// once; morphHtml leaves a data-keep node alone, so a price poll never
+// rebuilds the pad under a finger or the slider under a drag. The page calls
+// update() after every redraw with fresh numbers, and this patches text only.
+//
+// The checks and the sending are the same code the old look runs
+// (./orderFlow.js: checkForSteps, sendFromSteps). Funds keep their own box.
+import { icon } from "../../components/icons.js";
+import { track } from "../../features/track.js";
+import { formatPrice, formatQty } from "../../money.js";
+import { getState, getPortfolioValue } from "../../state.js";
+import { headsUpFor, noteHeadsUp, headsUpPlaced } from "./headsUp.js";
+import { escapeHtml } from "./html.js";
+import { checkForSteps, sendFromSteps, stepsCancelled, stepsError, promptSignupToTrade, toast } from "./orderFlow.js";
+import { ui } from "./store.js";
+
+const KNOB = 52;          // px, the knob's width (css/ui.css .o2-knob)
+const PAD = 5;            // px between the knob and the track's edge
+const READY = 0.9;        // past this, letting go places the order
+const DONE_MS = 950;      // how long "Bought 5 at ..." shows before the sheet closes
+
+const calm = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const buzz = (pattern) => { try { navigator.vibrate?.(pattern); } catch {} };
+const shortName = (inst, symbol) => String(inst?.name || symbol || "").replace(/\s+(Limited|Ltd\.?)$/i, "");
+const plural = (n, one, many) => (n === 1 ? one : many);
+
+// The slider's line: a day that ends higher. A sale runs the same line upside down.
+const RISE = [42, 38, 40, 34, 37, 31, 33, 35, 29, 31, 25, 27, 22, 24, 26, 20, 22, 17, 19, 15, 17, 12, 14, 9];
+
+function shell() {
+  const key = (k) => `<button type="button" class="o2-key" data-o2-key="${k}">${k}</button>`;
+  return `
+    <div class="o2-steps">
+      <section class="o2-step o2-s1" aria-label="How many">
+        <div class="o2-top">
+          <button type="button" class="u-tap o2-x" data-o2-close aria-label="Close" data-track="o2_close">${icon("close")}</button>
+          <b class="o2-title"></b>
+          <span class="o2-pips" aria-hidden="true"><i class="on"></i><i></i></span>
+        </div>
+        <div class="u-seg o2-side" role="group" aria-label="Buy or sell">
+          <button type="button" data-o2-side="BUY">Buy</button>
+          <button type="button" data-o2-side="SELL">Sell</button>
+        </div>
+        <p class="o2-note" hidden></p>
+        <div class="u-seg o2-type" role="group" aria-label="Price">
+          <button type="button" data-o2-type="MARKET"></button>
+          <button type="button" data-o2-type="LIMIT">My price</button>
+        </div>
+        <div class="o2-limit" hidden>
+          <label for="limit-price-input">My price (₹)<small class="u-num"></small></label>
+          <input class="input u-num" id="limit-price-input" type="number" min="0.01" step="0.05" inputmode="decimal" autocomplete="off" />
+          <p></p>
+        </div>
+        <div class="o2-q">
+          <span class="o2-ask"></span>
+          <output class="o2-n u-num" aria-live="polite">1</output>
+          <span class="o2-cost u-num"></span>
+        </div>
+        <div class="o2-chips">
+          <button type="button" data-o2-pct="25">25%</button><button type="button" data-o2-pct="50">50%</button><button type="button" data-o2-pct="75">75%</button><button type="button" data-o2-pct="100">Max</button>
+        </div>
+        <div class="o2-keys">
+          ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(key).join("")}<span></span>${key(0)}<button type="button" class="o2-key" data-o2-key="del" aria-label="Delete">${icon("erase")}</button>
+        </div>
+        <div class="o2-foot">
+          <p class="o2-hint" role="status"></p>
+          <button type="button" class="u-pb buy o2-next" data-track="o2_next">Next: check the order</button>
+        </div>
+      </section>
+      <section class="o2-step o2-s2" aria-label="Check your order" inert>
+        <div class="o2-top">
+          <button type="button" class="u-tap" data-o2-back aria-label="Back" data-track="o2_back">${icon("back")}</button>
+          <b>Check your order</b>
+          <span class="o2-pips" aria-hidden="true"><i class="on"></i><i class="on"></i></span>
+        </div>
+        <div class="o2-bill"></div>
+        <p class="o2-say"><span class="o2-who">Saathi</span><span class="o2-said"></span></p>
+        <p class="o2-fine"></p>
+        <p class="o2-err" role="alert" hidden></p>
+        <div class="o2-foot">
+          <div class="o2-slide">
+            <div class="o2-fill"></div>
+            <svg class="o2-line" aria-hidden="true" focusable="false">
+              <defs><clipPath id="o2-clip"><rect x="0" y="0" width="0" height="56"/></clipPath></defs>
+              <path class="o2-base" pathLength="1"/><path class="o2-lit" clip-path="url(#o2-clip)"/>
+            </svg>
+            <span class="o2-label"></span>
+            <span class="o2-status" aria-live="polite"></span>
+            <button type="button" class="o2-knob" data-track="o2_slide"><span class="o2-arrow"></span><span class="o2-ring"></span><span class="o2-tick">${icon("check")}</span></button>
+          </div>
+          <button type="button" class="o2-again" data-o2-back>Change the number</button>
+        </div>
+      </section>
+    </div>`;
+}
+
+export function mountOrderSteps(el, first) {
+  let c = first;
+  const st = { step: 1, side: null, qty: 1, fresh: true, plan: null, checking: false, sending: false, done: false, p: 0, anim: 0 };
+  el.innerHTML = shell();
+  el.classList.add("o2");
+  const $ = (s) => el.querySelector(s);
+  const s1 = $(".o2-s1"), s2 = $(".o2-s2");
+  const num = $(".o2-n"), next = $(".o2-next"), hint = $(".o2-hint");
+  const slide = $(".o2-slide"), knob = $(".o2-knob"), clip = $("#o2-clip rect");
+  const limitBox = $(".o2-limit"), limitInput = $("#limit-price-input");
+
+  // ---- numbers -------------------------------------------------------------
+  const open = () => !!c.marketOpen;
+  const buy = () => ui.side === "BUY";
+  const limitPaise = () => (ui.orderType === "LIMIT" ? Math.round(parseFloat(ui.limitPrice) * 100) || 0 : 0);
+  // What one share takes from cash: the limit, the price plus 20% for an
+  // at-the-open buy (place_limit_order holds that much), else the price.
+  const unit = () => limitPaise() || (!open() && buy() ? Math.round(c.curPrice * 1.2) : c.curPrice);
+  const held = () => c.holding?.qty || 0;
+  const maxQty = () => (buy() ? (unit() > 0 ? Math.floor(c.cashPaise / unit()) : 0) : Math.floor(held()));
+
+  // ---- step 1 ----------------------------------------------------------------
+  function paintS1() {
+    const b = buy();
+    const name = shortName(c.inst, c.symbol);
+    $(".o2-title").textContent = `${b ? "Buy" : "Sell"} ${name}`;
+    el.dataset.side = b ? "BUY" : "SELL";
+    for (const btn of el.querySelectorAll("[data-o2-side]")) {
+      const on = btn.dataset.o2Side === ui.side;
+      btn.className = on ? `on ${b ? "b" : "s"}` : "";
+      btn.setAttribute("aria-pressed", String(on));
+    }
+    const notes = [];
+    if (!open()) notes.push(`Market is closed. Opens ${c.openWhen}.`);
+    if (c.inst.listed === false) notes.push("Not on StockSaathi's stock list now. It trades here only while the exchange still gives a real price.");
+    if (c.rights) notes.push("Rights entitlement: it trades for a couple of weeks, then stops for good.");
+    const note = $(".o2-note");
+    note.textContent = notes.join(" ");
+    note.hidden = !notes.length;
+
+    const limit = ui.orderType === "LIMIT";
+    for (const btn of el.querySelectorAll("[data-o2-type]")) {
+      const on = (btn.dataset.o2Type === "LIMIT") === limit;
+      btn.className = on ? "on" : "";
+      btn.setAttribute("aria-pressed", String(on));
+    }
+    el.querySelector('[data-o2-type="MARKET"]').textContent = open() ? "Market price" : "At the open";
+    limitBox.hidden = !limit;
+    if (limit) {
+      limitBox.querySelector("small").textContent = `Now ${formatPrice(c.curPrice)}`;
+      if (document.activeElement !== limitInput) limitInput.value = ui.limitPrice ? Number(ui.limitPrice).toFixed(2) : "";
+      limitBox.querySelector("p").textContent = !open()
+        ? `Fills from the open once the price is ${b ? "at or below" : "at or above"} this. It must be within 20% of the last price.`
+        : b ? "Buys when the price is at or below this." : "Sells when the price is at or above this.";
+    }
+    $(".o2-ask").textContent = b ? "How many shares?" : "How many to sell?";
+    paintQty();
+  }
+
+  function paintQty() {
+    const b = buy(), max = maxQty(), q = st.qty;
+    if (num.textContent !== String(q)) num.textContent = String(q);
+    num.classList.toggle("zero", q === 0 || st.fresh);
+    const lim = limitPaise();
+    let cost = "";
+    if (q > 0 && c.curPrice > 0) {
+      if (lim) cost = `${formatPrice(q * lim)} at your price`;
+      else if (!open() && b) cost = `${formatPrice(q * unit())} set aside (the price plus 20%)`;
+      else cost = `${b ? "" : "About "}${formatPrice(q * c.curPrice)} for ${formatQty(q, c.inst.kind)} ${plural(q, "share", "shares")}`;
+    }
+    $(".o2-cost").textContent = cost;
+
+    let text, warn = false, can = q > 0;
+    if (!c.isAuthed) text = "A free account starts with ₹1,00,000 of virtual money.";
+    else if (b && max < 1) {
+      text = `One share is ${formatPrice(unit())} and you have ${formatPrice(c.cashPaise)} in cash. Shares are bought whole.`;
+      warn = true; can = false;
+    } else if (b) {
+      warn = q > max; can = can && !warn;
+      text = warn ? `That is more than your cash covers. You can buy up to ${max}.` : `Cash ${formatPrice(c.cashPaise)}. You can buy up to ${max}.`;
+    } else if (!held()) {
+      text = `You hold no ${c.inst.symbol || c.symbol}, so there is nothing to sell.`;
+      warn = true; can = false;
+    } else {
+      warn = q > max; can = can && !warn;
+      text = warn ? `You hold ${formatQty(held(), c.inst.kind)}. You can sell up to ${max}.` : `You hold ${formatQty(held(), c.inst.kind)} ${plural(held(), "share", "shares")}.`;
+    }
+    if (!st.checking) {
+      hint.textContent = text;
+      hint.classList.toggle("warn", warn);
+    }
+    next.disabled = st.checking || (c.isAuthed && !can);
+    next.className = `u-pb ${b ? "buy" : "sell"} o2-next`;
+    if (!st.checking) next.textContent = c.isAuthed ? "Next: check the order" : "Sign up to trade";
+    for (const btn of el.querySelectorAll("[data-o2-pct]")) {
+      const v = Math.max(1, Math.floor(max * btn.dataset.o2Pct / 100));
+      btn.disabled = !c.isAuthed || max < 1;
+      btn.classList.toggle("on", !st.fresh && max >= 1 && q === v);
+    }
+  }
+
+  function setQty(q, { bump = true } = {}) {
+    st.qty = Math.max(0, Math.min(999999, q));
+    ui.qty = st.qty;
+    paintQty();
+    if (bump && !calm()) { num.classList.remove("bump"); void num.offsetWidth; num.classList.add("bump"); }
+  }
+
+  function press(k) {
+    if (st.step !== 1 || st.checking) return;
+    if (k === "del") setQty(st.fresh ? 0 : Math.floor(st.qty / 10));
+    else setQty(st.fresh ? +k : st.qty * 10 + +k);
+    st.fresh = false;
+    paintQty();
+  }
+
+  async function goNext() {
+    if (!getState().isAuthed) { promptSignupToTrade(c.symbol); return; }
+    if (st.checking || next.disabled) return;
+    st.checking = true;
+    next.textContent = "Checking…";
+    next.setAttribute("data-busy", "");
+    paintQty();
+    let said = null;
+    const say = (o) => { said = o; if (o?.kind === "error") stepsError(o.message); };
+    let plan = null;
+    try {
+      plan = await checkForSteps(c.inst, c.symbol, c.curPrice, c.holding, { qty: st.qty, short: buy() && maxQty() < 1, say });
+    } finally {
+      st.checking = false;
+      next.removeAttribute("data-busy");
+      paintS1();
+    }
+    if (said) { hint.textContent = said.message; hint.classList.add("warn"); }
+    if (plan) toStep2(plan);
+  }
+
+  // ---- step 2 ----------------------------------------------------------------
+  const row = (label, value, sub = "") => [label, value, sub];
+  // A price tick changes a value or two: patch those, so the rows (and their
+  // entrance) are built once per visit to step 2.
+  function drawBill(rows) {
+    const bill = $(".o2-bill");
+    const same = bill.children.length === rows.length
+      && rows.every(([label], i) => bill.children[i].firstElementChild?.textContent === label);
+    if (!same) {
+      bill.innerHTML = rows.map(([label, value, sub]) =>
+        `<div><span>${escapeHtml(label)}</span><b class="u-num"><span>${escapeHtml(value)}</span><small>${escapeHtml(sub)}</small></b></div>`).join("");
+      return;
+    }
+    rows.forEach(([, value, sub], i) => {
+      const b = bill.children[i].lastElementChild;
+      if (b.firstElementChild.textContent !== value) b.firstElementChild.textContent = value;
+      if (b.lastElementChild.textContent !== sub) b.lastElementChild.textContent = sub;
+    });
+  }
+
+  function paintBill() {
+    const p = st.plan;
+    if (!p) return;
+    const b = p.side === "BUY";
+    const n = `${formatQty(p.qty, c.inst.kind)} ${plural(p.qty, "share", "shares")}`;
+    const price = p.path === "market" ? c.curPrice : p.pricePaise;
+    const rows = [row(b ? "You are buying" : "You are selling", n, shortName(c.inst, c.symbol))];
+    let fine = "";
+    if (p.path === "market") {
+      const total = p.qty * price;
+      rows.push(row("Price now", formatPrice(price)));
+      rows.push(row(b ? "Cost" : "You get about", formatPrice(total)));
+      rows.push(row(b ? "Cash left" : "Cash after", formatPrice(b ? c.cashPaise - total : c.cashPaise + total)));
+      fine = "Fills at the market price the moment you slide. Virtual money.";
+    } else if (p.path === "limit") {
+      rows.push(row("Your price", formatPrice(p.limitPaise), `Now ${formatPrice(c.curPrice)}`));
+      rows.push(row(b ? "Cost at your price" : "You get at your price", formatPrice(p.qty * p.limitPaise)));
+      fine = b ? `Waits until the price is ${formatPrice(p.limitPaise)} or lower. Cash for it is set aside now.` : `Waits until the price is ${formatPrice(p.limitPaise)} or higher.`;
+    } else {
+      rows.push(p.atOpen ? row("Price at the close", formatPrice(p.pricePaise)) : row("Your price", formatPrice(p.limitPaise)));
+      if (b && p.atOpen) rows.push(row("Set aside until it fills", formatPrice(p.holdPaise), "20% extra, the price can open higher"));
+      else rows.push(row(b ? "Cost" : "You get about", formatPrice(p.qty * p.limitPaise)));
+      fine = p.atOpen
+        ? `Waits for the open, ${p.when}, and fills at the first price.${b ? " What is not used comes back." : ""}`
+        : `Fills from the open, ${p.when}, once the price gets to yours.`;
+    }
+    drawBill(rows);
+    $(".o2-fine").textContent = fine;
+  }
+
+  // Saathi's line: the heads-up when one fits this order, else what the order
+  // does to the student's money.
+  function paintSay() {
+    const p = st.plan;
+    const price = p.path === "market" ? c.curPrice : (p.limitPaise || p.pricePaise);
+    const hu = headsUpFor(c.inst, c.symbol, { side: p.side, qty: p.qty, pricePaise: price, holdPaise: p.atOpen && p.side === "BUY" ? p.holdPaise : null });
+    noteHeadsUp(c.symbol, p.side, hu, "steps");
+    let text = hu?.text || "";
+    if (!text) {
+      const name = shortName(c.inst, c.symbol);
+      if (p.side === "BUY") {
+        const total = getPortfolioValue();
+        const after = (held() + p.qty) * price;
+        if (total > 0) text = `After this, ${name} is ${Math.min(100, (after / total) * 100).toFixed(1)}% of your money.`;
+      } else if (c.holding) {
+        const pl = Math.round(p.qty * (price - c.holding.avgCostPaise));
+        const left = held() - p.qty;
+        text = `${left > 0 ? `You keep ${formatQty(left, c.inst.kind)} ${plural(left, "share", "shares")}.` : `This sells all your ${name}.`} ${pl >= 0 ? "Profit" : "Loss"} on these: ${formatPrice(Math.abs(pl))}.`;
+      }
+    }
+    const box = $(".o2-say");
+    box.hidden = !text;
+    box.classList.toggle("warn", hu?.severity === "warn");
+    $(".o2-said").textContent = text;
+  }
+
+  function slideWords() {
+    const p = st.plan;
+    const b = p.side === "BUY";
+    if (p.path === "market") return `Slide to ${b ? "buy" : "sell"} ${formatQty(p.qty, c.inst.kind)}`;
+    if (p.path === "limit") return `Slide to place at ${formatPrice(p.limitPaise)}`;
+    return p.atOpen ? "Slide to queue for the open" : `Slide to queue at ${formatPrice(p.limitPaise)}`;
+  }
+
+  function toStep2(plan) {
+    st.plan = plan;
+    st.step = 2;
+    st.done = false;
+    paintBill();
+    paintSay();
+    const err = $(".o2-err");
+    err.hidden = true;
+    err.textContent = "";
+    $(".o2-label").textContent = slideWords();
+    knob.setAttribute("aria-label", `${slideWords()}. Or press Enter.`);
+    slide.className = "o2-slide";
+    $(".o2-arrow").innerHTML = icon(plan.side === "BUY" ? "rise" : "drop");
+    el.dataset.step = "2";
+    s1.inert = true;
+    s2.inert = false;
+    track("trade_modal", c.symbol, { action: "open", side: plan.side, steps: true });
+    // Measure once the step is on screen (it has no width while hidden on a phone).
+    // A short phone may have scrolled step 1: start step 2 at its top, then
+    // bring the slider in if it is below the fold.
+    const sheet = el.closest(".s2-sheet");
+    if (sheet && sheet.scrollTop > 0) sheet.scrollTop = 0;
+    requestAnimationFrame(() => {
+      drawLine();
+      setP(0);
+      if (sheet && sheet.scrollHeight > sheet.clientHeight) slide.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  // reason: why an order that was ready to send was dropped (null: it was sent).
+  function toStep1(reason) {
+    if (st.sending) return;
+    if (reason && st.step === 2 && st.plan && !st.done) {
+      stepsCancelled(reason);
+      track("trade_modal", c.symbol, { action: reason === "steps_back" ? "back" : "close", side: st.plan.side, steps: true });
+    }
+    cancelAnimationFrame(st.anim);
+    st.step = 1;
+    st.plan = null;
+    st.done = false;
+    el.dataset.step = "1";
+    s1.inert = false;
+    s2.inert = true;
+    paintS1();
+  }
+
+  // ---- the slider --------------------------------------------------------------
+  const run = () => Math.max(1, slide.clientWidth - KNOB - 2 * PAD);
+
+  function drawLine() {
+    const w = slide.clientWidth || 320;
+    const h = slide.clientHeight || 56;
+    const svg = $(".o2-line");
+    svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    const pts = st.plan?.side === "SELL" ? RISE.map((y) => 51 - y) : RISE;
+    const d = pts.map((y, i) => `${i ? "L" : "M"}${(12 + (w - 24) * i / (pts.length - 1)).toFixed(1)} ${(y * h / 56).toFixed(1)}`).join(" ");
+    for (const path of svg.querySelectorAll("path")) path.setAttribute("d", d);
+    clip.setAttribute("height", String(h));
+  }
+
+  function setP(p) {
+    st.p = p;
+    const x = p * run();
+    slide.style.setProperty("--x", `${x.toFixed(1)}px`);
+    slide.style.setProperty("--p", Math.max(0, Math.min(1, p)).toFixed(3));
+    clip.setAttribute("width", Math.max(0, x + PAD + KNOB / 2).toFixed(1));
+  }
+
+  // Back to the start on a spring: a little past it, then settled.
+  function springBack() {
+    cancelAnimationFrame(st.anim);
+    if (calm()) { setP(0); return; }
+    const from = st.p, t0 = performance.now();
+    const step = (now) => {
+      const t = (now - t0) / 1000;
+      const p = from * Math.exp(-9 * t) * Math.cos(15 * t);
+      if (t > 0.7) { setP(0); return; }
+      setP(Math.max(-0.04, p));
+      st.anim = requestAnimationFrame(step);
+    };
+    st.anim = requestAnimationFrame(step);
+  }
+
+  function runTo(target, ms) {
+    cancelAnimationFrame(st.anim);
+    return new Promise((resolve) => {
+      if (calm()) { setP(target); resolve(); return; }
+      const from = st.p, t0 = performance.now();
+      const step = (now) => {
+        const t = Math.min(1, (now - t0) / ms);
+        const e = 1 - Math.pow(1 - t, 3);
+        setP(from + (target - from) * e);
+        if (t < 1) st.anim = requestAnimationFrame(step);
+        else resolve();
+      };
+      st.anim = requestAnimationFrame(step);
+    });
+  }
+
+  async function commit() {
+    if (st.sending || st.done || !st.plan) return;
+    st.sending = true;
+    buzz(12);
+    await runTo(1, 140);
+    slide.classList.add("is-sending");
+    $(".o2-status").textContent = st.plan.path === "amo" ? "Queuing your order…" : "Placing your order…";
+    $(".o2-err").hidden = true;
+    const plan = st.plan;
+    track("trade_modal", c.symbol, { action: "confirm", side: plan.side, steps: true });
+    if (plan.path === "market") headsUpPlaced(c.symbol, plan.side);
+    await sendFromSteps(c.inst, c.symbol, plan, { onBooked: booked, onFailed: failed });
+  }
+
+  function booked(message, res) {
+    const plan = st.plan;
+    st.sending = false;
+    st.done = true;
+    const b = plan.side === "BUY";
+    const n = formatQty(plan.qty, c.inst.kind);
+    $(".o2-status").textContent = plan.path === "market"
+      ? `${b ? "Bought" : "Sold"} ${n} at ${formatPrice(res?.pricePaise || plan.pricePaise)}`
+      : plan.path === "limit" ? `Placed at ${formatPrice(plan.limitPaise)}` : `Queued for ${plan.when}`;
+    slide.classList.remove("is-sending");
+    slide.classList.add("is-done");
+    buzz([10, 40, 16]);
+    return new Promise((resolve) => setTimeout(() => {
+      // The toast closes the sheet (ss:order-placed) and ends the attempt as "ok".
+      toast({ kind: "success", message, duration: 4500 });
+      setTimeout(reset, 260);
+      resolve();
+    }, calm() ? 400 : DONE_MS));
+  }
+
+  function failed(message) {
+    st.sending = false;
+    slide.classList.remove("is-sending");
+    const err = $(".o2-err");
+    err.textContent = message;
+    err.hidden = false;
+    if (!ui.sheet && !window.matchMedia?.("(min-width: 900px)").matches) toast({ kind: "error", message, duration: 6000 });
+    if (!calm()) { slide.classList.remove("is-failed"); void slide.offsetWidth; slide.classList.add("is-failed"); }
+    buzz([30, 30, 30]);
+    springBack();
+  }
+
+  // Drag the knob.
+  let drag = null;
+  knob.addEventListener("pointerdown", (e) => {
+    if (st.sending || st.done || st.step !== 2) return;
+    cancelAnimationFrame(st.anim);
+    knob.setPointerCapture?.(e.pointerId);
+    drag = { x: e.clientX, p: Math.max(0, st.p), ready: false };
+    slide.classList.add("is-drag");
+  });
+  knob.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const p = Math.max(0, Math.min(1, drag.p + (e.clientX - drag.x) / run()));
+    setP(p);
+    const ready = p >= READY;
+    if (ready !== drag.ready) { drag.ready = ready; slide.classList.toggle("is-ready", ready); if (ready) buzz(8); }
+  });
+  const letGo = () => {
+    if (!drag) return;
+    const go = st.p >= READY;
+    drag = null;
+    slide.classList.remove("is-drag", "is-ready");
+    if (go) commit(); else springBack();
+  };
+  knob.addEventListener("pointerup", letGo);
+  knob.addEventListener("pointercancel", letGo);
+  // A keyboard (and a screen reader) places it with Enter or Space.
+  knob.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); commit(); }
+  });
+  // A tap without a drag says what to do, by nudging the knob.
+  knob.addEventListener("click", () => {
+    if (st.sending || st.done || st.p > 0.02 || calm()) return;
+    runTo(0.14, 160).then(springBack);
+  });
+
+  // ---- taps ------------------------------------------------------------------
+  el.addEventListener("click", (e) => {
+    const t = e.target.closest("button");
+    if (!t || !el.contains(t)) return;
+    if (t.dataset.o2Key != null) press(t.dataset.o2Key);
+    else if (t.dataset.o2Pct) {
+      const max = maxQty();
+      if (max >= 1) { st.fresh = false; setQty(Math.max(1, Math.floor(max * t.dataset.o2Pct / 100))); }
+    } else if (t.dataset.o2Type) {
+      ui.orderType = t.dataset.o2Type;
+      if (ui.orderType === "LIMIT" && !(parseFloat(ui.limitPrice) > 0) && c.curPrice > 0) ui.limitPrice = (c.curPrice / 100).toFixed(2);
+      paintS1();
+      if (ui.orderType === "LIMIT") limitInput.focus({ preventScroll: true });
+    } else if (t.dataset.o2Side) {
+      if (ui.side !== t.dataset.o2Side) { ui.side = t.dataset.o2Side; reset(); }
+    } else if (t.hasAttribute("data-o2-back")) toStep1("steps_back");
+    else if (t.hasAttribute("data-o2-close")) { toStep1("steps_close"); c.onClose?.(); }
+    else if (t === next) goNext();
+  });
+  limitInput.addEventListener("input", () => {
+    const v = parseFloat(limitInput.value);
+    if (Number.isFinite(v) && v > 0) { ui.limitPrice = v; ui._limitDirty = true; }
+    paintQty();
+  });
+  // Typing numbers works too, on a computer, once focus is in the order box.
+  const onKey = (e) => {
+    const host = el.closest(".s2-sheet") || el;
+    if (!host.contains(document.activeElement) || !el.isConnected) return;
+    if (st.step !== 1 || e.target === limitInput || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (/^[0-9]$/.test(e.key)) { e.preventDefault(); press(e.key); }
+    else if (e.key === "Backspace") { e.preventDefault(); press("del"); }
+    else if (e.key === "Enter" && e.target.tagName !== "BUTTON") { e.preventDefault(); goNext(); }
+  };
+  document.addEventListener("keydown", onKey);
+  const onResize = () => { if (st.step === 2) { drawLine(); setP(st.done ? 1 : st.p); } };
+  window.addEventListener("resize", onResize);
+
+  // ---- from the page ---------------------------------------------------------
+  function reset() {
+    const sent = st.done;
+    cancelAnimationFrame(st.anim);
+    st.sending = false;
+    st.done = false;
+    st.qty = 1;
+    st.fresh = true;
+    ui.qty = 1;
+    slide.className = "o2-slide";
+    $(".o2-status").textContent = "";
+    if (st.step === 2) toStep1(sent ? null : "steps_reset");
+    else paintS1();
+  }
+
+  function sync() {
+    if (st.side !== ui.side) { st.side = ui.side; if (st.qty !== 1 || st.step !== 1) reset(); }
+    if (st.step === 1) paintS1();
+    else if (!st.sending && !st.done) { paintBill(); paintQty(); }
+  }
+
+  st.side = ui.side;
+  el.dataset.step = "1";
+  paintS1();
+
+  return {
+    el,
+    get: () => st.qty,
+    update(next) { c = next; sync(); },
+    // The sheet was opened again: start from step 1.
+    open() { if (!st.sending && !st.done) reset(); },
+    destroy() {
+      window.removeEventListener("resize", onResize);
+      document.removeEventListener("keydown", onKey);
+      cancelAnimationFrame(st.anim);
+      el.innerHTML = "";
+    },
+  };
+}
