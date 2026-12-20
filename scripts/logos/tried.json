@@ -5,6 +5,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"AAYUSHBULL": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
+},
 "ABCAP": {
 "by": "person",
 "got": "none",
@@ -167,6 +172,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"ATOMBERG": {
+"got": "none",
+"on": "2026-12-20",
+"why": "Own mark, but the small symbol sits beside a long wordmark and tagline that would blur at 40 px."
+},
 "AURUS": {
 "by": "person",
 "got": "none",
@@ -220,6 +230,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"BANARISUG": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
 },
 "BAZELINTER": {
 "by": "person",
@@ -407,6 +422,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"CRAMC": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
+},
 "CRESTO": {
 "by": "person",
 "got": "none",
@@ -473,11 +493,21 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"ENCUBE": {
+"got": "A",
+"on": "2026-12-20",
+"why": "A is a bold geometric symbol filling the frame; B's wordmark is small in a wide white box and would blur at 40 px."
+},
 "ESQRMON": {
 "by": "person",
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"EVONILEPP": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
 },
 "EXPLICITFIN": {
 "by": "person",
@@ -490,6 +520,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"FIBE": {
+"got": "A",
+"on": "2026-12-20",
+"why": "Fibe wordmark with dots is the company's own brand; short bold name reads at 40 px. Both nearly identical."
 },
 "FILME": {
 "by": "person",
@@ -508,6 +543,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"FMGOETZE": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
 },
 "FMNL": {
 "by": "person",
@@ -617,6 +657,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"GMBREW": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
+},
 "GODREJCP": {
 "by": "person",
 "got": "none",
@@ -653,6 +698,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"GRANDOAK": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
+},
 "GRAUWEIL": {
 "by": "person",
 "got": "none",
@@ -664,6 +714,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"GRINDWELL": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
 },
 "GUJHYSPIN": {
 "by": "person",
@@ -725,6 +780,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"HIIL": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
+},
 "HIKLASS": {
 "by": "person",
 "got": "none",
@@ -773,11 +833,21 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"IDREAM": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
+},
 "IL&FSTRANS": {
 "by": "person",
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"INCRDFIN": {
+"got": "none",
+"on": "2026-12-20",
+"why": "unsure (0.70): B is the company's own orange 'InCred!' wordmark, readable at small size. A is blurry and cropped."
 },
 "INCREDIBLE": {
 "by": "person",
@@ -797,6 +867,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"INDIQUBE": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
+},
 "INDOBORAX": {
 "by": "person",
 "got": "none",
@@ -814,6 +889,21 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"INTEGRIS": {
+"got": "A",
+"on": "2026-12-20",
+"why": "A is a bold IM monogram filling the frame; B is a two-line name that turns to a smudge at 40 px."
+},
+"INTEGSW": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
+},
+"INTELLECT": {
+"got": "none",
+"on": "2026-12-20",
+"why": "Own wordmark, but the small lowercase name and tagline would shrink to a smudge at 40 px."
 },
 "INTLCONV": {
 "by": "person",
@@ -856,6 +946,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"KAMAHOLD": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
 },
 "KANANIIND": {
 "by": "person",
@@ -911,11 +1006,21 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"KROSS": {
+"got": "none",
+"on": "2026-12-20",
+"why": "unsure (0.60): A's bold red ring-and-cross emblem fills most of the frame; B's emblem is small beside long certification text."
+},
 "LAKPRE": {
 "by": "person",
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"LALBABA": {
+"got": "none",
+"on": "2026-12-20",
+"why": "unsure (0.60): Bold green-blue stylised symbol fills the frame; likely the company's own mark from its site. Pictures are identical."
 },
 "LAMBODHARA": {
 "by": "person",
@@ -934,6 +1039,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"LGBBROSLTD": {
+"got": "A",
+"on": "2026-12-20",
+"why": "Red LGB monogram in an oval matches the company's initials; bold letters should read at 40 px."
 },
 "LLFICL": {
 "by": "person",
@@ -1085,6 +1195,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"MILEGEARS": {
+"got": "none",
+"on": "2026-12-20",
+"why": "unsure (0.70): A's gear-and-M symbol is bold and fills the frame; B is cropped, cutting off the wordmark."
+},
 "MINOLTAF": {
 "by": "person",
 "got": "none",
@@ -1132,6 +1247,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"MRUTR": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
 },
 "MYSORPETRO": {
 "by": "person",
@@ -1331,17 +1451,37 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"PHOENIXLTD": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
+},
 "PHOTOQUP": {
 "by": "person",
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"PILANIINVS": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
+},
+"PNCINFRA": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
+},
 "POOJALOGIS": {
 "by": "person",
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"PRAKASH": {
+"got": "none",
+"on": "2026-12-20",
+"why": "unsure (0.70): A is a bold black symbol filling the circle; B is a long wordmark with small thin letters."
 },
 "PRATHAM": {
 "by": "person",
@@ -1354,6 +1494,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"PRECWIRE": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
 },
 "PREMCAP": {
 "by": "person",
@@ -1445,6 +1590,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"RECLTD": {
+"got": "none",
+"on": "2026-12-20",
+"why": "unsure (0.75): A is REC's own sun-and-REC mark; the tagline is small but the symbol and short name still read. B is a government ministry emblem."
+},
 "RELCHEMQ": {
 "by": "person",
 "got": "none",
@@ -1511,6 +1661,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"SAIPARENT": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
+},
 "SALSAIN": {
 "by": "person",
 "got": "none",
@@ -1552,6 +1707,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"SCHNEIDER": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
 },
 "SEML": {
 "by": "person",
@@ -1721,6 +1881,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"SPORTKING": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
+},
 "SPRAYKING": {
 "by": "person",
 "got": "none",
@@ -1757,6 +1922,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"SUDARSCHEM": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
+},
 "SUNRETAIL": {
 "by": "person",
 "got": "none",
@@ -1786,6 +1956,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"SWARA": {
+"got": "B",
+"on": "2026-12-20",
+"why": "Same handprint-footprint SWARA mark; B has a white background with higher contrast, so it reads better at 40 px."
 },
 "TAJGVK": {
 "by": "person",
@@ -1823,6 +1998,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"TECHNOE": {
+"got": "nothing",
+"on": "2026-12-20",
+"why": "the build found no usable picture"
+},
 "TECILCHEM": {
 "by": "person",
 "got": "none",
@@ -1847,6 +2027,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"TMCINDIA": {
+"got": "B",
+"on": "2026-12-20",
+"why": "B is a bold blue-red symbol filling the frame; A is a wide lockup with small text."
+},
 "TNTELE": {
 "by": "person",
 "got": "none",
@@ -1858,6 +2043,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"TRAVELPLUS": {
+"got": "none",
+"on": "2026-12-20",
+"why": "Both pictures show other companies' logos (Astral Pipes, Bandhan Bank), not Travelstack Tech's mark."
 },
 "TRAVELS": {
 "by": "person",
@@ -1973,6 +2163,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"VERITASFIN": {
+"got": "none",
+"on": "2026-12-20",
+"why": "A is the company's own mark but small on a dull grey box with a long wordmark; B is Bank of Baroda's logo."
+},
 "VHLTD": {
 "by": "person",
 "got": "none",
@@ -2014,6 +2209,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"VMARCIND": {
+"got": "none",
+"on": "2026-12-20",
+"why": "Own mark, but small and washed out on a dull grey box; wordmark turns to a smudge at 40 px."
 },
 "VOLLF": {
 "by": "person",

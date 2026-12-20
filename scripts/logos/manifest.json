@@ -5029,6 +5029,12 @@
 "kind": "hand",
 "site": "www.edipl.in"
 },
+"ENCUBE.webp": {
+"from": "as shown on www.encubeethicals.com",
+"judge": "ai",
+"kind": "shot+symbol",
+"site": "www.encubeethicals.com"
+},
 "ENDURANCE.webp": {
 "from": "as shown on www.endurancegroup.com",
 "kind": "shot",
@@ -5438,6 +5444,12 @@
 "from": "as shown on www.fgpltd.in",
 "kind": "shot",
 "site": "www.fgpltd.in"
+},
+"FIBE.webp": {
+"from": "https://www.fibe.in/favicon/apple-touch-icon.png?v=20260512",
+"judge": "ai",
+"kind": "apple",
+"site": "www.fibe.in"
 },
 "FIBERWEB.webp": {
 "from": "as shown on www.fiberwebindia.com",
@@ -7744,6 +7756,12 @@
 "kind": "shot",
 "site": "www.integratedproteins.com"
 },
+"INTEGRIS.webp": {
+"from": "https://integrismedtech.com/wp-content/uploads/2026/03/integris-medtechfavicon-300x300.png",
+"judge": "ai",
+"kind": "apple",
+"site": "www.integrismedtech.com"
+},
 "INTEGRITY.webp": {
 "from": "as shown on www.integrityinfrabuild.com",
 "kind": "shot",
@@ -9463,6 +9481,12 @@
 "from": "as shown on www.lexusgranito.com",
 "kind": "shot",
 "site": "www.lexusgranito.com"
+},
+"LGBBROSLTD.webp": {
+"from": "https://lgb.co.in/wp-content/uploads/2021/08/cropped-android-chrome-512x512-1-180x180.png",
+"judge": "ai",
+"kind": "apple",
+"site": "www.lgb.co.in"
 },
 "LGEINDIA.webp": {
 "from": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/92/LG_Electronics_Logo_%28modern%29.svg/330px-LG_Electronics_Logo_%28modern%29.svg.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
@@ -16409,6 +16433,12 @@
 "kind": "apple",
 "site": "www.sdhi.co.in"
 },
+"SWARA.webp": {
+"from": "https://www.swarababy.com/wp-content/uploads/2026/08/site-footer-swara-baby-group-logo-1.png",
+"judge": "ai",
+"kind": "apple",
+"site": "swarababy.com"
+},
 "SWARAJ.webp": {
 "from": "https://www.swarajsuiting.com/images/SSL_Logo_2.png",
 "kind": "page+symbol",
@@ -17083,6 +17113,12 @@
 "from": "as shown on www.tmb.bank.in",
 "kind": "shot",
 "site": "www.tmb.bank.in"
+},
+"TMCINDIA.webp": {
+"from": "https://horizons-cdn.hostinger.com/769f8496-25f6-4545-b4ed-9fab0f98e7ca/80af515bd863707804ef44923003e7cb.jpg",
+"judge": "ai",
+"kind": "icon",
+"site": "www.tmc-india.com"
 },
 "TMCV.webp": {
 "from": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/Tata_Motors_Logo.svg/330px-Tata_Motors_Logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
