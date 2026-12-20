@@ -13,10 +13,11 @@ name: logo-auto
 # a person's verdicts instead (see auto.py --eval).
 
 on:
-  # Daily at 03:15 UTC (08:45 IST, after the universe refresh) once the judge
-  # has been scored against the eye check. Until then: manual runs only.
-  # schedule:
-  #   - cron: "15 3 * * *"
+  # Daily at 03:15 UTC (08:45 IST), after the universe refresh. Switched on
+  # 21 Dec 2026 after the judge was scored against 200 eye-checked cases:
+  # at the 0.8 bar it published no picture the person had refused.
+  schedule:
+    - cron: "15 3 * * *"
   workflow_dispatch:
     inputs:
       max:

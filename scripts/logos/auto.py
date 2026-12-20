@@ -13,6 +13,7 @@ usage: python -I scripts/logos/auto.py <repo_root> <work_dir> [--max=40] [--min=
   env  CRON_SECRET     the judge answers only with it
        LOGO_JUDGE_URL  default https://stocksaathi.co.in/api/ai?op=logo-judge
   --dry   judge, but write nothing in the repo
+  tried.json entries with "by": "person" (refused in the eye check) are never retried
   --eval=<dir>  no build: judge <dir>/key.json ({key: {name, symbol, site, want}}),
                 pictures <dir>/<key>.a.webp and <dir>/<key>.b.webp, and print how
                 often the judge agrees with the person (want: "A", "B" or "none")
@@ -161,7 +162,11 @@ def main():
     no_logo = set(m.group(1).split())
     tried = json.loads(TRIED.read_text(encoding="utf-8")) if TRIED.exists() else {}
     today = date.today()
-    fresh = lambda s: s in tried and date.fromisoformat(tried[s]["on"]) > today - timedelta(days=RETRY_DAYS)
+    # A company a person refused in the eye check ("by": "person") is never
+    # tried again here: the judge does not overrule a person. Others wait
+    # RETRY_DAYS.
+    fresh = lambda s: s in tried and (tried[s].get("by") == "person"
+                                      or date.fromisoformat(tried[s]["on"]) > today - timedelta(days=RETRY_DAYS))
 
     # One logo per issuer (the first 7 characters of the ISIN), shown on each of its symbols.
     groups = {}
@@ -175,7 +180,7 @@ def main():
         if (r.get("mc") or 0) > g["mc"]:
             g.update(mc=r.get("mc") or 0, symbol=s, name=r.get("name", s), bse=str(r.get("bseScripCd") or ""), isin=r["isin"])
     todo = sorted(groups.values(), key=lambda g: -g["mc"])[:MAX]
-    print("companies on NO_LOGO not tried in %d days: %d | this run: %d" % (RETRY_DAYS, len(groups), len(todo)), flush=True)
+    print("companies on NO_LOGO, not refused by a person, not tried in %d days: %d | this run: %d" % (RETRY_DAYS, len(groups), len(todo)), flush=True)
     if not todo:
         return
     keys = ",".join(g["key"] for g in todo)
