@@ -1,0 +1,93 @@
+name: logo-auto
+
+# Logos for new listings, with no person in the loop (scripts/logos/auto.py).
+#
+# The universe refresh (02:30 UTC) puts each new listing on NO_LOGO, where it
+# shows its letters. This runs after it: for up to 40 of those companies it
+# finds the company's website, takes the logo the site offers and the one its
+# page header shows, and asks the site's judge (/api/ai?op=logo-judge, needs
+# CRON_SECRET) which picture is the company's own logo. Passed pictures are
+# committed; the rest are tried again after 30 days (scripts/logos/tried.json).
+#
+# Manual run with eval set to a folder: no build, the judge is scored against
+# a person's verdicts instead (see auto.py --eval).
+
+on:
+  # Daily at 03:15 UTC (08:45 IST, after the universe refresh) once the judge
+  # has been scored against the eye check. Until then: manual runs only.
+  # schedule:
+  #   - cron: "15 3 * * *"
+  workflow_dispatch:
+    inputs:
+      max:
+        description: "Companies this run (default 40)"
+        required: false
+        default: "40"
+      dry:
+        description: "Judge, but commit nothing (true/false)"
+        required: false
+        default: "false"
+      eval:
+        description: "Score the judge against this folder of human verdicts instead of building (repo path)"
+        required: false
+        default: ""
+
+concurrency:
+  group: logo-auto
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  logos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Tools
+        run: |
+          pip install --quiet pillow playwright certifi
+          python -m playwright install --with-deps chromium
+
+      - name: Build and judge
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          MAX: ${{ github.event.inputs.max || '40' }}
+          DRY: ${{ github.event.inputs.dry || 'false' }}
+          EVAL: ${{ github.event.inputs.eval || '' }}
+          PYTHONUTF8: "1"
+        run: |
+          args="--max=$MAX"
+          [ "$DRY" = "true" ] && args="$args --dry"
+          [ -n "$EVAL" ] && args="$args --eval=$EVAL"
+          python -I -u scripts/logos/auto.py . "$RUNNER_TEMP/logo-work" $args
+
+      - name: Check the logo list
+        if: ${{ github.event.inputs.eval == '' || github.event.inputs.eval == null }}
+        run: node scripts/check-logos.mjs
+
+      - name: Commit
+        if: ${{ (github.event.inputs.eval == '' || github.event.inputs.eval == null) && github.event.inputs.dry != 'true' }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add logos/ js/data/logoList.js scripts/logos/manifest.json scripts/logos/tried.json
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+            exit 0
+          fi
+          n=$(git diff --cached --name-only --diff-filter=A -- logos/ | wc -l)
+          git commit -m "chore(logos): $n logo(s) for new listings"
+          for i in 1 2 3; do
+            git pull --rebase --quiet && git push && exit 0
+            sleep 10
+          done
+          exit 1

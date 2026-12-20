@@ -1893,6 +1893,7 @@ async function route(req) {
       case "admin-ops-selftest":  return await opAdminOpsSelftest(req, origin);
       case "admin-ops-memory":    return await opAdminOpsMemory(req, origin);
       case "ach-draft":           if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAchDraft(req, origin);
+      case "logo-judge":          if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opLogoJudge(req, origin);
       case "admin-achievements":  return await opAdminAchievements(req, origin);
       case "admin-achievements-dry-run": return await opAdminAchievementsDryRun(req, origin);
       case "admin-achievements-set": if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminAchievementsSet(req, origin);
@@ -2197,6 +2198,57 @@ const ACH_METRICS = {
   replays: "crash replays finished",
   news_reads: "news stories opened",
 };
+// The automatic logo build (scripts/logos/auto.py, run by GitHub Actions for
+// new listings) asks this for the eye check a person did on the first 4,172
+// logos: is picture A (the build's first choice) this company's logo, or
+// picture B (its second), or neither. Cron secret only: no student reaches it.
+const LOGO_PIC = /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
+async function opLogoJudge(req, origin) {
+  if (!checkCronSecret(req)) return j(401, { error: "unauthorized" }, origin);
+  let b; try { b = await req.json(); } catch { return j(400, { error: "bad_body" }, origin); }
+  const pic = (v) => (typeof v === "string" && v.length < 60_000 && LOGO_PIC.test(v) ? v : null);
+  const first = pic(b?.first), second = pic(b?.second);
+  const clean = (v, n) => String(v || "").replace(/[\u0000-\u001f]/g, " ").slice(0, n);
+  const name = clean(b?.name, 120), symbol = clean(b?.symbol, 30), site = clean(b?.site, 120);
+  if (!first || !name) return j(400, { error: "bad_input" }, origin);
+  const system = [
+    "You check company logos for an Indian stock market app. Each logo is shown at 40 px in a circle beside the company's name.",
+    "You get the company's name, its stock symbol and its website, and one or two pictures the build made from that website or from Wikipedia.",
+    "Say which picture is this company's own logo: \"A\", \"B\", or \"none\".",
+    "A picture passes only if it is the mark this company uses for itself: its symbol, its monogram or its name in its own lettering.",
+    "A group's shared mark passes when the company is in that group and uses it (a Tata company with the Tata mark).",
+    "It fails if it is: another company's logo; a mark of a brand or product line rather than the listed company, unless the company trades under that brand;",
+    "a generic icon (house, menu, search, phone, mail, globe, arrow, social network, play button, padlock, cart);",
+    "a website builder's or host's default icon (WordPress, Wix, Shopify, GoDaddy, Cloudflare, a blank page);",
+    "a photo, a banner, an award badge, a certificate mark (ISO, NABL), a flag, a slogan with no name;",
+    "a logo cut off so letters are missing; blank, nearly blank, or so faint or small it cannot be read;",
+    "anything from a gambling, betting, adult or parked-domain page (old company addresses are sometimes taken over).",
+    "Prefer A when both pass. Pick B only when A fails and B passes, or B is clearly the same mark drawn complete and A is not.",
+    "When unsure, answer none: a wrong logo is worse than the company's initials.",
+    'Answer JSON only: {"pick":"A"|"B"|"none","confidence":0 to 1,"reason":"at most 20 words"}',
+  ].join("\n");
+  const content = [
+    { type: "text", text: `Company: ${name}. Symbol: ${symbol || "unknown"}. Website: ${site || "unknown"}.\nPicture A:` },
+    { type: "image_url", image_url: { url: first } },
+    ...(second ? [{ type: "text", text: "Picture B:" }, { type: "image_url", image_url: { url: second } }] : [{ type: "text", text: "There is no picture B." }]),
+  ];
+  let parsed = null;
+  try {
+    const text = await callLlm({
+      op: "logo-judge", feature: "logos",
+      messages: [{ role: "system", content: system }, { role: "user", content }],
+      max_tokens: 300, temperature: 0, response_format: { type: "json_object" }, profile: "json", effort: "high",
+    });
+    parsed = parseJsonLoose(text);
+  } catch (e) {
+    return j(502, { error: "model_failed", detail: String(e?.message || e).slice(0, 200) }, origin);
+  }
+  const raw = String(parsed?.pick || "").trim().toUpperCase();
+  const pick = raw === "A" || raw === "B" ? raw : raw === "NONE" ? "none" : null;
+  if (!pick || (pick === "B" && !second)) return j(502, { error: "bad_answer", detail: String(parsed?.pick || "").slice(0, 40) }, origin);
+  const confidence = Math.max(0, Math.min(1, Number(parsed?.confidence) || 0));
+  return j(200, { pick, confidence, reason: clean(parsed?.reason, 200) }, origin);
+}
 async function opAchDraft(req, origin) {
   if (!checkCronSecret(req) && !checkAdmin(req).ok) return j(401, { error: "unauthorized" }, origin);
   let b; try { b = await req.json(); } catch { return j(400, { error: "bad_body" }, origin); }
