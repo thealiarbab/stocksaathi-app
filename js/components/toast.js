@@ -2,6 +2,8 @@
 // TOAST — Tiny ephemeral notifications. Stacks in bottom-center.
 // Usage: toast({ kind: "success", message: "Bought 2 RELIANCE" })
 // =============================================================================
+import { icon as lineIcon } from "./icons.js";
+
 
 let root;
 function ensureRoot() {
@@ -10,10 +12,10 @@ function ensureRoot() {
 }
 
 const ICONS = {
-  success: "✓",
-  error: "✕",
-  warn: "⚠",
-  info: "ⓘ",
+  success: lineIcon("check", { size: 18 }),
+  error: lineIcon("close", { size: 18 }),
+  warn: lineIcon("alert", { size: 18 }),
+  info: lineIcon("info", { size: 18 }),
 };
 
 export function toast({ kind = "info", message, duration = 3500 }) {

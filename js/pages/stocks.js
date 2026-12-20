@@ -19,6 +19,7 @@ import { go } from "../navigation.js";
 import { aiLang } from "../features/aiLang.js";
 import { dailyShape, loadSearchSnapshot, onSearchSnapshot, snapOf, search as searchStocks, queryKind, removeChipFromQuery, searchSnapshotReady, searchSnapshotAsOf, warmSearchIndex } from "../features/stockSearch.js";
 import { mountSearchSuggest } from "../features/stockSearchUi.js";
+import { icon as lineIcon } from "../components/icons.js";
 
 // Default tab = Stocks (showing the full universe sorted by index prominence
 // — Nifty 50/100 stocks naturally land on top). No Featured/All split.
@@ -1030,7 +1031,7 @@ export function renderStocks(main) {
       <div id="market-mood-slot">${renderMoodSkeletonHtml()}</div>
       <div class="stocks-toolbar">
         <div class="input-prefix">
-          <span class="px">🔍</span>
+          <span class="px">${lineIcon("search", { size: 18 })}</span>
           <input type="search" placeholder="Loading markets…" disabled style="opacity: 0.6;" />
         </div>
         <span class="skeleton" style="width: 110px; height: 32px; border-radius: 8px; display: inline-block;"></span>
@@ -1244,10 +1245,10 @@ export function renderStocks(main) {
 
       <div class="stocks-toolbar">
         <div class="input-prefix">
-          <span class="px">🔍</span>
+          <span class="px">${lineIcon("search", { size: 18 })}</span>
           <input type="search" id="stocks-search" enterkeyhint="search" placeholder="Search any stock, or try &quot;under ₹100&quot;, &quot;bank stocks&quot;…" value="${escapeAttr(filter.q)}" />
         </div>
-        <button class="btn btn-ghost btn-sm" id="ask-saathi-btn" title="Filter the universe with natural language" ${aiSearchLoading ? "disabled" : ""}>${aiSearchLoading ? "…" : "✨ Ask Saathi"}</button>
+        <button class="btn btn-ghost btn-sm" id="ask-saathi-btn" title="Filter the universe with natural language" ${aiSearchLoading ? "disabled" : ""}>${aiSearchLoading ? "…" : "Ask Saathi"}</button>
         <div id="stocks-sort" style="min-width: 200px;"></div>
         <div class="view-toggle" role="tablist" aria-label="View mode" title="Switch list density">
           <button class="view-toggle-btn ${viewMode === "tiles" ? "active" : ""}" data-view="tiles" role="tab" aria-selected="${viewMode === "tiles"}" title="Compact list (Groww-style)">
@@ -2414,7 +2415,7 @@ function searchEmptyHtml(q, kind) {
   if (kind === "watchlist" && !String(q || "").trim() && !aiSearch && !getState().watchlist.length && isUi2()) {
     return `<div class="empty-state"><h3>Nothing saved yet</h3><p>Open any stock or fund and tap the bookmark at the top of its page. It is listed here from then on.</p></div>`;
   }
-  if (!q || !r) return `<div class="empty-state"><span class="emoji">🔍</span><h3>No matches</h3><p>Try clearing a filter or searching differently.</p></div>`;
+  if (!q || !r) return `<div class="empty-state"><span class="emoji">${lineIcon("search", { size: 48 })}</span><h3>No matches</h3><p>Try clearing a filter or searching differently.</p></div>`;
   const els = r.elsewhere;
   const words = q.trim().split(/\s+/).length;
   const offList = notListedHere(q);
@@ -2423,18 +2424,18 @@ function searchEmptyHtml(q, kind) {
   // an index is not a stock, but ETFs that follow it are one tap away.
   const idx = indexWord(q);
   const etfN = els?.by?.[KIND_ETF] || 0;
-  if (idx && kind === KIND_EQUITY && etfN) return `<div class="empty-state ss-empty-state"><span class="emoji">📊</span>
+  if (idx && kind === KIND_EQUITY && etfN) return `<div class="empty-state ss-empty-state"><span class="emoji">${lineIcon("pie", { size: 48 })}</span>
       <h3>${escapeHtml(idx)} is an index, not a stock</h3>
       <p class="muted">An index is a list of companies, so you can't buy it directly. Index ETFs follow it and trade like a share.</p>
       <p class="ss-empty-row"><button type="button" class="btn btn-primary btn-sm" data-ss-kind="${KIND_ETF}">See ${etfN.toLocaleString("en-IN")} ETFs for “${escapeHtml(q.trim())}”${isUi2() ? "" : " →"}</button></p>
     </div>`;
-  return `<div class="empty-state ss-empty-state"><span class="emoji">🔍</span>
+  return `<div class="empty-state ss-empty-state"><span class="emoji">${lineIcon("search", { size: 48 })}</span>
       <h3>Nothing in ${escapeHtml(TAB_NAME[kind] || "this list")} for “${escapeHtml(q.trim())}”</h3>
       ${els ? `<p class="ss-empty-row">${Object.entries(els.by).map(([k, n]) =>
         `<button type="button" class="btn btn-ghost btn-sm" data-ss-kind="${escapeAttr(k)}">${n.toLocaleString("en-IN")} in ${escapeHtml(TAB_NAME[k] || k)}${els.top[0]?.kind === k ? ` · ${escapeHtml(els.top[0].kind === KIND_MF ? (els.top[0].name || "").slice(0, 32) : els.top[0].symbol)}` : ""}</button>`).join(" ")}</p>` : ""}
       ${r.didYouMean ? `<p class="ss-empty-row"><button type="button" class="btn btn-ghost btn-sm" data-ss-q="${escapeAttr(r.didYouMean)}">Did you mean “${escapeHtml(r.didYouMean)}”?</button></p>` : ""}
       ${words >= 2
-        ? `<p class="ss-empty-row"><button type="button" class="btn btn-primary btn-sm" data-ss-ask="1">${isUi2() ? "" : "✨ "}Ask Saathi</button></p><p class="muted text-sm">Saathi can answer what the search box can't, like "companies that make phones".</p>`
+        ? `<p class="ss-empty-row"><button type="button" class="btn btn-primary btn-sm" data-ss-ask="1">Ask Saathi</button></p><p class="muted text-sm">Saathi can answer what the search box can't, like "companies that make phones".</p>`
         : `<p class="muted">Try a company name, a ticker, or words like "under ₹100", "bank stocks" or "best performing".</p>`}
     </div>`;
 }

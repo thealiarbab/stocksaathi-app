@@ -36,6 +36,7 @@ import { pickPricePaise, valueHolding } from "../data/valuation.js";
 import { openPickSheet } from "../components/pickSheet.js";
 import { morphHtml } from "../components/morph.js";
 import { rmOwnerSwitch, rmLookOn, rmEnterPending } from "../features/realityLook.js";
+import { icon as lineIcon } from "../components/icons.js";
 
 let newsItems = [];
 let quoteCache = {};
@@ -733,7 +734,7 @@ export function renderPortfolio(main) {
                     axisFormat: "span",
                   })
                 : `<div style="height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border: 1px dashed var(--border); border-radius: var(--r); background: var(--surface);">
-                    <div style="font-size: 40px; opacity: 0.45;">📈</div>
+                    <div style="font-size: 40px; opacity: 0.45;">${lineIcon("markets", { size: 40 })}</div>
                     <div class="font-semi" style="color: var(--text-strong);">Make your first trade to start charting</div>
                     <div class="muted text-sm" style="text-align: center; max-width: 340px;">Buy any stock or fund and your portfolio value gets snapshotted automatically. The line builds up from there.</div>
                   </div>`}
@@ -752,7 +753,7 @@ export function renderPortfolio(main) {
 
           ${ordersUnavailable && !pendingOrders.length ? `
             <div class="card" id="order-list" style="border: 1px solid var(--warning, #b26a00);">
-              <div class="card-head"><h3><span>🕗</span> Queued orders</h3></div>
+              <div class="card-head"><h3>${lineIcon("clock", { size: 18 })} Queued orders</h3></div>
               <p class="dim text-sm" style="margin: 0;">
                 Couldn't load your queued orders just now — that's a display
                 problem on our side, not a cancellation. Nothing has been
@@ -766,7 +767,7 @@ export function renderPortfolio(main) {
             <div class="card" id="order-list" style="border: 1px solid color-mix(in srgb, var(--brand) 40%, var(--border));">
               <div class="card-head">
                 <h3>
-                  <span style="color: var(--brand);">🕗</span>
+                  <span style="color: var(--brand);">${lineIcon("clock", { size: 16 })}</span>
                   Queued orders
                   <span class="pill pill-brand" style="margin-left: 6px; font-size: 11px;">${pendingOrders.length}</span>
                 </h3>
@@ -1112,7 +1113,7 @@ function renderHoldingsTable(holdings) {
 function renderEmptyHoldings() {
   return `
     <div class="empty-state">
-      <span class="emoji">📊</span>
+      <span class="emoji">${lineIcon("pie", { size: 48 })}</span>
       <h3>No holdings yet</h3>
       <p>Pick a stock or mutual fund to get started. Every trade triggers a behavioral reflection from the coach.</p>
       <a href="/stocks" class="btn btn-primary">Browse markets</a>
@@ -1381,7 +1382,7 @@ function renderAmoBanner(pendingOrders) {
   return `
     <div class="card" style="margin-bottom: var(--sp-4); padding: var(--sp-4); background: color-mix(in srgb, var(--brand) 8%, var(--bg-soft)); border: 1px solid color-mix(in srgb, var(--brand) 38%, var(--border));">
       <div class="flex items-center gap-3 wrap">
-        <span style="font-size: 22px;" aria-hidden="true">🕗</span>
+        <span style="font-size: 22px;" aria-hidden="true">${lineIcon("clock", { size: 22 })}</span>
         <div style="flex: 1; min-width: 0;">
           <div style="font-weight: 600; color: var(--text-strong);">${countLabel} queued${breakdown ? ` · ${escapeHtml(breakdown)}` : ""}</div>
           <div class="muted text-xs" style="margin-top: 2px; line-height: 1.5;">${timingLine} Scroll down to review or cancel.</div>

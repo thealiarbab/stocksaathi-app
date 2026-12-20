@@ -29,6 +29,7 @@ import { niftyCloses, cachedNiftyCloses } from "../data/indexCloses.js";
 import { loadActivity, cachedActivity } from "../features/learning.js";
 import { onBackdropClick } from "../components/backdrop.js";
 import { smoothedPl } from "../coach/reportCardWeek.js";
+import { icon as lineIcon } from "../components/icons.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const hinglish = () => { try { return !!getState()?.settings?.hinglish; } catch { return false; } };
@@ -73,14 +74,14 @@ function saveAiCard(state, rc, data) {
 }
 
 const BADGES = [
-  { code: "first_trade",    title: "First Steps",    emoji: "🌱", desc: "Placed your first trade" },
-  { code: "diversified",    title: "Well Diversified", emoji: "🪻", desc: "Held ≥5 positions across ≥3 sectors" },
-  { code: "held_through_dip", title: "Held the Line", emoji: "🛡", desc: "Overrode a panic-sell signal" },
-  { code: "time_traveler",  title: "Time Traveler",  emoji: "⏱", desc: "Completed a crash replay scenario" },
-  { code: "coach_listener", title: "Coach Listener", emoji: "🎓", desc: "Received 10+ coach messages" },
-  { code: "no_fomo",        title: "No FOMO",        emoji: "🧘", desc: "No pump-chase flags in last 30 days" },
-  { code: "long_term",      title: "Long Termer",    emoji: "🏛", desc: "Held a position for ≥30 days" },
-  { code: "curious",        title: "Curious",        emoji: "🔭", desc: "Viewed 10+ different stocks" },
+  { code: "first_trade",    title: "First Steps",    ic: "sprout", desc: "Placed your first trade" },
+  { code: "diversified",    title: "Well Diversified", ic: "pie", desc: "Held ≥5 positions across ≥3 sectors" },
+  { code: "held_through_dip", title: "Held the Line", ic: "shield", desc: "Overrode a panic-sell signal" },
+  { code: "time_traveler",  title: "Time Traveler",  ic: "clock", desc: "Completed a crash replay scenario" },
+  { code: "coach_listener", title: "Coach Listener", ic: "cap", desc: "Received 10+ coach messages" },
+  { code: "no_fomo",        title: "No FOMO",        ic: "pause", desc: "No pump-chase flags in last 30 days" },
+  { code: "long_term",      title: "Long Termer",    ic: "bank", desc: "Held a position for ≥30 days" },
+  { code: "curious",        title: "Curious",        ic: "search", desc: "Viewed 10+ different stocks" },
 ];
 
 // ---- Inputs ---------------------------------------------------------------------
@@ -569,7 +570,7 @@ function badgesCard(state) {
       <ul class="rc-badge-list">
         ${BADGES.map((b) => {
           const earned = earnedBadges.has(b.code);
-          return `<li class="${earned ? "is-earned" : ""}"><span class="rc-badge-ico" aria-hidden="true">${b.emoji}</span><span class="rc-badge-txt"><b>${esc(b.title)}</b><small>${esc(b.desc)}</small></span><span class="rc-badge-state">${earned ? T("Earned", "Mila") : T("Not yet", "Abhi nahi")}</span></li>`;
+          return `<li class="${earned ? "is-earned" : ""}"><span class="rc-badge-ico" aria-hidden="true">${lineIcon(b.ic, { size: 22 })}</span><span class="rc-badge-txt"><b>${esc(b.title)}</b><small>${esc(b.desc)}</small></span><span class="rc-badge-state">${earned ? T("Earned", "Mila") : T("Not yet", "Abhi nahi")}</span></li>`;
         }).join("")}
       </ul>
     </section>`;

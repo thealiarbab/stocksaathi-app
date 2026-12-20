@@ -27,6 +27,7 @@ import { _tradeBusy, placeMfOrder, orderStart, toast, promptSignupToTrade, openW
 import { ui, qtySelectorHandle, setUi, setQtySelectorHandle } from "./stock/store.js";
 import { isUi2 } from "../features/ui2.js";
 import { stockView2 } from "./stock/view2.js";
+import { icon as lineIcon } from "../components/icons.js";
 
 // The order code (./stock/orderFlow.js) redraws this page through render().
 setOrderRedraw(render);
@@ -356,7 +357,7 @@ export function renderStockDetail(main, params) {
   track("stock_view", symbol, { sector: inst?.sector || null, kind: inst?.kind || null });
   resetHeadsUp(symbol);
   if (!inst) {
-    main.innerHTML = `<div class="empty-state"><span class="emoji">🔍</span><h3>Instrument not found</h3><p>Symbol "${symbol}" isn't in the universe.</p><a href="/stocks" class="btn btn-primary">Back</a></div>`;
+    main.innerHTML = `<div class="empty-state"><span class="emoji">${lineIcon("search", { size: 48 })}</span><h3>Instrument not found</h3><p>Symbol "${symbol}" isn't in the universe.</p><a href="/stocks" class="btn btn-primary">Back</a></div>`;
     return;
   }
 
@@ -791,7 +792,7 @@ function renderStockNotFound(main, symbol) {
   const sym = escapeHtml(symbol);
   main.innerHTML = `
     <div class="empty-state" style="padding-top: var(--sp-12);">
-      <span class="emoji" aria-hidden="true">🔍</span>
+      <span class="emoji" aria-hidden="true">${lineIcon("search", { size: 48 })}</span>
       <h1 style="font-size: var(--text-xl); margin: var(--sp-2) 0;">No stock called ${sym}</h1>
       <p>We couldn't find <strong>${sym}</strong> on the NSE or BSE. It may be misspelt, renamed or delisted.</p>
       <a href="/stocks" class="btn btn-primary">Search Markets</a>
@@ -1213,7 +1214,7 @@ function render(inst, symbol) {
           ` : inst.kind === "MF"
             ? (isTerminatedFund(inst).terminated
                 ? `<div style="height: 300px; display: grid; place-items: center; gap: var(--sp-2); padding: var(--sp-4); text-align: center;">
-                     <div style="font-size: 32px; opacity: 0.5;" aria-hidden="true">⏳</div>
+                     <div style="font-size: 32px; opacity: 0.5;" aria-hidden="true">${lineIcon("hourglass", { size: 32 })}</div>
                      <h3 style="margin: 0; font-size: var(--text-base);">Scheme wound up</h3>
                      <div class="dim text-sm" style="max-width: 380px;">
                        AMFI hasn't published a NAV for this fund since
@@ -1226,7 +1227,7 @@ function render(inst, symbol) {
             : noChart
               ? `<div id="stock-chart-host" style="height: clamp(200px, 30vh, 260px); width: 100%; display: grid; place-items: center; text-align: center; padding: var(--sp-4);">
                    <div>
-                     <div style="font-size: 28px; opacity: .5;" aria-hidden="true">📉</div>
+                     <div style="font-size: 28px; opacity: .5;" aria-hidden="true">${lineIcon("fall", { size: 28 })}</div>
                      <div class="font-semi" style="color: var(--text-strong);">Chart not available for this stock yet</div>
                      <div class="dim text-sm" style="max-width: 360px; margin-top: 4px;">Our price-history source doesn't cover it. The price above is real; a chart appears once enough daily closes are recorded.</div>
                    </div>
@@ -1234,13 +1235,13 @@ function render(inst, symbol) {
               : `<div id="stock-chart-host" style="height: clamp(260px, 44vh, 360px); width: 100%;">${stockChart(chartView, { height: computeChartHeight(), mode: ui.chartMode, width: computeChartWidth(), xAxisRange: chartXAxisRange })}</div>`}
           ${eodOnly && !noChart ? `
             <div class="dim text-xs" style="margin-top: 6px; padding: 4px 8px; background: var(--bg-soft); border-radius: var(--r-sm); display: inline-flex; align-items: center; gap: 6px;">
-              <span aria-hidden="true">📅</span>
+              <span aria-hidden="true">${lineIcon("calendar", { size: 16 })}</span>
               Last ${liveHistory.ohlc.length} trading days · NSE closing prices (no fuller history for this stock)
             </div>
           ` : ""}
           ${liveHistory?._fallbackLabel && ui.timeframe === "1D" ? `
             <div class="dim text-xs" style="margin-top: 6px; padding: 4px 8px; background: var(--bg-soft); border-radius: var(--r-sm); display: inline-flex; align-items: center; gap: 6px;">
-              <span aria-hidden="true">📅</span>
+              <span aria-hidden="true">${lineIcon("calendar", { size: 16 })}</span>
               Showing last session: ${escapeHtml(liveHistory._fallbackLabel)}
               <span class="dim">· NSE was closed today</span>
             </div>
@@ -1294,7 +1295,7 @@ function render(inst, symbol) {
             </div>` : ""}
           ${!ms.open ? `
             <div class="amo-banner" style="margin-bottom: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--brand) 7%, var(--bg-soft)); border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--border)); font-size: var(--text-xs); line-height: 1.45;">
-              <div style="font-weight: 600; color: var(--text-strong); margin-bottom: 2px;">🕗 Market closed: after-market order</div>
+              <div style="font-weight: 600; color: var(--text-strong); margin-bottom: 2px;">${lineIcon("clock", { size: 16 })} Market closed: after-market order</div>
               <div class="dim">${ui.orderType === "LIMIT"
                 ? `Your order queues now and fills from the open (<strong style="color: var(--text-strong);">${escapeHtml(openWhen(ms))}</strong>) once the price reaches your limit.`
                 : `Your order queues now and fills at the first live price after the open (<strong style="color: var(--text-strong);">${escapeHtml(openWhen(ms))}</strong>). ${ui.side === "BUY" ? "20% extra is held in case it opens higher; the rest comes back after the fill." : ""}`}</div>

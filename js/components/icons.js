@@ -48,6 +48,24 @@ const PATHS = {
   "sun": "<circle cx='12' cy='12' r='4'/><path d='M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4'/>",
   "tune": "<path d='M4 7h9M17 7h3M4 17h3M11 17h9'/><circle cx='15' cy='7' r='2'/><circle cx='9' cy='17' r='2'/>",
   "user": "<circle cx='12' cy='8.5' r='3.5'/><path d='M5 20a7 7 0 0 1 14 0'/>",
+  // Added 20 Dec 2026, when the emoji left the current look.
+  "eye": "<path d='M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z'/><circle cx='12' cy='12' r='3'/>",
+  "eye-off": "<path d='M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z'/><circle cx='12' cy='12' r='3'/><path d='m4 4 16 16'/>",
+  "calendar": "<path d='M4.5 6.5h15v13h-15z'/><path d='M4.5 10.5h15M8.5 4v4M15.5 4v4'/>",
+  "mail": "<path d='M3.5 6h17v12h-17z'/><path d='m3.5 6.5 8.5 6.5 8.5-6.5'/>",
+  "fall": "<path d='m3 7 5.5 5.5 4-4L21 17'/><path d='M15.5 17H21v-5.5'/>",
+  "hourglass": "<path d='M7 3.5h10M7 20.5h10'/><path d='M8 3.5c0 4 8 4.5 8 8.5s-8 4.5-8 8.5M16 3.5c0 4-8 4.5-8 8.5s8 4.5 8 8.5'/>",
+  "shield": "<path d='M12 3.5 19 6v5.5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z'/>",
+  "scale": "<path d='M12 4v16M8 20h8M5 7h14'/><path d='m5 7-2.5 6a2.5 2.5 0 0 0 5 0zM19 7l-2.5 6a2.5 2.5 0 0 0 5 0z'/>",
+  "bolt": "<path d='M13 3 5 13.5h6L10 21l8-10.5h-6z'/>",
+  "brain": "<path d='M12 5.5a3 3 0 0 0-5.5 1.5 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 5.5 1.5z'/><path d='M12 5.5a3 3 0 0 1 5.5 1.5 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-5.5 1.5'/>",
+  "bank": "<path d='M3.5 9.5 12 4l8.5 5.5z'/><path d='M6.5 9.5v7.5M10 9.5v7.5M14 9.5v7.5M17.5 9.5v7.5M4 20h16'/>",
+  "pie": "<circle cx='12' cy='12' r='8.5'/><path d='M12 3.5V12l6 6'/>",
+  "sprout": "<path d='M12 20.5V12'/><path d='M12 12C12 8 9 5.5 5 5.5c0 4 3 6.5 7 6.5zM12 14c0-3.5 2.5-6 6.5-6 0 3.5-2.5 6-6.5 6z'/>",
+  "cap": "<path d='M2.5 9.5 12 5l9.5 4.5L12 14z'/><path d='M6.5 11.5V16c1.5 1.3 3.5 2 5.5 2s4-.7 5.5-2v-4.5M21.5 9.5v5'/>",
+  "pause": "<path d='M9 6v12M15 6v12'/>",
+  "check": "<path d='m5 12.5 4.5 4.5L19 7.5'/>",
+  "info": "<circle cx='12' cy='12' r='8.5'/><path d='M12 11v5.5M12 7.8v.2'/>",
 };
 
 export const ICON_NAMES = Object.keys(PATHS);

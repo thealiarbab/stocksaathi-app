@@ -13,6 +13,7 @@ import { suggestEmail, checkEmailDomain, inboxLinkFor } from "../auth/emailCheck
 import { googleButtonHtml, wireGoogleButton } from "../components/googleButton.js";
 import { triesBarHtml, runLockCountdown } from "../components/triesBar.js";
 import { logEvent } from "../features/telemetry.js";
+import { icon as lineIcon } from "../components/icons.js";
 
 export function renderRegister(main) {
   let stage = "form";    // "form" → "otp" → done
@@ -157,7 +158,7 @@ export function renderRegister(main) {
               <label class="label" for="r-pw">Password</label>
               <div class="auth-pw-wrap">
                 <input class="input" id="r-pw" name="password" type="password" required autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="At least 8 characters" minlength="8" />
-                <button type="button" class="auth-pw-toggle" id="r-pw-toggle" aria-label="Show password" aria-pressed="false" tabindex="0">👁</button>
+                <button type="button" class="auth-pw-toggle" id="r-pw-toggle" aria-label="Show password" aria-pressed="false" tabindex="0">${lineIcon("eye", { size: 20 })}</button>
               </div>
               <div class="muted text-xs" style="margin-top: 4px;">At least 8 characters. Tip: tap the eye icon to check what you typed.</div>
             </div>
@@ -424,7 +425,7 @@ export function renderRegister(main) {
       <div class="auth-wrap">
         <div class="auth-card">
           <div style="text-align: center; margin-bottom: var(--sp-4);">
-            <div style="font-size: 48px; margin-bottom: var(--sp-2);">📬</div>
+            <div style="font-size: 48px; margin-bottom: var(--sp-2);">${lineIcon("mail", { size: 48 })}</div>
             <h1>Check your email</h1>
             <p class="sub">Your code goes to <strong>${escapeHtml(pendingEmail)}</strong>. Enter it below to activate your account.</p>
             <div id="otp-status" class="otp-status" role="status" aria-live="polite"></div>

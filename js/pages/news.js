@@ -7,6 +7,7 @@ import { track } from "../features/track.js";
 import { getState, subscribe } from "../state.js";
 import { aiLang } from "../features/aiLang.js";
 import { ensureUniverseLoaded, getAllInstruments } from "../data/universeLoader.js";
+import { icon as lineIcon } from "../components/icons.js";
 
 // Tickers the AI names are only linked when they are real listed symbols.
 let knownSymbols = null;
@@ -182,7 +183,7 @@ function render(main) {
     ${loading
       ? `<div class="news-grid compact">${[1,2,3,4].map(() => `<div class="news-item"><div class="skeleton" style="height: 18px; width: 80%;"></div><div class="skeleton" style="height: 14px; width: 100%; margin-top: 12px;"></div><div class="skeleton" style="height: 14px; width: 60%; margin-top: 8px;"></div></div>`).join("")}</div>`
       : (visible.length === 0
-        ? `<div class="empty-state"><span class="emoji">📰</span><h3>${filter === "all" ? "Couldn't load news" : filter === "holdings" ? "No news about your holdings" : "No news about your watchlist"}</h3><p>${filter === "all" ? "Market news feeds are temporarily unreachable. Try refreshing in a minute." : filter === "holdings" ? (holdings.length ? "None of your holdings are in the latest news cycle." : "Buy some stocks first — news will filter here automatically.") : (wl.length ? "None of your watchlist stocks are in the latest news cycle." : "Add stocks to your watchlist (★ icon) — news will filter here automatically.")}</p></div>`
+        ? `<div class="empty-state"><span class="emoji">${lineIcon("news", { size: 48 })}</span><h3>${filter === "all" ? "Couldn't load news" : filter === "holdings" ? "No news about your holdings" : "No news about your watchlist"}</h3><p>${filter === "all" ? "Market news feeds are temporarily unreachable. Try refreshing in a minute." : filter === "holdings" ? (holdings.length ? "None of your holdings are in the latest news cycle." : "Buy some stocks first — news will filter here automatically.") : (wl.length ? "None of your watchlist stocks are in the latest news cycle." : "Add stocks to your watchlist (★ icon) — news will filter here automatically.")}</p></div>`
         : `<div class="news-grid compact">${visible.slice(0, shownCount).map(renderNewsItem).join("")}</div>
            ${visible.length > shownCount
              ? `<div style="text-align: center; margin-top: var(--sp-4);"><button class="btn btn-ghost" id="news-more-btn">Show more (${visible.length - shownCount} left)</button></div>`

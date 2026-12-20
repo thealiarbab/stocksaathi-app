@@ -14,6 +14,7 @@ import { renderStaticPage, captureBootMain, bootTitleFor, syncBootCompanion, kee
 import { PAGE_TITLES } from "./pageTitles.js";
 import { getInstrument } from "./data/universe.js";
 import { ensureCoachStyles, reloadForNewBuild } from "./features/styles.js";
+import { icon as lineIcon } from "./components/icons.js";
 
 const DEFAULT_TITLE = PAGE_TITLES["/"] || "StockSaathi";
 const APP_TITLES = {
@@ -157,7 +158,7 @@ export function matchRoute(pathname) {
 export function render404(main) {
   main.innerHTML = `
     <div class="empty-state">
-      <span class="emoji">🔍</span>
+      <span class="emoji">${lineIcon("search", { size: 48 })}</span>
       <h3>Page not found</h3>
       <p>The route you tried doesn't exist.</p>
       <a href="/" class="btn btn-primary">Back home</a>
@@ -385,7 +386,7 @@ export function mountRouter() {
       const errStack = String(err && err.stack || "");
       main.innerHTML = `
         <div class="empty-state">
-          <span class="emoji" aria-hidden="true">⚠</span>
+          <span class="emoji" aria-hidden="true">${lineIcon("alert", { size: 48 })}</span>
           <h3>Something broke on this page</h3>
           <p class="dim">We logged the error. You can reload or go back.</p>
           <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px;">

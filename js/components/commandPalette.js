@@ -14,6 +14,7 @@
 // =============================================================================
 
 import { navigate } from "../router.js";
+import { icon as lineIcon } from "./icons.js";
 
 let mounted = false;
 let root = null;
@@ -26,11 +27,11 @@ let state = {
 };
 
 const QUICK_ACTIONS = [
-  { label: "📊 Go to portfolio", hash: "/portfolio" },
-  { label: "📈 Markets", hash: "/stocks" },
-  { label: "📰 News", hash: "/news" },
-  { label: "⏱ Time travel", hash: "/crash-replay" },
-  { label: "📋 Report card", hash: "/report-card" },
+  { label: "Go to portfolio", hash: "/portfolio" },
+  { label: "Markets", hash: "/stocks" },
+  { label: "News", hash: "/news" },
+  { label: "Time travel", hash: "/crash-replay" },
+  { label: "Report card", hash: "/report-card" },
 ];
 
 function ensureRoot() {
@@ -62,7 +63,7 @@ function render() {
   root.innerHTML = `
     <div class="cmdk-panel" role="dialog">
       <div class="cmdk-inputwrap">
-        <span class="cmdk-icon">✨</span>
+        <span class="cmdk-icon">${lineIcon("search", { size: 20 })}</span>
         <input id="cmdk-input" class="cmdk-input" autocomplete="off" spellcheck="false" placeholder="Ask anything, or type a command…" value="${escapeAttr(state.query)}" />
         ${state.loading ? `<span class="cmdk-spinner" aria-hidden="true"></span>` : ""}
         <kbd class="cmdk-kbd">Esc</kbd>

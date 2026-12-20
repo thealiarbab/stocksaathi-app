@@ -6,6 +6,7 @@
 // =============================================================================
 
 import { requestPasswordReset } from "../auth/accounts.js";
+import { icon as lineIcon } from "../components/icons.js";
 
 export function renderResetPasswordRequest(main) {
   // Prefill the email if the login page bounced us here with ?email=...
@@ -28,7 +29,7 @@ export function renderResetPasswordRequest(main) {
         </form>
 
         <div id="rpr-success" style="display:none; margin-top: var(--sp-4); text-align: center;">
-          <div style="font-size: 40px; margin-bottom: var(--sp-2);">📬</div>
+          <div style="font-size: 40px; margin-bottom: var(--sp-2);">${lineIcon("mail", { size: 40 })}</div>
           <h3 style="margin: 0 0 8px 0;">Check your email</h3>
           <p class="dim" style="margin: 0; font-size: var(--text-sm);">
             If an account exists for <strong id="rpr-email-echo"></strong>, a reset link is on its way.

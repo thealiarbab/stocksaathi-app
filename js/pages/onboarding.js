@@ -13,6 +13,7 @@ import { logEvent } from "../features/telemetry.js";
 import { heardConfig, openHeardPopup } from "../components/heardPopup.js";
 import { mountThemedSelect } from "../components/themedSelect.js";
 import { formatRupees } from "../money.js";
+import { icon as lineIcon } from "../components/icons.js";
 
 // What this account starts with ("₹1,00,000" unless the server set another
 // amount for it): portfolios.starting_cash_paise, loaded with the portfolio.
@@ -99,7 +100,7 @@ function renderStep(s) {
   switch (s) {
     case 0: return `
       <div style="text-align: center;">
-        <div style="font-size: 48px; margin-bottom: var(--sp-3);">📈</div>
+        <div style="font-size: 48px; margin-bottom: var(--sp-3);">${lineIcon("markets", { size: 48 })}</div>
         <h2 style="font-size: var(--text-2xl); margin-bottom: var(--sp-2);">Welcome to StockSaathi</h2>
         <p class="muted" style="max-width: 400px; margin: 0 auto var(--sp-5); line-height: 1.6;">
           You start with <strong style="color: var(--text-strong);">${startCashText()} of virtual money</strong> to invest in real Indian stocks, ETFs and mutual funds. An AI coach reflects on every trade — never tells you what to buy.
@@ -147,17 +148,17 @@ function renderStep(s) {
 
       <div class="risk-cards">
         <button type="button" class="risk-card ${form.riskProfile === "cautious" ? "selected" : ""}" data-risk="cautious">
-          <div class="risk-icon">🛡</div>
+          <div class="risk-icon">${lineIcon("shield", { size: 28 })}</div>
           <div class="risk-title">Cautious</div>
           <div class="risk-desc">Index funds and blue-chips. Understand the basics safely.</div>
         </button>
         <button type="button" class="risk-card ${form.riskProfile === "balanced" ? "selected" : ""}" data-risk="balanced">
-          <div class="risk-icon">⚖️</div>
+          <div class="risk-icon">${lineIcon("scale", { size: 28 })}</div>
           <div class="risk-title">Balanced</div>
           <div class="risk-desc">Large-caps plus a few growth names. Moderate volatility.</div>
         </button>
         <button type="button" class="risk-card ${form.riskProfile === "bold" ? "selected" : ""}" data-risk="bold">
-          <div class="risk-icon">🚀</div>
+          <div class="risk-icon">${lineIcon("markets", { size: 28 })}</div>
           <div class="risk-title">Bold</div>
           <div class="risk-desc">New-age, high-beta. Bigger swings — I want to feel them.</div>
         </button>

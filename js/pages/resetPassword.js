@@ -11,6 +11,7 @@ import { setNewPassword, validatePassword, readEmailLinkParams, verifyEmailLink 
 import { switchUser } from "../state.js";
 import { navigate } from "../router.js";
 import { wirePasswordToggle } from "./login.js";
+import { icon as lineIcon } from "../components/icons.js";
 
 const RECOVERY_WAIT_MS = 5000;
 
@@ -26,7 +27,7 @@ export function renderResetPassword(main) {
             <label class="label" for="rp-pw">New password</label>
             <div class="auth-pw-wrap">
               <input class="input" id="rp-pw" type="password" disabled required autocomplete="new-password" minlength="8" placeholder="At least 8 characters" />
-              <button type="button" class="auth-pw-toggle" id="rp-pw-toggle" aria-label="Show password" aria-pressed="false" tabindex="0">👁</button>
+              <button type="button" class="auth-pw-toggle" id="rp-pw-toggle" aria-label="Show password" aria-pressed="false" tabindex="0">${lineIcon("eye", { size: 20 })}</button>
             </div>
             <div class="muted text-xs" style="margin-top: 4px;">At least 8 characters. Tap the eye icon to check what you typed.</div>
           </div>
@@ -34,7 +35,7 @@ export function renderResetPassword(main) {
             <label class="label" for="rp-pw2">Confirm new password</label>
             <div class="auth-pw-wrap">
               <input class="input" id="rp-pw2" type="password" disabled required autocomplete="new-password" minlength="8" placeholder="Type it again" />
-              <button type="button" class="auth-pw-toggle" id="rp-pw2-toggle" aria-label="Show password" aria-pressed="false" tabindex="0">👁</button>
+              <button type="button" class="auth-pw-toggle" id="rp-pw2-toggle" aria-label="Show password" aria-pressed="false" tabindex="0">${lineIcon("eye", { size: 20 })}</button>
             </div>
           </div>
           <div id="rp-error" role="alert"></div>

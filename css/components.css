@@ -6139,3 +6139,17 @@ a.pill:hover, a.pill:focus-visible { text-decoration: underline; text-underline-
   html:not(.adm-on):not([data-ui="2"]) #stock-chart-host { height: clamp(16.25rem, 44vh, 22.5rem) !important; }
   html[data-ui="2"][data-u2page]:not(.adm-on) .main { max-width: 73.75rem !important; }
 }
+
+/* Line icons in the current look (20 Dec 2026: the emoji that stood in for
+   icons were swapped for js/components/icons.js). The new look has its own
+   .ic rule in ui.css; these place and colour them where an emoji used to sit. */
+html:not([data-ui="2"]) .ic { flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; vertical-align: -0.2em; }
+.mobile-bottom-nav .mbn-link-icon { display: grid; place-items: center; }
+.empty-state .emoji .ic, .cmdk-icon .ic { color: var(--text-muted); }
+.empty-state .emoji .ic { margin: 0 auto; display: block; }
+.feature-card .icon, .risk-icon { color: var(--brand); }
+.rc-badge-list li.is-earned .rc-badge-ico { color: var(--brand); }
+.auth-pw-toggle .ic { display: block; margin: 0 auto; }
+/* The top bar's Ask button lost its sparkle: the word "Ask" now names it at
+   every width (the new look keeps its own icon). */
+html:not([data-ui="2"]) .nav-inner .nav-cmdk-label { display: inline; }

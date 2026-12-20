@@ -7,6 +7,7 @@ import { switchUser } from "../state.js";
 import { navigate } from "../router.js";
 import { googleButtonHtml, wireGoogleButton } from "../components/googleButton.js";
 import { triesBarHtml, runLockCountdown } from "../components/triesBar.js";
+import { icon as lineIcon } from "../components/icons.js";
 
 // Shared by password login, Google sign-in (which returns to /login with the
 // session in the URL fragment) and the signup page.
@@ -54,7 +55,7 @@ export function renderLogin(main) {
             </label>
             <div class="auth-pw-wrap">
               <input class="input" id="l-pw" name="password" type="password" required autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Your password" />
-              <button type="button" class="auth-pw-toggle" id="l-pw-toggle" aria-label="Show password" aria-pressed="false" tabindex="0">👁</button>
+              <button type="button" class="auth-pw-toggle" id="l-pw-toggle" aria-label="Show password" aria-pressed="false" tabindex="0">${lineIcon("eye", { size: 20 })}</button>
             </div>
           </div>
           <div id="login-error" role="alert"></div>
@@ -247,7 +248,7 @@ export function wirePasswordToggle(root, inputSel, btnSel) {
     input.type = isText ? "password" : "text";
     btn.setAttribute("aria-pressed", isText ? "false" : "true");
     btn.setAttribute("aria-label", isText ? "Show password" : "Hide password");
-    btn.textContent = isText ? "👁" : "🙈";
+    btn.innerHTML = lineIcon(isText ? "eye" : "eye-off", { size: 20 });
     // Restore caret to end so user can keep typing.
     input.focus();
     const len = input.value.length;

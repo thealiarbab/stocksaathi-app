@@ -122,7 +122,7 @@ export function mountCoachLauncher() {
   fab = document.createElement("button");
   fab.className = "coach-fab";
   fab.setAttribute("aria-label", "Open coach");
-  fab.innerHTML = isUi2() ? lineIcon("saathi-face", { size: 28 }) : "<span>💬</span>";
+  fab.innerHTML = lineIcon("saathi-face", { size: 28 });
   fab.addEventListener("click", () => {
     if (fabDrag.suppressClick) { fabDrag.suppressClick = false; return; }
     if (fabPos.tucked) { fabPos.tucked = false; saveFabPos(); placeFab(); return; }

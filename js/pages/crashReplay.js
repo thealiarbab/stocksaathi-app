@@ -13,6 +13,7 @@ import { navigate } from "../router.js";
 import { generateCustomCrash, existingScenarioForQuery } from "../features/customCrash.js";
 import { track } from "../features/track.js";
 import { BUFFETT_CARDS, BUFFETT_ARTICLE } from "../data/buffettCards.js";
+import { icon as lineIcon } from "../components/icons.js";
 
 // "What Buffett did" card; same markup as scripts/prerender.py buffett_card_html().
 function buffettCardHtml(id) {
@@ -77,7 +78,7 @@ export function renderCrashReplay(main, params) {
   }
   const scenario = getCrashById(scenarioId);
   if (!scenario) {
-    main.innerHTML = `<div class="empty-state"><span class="emoji">🔍</span><h3>Scenario not found</h3><a href="/crash-replay" class="btn btn-primary">Back</a></div>`;
+    main.innerHTML = `<div class="empty-state"><span class="emoji">${lineIcon("search", { size: 48 })}</span><h3>Scenario not found</h3><a href="/crash-replay" class="btn btn-primary">Back</a></div>`;
     return;
   }
   if (scenario._partial || wasBuiltThisSession(scenario.id)) {
@@ -332,7 +333,7 @@ function renderSelector(main) {
   main.innerHTML = `
     <section class="crash-hero">
       <div style="margin-bottom: var(--sp-3);">
-        <span class="pill pill-brand">⏱ Time Travel</span>
+        <span class="pill pill-brand">Time Travel</span>
       </div>
       <h1 class="tight">Live through a real crash.<br />Without losing a rupee.</h1>
       <p class="muted" style="max-width: 640px; margin: 0 auto; font-size: var(--text-lg);">
@@ -342,7 +343,7 @@ function renderSelector(main) {
     </section>
 
     <div class="card" id="custom-crash-card" style="margin-top: var(--sp-6); margin-bottom: var(--sp-6);">
-      <h3 style="margin-bottom: var(--sp-2);">✨ Ask about any Indian market event</h3>
+      <h3 style="margin-bottom: var(--sp-2);">Ask about any Indian market event</h3>
       <p class="muted" style="margin-bottom: var(--sp-3); font-size: var(--text-sm); line-height: 1.6;">
         Harshad Mehta 1992. Satyam scandal. Adani short-seller report. YES Bank 2020. 1MDB-era crypto panic. Anything — specific, niche, white or black money. The coach pulls what it knows, builds a day-by-day replay, and drops you into it.
       </p>
@@ -382,7 +383,7 @@ function renderSelector(main) {
         <button class="crash-scenario" data-featured="${escapeAttr(p.phrase)}">
           <div class="flex items-center justify-between">
             <h4>${escapeHtml(p.phrase)}</h4>
-            <span class="pill pill-brand">⚡ instant</span>
+            <span class="pill pill-brand">instant</span>
           </div>
           <div class="desc">${escapeHtml(p.blurb)}</div>
           <div class="meta">${escapeHtml(p.range)}</div>

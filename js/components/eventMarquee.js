@@ -71,13 +71,13 @@ export function getActiveEvents() {
       const mf = recent[0];
       events.push({
         kind: "termination",
-        text: `⚠ Fund wound up: ${mf.name} (last NAV ₹${mf.nav.toFixed(4)} on ${mf.nav_date}). Existing holders can redeem; no new orders accepted.`,
+        text: `Fund wound up: ${mf.name} (last NAV ₹${mf.nav.toFixed(4)} on ${mf.nav_date}). Existing holders can redeem; no new orders accepted.`,
         severity: "warning",
       });
     } else if (recent.length > 1) {
       events.push({
         kind: "termination",
-        text: `⚠ ${recent.length} funds wound up recently. Check Markets → Mutual Funds for the active universe.`,
+        text: `${recent.length} funds wound up recently. Check Markets → Mutual Funds for the active universe.`,
         severity: "warning",
       });
     }

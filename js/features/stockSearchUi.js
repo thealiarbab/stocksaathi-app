@@ -134,7 +134,7 @@ export function mountSearchSuggest(input, opts) {
         if (inList > 0) row("ss-all", `Show all ${inList.toLocaleString("en-IN")} in ${esc(opts.listName ? opts.listName() : "results")} <kbd>Enter</kbd>`, () => opts.onSubmit(q, r, true));
       }
       if (q.split(/\s+/).length >= 2) {
-        row("ss-ask", `<span aria-hidden="true">✨</span> Ask Saathi: “${esc(q)}”`, () => opts.onAsk(q));
+        row("ss-ask", `Ask Saathi: “${esc(q)}”`, () => opts.onAsk(q));
       }
     }
     panel.innerHTML = html.join("");
