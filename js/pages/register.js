@@ -35,6 +35,10 @@ export function renderRegister(main) {
   const typed = { name: "", username: "", email: "" };
   // Addresses the user said are right despite a suggestion.
   const keptAsTyped = new Set();
+  // A code screen still open in this tab (see the restore below). Codes are
+  // valid 10 minutes; after an hour the student gets the form again.
+  const PENDING_KEY = "ss.otpPending";
+  const PENDING_MAX_MS = 60 * 60 * 1000;
 
   // From the login page: an account that never confirmed. Send a fresh code
   // and go straight to the code screen. (The address comes via
@@ -48,10 +52,46 @@ export function renderRegister(main) {
       stage = "otp";
       sendState = "sending";
       sendPromise = resendSignupOtp(email)
-        .then(() => { sentAt.push(new Date()); sendState = "sent"; updateOtpStatus(); })
+        .then(() => { sentAt.push(new Date()); sendState = "sent"; savePending(); updateOtpStatus(); })
         .catch(() => { sendState = "unknown"; updateOtpStatus(); });
+      savePending();
       startResendTimer();
     }
+  }
+
+  // The code screen survives a reload. On Android, switching to Gmail and
+  // back often reloads this tab; before, the student came back to an empty
+  // sign-up form, and 25 of the 81 email sign-ups that never confirmed
+  // (6-20 Dec) were lost that way without ever typing a code. Kept in
+  // sessionStorage only: it stays in this tab, never in the URL or analytics.
+  if (stage === "form") {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(PENDING_KEY) || "null");
+      if (saved && saved.email && Date.now() - (saved.at || 0) < PENDING_MAX_MS) {
+        pendingEmail = saved.email;
+        pendingName = saved.name || "";
+        typed.email = saved.email;
+        for (const t of saved.sent || []) sentAt.push(new Date(t));
+        stage = "otp";
+        sendState = sentAt.length ? "sent" : "unknown";
+        const last = sentAt.length ? sentAt[sentAt.length - 1].getTime() : 0;
+        startResendTimer(Math.max(0, 60 - Math.floor((Date.now() - last) / 1000)));
+        logEvent("recovered", "otp-screen", { sent: sentAt.length });
+      } else {
+        sessionStorage.removeItem(PENDING_KEY);
+      }
+    } catch {}
+  }
+
+  function savePending() {
+    try {
+      sessionStorage.setItem(PENDING_KEY, JSON.stringify({
+        email: pendingEmail, name: pendingName, at: Date.now(), sent: sentAt.map((d) => d.getTime()),
+      }));
+    } catch {}
+  }
+  function clearPending() {
+    try { sessionStorage.removeItem(PENDING_KEY); } catch {}
   }
 
   // If the user already has a session (e.g. they clicked the confirmation
@@ -70,6 +110,7 @@ export function renderRegister(main) {
         await bootSync();
         await loadAllFromDb();
         switchUser();
+        clearPending();
         navigate("/onboarding");
       }
     } catch {}
@@ -307,6 +348,7 @@ export function renderRegister(main) {
       pendingName = name;
       sendState = "sending";
       stage = "otp";
+      savePending();
       startResendTimer();
       render();
       // Every check passed and the request goes out now. The outside watcher
@@ -326,15 +368,18 @@ export function renderRegister(main) {
         if (res && res.needsConfirmation) {
           sentAt.push(new Date());
           sendState = "sent";
+          savePending();
           updateOtpStatus();
           return;
         }
         // Already signed in (email confirmation off)
         sendState = "sent";
+        clearPending();
         await finishSignIn();
       } catch (err) {
         clearTimeout(slowNote);
         sendState = "idle";
+        clearPending();
         if (stage === "otp") {
           if (resendTimer) { clearInterval(resendTimer); resendTimer = null; }
           stage = "form";
@@ -391,24 +436,19 @@ export function renderRegister(main) {
             ${inbox ? `<a class="btn btn-ghost btn-sm otp-inbox-btn" href="${inbox.href}" target="_blank" rel="noopener">${inbox.label} ↗</a>` : ""}
           </div>
 
-          <form class="auth-form" id="otp-form" autocomplete="off">
+          <form class="auth-form" id="otp-form" autocomplete="off" novalidate>
             <div class="field">
-              <label class="label" for="otp-input">Verification code</label>
-              <input class="input" id="otp-input" type="text" inputmode="numeric" pattern="[0-9]{4,10}" maxlength="10" required
-                placeholder="Enter the code" autocomplete="one-time-code"
+              <label class="label" for="otp-input">6-digit code from the email</label>
+              <input class="input" id="otp-input" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="10" required
+                placeholder="6-digit code" autocomplete="one-time-code"
                 style="font-family: var(--font-mono); letter-spacing: 0.25em; text-align: center; font-size: var(--text-xl); font-weight: 700;" />
-              <div class="dim text-xs" id="otp-hint" style="margin-top: 6px; text-align: center;">Paste or type the code from the email.</div>
+              <div class="dim text-xs" id="otp-hint" style="margin-top: 6px; text-align: center;">The email's subject starts with the code: "123456 is your StockSaathi code".</div>
             </div>
 
             <div id="otp-error" role="alert"></div>
 
             <button type="submit" class="btn btn-primary btn-block btn-lg" id="otp-btn">Verify and continue</button>
           </form>
-
-          <div id="otp-waiting" class="dim text-xs" style="display:flex;align-items:center;justify-content:center;gap:var(--sp-2);margin-top:var(--sp-3);">
-            <span class="spinner" aria-hidden="true"></span>
-            <span>Or click the link in the email — we'll sign you in automatically.</span>
-          </div>
 
           <div style="text-align: center; margin-top: var(--sp-3); font-size: var(--text-sm); color: var(--text-muted);">
             Didn't get it? <button type="button" class="btn-link" id="resend-btn"
@@ -420,7 +460,7 @@ export function renderRegister(main) {
             <summary style="cursor:pointer; text-align:center;">Still nothing?</summary>
             <div style="padding: var(--sp-3); line-height: 1.6;">
               <p style="margin: 0 0 8px 0;"><strong>Check the address above.</strong> One wrong letter and the code goes nowhere. Tap "Change email" to fix it.</p>
-              <p style="margin: 0 0 8px 0;"><strong>Email has a button but no code?</strong> Tap the button in the email instead; we'll sign you in here automatically.</p>
+              <p style="margin: 0 0 8px 0;"><strong>Can't spot it?</strong> Search your email for StockSaathi. The code is in the subject line, so you don't even need to open the email.</p>
               <p style="margin: 0;"><strong>School or office address?</strong> Some of those block outside email. A personal Gmail works best.</p>
             </div>
           </details>
@@ -444,7 +484,7 @@ export function renderRegister(main) {
     });
     otpInput?.addEventListener("paste", (e) => {
       const digits = (e.clipboardData?.getData("text") || "").replace(/\D/g, "");
-      if (!/^\d{6,10}$/.test(digits)) return;
+      if (!/^\d{6}$/.test(digits)) return;
       e.preventDefault();
       otpInput.value = digits;
       form.requestSubmit();
@@ -474,6 +514,7 @@ export function renderRegister(main) {
 
     async function onSignedIn() {
       if (stage !== "otp") return;
+      clearPending();
       try {
         if (resendTimer) clearInterval(resendTimer);
         authUnsub?.();
@@ -488,8 +529,15 @@ export function renderRegister(main) {
       e.preventDefault();
       errBox.innerHTML = "";
       const code = main.querySelector("#otp-input").value.trim().replace(/\s+/g, "");
-      if (!/^\d{4,10}$/.test(code)) {
-        errBox.innerHTML = `<div class="error-msg">Enter the code from your email (digits only).</div>`;
+      // The code is always 6 digits. Students who never got in typed 8 or 10
+      // digits (a phone number) or 3-4 (part of the code), and each try used
+      // up one of their 10. Say what is wrong instead of sending it.
+      if (code.length !== 6 || !/^\d+$/.test(code)) {
+        const n = code.replace(/\D/g, "").length;
+        errBox.innerHTML = `<div class="error-msg">${n
+          ? `The code has 6 digits; you typed ${n}. It comes by email, not SMS: look for "123456 is your StockSaathi code".`
+          : "Enter the 6-digit code from your email."}</div>`;
+        main.querySelector("#otp-input")?.focus();
         return;
       }
       btn.disabled = true;
@@ -534,6 +582,7 @@ export function renderRegister(main) {
         await resendSignupOtp(pendingEmail);
         sentAt.push(new Date());
         sendState = "sent";
+        savePending();
         startResendTimer();
         updateOtpStatus(true);
         input?.focus();
@@ -548,6 +597,7 @@ export function renderRegister(main) {
     main.querySelector("#back-to-form").addEventListener("click", (e) => {
       e.preventDefault();
       stage = "form";
+      clearPending();
       if (resendTimer) clearInterval(resendTimer);
       authUnsub?.();
       render();
@@ -591,9 +641,10 @@ export function renderRegister(main) {
     }
   }
 
-  function startResendTimer() {
-    resendCountdown = 60;
+  function startResendTimer(seconds = 60) {
+    resendCountdown = seconds;
     if (resendTimer) clearInterval(resendTimer);
+    if (resendCountdown <= 0) { resendTimer = null; updateResendUi(); return; }
     resendTimer = setInterval(() => {
       resendCountdown--;
       if (resendCountdown <= 0) {
