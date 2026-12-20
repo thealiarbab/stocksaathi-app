@@ -296,7 +296,11 @@ export function mountOrderSteps(el, first) {
     const price = p.path === "market" ? c.curPrice : (p.limitPaise || p.pricePaise);
     const hu = headsUpFor(c.inst, c.symbol, { side: p.side, qty: p.qty, pricePaise: price, holdPaise: p.atOpen && p.side === "BUY" ? p.holdPaise : null });
     noteHeadsUp(c.symbol, p.side, hu, "steps");
-    let text = hu?.text || "";
+    // fact_buy and fact_sell are the old look's one-line stat strips (joined
+    // with dots); the bill above already shows the cash, so the step says the
+    // same fact as a sentence. Warnings, cash_low and first_trade keep the
+    // coach's own words.
+    let text = hu?.text && !String(hu.key || "").startsWith("fact_") ? hu.text : "";
     if (!text) {
       const name = shortName(c.inst, c.symbol);
       if (p.side === "BUY") {
