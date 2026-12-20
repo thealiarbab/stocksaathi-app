@@ -671,7 +671,10 @@ html[data-ui="2"] .o2-again {
   display: block; width: 100%; min-height: var(--tap); margin-top: 6px; padding: 0;
   border: 0; background: none; color: var(--muted);
   font-family: inherit; font-size: var(--fs-15); font-weight: 600; cursor: pointer;
+  transition: opacity 200ms ease;
 }
+/* While the order is sent, and once it is done, there is no number to change. */
+html[data-ui="2"] .o2-slide:is(.is-sending, .is-done) + .o2-again { opacity: 0; pointer-events: none; }
 
 @keyframes u2-o2-bump { 0% { transform: scale(1); } 45% { transform: scale(1.12); } 100% { transform: scale(1); } }
 @keyframes u2-o2-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
