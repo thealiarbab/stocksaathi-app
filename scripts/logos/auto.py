@@ -109,32 +109,36 @@ def judge(name, symbol, site, first, second):
 def evaluate():
     d = Path(EVAL).resolve()
     key = json.loads((d / "key.json").read_text(encoding="utf-8"))
-    rows, agree = [], 0
+    rows = []                  # (key, want, judge's pick, confidence, reason)
     for k, t in key.items():
         a, b = d / (k + ".a.webp"), d / (k + ".b.webp")
         got = judge(t["name"], t.get("symbol", ""), t.get("site", ""), data_uri(a), data_uri(b) if b.exists() else None)
-        if not got:
-            rows.append((k, t["want"], "no answer", 0))
-            continue
-        pick = got["pick"] if got.get("confidence", 0) >= MIN or got["pick"] == "none" else "none"
-        rows.append((k, t["want"], pick, got.get("confidence", 0), got.get("reason", "")))
-        agree += pick == t["want"]
+        rows.append((k, t["want"], got["pick"], float(got.get("confidence") or 0), got.get("reason", "")) if got
+                    else (k, t["want"], "no answer", 0.0, ""))
         time.sleep(0.5)
-    shipped = [r for r in rows if r[2] in ("A", "B")]
-    wrong = [r for r in shipped if r[2] != r[1]]
-    could = [r for r in rows if r[1] in ("A", "B")]
-    print("\nanswered", sum(1 for r in rows if r[2] != "no answer"), "of", len(rows), "| agrees with the person", agree)
-    print("would publish", len(shipped), "| of those wrong", len(wrong), "(%.1f%%)" % (100 * len(wrong) / max(1, len(shipped))))
-    print("good logos it found", sum(1 for r in could if r[2] == r[1]), "of", len(could))
+    answered = [r for r in rows if r[2] != "no answer"]
+    could = sum(1 for r in rows if r[1] in ("A", "B"))
+    lines = ["cases %d | answered %d | person passed A %d, B %d, neither %d" % (
+        len(rows), len(answered), *(sum(1 for r in rows if r[1] == w) for w in ("A", "B", "none")))]
+    lines.append("bar   publishes  wrong  wrong%  good logos found")
+    table = []
+    for bar in (0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95):
+        shipped = [r for r in answered if r[2] in ("A", "B") and r[3] >= bar]
+        wrong = [r for r in shipped if r[2] != r[1]]
+        good = len(shipped) - len(wrong)
+        table.append((bar, len(shipped), len(wrong), good))
+        lines.append("%.2f  %9d  %5d  %5.1f%%  %d of %d" % (bar, len(shipped), len(wrong), 100 * len(wrong) / max(1, len(shipped)), good, could))
+    lines.append("judge disagrees with the person (any confidence):")
     for r in rows:
         if r[2] != r[1]:
-            print("  %-10s person %-4s judge %-9s %.2f  %s" % (r[0], r[1], r[2], r[3], (r[4] if len(r) > 4 else "")[:90]))
+            lines.append("  %-10s person %-4s judge %-9s %.2f  %s" % (r[0], r[1], r[2], r[3], r[4][:100]))
+    print("\n".join(lines), flush=True)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as fh:
-            fh.write("## Logo judge against the eye check\n\n| | |\n|---|---|\n")
-            fh.write("| cases | %d |\n| agrees with the person | %d |\n| would publish | %d |\n| of those wrong | %d |\n| good logos found | %d of %d |\n"
-                     % (len(rows), agree, len(shipped), len(wrong), sum(1 for r in could if r[2] == r[1]), len(could)))
+            fh.write("## Logo judge against the eye check\n\n%s\n\n| Bar | Publishes | Wrong | Good logos found |\n|---|---|---|---|\n" % lines[0])
+            for bar, n, w, g in table:
+                fh.write("| %.2f | %d | %d | %d of %d |\n" % (bar, n, w, g, could))
 
 
 def main():
