@@ -46,6 +46,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"ADROITIND": {
+"got": "none",
+"on": "2026-12-21",
+"why": "Own wordmark with symbol, but a wide lockup with tagline; the name shrinks to a smudge at 40px."
+},
 "ADVANIHOTR": {
 "by": "person",
 "got": "none",
@@ -159,6 +164,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"ASALCBR": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
 },
 "ASCENSIVE": {
 "by": "person",
@@ -284,6 +294,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"BIL": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
 "BILVYAPAR": {
 "by": "person",
 "got": "none",
@@ -398,6 +413,21 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"CITURGIA": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
+"COLAB": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
+"CONSOFINVT": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
 "CONTAINE": {
 "by": "person",
 "got": "none",
@@ -438,6 +468,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"DAMCAPITAL": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
 },
 "DCAL": {
 "by": "person",
@@ -481,6 +516,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"EASTINDIA": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
 "EENTER": {
 "by": "person",
 "got": "none",
@@ -498,6 +538,11 @@
 "on": "2026-12-20",
 "why": "A is a bold geometric symbol filling the frame; B's wordmark is small in a wide white box and would blur at 40 px."
 },
+"ENKEIWHEL": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
 "ESQRMON": {
 "by": "person",
 "got": "none",
@@ -514,6 +559,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"FEDDERSHOL": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
 },
 "FERMENTA": {
 "by": "person",
@@ -732,6 +782,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"GUJVICTORY": {
+"got": "A",
+"on": "2026-12-21",
+"why": "A bold three-part swirl symbol fills the picture and stays recognisable at 40 px; B is a long name with a tagline."
+},
 "GULFOILLUB": {
 "by": "person",
 "got": "none",
@@ -797,6 +852,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"HLVLTD": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
 "HMEML": {
 "by": "person",
 "got": "none",
@@ -814,6 +874,16 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"HPTL": {
+"got": "none",
+"on": "2026-12-21",
+"why": "unsure (0.60): Bold blue globe symbol fills the picture and matches the company's mark; B's wide HVCI wordmark would shrink to a smudge."
+},
+"HRMNYCP": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
 },
 "HVAX": {
 "by": "person",
@@ -836,6 +906,16 @@
 "IDREAM": {
 "got": "nothing",
 "on": "2026-12-20",
+"why": "the build found no usable picture"
+},
+"IIRM": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
+"IL&FSENGG": {
+"got": "nothing",
+"on": "2026-12-21",
 "why": "the build found no usable picture"
 },
 "IL&FSTRANS": {
@@ -935,11 +1015,21 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"JINDALPHOT": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
 "JOCIL": {
 "by": "person",
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"JPOLYINVST": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
 },
 "JPTRLES": {
 "by": "person",
@@ -975,6 +1065,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"KECL": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
 },
 "KELENRG": {
 "by": "person",
@@ -1141,6 +1236,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"MATANGI": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
 "MATHEWE": {
 "by": "person",
 "got": "none",
@@ -1153,11 +1253,21 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"MEHTAHITEC": {
+"got": "none",
+"on": "2026-12-21",
+"why": "unsure (0.75): Both show the identical bold MEHTA wordmark with red swoosh; short name in big letters, matches company name."
+},
 "MENAMANI": {
 "by": "person",
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"META": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
 },
 "METROGLOBL": {
 "by": "person",
@@ -1242,6 +1352,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"MONOMARK": {
+"got": "none",
+"on": "2026-12-21",
+"why": "unsure (0.75): A is a bold gear-and-monogram symbol filling the frame; B is the same mark but small beside a long wordmark."
+},
 "MPDL": {
 "by": "person",
 "got": "none",
@@ -1251,6 +1366,11 @@
 "MRUTR": {
 "got": "nothing",
 "on": "2026-12-20",
+"why": "the build found no usable picture"
+},
+"MSPL": {
+"got": "nothing",
+"on": "2026-12-21",
 "why": "the build found no usable picture"
 },
 "MYSORPETRO": {
@@ -1270,6 +1390,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"NBIFIN": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
 },
 "NECLIFE": {
 "by": "person",
@@ -1478,6 +1603,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"PRABHATAM": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
 "PRAKASH": {
 "got": "none",
 "on": "2026-12-20",
@@ -1505,6 +1635,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"PRISMOYO": {
+"got": "none",
+"on": "2026-12-21",
+"why": "Both marks appear to belong to a Prism brand, not Oravel Stays; A is a faint grey P and B is thin stretched lettering."
 },
 "PRISMX": {
 "by": "person",
@@ -1547,6 +1682,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"RAGHUSYN": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
 },
 "RAJINDLTD": {
 "by": "person",
@@ -1636,6 +1776,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"RUBFILA": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
 },
 "S&SPOWER": {
 "by": "person",
@@ -1731,6 +1876,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"SHAHFOOD": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
 "SHANTIGEAR": {
 "by": "person",
 "got": "none",
@@ -1797,6 +1947,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"SILINV": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
 "SINNAR": {
 "by": "person",
 "got": "none",
@@ -1808,6 +1963,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"SJCORP": {
+"got": "none",
+"on": "2026-12-21",
+"why": "unsure (0.70): Bold white 'Sj' monogram with red dot fills the tile and matches the company's initials."
 },
 "SJLOGISTIC": {
 "by": "person",
@@ -1826,6 +1986,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"SMAART": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
 },
 "SMAUTO": {
 "by": "person",
@@ -1922,6 +2087,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"SUDARCOLOR": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
 "SUDARSCHEM": {
 "got": "nothing",
 "on": "2026-12-20",
@@ -1951,6 +2121,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"SVRL": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
 "SVS": {
 "by": "person",
 "got": "none",
@@ -1967,6 +2142,16 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"TAMBOLIIN": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
+},
+"TANDHANIN": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
 },
 "TATAINVEST": {
 "by": "person",
@@ -2020,6 +2205,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"TIERAMET": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
 },
 "TIRUPATI": {
 "by": "person",
@@ -2108,6 +2298,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"UNIVPHOTO": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
 },
 "UPHOT": {
 "by": "person",
@@ -2238,6 +2433,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"WANBURY": {
+"got": "nothing",
+"on": "2026-12-21",
+"why": "the build found no usable picture"
 },
 "WELSPLSOL": {
 "by": "person",
