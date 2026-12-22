@@ -65,11 +65,16 @@ const TOP_KEYS = new Set(["id", "title", "subtitle", "description", "startLabel"
 const FRAME_KEYS = new Set(["day", "nifty", "held", "panic", "n"]);
 const num = (v) => typeof v === "number" && Number.isFinite(v);
 
+// The one prompt version in use: CURRENT_PROMPT_VERSION in customCrash.js and
+// pregen-crashes.mjs (scripts/test-crash-gate.mjs keeps the three equal). A
+// row naming any other version is refused, so a good row is never replaced.
+export const CRASH_VERSION = "v2.2026-05-03";
+
 // null if the row may be stored and served, else the first reason it may not.
 export async function crashRowProblem({ key, display, payload: p }) {
   if (!p || typeof p !== "object" || Array.isArray(p)) return "payload";
   for (const k of Object.keys(p)) if (!TOP_KEYS.has(k)) return "field " + k.slice(0, 20);
-  if (typeof p._promptVersion !== "string" || !/^v\d+\.\d{4}-\d\d-\d\d$/.test(p._promptVersion)) return "version";
+  if (p._promptVersion !== CRASH_VERSION) return "version";
   if (typeof display !== "string" || !display.trim() || !textLooksSafe(display, 200)) return "query";
   if (key !== await crashQueryHash(display)) return "key";
   if (!textLooksSafe(p.title, 80) || !p.title.trim()) return "title";

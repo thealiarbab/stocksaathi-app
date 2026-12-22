@@ -3,7 +3,7 @@
 //   node scripts/test-crash-gate.mjs --live keys.json # also every production row:
 //     keys.json = ["query", ...] or [{ "key", "display" }, ...]; payloads are read
 //     through https://stocksaathi.co.in/api/ai?op=cache-get (public, read-only).
-import { crashRowProblem, crashQueryHash, textLooksSafe } from "../api/_crashGate.js";
+import { crashRowProblem, crashQueryHash, textLooksSafe, CRASH_VERSION } from "../api/_crashGate.js";
 import { readFileSync } from "node:fs";
 
 let fails = 0;
@@ -76,6 +76,9 @@ await bad("frame with an extra field", (p) => { p.frames[1].note = "x"; });
 await bad("key is not the query's hash", () => {}, "Reliance crash 2025");
 await bad("blocked query", () => {}, "porn 1992", key);
 await bad("wrong version format", (p) => { p._promptVersion = "anything"; });
+await bad("a version not in use", (p) => { p._promptVersion = "v9.2099-01-01"; });
+for (const f of ["../js/features/customCrash.js", "./pregen-crashes.mjs"])
+  ok(readFileSync(new URL(f, import.meta.url), "utf8").includes(`CURRENT_PROMPT_VERSION = "${CRASH_VERSION}"`), `the gate and ${f} name the same version`);
 
 ok(textLooksSafe("India's markets fell 12.5% on 4 Jun 2024; the Nifty recovered by 2.1%.", 200), "ordinary text passes");
 ok(textLooksSafe("YES Bank's deposits were protected; the moratorium ran to 18 Mar 2020.", 200), "bank text passes");
