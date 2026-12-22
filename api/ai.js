@@ -4159,11 +4159,15 @@ async function opAuthLoginHint(req, origin) {
   try { body = await req.json(); } catch { return j(400, { error: "bad_body" }, origin); }
   const handle = String(body?.handle || "").trim().toLowerCase().replace(/^@/, "");
   if (!handle || handle.length > 254) return j(400, { error: "bad_handle" }, origin);
+  // Whole addresses and usernames only. The database reads * and % as "any
+  // text", so neither may reach the query; emails are stored in lower case.
   const col = handle.includes("@") ? "email" : "username";
-  if (col === "username" && !/^[a-z0-9_.-]{1,40}$/.test(handle)) return j(200, { google: false }, origin);
+  const whole = col === "email" ? /^[^\s@*%,()"\\]+@[a-z0-9.-]+\.[a-z0-9-]{2,}$/ : /^[a-z0-9_.-]{1,40}$/;
+  if (!whole.test(handle)) return j(200, { google: false }, origin);
   try {
-    const esc = handle.replace(/[\\%_]/g, (m) => "\\" + m);
-    const r = await sbAdminFetch(`/rest/v1/profiles?select=id&${col}=ilike.${encodeURIComponent(esc)}&limit=1`,
+    const match = col === "email" ? `eq.${encodeURIComponent(handle)}`
+      : `ilike.${encodeURIComponent(handle.replace(/_/g, "\\_"))}`;
+    const r = await sbAdminFetch(`/rest/v1/profiles?select=id&${col}=${match}&limit=1`,
       { signal: AbortSignal.timeout(4000) });
     const rows = r.ok ? await r.json() : [];
     const id = Array.isArray(rows) && rows[0]?.id;
