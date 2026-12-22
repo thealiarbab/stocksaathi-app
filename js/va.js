@@ -28,10 +28,19 @@
 //
 // beforeSend drops page views of the admin console: its URL carries the secret
 // ADMIN_PATH slug, which must never leave the browser in an analytics beacon.
+// It also blanks emails and one-time codes in the address.
 window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
 window.va("beforeSend", function (event) {
   try {
-    if (new URL(event.url).pathname.indexOf("/a/") === 0) return null;
-  } catch (e) { /* malformed URL: fall through and send as-is */ }
+    var u = new URL(event.url);
+    if (u.pathname.indexOf("/a/") === 0) return null;
+    // The same list as PRIVATE_PARAMS in router.js. What follows "#" can carry
+    // a sign-in too, and no page needs it counted.
+    ["email", "code", "token", "token_hash", "access_token", "refresh_token"].forEach(function (k) {
+      if (u.searchParams.has(k)) u.searchParams.set(k, "redacted");
+    });
+    u.hash = "";
+    event.url = u.href;
+  } catch (e) { return null; }
   return event;
 });
