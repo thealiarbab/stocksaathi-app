@@ -92,7 +92,7 @@ async function placeMfOrder(inst, side, units, navPaise, amountPaise) {
       duration: 7000,
     });
     try {
-      const { loadAllFromDb } = await import("../db/sync.js");
+      const { loadAllFromDb } = await import("../../db/sync.js");
       await loadAllFromDb();
     } catch {}
     go("/portfolio");
@@ -172,7 +172,7 @@ async function noteAfterOrder({ symbol, side, qty, pricePaise }) {
 // After an order that fills later: offer alerts once the next page has drawn
 // (features/pushAsk.js decides whether to ask at all).
 function offerPushLater(o) {
-  setTimeout(() => { import("../features/pushAsk.js").then((m) => m.offerPushAfterOrder(o)).catch(() => {}); }, 700);
+  setTimeout(() => { import("../../features/pushAsk.js").then((m) => m.offerPushAfterOrder(o)).catch(() => {}); }, 700);
 }
 
 // In-app choice box (O14). The native confirm() it replaces can be
@@ -526,7 +526,7 @@ async function sendOrder(inst, symbol, plan, o = {}) {
       // amount). Without this, the page still shows full cash and the
       // user thinks nothing happened. Best-effort — don't block the nav.
       try {
-        const { loadAllFromDb } = await import("../db/sync.js");
+        const { loadAllFromDb } = await import("../../db/sync.js");
         await loadAllFromDb();
       } catch (syncErr) {
         console.warn("[AMO] post-queue sync failed (non-critical):", syncErr);

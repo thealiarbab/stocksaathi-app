@@ -129,6 +129,10 @@ jobs:
       - name: Coach — lookup provenance
         run: node scripts/test-coach-provenance.mjs
 
+      # A wrong path in a dynamic import() fails quietly and only when used.
+      - name: Import paths exist
+        run: node scripts/check-import-paths.mjs
+
       # Every list uses the site pick sheet, never a native select (24 Nov).
       - name: No native select
         run: node scripts/check-no-select.mjs
