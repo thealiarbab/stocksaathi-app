@@ -420,8 +420,8 @@ function weekKey() {
   return `${d.getUTCFullYear()}_w${weeks}`;
 }
 
-async function sha12(text) {
-  const buf = new TextEncoder().encode(String(text || "").trim().toLowerCase().replace(/\s+/g, " ").slice(0, 400));
+async function sha12(text, max = 400) {
+  const buf = new TextEncoder().encode(String(text || "").trim().toLowerCase().replace(/\s+/g, " ").slice(0, max));
   const h = await crypto.subtle.digest("SHA-256", buf);
   return Array.from(new Uint8Array(h)).slice(0, 12).map(b => b.toString(16).padStart(2, "0")).join("");
 }
@@ -568,7 +568,9 @@ function explanationLooksGood(text) {
 async function opExplain(req, origin, url) {
   const term = (url.searchParams.get("term") || "").trim().slice(0, 60);
   if (!term) return j(400, { error: "missing_term" }, origin);
-  const key = normalizeKey(term) + (hinglishOf(req) ? "_hi" : "");
+  // normalizeKey drops every letter outside a-z, so a term that has one keeps
+  // its own key instead of sharing another term's.
+  const key = normalizeKey(term) + (/[^\x20-\x7e]/.test(term) ? `_${await sha12(term)}` : "") + (hinglishOf(req) ? "_hi" : "");
   const hit = await cacheGet("explain", key);
   if (hit?.explanation) {
     if (explanationLooksGood(hit.explanation)) {
@@ -975,9 +977,24 @@ const SYSTEM_MOOD = [
   'Return strict JSON: { "narrative": "...", "temperature": "hot"|"warm"|"mild"|"cold" }.',
 ].join(" ");
 
+// The sector names the stock list uses (js/data/universe*.json|js);
+// scripts/check-op-access.mjs fails when that list gains one missing here.
+export const MOOD_SECTORS = new Set([
+  "Auto", "Aviation", "Banking", "Cement", "Chemicals", "Conglomerate", "Construction", "Consumer",
+  "Consumer Elec", "ETF", "Energy", "Exchange", "FMCG", "Fintech", "Food", "Healthcare", "IT Services",
+  "Infrastructure", "Insurance", "Internet", "Jewellery", "Metals", "NBFC", "Other", "Pharma", "Power",
+  "Real Estate", "Retail", "Services", "Telecom", "Textiles",
+]);
+
 async function opMarketMood(req, origin) {
   let body; try { body = await req.json(); } catch { return j(400, { error: "bad_body" }, origin); }
-  const sectors = Array.isArray(body.sectors) ? body.sectors.slice(0, 12) : [];
+  // Everyone reads the text written from these, so only a known sector's name,
+  // its average move and its top movers get through, each in its known shape.
+  const mover = (x) => (/^[A-Z0-9][A-Z0-9&_.-]{0,19} [+-]?\d{1,3}\.\d%$/.test(String(x || "")) ? String(x) : "");
+  const sectors = (Array.isArray(body.sectors) ? body.sectors : [])
+    .filter((s) => s && MOOD_SECTORS.has(s.name) && Number.isFinite(Number(s.avgPct)) && Math.abs(Number(s.avgPct)) <= 25)
+    .slice(0, 12)
+    .map((s) => ({ name: s.name, avgPct: Number(s.avgPct), count: Math.min(9999, Math.max(1, Math.round(Number(s.count)) || 1)), topUp: mover(s.topUp), topDown: mover(s.topDown) }));
   if (!sectors.length) return j(400, { error: "no_sectors" }, origin);
   // Cache key (31 Oct): each sector's move to the WHOLE percent, plus a
   // 30-minute slot while the market is open. It was 0.1%, which changes every
@@ -1103,12 +1120,13 @@ async function opMarketSearch(req, origin) {
   const candidates = Array.isArray(body.candidates) ? body.candidates.slice(0, 200) : [];
   if (!candidates.length) return j(400, { error: "no_candidates" }, origin);
 
-  const key = `${normalizeKey(query)}_${istDayKey()}`;
-  const hit = await cacheGet("nl_search", key);
-  if (hit?.matches) return j(200, { ...hit, source: "cache" }, origin);
-
   const table = candidates.map(c => `${c.symbol} | ${c.name} | ${c.sector || ""} | mcap:${c.marketCap || ""} | pe:${c.pe ?? ""} | pb:${c.pb ?? ""} | div:${c.divYield ?? ""} | beta:${c.beta ?? ""} | risk:${c.risk || ""} | today:${c.dayPct != null ? Number(c.dayPct).toFixed(2) + "%" : ""}`).join("\n");
   const userMsg = `Query: ${query}\n\nCandidates:\n${table}`;
+  // The list is part of the key: an answer is shared only with someone who
+  // asked the same thing about the same stocks.
+  const key = `${normalizeKey(query)}_${istDayKey()}_${await sha12(userMsg, 100_000)}`;
+  const hit = await cacheGet("nl_search", key);
+  if (hit?.matches) return j(200, { ...hit, source: "cache" }, origin);
 
   try {
     const text = await callLlm({ op: "market-search",
