@@ -41,7 +41,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def secret_matches(value):
-    return bool(_ON and value) and hmac.compare_digest(str(value), _SECRET)
+    return bool(_ON and value) and hmac.compare_digest(str(value).encode("utf-8"), _SECRET.encode("utf-8"))
 
 
 def _frames(exc):
