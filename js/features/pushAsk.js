@@ -18,6 +18,7 @@ import { pushSupported, pushState, enablePush, needsHomeScreen } from "./notific
 const KEY = "ss.pushAsk.v1";
 const MAX_ASKS = 3;
 const GAP_MS = 3 * 86400_000;
+const CLEAR_WAIT_MS = 15_000;   // the longest order message stays 7 s
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -27,6 +28,19 @@ function readLog() {
 function writeLog(log) {
   try { localStorage.setItem(KEY, JSON.stringify(log)); } catch {}
 }
+
+// The order's own message ("Queued: BUY 1 ...") sits at the bottom of a phone,
+// right on top of this box's "Turn on alerts" button. Wait until it has gone,
+// and until no other box is open. False if the screen never cleared.
+async function screenClear() {
+  const until = Date.now() + CLEAR_WAIT_MS;
+  while (document.querySelector(".toast, .modal-overlay")) {
+    if (Date.now() > until) return false;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  return true;
+}
+let waiting = false;            // two quick orders must not open two boxes
 
 /**
  * Offer alerts after an order that fills later.
@@ -40,6 +54,9 @@ export async function offerPushAfterOrder({ symbol, path, when = "" }) {
     const log = readLog();
     if (log.n >= MAX_ASKS || Date.now() - log.t < GAP_MS) return;
     if (await pushState() !== "off") return;
+    if (waiting) return;
+    waiting = true;
+    try { if (!await screenClear()) return; } finally { waiting = false; }
     writeLog({ n: log.n + 1, t: Date.now() });
     const r = await ask({ symbol, path, when });
     // outcome: on | blocked (browser said Block) | off (browser box closed
