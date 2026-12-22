@@ -148,7 +148,7 @@ async function cacheGetRow(bucket, cacheKey) {
   if (EVAL.getStore()) return null;
   try {
     const path = `/rest/v1/ai_response_cache?select=payload,display_key,created_at&bucket=eq.${encodeURIComponent(bucket)}&cache_key=eq.${encodeURIComponent(cacheKey)}&limit=1`;
-    const res = await supabaseReq(path);
+    const res = await supabaseReq(path, { serviceRole: true });
     if (!res.ok) return null;
     const rows = await res.json();
     if (!Array.isArray(rows) || !rows.length) return null;
@@ -434,6 +434,8 @@ async function opCacheGet(req, origin, url) {
   const bucket = normalizeKey(url.searchParams.get("bucket"));
   const key = normalizeKey(url.searchParams.get("key"));
   if (!bucket || !key) return j(400, { error: "bad_params" }, origin);
+  // Crash replays are the only bucket a browser reads this way.
+  if (bucket !== "crash_replay") return j(200, { payload: null, hit: false }, origin);
   // PERF — Server-Timing for cross-user cache lookup. Lets the client
   // decide whether the bottleneck is the Supabase RTT vs the LLM. See
   // PERF_AUDIT §1.
@@ -442,7 +444,7 @@ async function opCacheGet(req, origin, url) {
   let payload = row?.payload ?? null;
   // A crash replay was written by a user's browser: it is served only while
   // it still passes the gate it was stored under (api/_crashGate.js).
-  if (payload && bucket === "crash_replay") {
+  if (payload) {
     const why = await crashRowProblem({ key, display: row.display_key, payload });
     if (why) { console.warn("[cache-get] crash_replay row refused:", key.slice(0, 12), why); payload = null; }
   }
