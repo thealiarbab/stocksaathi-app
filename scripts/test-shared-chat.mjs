@@ -16,6 +16,8 @@ const define = (k, v) => { if (!(k in globalThis)) Object.defineProperty(globalT
 define("matchMedia", () => ({ matches: false, addEventListener() {}, addListener() {} }));
 Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true });
 Object.defineProperty(globalThis, "sessionStorage", { value: storage, configurable: true });
+// Node 20 (CI) has no navigator and newer Node has its own, so set the same one on both.
+Object.defineProperty(globalThis, "navigator", { value: { userAgent: "test", language: "en-IN", languages: ["en-IN"], onLine: true, maxTouchPoints: 0, connection: null }, configurable: true, writable: true });
 define("window", globalThis);
 define("addEventListener", () => {});
 define("screen", { width: 1280, height: 800 });
