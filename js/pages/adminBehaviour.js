@@ -324,13 +324,13 @@ export async function renderJourney(el, { adminGet, userId, vid }) {
   const detail = (r) => {
     const p = r.props;
     switch (r.kind) {
-      case "page_leave": return `${secs((p.ms || 0) / 1000)} on page, scrolled ${p.sd ?? "?"}%`;
+      case "page_leave": return `${secs((p.ms || 0) / 1000)} on page, scrolled ${e(p.sd ?? "?")}%`;
       case "field": return `${e(p.f || "")} · ${secs((p.ms || 0) / 1000)} · ${p.filled ? "filled" : "left empty"}`;
-      case "search": return `“${e(r.target || "")}” → ${p.res === "" ? "?" : p.res} results`;
-      case "api": return `${e(r.target || "")} → ${p.st} in ${p.ms} ms`;
+      case "search": return `“${e(r.target || "")}” → ${e(p.res === "" ? "?" : p.res)} results`;
+      case "api": return `${e(r.target || "")} → ${e(p.st)} in ${e(p.ms)} ms`;
       case "session_start": return `from ${e(p.src || "direct")} · ${e(p.dev || "")} ${e(p.os || "")} ${e(p.br || "")} · ${e(p.scr || "")}`;
       case "form_error": return `${e(r.target || "")}: ${e(p.msg || "")}`;
-      case "perf": return `main content ${p.lcp || "?"} ms, first paint ${p.fcp || "?"} ms`;
+      case "perf": return `main content ${e(p.lcp || "?")} ms, first paint ${e(p.fcp || "?")} ms`;
       default: return e(r.target || "");
     }
   };
