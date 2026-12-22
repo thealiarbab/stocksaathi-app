@@ -35,7 +35,7 @@ const CALLER = new AsyncLocalStorage();
 // Ops that can spend on a model. A caller on the abuse blocklist gets 429 on
 // these and nothing else (telemetry, quotes, time keep working).
 const LLM_OPS = new Set(["explain", "news-tldr", "portfolio-digest", "stock-why", "trade-nudge",
-  "market-mood", "market-search", "report-card", "crash-suggestions", "command"]);
+  "market-mood", "market-search", "report-card", "crash-suggestions", "command", "chat-title"]);
 
 // Effort eval (admin only): a request with X-Eval-Effort: low|medium|high and
 // the admin token runs the normal op with that effort forced, never reads or
