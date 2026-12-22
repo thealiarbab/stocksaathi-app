@@ -13,7 +13,7 @@ Ship to real users with a real Postgres backend, cross-device accounts, email fr
    - Region: `Asia South (Mumbai)` — lowest latency for Indian users
    - Plan: **Free** is fine for launch (500MB DB, 50k monthly active users, 2GB file storage). Upgrade later.
 3. Wait ~90s for the project to provision.
-4. Open **SQL Editor → New query** → paste the **entire contents** of `supabase/schema.sql` → **Run**.
+4. Open **SQL Editor → New query** → paste the **entire contents** of `supabase/schema.sql` → **Run**, then run every file in `supabase/migrations/` in name order. New, empty projects only: never run `schema.sql` on a database that is already in use.
    - Creates all tables, RPCs, RLS policies, triggers, and enables Realtime.
 5. **Authentication → Providers → Email**:
    - Confirm email: **ON** if you want the 6-digit code flow (recommended).

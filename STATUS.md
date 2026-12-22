@@ -272,7 +272,6 @@ blocked by the auto-mode classifier as `[Secret-Store Writes]` (adding a *new*
 secret is allowed; overwriting an existing one is not). Ali must edit them in
 the Vercel dashboard, or approve the action.
 
-Generated but unused: `02ebbbfcda9f97705c350977818c5db22c1c494ec71494ff29e4c7731a015b16`
 Keep `ADMIN_TOKEN` **different** from `CRON_SECRET` — the sync handlers accept
 either, and there is no reason the cron path should carry admin-panel powers.
 
