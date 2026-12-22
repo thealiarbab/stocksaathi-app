@@ -250,7 +250,10 @@ ALLOWED_ORIGINS.delete("");
 function allowOrigin(origin) {
   if (!origin) return null;
   if (ALLOWED_ORIGINS.has(origin)) return origin;
-  if (origin.startsWith("https://") && origin.endsWith(".vercel.app")) return origin;
+  // This deployment's own addresses (Vercel sets them). Any other site on
+  // vercel.app belongs to someone else.
+  const env = globalThis.process?.env || {};
+  if ([env.VERCEL_URL, env.VERCEL_BRANCH_URL].some((h) => h && origin === `https://${h}`)) return origin;
   return null;
 }
 

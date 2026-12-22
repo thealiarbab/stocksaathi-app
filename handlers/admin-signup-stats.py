@@ -26,7 +26,7 @@ def _allowed_origin(origin):
             "http://localhost:7348",
             "http://127.0.0.1:7348",
         }
-        or (origin.startswith("https://") and origin.endswith(".vercel.app"))
+        or origin == "https://" + os.environ.get("VERCEL_URL", "-")
     )
 
 
@@ -37,7 +37,7 @@ def _authorized(headers):
         supplied = supplied[7:].strip()
     if not expected or not supplied:
         return False
-    return hmac.compare_digest(supplied, expected)
+    return hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
 
 
 def _send(self, status, payload, origin=""):
