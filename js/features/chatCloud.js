@@ -16,6 +16,7 @@ import { sb, sbSignedIn } from "../db/supabase.js";
 import { stripVers } from "./chatBranches.js";
 
 const _timers = new Map();
+const _waiting = new Map();   // thread id -> its save, until it runs
 
 function threadRow(s) {
   return {
@@ -38,6 +39,7 @@ export function pushThread(session, { now = false } = {}) {
   clearTimeout(_timers.get(session.id));
   const run = async () => {
     _timers.delete(session.id);
+    _waiting.delete(session.id);
     try {
       const row = threadRow(session);
       const client = await sbSignedIn();
@@ -47,7 +49,15 @@ export function pushThread(session, { now = false } = {}) {
     } catch (e) { console.warn("[chat-cloud] save failed:", e?.message || e); }
   };
   if (now) return run();
+  _waiting.set(session.id, run);
   _timers.set(session.id, setTimeout(run, 1200));
+}
+
+/** Save everything still waiting on its timer now (called at logout). */
+export function flushThreads() {
+  const runs = [..._waiting.values()];
+  for (const t of _timers.values()) clearTimeout(t);
+  return Promise.all(runs.map((run) => run()));
 }
 
 /** All of the user's conversations, newest first ([] on any failure). */

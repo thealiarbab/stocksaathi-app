@@ -159,6 +159,8 @@ componentStylesReady.catch((error) => {
     } catch { uid = null; }
     const { enforceChatCacheOwner } = await import("./db/sync.js");
     enforceChatCacheOwner(uid);
+    const { sweepDeviceData } = await import("./auth/deviceData.js");
+    sweepDeviceData(uid);
   } catch (e) { console.warn("chat-cache owner check skipped:", e); }
 })();
 

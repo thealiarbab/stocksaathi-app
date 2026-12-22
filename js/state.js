@@ -61,7 +61,8 @@ function readUserState(userId) {
     const raw = localStorage.getItem(keyFor(userId));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return migrateUserState(parsed);
+    // After a logout only `demo` is left here (auth/deviceData.js).
+    return migrateUserState({ ...DEFAULT_STATE(), ...parsed });
   } catch { return null; }
 }
 

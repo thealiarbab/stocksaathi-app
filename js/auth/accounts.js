@@ -7,6 +7,7 @@
 
 import { sb, isSupabaseEnabled } from "../db/supabase.js";
 import { visitorId } from "../features/telemetry.js";
+import { clearDeviceData } from "./deviceData.js";
 
 // ---------- localStorage fallback (unchanged legacy path) -----------------
 const ACCOUNTS_KEY = "ss.accounts.v1";
@@ -490,11 +491,18 @@ export async function logoutAccount() {
   // 1. Null caches synchronously — any re-render between now and the
   //    next tick will see no user.
   _cachedUser = null;
+  _signOuts++;
   try { writeSession(null); } catch {}
 
   // 2. Network signOut, raced against a 3s timeout.
   const client = await sb();
   if (client) {
+    // A chat edited in the last second may still be waiting to be saved, and
+    // step 4 removes this browser's copy. Send it while the session is valid.
+    try {
+      const { flushThreads } = await import("../features/chatCloud.js");
+      await Promise.race([flushThreads(), new Promise((resolve) => setTimeout(resolve, 2000))]);
+    } catch {}
     try {
       await Promise.race([
         client.auth.signOut(),
@@ -510,8 +518,13 @@ export async function logoutAccount() {
   try {
     localStorage.removeItem("ss.sb.session.v1");
   } catch {}
+  _signOuts++;
 
-  // 4. Drop the cached coach transcripts. They are plain localStorage keys
+  // 4. Remove what this browser keeps about them (portfolio, trades, chats,
+  //    projects, saved AI text). First, and without waiting for anything.
+  clearDeviceData();
+
+  // 5. Drop the cached coach transcripts. They are plain localStorage keys
   //    with no user scoping, and `/chat` is a PUBLIC route — so leaving them
   //    behind meant a signed-out browser still displayed the last person's
   //    full conversation with the coach: their portfolio figures, what they
@@ -536,6 +549,9 @@ export async function logoutAccount() {
  */
 let _cachedUser = null;
 let _cachedAt = 0;
+// Goes up at every sign-out. A profile request that started before one must not
+// put the student back afterwards (and save their portfolio here again).
+let _signOuts = 0;
 
 // Hotfix41: setter so completeOnboarding (in state.js) can patch the
 // cached user object the moment local state flips. Without this, the
@@ -635,6 +651,7 @@ function _supabaseConfiguredSync() {
  */
 export async function refreshCurrentUser() {
   const client = await sb();
+  const signOuts = _signOuts;
   // Set the sync flag so currentUser() knows Supabase mode is live without
   // another round-trip. Also wipe legacy localStorage keys so a ghost local
   // session can't slip back in between tabs.
@@ -664,6 +681,7 @@ export async function refreshCurrentUser() {
       console.warn("[accounts] refreshCurrentUser getUser failed:", e?.message || e);
       return _cachedUser;   // return cached if any; never null on timeout
     }
+    if (signOuts !== _signOuts) return _cachedUser;
     if (!u) { _cachedUser = null; return null; }
     const [{ data: profile }, adminRes] = await Promise.all([
       client.from("profiles").select("*").eq("id", u.id).maybeSingle(),
@@ -671,6 +689,7 @@ export async function refreshCurrentUser() {
       // ship to these accounts first; the database checks the same function.
       client.rpc("is_admin").then((r) => r, () => ({ data: false })),
     ]);
+    if (signOuts !== _signOuts) return _cachedUser;
     const isAdmin = adminRes?.data === true;
     if (!profile) {
       _cachedUser = {
@@ -799,8 +818,12 @@ export async function deleteCurrentAccount() {
         ? "Account deletion isn't available right now. Email grievance@stocksaathi.co.in and we'll erase your data within 30 days."
         : "Couldn't delete your account: " + (error.message || "unknown error") + ". Nothing was deleted. Try again, or email grievance@stocksaathi.co.in.");
     }
+    const uid = _cachedUser?.id || currentUser()?.id || null;
     try { await client.auth.signOut({ scope: "local" }); } catch {}
+    try { localStorage.removeItem("ss.sb.session.v1"); } catch {}
     _cachedUser = null;
+    _signOuts++;
+    clearDeviceData({ eraseId: uid });
     return;
   }
   const sess = readSession();
@@ -810,6 +833,7 @@ export async function deleteCurrentAccount() {
   writeLocalAccounts(accs);
   writeSession(null);
   _cachedUser = null;
+  clearDeviceData({ eraseId: sess.userId });
 }
 
 /**

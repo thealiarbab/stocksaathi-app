@@ -62,10 +62,17 @@ export async function bootSync() {
   client.auth.onAuthStateChange((event, session) => {
     setTimeout(async () => {
       try {
+        const wasSignedIn = !!currentUser();
         await refreshCurrentUser();
         if (session?.user) {
           await loadAllFromDb();
         } else if (event === "SIGNED_OUT") {
+          // Signed out in another tab, or the session expired: clear up here
+          // too. Not for a visitor (sign-up also sends SIGNED_OUT), and not if
+          // someone has signed in again since.
+          let session = null;
+          try { session = localStorage.getItem("ss.sb.session.v1"); } catch {}
+          if (wasSignedIn && !session) (await import("../auth/deviceData.js")).clearDeviceData();
           const { switchUser } = await import("../state.js");
           switchUser();
         }
