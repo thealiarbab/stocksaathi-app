@@ -1595,6 +1595,9 @@ async function opHistory(req, origin, url) {
   if (!symbol || symbol.length > 32) return j(400, { error: "bad_symbol" }, origin);
   // Very conservative symbol allowlist — letters/digits/caret/dot/dash only
   if (!/^[A-Za-z0-9.\-\^]+$/.test(symbol)) return j(400, { error: "bad_symbol" }, origin);
+  // One spelling per date, so one range is one saved row.
+  const ymd = /^\d{4}-\d{2}-\d{2}$/;
+  if (!ymd.test(fromStr) || !ymd.test(toStr)) return j(400, { error: "bad_dates" }, origin);
   const fromDate = new Date(fromStr);
   const toDate = new Date(toStr);
   if (isNaN(fromDate) || isNaN(toDate)) return j(400, { error: "bad_dates" }, origin);
@@ -5147,7 +5150,7 @@ async function opSignupCount(req, origin) {
   }
 
   const url = new URL(req.url);
-  const days = Math.max(1, Math.min(60, parseInt(url.searchParams.get("days") || "14", 10)));
+  const days = Math.max(1, Math.min(60, parseInt(url.searchParams.get("days"), 10) || 14));
 
   // IST day-start for "today" in UTC
   const nowIst = new Intl.DateTimeFormat("en-CA", {
