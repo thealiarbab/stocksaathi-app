@@ -1768,9 +1768,12 @@ export function chartCard(c) {
   if (pts.length < 2) return "";
   const W = 300, H = 72, min = Math.min(...pts), max = Math.max(...pts), span = max - min || 1;
   const xy = pts.map((v, i) => `${(i / (pts.length - 1) * W).toFixed(1)},${(H - 4 - (v - min) / span * (H - 8)).toFixed(1)}`);
-  const up = c.chg >= 0;
-  return `<figure class="cc-chart ${up ? "is-up" : "is-down"}" aria-label="${escapeAttr(c.sym)} ${escapeAttr(c.label || "")} chart, ${c.chg}% from ${escapeAttr(c.from)} to ${escapeAttr(c.to)}">
-    <figcaption><strong>${escapeHtml(c.sym)}</strong>${c.last ? `<b>₹${escapeHtml(c.last)}</b>` : ""}<span>${up ? "+" : ""}${c.chg}%</span></figcaption>
+  // A shared chat's chart comes from saved data: only a real number is drawn.
+  const chg = Number(c.chg);
+  if (!Number.isFinite(chg)) return "";
+  const up = chg >= 0;
+  return `<figure class="cc-chart ${up ? "is-up" : "is-down"}" aria-label="${escapeAttr(c.sym)} ${escapeAttr(c.label || "")} chart, ${chg}% from ${escapeAttr(c.from)} to ${escapeAttr(c.to)}">
+    <figcaption><strong>${escapeHtml(c.sym)}</strong>${c.last ? `<b>₹${escapeHtml(c.last)}</b>` : ""}<span>${up ? "+" : ""}${chg}%</span></figcaption>
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${xy.join(" ")}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>
     <div class="cc-chart-foot"><em>${escapeHtml(c.from)} – ${escapeHtml(c.to)}</em><a href="/stocks/${encodeURIComponent(c.sym)}">Full chart</a></div>
   </figure>`;
@@ -1835,7 +1838,7 @@ function statusHtml(text) {
 // only copy (the pop-up's own copy was removed 25 Nov 2026).
 export function renderMarkdown(text) {
   if (!text) return "";
-  const esc = (x) => { const d = document.createElement("div"); d.textContent = String(x ?? ""); return d.innerHTML; };
+  const esc = escapeHtml;
 
   // Inline formatting, applied to already-escaped text.
   const inline = (raw) => {
@@ -2596,5 +2599,6 @@ Your earlier draft stated prices, moves or events that were not looked up. Call 
   }
 }
 
-function escapeHtml(s) { const d = document.createElement("div"); d.textContent = String(s ?? ""); return d.innerHTML; }
-function escapeAttr(s) { return String(s ?? "").replace(/"/g, "&quot;").replace(/</g, "&lt;"); }
+// Quotes too, so the result is safe as text and inside an attribute.
+function escapeHtml(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function escapeAttr(s) { return escapeHtml(s); }

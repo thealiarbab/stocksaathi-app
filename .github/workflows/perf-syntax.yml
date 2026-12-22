@@ -150,6 +150,10 @@ jobs:
       - name: Money — formatPrice
         run: node scripts/test-money.mjs
 
+      # Saved chats, cards and message text are drawn as plain text and numbers.
+      - name: Shared chat draws values as text
+        run: node scripts/test-shared-chat.mjs
+
       # AGENTS.md stays small (some tools stop reading at 32 KB) and every
       # file path it or docs/agents/ names still exists.
       - name: Agent docs small and true
