@@ -581,7 +581,7 @@ def fetch_fundamentals(symbol, *, allow_cache=True, write_back=True):
     r["source"] = "+".join(r.get("source_tiers") or ["unknown"])
 
     # Best-effort cache write — service-role-keyed; silent on failure.
-    if write_back:
+    if write_back and (r.get("currency") or "INR") == "INR":
         write_cache(symbol, r)
 
     return r
@@ -592,11 +592,12 @@ class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         q = parse_qs(urlparse(self.path).query)
         symbol = (q.get("symbol") or [""])[0].strip().upper()
-        nocache = (q.get("nocache") or ["0"])[0] == "1"
-        if not symbol or not _SYMBOL_RE.match(symbol):
+        # NSE symbols, and BSE ones written with .BO: the answer is saved for
+        # everyone. Skipping the saved copy is for the daily refresh only.
+        if not symbol or not _SYMBOL_RE.match(symbol) or ("." in symbol and not symbol.endswith(".BO")):
             self._json(400, {"ok": False, "error": "bad_symbol"})
             return
-        data = fetch_fundamentals(symbol, allow_cache=not nocache)
+        data = fetch_fundamentals(symbol)
         if data.get("error"):
             self._json(404 if data["error"] == "no_data" else 502, {"ok": False, **data})
             return

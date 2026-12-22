@@ -265,6 +265,13 @@ def fetch_dhan_ltp(symbols):
 # Yahoo fallback (mirrors api/quotes.py fetch_one but inlined + concurrent)
 # --------------------------------------------------------------------------
 
+def _indian_symbol(s):
+    """A plain NSE symbol, or a BSE one written with .BO. A row written here is
+    a price students can trade at, so a ticker from any other market (which
+    also carries a dot) is refused before it is asked for."""
+    return bool(_SYMBOL_RE.match(s)) and ("." not in s or s.endswith(".BO"))
+
+
 def fetch_yahoo_one(symbol):
     # The universe ships 1,145 BSE rows and 542 NSE_SME rows alongside
     # 2,680 NSE ones, but this only ever asked Yahoo for ".NS", so every
@@ -284,6 +291,8 @@ def fetch_yahoo_one(symbol):
             if not result:
                 continue
             meta = result[0].get("meta") or {}
+            if (meta.get("currency") or "INR") != "INR":
+                continue
             # pick_price, not meta.regularMarketPrice: for Yahoo's mislabelled
             # SME listings the meta price is frozen at 2024-07-23 while bars
             # keep trading. See handlers/_yahoo_price.py.
@@ -419,7 +428,7 @@ class handler(BaseHTTPRequestHandler):
         # but defence-in-depth: if a stale cache or tab-switch race lands an
         # MF symbol here, drop it silently rather than burning a 5s Yahoo
         # round-trip per MF only to 404.
-        syms = [s for s in raw_syms if _SYMBOL_RE.match(s) and not s.startswith("MF_")]
+        syms = [s for s in raw_syms if _indian_symbol(s) and not s.startswith("MF_")]
         # nocache=1 skips the Supabase cache read entirely and forces an
         # upstream fetch. Response gets a no-store Cache-Control so the
         # Vercel edge + browser can't serve their own cached copy.
