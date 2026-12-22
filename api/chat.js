@@ -68,6 +68,7 @@ export function promptTokenEstimate(payload) {
   };
   for (const m of Array.isArray(payload?.messages) ? payload.messages : []) {
     if (!m || typeof m !== "object") continue;
+    const before = bytes;
     if (typeof m.content === "string") add(m.content);
     else if (Array.isArray(m.content)) {
       for (const part of m.content) {
@@ -77,7 +78,15 @@ export function promptTokenEstimate(payload) {
       }
     }
     if (m.tool_calls) add(m.tool_calls);
-    // m.upstream_blocks deliberately not counted: replayed reasoning blocks.
+    // upstream_blocks: signed reasoning is not billed as prompt, so it is not
+    // counted. Any other block replays this same turn; when it is bigger than
+    // the turn itself, the bigger size counts.
+    if (Array.isArray(m.upstream_blocks)) {
+      const turn = bytes - before;
+      bytes = before;
+      for (const b of m.upstream_blocks) if (b?.type !== "thinking" && b?.type !== "redacted_thinking") add(b);
+      bytes = before + Math.max(turn, bytes - before);
+    }
   }
   if (payload?.tools) add(payload.tools);
   return Math.round(bytes / 2.5) + images * IMAGE_EST_TOKENS;
@@ -837,8 +846,9 @@ async function chatHandler(req, ctx) {
       }
       // Non-2xx: read the error body (text) so we can return it or log it.
       const errText = await r.res.text().catch(() => "");
-      last = { status: r.status, text: errText, upstream: desc.label };
-      lastText = errText;
+      // The provider's own words go to our log below, never to the caller.
+      last = { status: r.status, text: JSON.stringify({ error: "upstream_error", status: r.status }), upstream: desc.label };
+      lastText = last.text;
       attempts.push(`${desc.label}:${r.status}:${r.ttftMs}ms`);
       // LOG THE UPSTREAM ERROR BODY. It was previously read and thrown away on
       // every fallthrough, so the ~4% of Vertex calls returning HTTP 409 have
@@ -876,7 +886,7 @@ async function chatHandler(req, ctx) {
       directHeaders.set("X-Chat-Upstream", desc.label);
       directHeaders.set("X-Chat-Attempts", trail());
       directHeaders.set("Access-Control-Expose-Headers", "Server-Timing, X-Chat-Upstream, X-Chat-Attempts");
-      return new Response(errText, {
+      return new Response(last.text, {
         status: r.status,
         headers: directHeaders,
       });
@@ -894,7 +904,7 @@ async function chatHandler(req, ctx) {
         attempts: trail(),
       }));
       await recordUsage(usageRow(desc, { ok: false, status: timedOut ? "timeout" : "unreachable", stream: wantsStream, total_ms: timedOut ? e.__ms : null }));
-      last = { status: 502, text: JSON.stringify({ error: timedOut ? "upstream_timeout" : "upstream_unreachable", detail: redact(e?.message).slice(0, 140) }), upstream: desc.label };
+      last = { status: 502, text: JSON.stringify({ error: timedOut ? "upstream_timeout" : "upstream_unreachable" }), upstream: desc.label };
       lastText = last.text;
     }
   }
