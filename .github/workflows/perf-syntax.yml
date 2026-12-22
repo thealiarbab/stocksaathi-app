@@ -150,6 +150,11 @@ jobs:
       - name: Money — formatPrice
         run: node scripts/test-money.mjs
 
+      # Every /api/ai op is marked public, session or locked; locked ones refuse
+      # a stranger, and no op answers one with a personal field.
+      - name: API ops are marked and locked
+        run: node scripts/check-op-access.mjs
+
       # Saved chats, cards and message text are drawn as plain text and numbers.
       - name: Shared chat draws values as text
         run: node scripts/test-shared-chat.mjs

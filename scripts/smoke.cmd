@@ -11,5 +11,6 @@ node "%~dp0check-logos.mjs" || exit /b 1
 node "%~dp0check-agents-md.mjs" || exit /b 1
 node "%~dp0check-design-tokens.mjs" || exit /b 1
 node "%~dp0test-shared-chat.mjs" || exit /b 1
+node "%~dp0check-op-access.mjs" || exit /b 1
 "%PY%" "%~dp0smoke_test.py" %*
 exit /b %ERRORLEVEL%
