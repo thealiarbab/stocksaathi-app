@@ -94,7 +94,7 @@ begin
 end $function$;
 
 -- Watcher: a real shared network (school, office, carrier) is never blocked
--- as one caller. 1 Dec 2026 a DPS Varanasi class (26 browsers, one IP) went
+-- as one caller. 1 Dec 2026 one school class (26 browsers, one IP) went
 -- over the per-IP limit and the clustering signal, so a watcher run during
 -- their period would have cut the AI off for the whole school. Over the 48 h
 -- before this, 3 of 1,967 IP-hours met the rule; every other IP stayed at

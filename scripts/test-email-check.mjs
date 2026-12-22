@@ -16,7 +16,7 @@ const fix = {
   "ananya@gmail.comgmail.com": "ananya@gmail.com",
   "ananya@3333gmail.com": "ananya3333@gmail.com",
   "ananya@1211gmail.com": "ananya1211@gmail.com",
-  "ananya@kushwahaariteshgmail.com": "ananyakushwahaaritesh@gmail.com",
+  "ananya@kumarrahulgmail.com": "ananyakumarrahul@gmail.com",
   "ananya@gmail.zisra": "ananya@gmail.com",
   "ananyagmail.com": "ananya@gmail.com",
   "ananya@gmial.com": "ananya@gmail.com",

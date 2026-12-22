@@ -108,8 +108,8 @@ async function placeMfOrder(inst, side, units, navPaise, amountPaise) {
 
 // ── Order telemetry (O13) ─────────────────────────────────────────────
 // Every order attempt and how it ended, in user_events, so "I press review
-// buy and nothing happens" (dhanu0407, 13 Oct) or an order that never
-// reached the server (shlokmulay, 13 Oct) can be traced. Nearly every way
+// buy and nothing happens" (one student, 13 Oct) or an order that never
+// reached the server (another, 13 Oct) can be traced. Nearly every way
 // an attempt ends already shows a toast, so the module's toast() closes the
 // open attempt: an error toast as outcome "error" with the message the user
 // saw, a success toast as "ok". The rest (cancelled in the confirm box,

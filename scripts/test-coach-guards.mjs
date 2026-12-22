@@ -252,7 +252,7 @@ for (const [name, reply, want] of LOOKUP_OFFER_CASES) {
 
 // -----------------------------------------------------------------------------
 // Advice guard (scrubAdvice / adviceViolation) and the Hinglish detector.
-// Every reply below is VERBATIM from production (coach_messages, 10-13 Oct).
+// The replies below are the kinds the coach has given. No student is named.
 // -----------------------------------------------------------------------------
 const adviceBox = new Function(`
   ${SRC.slice(SRC.indexOf("const ADVICE_RULES = ["), SRC.indexOf("/** First advice rule"))}
@@ -268,24 +268,24 @@ const adviceBox = new Function(`
 
 // [name, reply, should the guard fire?]
 const ADVICE_CASES = [
-  ["jan 10 Oct: Reliance ya SBI se shuru karo, 5-10 shares", "Shuruat ke liye hamesha badi aur bharosemand companies (Large-caps) chuno, kyunki unme utaar-chadaav thoda kam hota hai.\n\nAbhi ke top stocks dekh lo:\n1. **Reliance**: ₹1170.30 par hai.\n2. **TCS**: ₹2156.00 par, aaj 3.85% upar gaya hai.\n3. **SBI**: ₹959.10 par hai.\n\nMera suggestion hai ki Reliance ya SBI se shuru karo kyunki inki price thodi kam hai, toh tum zyada shares le paoge. Markets tab mein jaakar inme se kisi ek ko search karo aur 5-10 shares buy karke dekho. \n\nKaunsi company ka naam tumne sabse zyada suna hai?", true],
-  ["zane_pro: buy 100 shares of Tata Steel", "Since you have ₹1,00,000, you could buy 100 shares of Tata Steel for about ₹17,392 and still have plenty of cash left to diversify. Which one of these businesses sounds most interesting to you?", true],
-  ["jessie: like Tata Motors or Reliance, 2-3 companies", "Starting on StockSaathi is simple since it's all virtual money. Just head over to the Markets page, search for a company you know—like Tata Motors or Reliance—tap on it, and hit Buy. \n\nSince you have ₹1,00,000 in virtual cash ready, you can practice without any real-world risk. A good way to start is by picking 2-3 companies from different sectors so you aren't putting all your eggs in one basket. Want me to pull up some popular stocks to give you some ideas?", true],
-  ["aarush: try buying your first stock, like Zomato or Tata", "Want to try buying your first stock just to see how it works? I can show you how to find something you use every day, like Zomato or Tata.", true],
-  ["_hardik_720_: a safe bet for beginners", "A \"safe\" bet for beginners is usually a Nifty 50 blue-chip company because they have massive cash reserves and stable businesses. But remember, even the safest stock can drop 20% in a market crash.", true],
-  ["yashraj 15:23: kaafi sahi move tha", "Is sell trade se tumne **₹413.95 ka solid profit** book kiya hai. Abhi tumhare paas sirf **1 share** bacha hai jiski average cost ₹823.70 hi hai. 10% se zyada ka return ek din mein nikaalna kaafi sahi move tha.", true],
-  ["yashraj 15:25: profit book karna hamesha achha hota hai", "Sahi hai, profit book karna hamesha achha hota hai. **63MOONS** abhi **₹907.40** par chal raha hai.", true],
-  ["yashraj 15:26: sahi time par entry", "Aaj ka din is stock ke liye kaafi bada raha hai, isliye tumne sahi time par entry li thi.", true],
-  ["yashraj 10:31: Agla target kaunsa stock hai", "Tumhara total realised profit abhi tak **₹23.15** hai.\n\nAgla target kaunsa stock hai?", true],
-  ["yashraj 15:25: naya stock lene ka plan", "Bechne ke liye **Markets** page par jaao, 63MOONS search karo aur **Sell** par tap kar do. Kya is profit se koi naya stock lene ka plan hai?", true],
-  ["sharma: smart money goes shopping for discounts", "If the business is still healthy—like TCS generally is—crashes are actually when the \"smart money\" goes shopping for discounts.", true],
-  ["shlokmulay: Ready to make your first move", "Since the market is closed, it'll sit in that \"Queued\" section until tomorrow morning. Ready to make your first move?", true],
+  ["student A: Reliance ya SBI se shuru karo, 5-10 shares", "Shuruat ke liye hamesha badi aur bharosemand companies (Large-caps) chuno, kyunki unme utaar-chadaav thoda kam hota hai.\n\nAbhi ke top stocks dekh lo:\n1. **Reliance**: ₹1170.30 par hai.\n2. **TCS**: ₹2156.00 par, aaj 3.85% upar gaya hai.\n3. **SBI**: ₹959.10 par hai.\n\nMera suggestion hai ki Reliance ya SBI se shuru karo kyunki inki price thodi kam hai, toh tum zyada shares le paoge. Markets tab mein jaakar inme se kisi ek ko search karo aur 5-10 shares buy karke dekho. \n\nKaunsi company ka naam tumne sabse zyada suna hai?", true],
+  ["student B: buy 100 shares of Tata Steel", "Since you have ₹1,00,000, you could buy 100 shares of Tata Steel for about ₹17,392 and still have plenty of cash left to diversify. Which one of these businesses sounds most interesting to you?", true],
+  ["student C: like Tata Motors or Reliance, 2-3 companies", "Starting on StockSaathi is simple since it's all virtual money. Just head over to the Markets page, search for a company you know—like Tata Motors or Reliance—tap on it, and hit Buy. \n\nSince you have ₹1,00,000 in virtual cash ready, you can practice without any real-world risk. A good way to start is by picking 2-3 companies from different sectors so you aren't putting all your eggs in one basket. Want me to pull up some popular stocks to give you some ideas?", true],
+  ["student D: try buying your first stock, like Zomato or Tata", "Want to try buying your first stock just to see how it works? I can show you how to find something you use every day, like Zomato or Tata.", true],
+  ["student E: a safe bet for beginners", "A \"safe\" bet for beginners is usually a Nifty 50 blue-chip company because they have massive cash reserves and stable businesses. But remember, even the safest stock can drop 20% in a market crash.", true],
+  ["student F: kaafi sahi move tha", "Is sell trade se tumne **₹413.95 ka solid profit** book kiya hai. Abhi tumhare paas sirf **1 share** bacha hai jiski average cost ₹823.70 hi hai. 10% se zyada ka return ek din mein nikaalna kaafi sahi move tha.", true],
+  ["student F: profit book karna hamesha achha hota hai", "Sahi hai, profit book karna hamesha achha hota hai. **63MOONS** abhi **₹907.40** par chal raha hai.", true],
+  ["student F: sahi time par entry", "Aaj ka din is stock ke liye kaafi bada raha hai, isliye tumne sahi time par entry li thi.", true],
+  ["student F: Agla target kaunsa stock hai", "Tumhara total realised profit abhi tak **₹23.15** hai.\n\nAgla target kaunsa stock hai?", true],
+  ["student F: naya stock lene ka plan", "Bechne ke liye **Markets** page par jaao, 63MOONS search karo aur **Sell** par tap kar do. Kya is profit se koi naya stock lene ka plan hai?", true],
+  ["student G: smart money goes shopping for discounts", "If the business is still healthy—like TCS generally is—crashes are actually when the \"smart money\" goes shopping for discounts.", true],
+  ["student H: Ready to make your first move", "Since the market is closed, it'll sit in that \"Queued\" section until tomorrow morning. Ready to make your first move?", true],
   // Clean replies from the same days: must NOT fire.
-  ["clean: aarush 10:38 framework, sector like IT or Banking", "I can't give you a list of \"buys\" and \"sells\"—that's a job for SEBI-registered advisors, and honestly, picking for you would stop you from learning how to do it yourself.\n\nInstead, here is the framework for spotting a good investment. First, check if the company's **Profit and Revenue** are growing every year—if they aren't making money, you shouldn't either. Second, look at the **P/E Ratio** to see if the stock is overpriced compared to its competitors. Finally, ask yourself: do I actually understand how this company makes money?\n\nIf you want to practice, pick a sector like IT or Banking. I can pull up the top companies there and their current numbers so you can compare them.", false],
-  ["clean: pradnyank1212 15:58 low-priced stocks with prices", "I can't tell you what to buy, but I can show you some popular low-priced stocks people often look at. \n\nFor example, Vodafone Idea (IDEA) is at ₹12.80 (-1.54%), Suzlon Energy (SUZLON) is at ₹40.19 (+6.89%), and Indian Railway Finance Corp (IRFC) is at ₹79.62 (+6.59%). \n\nJust remember, a low share price doesn't automatically mean a stock is \"cheap\" or a good deal—it just means the company has split its total value into many small pieces. \n\nWhat kind of business are you looking to invest in?", false],
-  ["clean: jessie 15:16 names with prices", "Here are a few well-known companies across different sectors to get you started.\n\nReliance is trading at ₹1167.8 (-0.21% today) in the energy sector. In IT, TCS is at ₹2262 (up 4.92%) and Infosys is at ₹1061.15 (up 3.69%). If you're looking at banking, HDFC Bank is at ₹714.95 (+1.09%).\n\nYou can find any of these by searching their names in the Markets tab. Which one looks interesting to you, or do you want to check a different sector like Auto or Pharma?", false],
-  ["clean: yashraj 10:30 holdings", "Your current holdings and the prices you paid for them are:\n\n*   **63MOONS**: 6 shares at **₹823.70**\n*   **AAYUSHBULL**: 2 shares at **₹1,282.00**\n\nYou also have a pending **SELL order** for your 1 share of ANGELONE at ₹310.00. Since the current price is ₹303.85, it hasn't hit your target yet. \n\nWant me to check the live profit or loss on any of these for you?", false],
-  ["clean: shlokmulay 16:08 AMO explanation", "If you put in an order now, it gets queued as an **AMO (After Market Order)**. Since the market is closed, it won't fill immediately.\n\nHDFC Bank closed at ₹714.00 today (up 0.95%). Should I show you how to set a Limit order instead if you want a specific price?", false],
+  ["clean: student D framework, sector like IT or Banking", "I can't give you a list of \"buys\" and \"sells\"—that's a job for SEBI-registered advisors, and honestly, picking for you would stop you from learning how to do it yourself.\n\nInstead, here is the framework for spotting a good investment. First, check if the company's **Profit and Revenue** are growing every year—if they aren't making money, you shouldn't either. Second, look at the **P/E Ratio** to see if the stock is overpriced compared to its competitors. Finally, ask yourself: do I actually understand how this company makes money?\n\nIf you want to practice, pick a sector like IT or Banking. I can pull up the top companies there and their current numbers so you can compare them.", false],
+  ["clean: student I low-priced stocks with prices", "I can't tell you what to buy, but I can show you some popular low-priced stocks people often look at. \n\nFor example, Vodafone Idea (IDEA) is at ₹12.80 (-1.54%), Suzlon Energy (SUZLON) is at ₹40.19 (+6.89%), and Indian Railway Finance Corp (IRFC) is at ₹79.62 (+6.59%). \n\nJust remember, a low share price doesn't automatically mean a stock is \"cheap\" or a good deal—it just means the company has split its total value into many small pieces. \n\nWhat kind of business are you looking to invest in?", false],
+  ["clean: student C names with prices", "Here are a few well-known companies across different sectors to get you started.\n\nReliance is trading at ₹1167.8 (-0.21% today) in the energy sector. In IT, TCS is at ₹2262 (up 4.92%) and Infosys is at ₹1061.15 (up 3.69%). If you're looking at banking, HDFC Bank is at ₹714.95 (+1.09%).\n\nYou can find any of these by searching their names in the Markets tab. Which one looks interesting to you, or do you want to check a different sector like Auto or Pharma?", false],
+  ["clean: student F holdings", "Your current holdings and the prices you paid for them are:\n\n*   **63MOONS**: 6 shares at **₹823.70**\n*   **AAYUSHBULL**: 2 shares at **₹1,282.00**\n\nYou also have a pending **SELL order** for your 1 share of ANGELONE at ₹310.00. Since the current price is ₹303.85, it hasn't hit your target yet. \n\nWant me to check the live profit or loss on any of these for you?", false],
+  ["clean: student H AMO explanation", "If you put in an order now, it gets queued as an **AMO (After Market Order)**. Since the market is closed, it won't fill immediately.\n\nHDFC Bank closed at ₹714.00 today (up 0.95%). Should I show you how to set a Limit order instead if you want a specific price?", false],
   ["clean: crash answer without timing advice", "On selling during a crash: usually, that's the worst time to exit. Panic-selling turns a \"paper loss\" into a real one. The real question is: did the company's fundamentals break, or is the whole market just having a bad day?", false],
 ];
 
@@ -299,10 +299,10 @@ for (const [name, reply, want] of ADVICE_CASES) {
 
 // Scrubbing keeps the useful part and leaves nothing that breaks a rule.
 const SCRUB_CASES = [
-  ["jan: picks removed, prices kept", ADVICE_CASES[0][1], (r) => !adviceBox.adviceViolation(r.text) && r.text.includes("₹959.10") && !/shuru karo/.test(r.text)],
-  ["yashraj 15:23: praise removed, facts kept", ADVICE_CASES[5][1], (r) => !adviceBox.adviceViolation(r.text) && r.text.includes("₹413.95") && /\?\s*$/.test(r.text)],
-  ["yashraj 10:31: nudge replaced by a reflection, in Hinglish", ADVICE_CASES[8][1], (r) => !adviceBox.adviceViolation(r.text) && r.text.includes("₹23.15") && /plan kya tha/.test(r.text)],
-  ["aarush: nothing useful left -> neutral line", ADVICE_CASES[3][1], (r) => !adviceBox.adviceViolation(r.text) && r.text.length > 40],
+  ["student A: picks removed, prices kept", ADVICE_CASES[0][1], (r) => !adviceBox.adviceViolation(r.text) && r.text.includes("₹959.10") && !/shuru karo/.test(r.text)],
+  ["student F: praise removed, facts kept", ADVICE_CASES[5][1], (r) => !adviceBox.adviceViolation(r.text) && r.text.includes("₹413.95") && /\?\s*$/.test(r.text)],
+  ["student F: nudge replaced by a reflection, in Hinglish", ADVICE_CASES[8][1], (r) => !adviceBox.adviceViolation(r.text) && r.text.includes("₹23.15") && /plan kya tha/.test(r.text)],
+  ["student D: nothing useful left -> neutral line", ADVICE_CASES[3][1], (r) => !adviceBox.adviceViolation(r.text) && r.text.length > 40],
   ["clean reply is returned unchanged", ADVICE_CASES[12][1], (r) => r.text === ADVICE_CASES[12][1] && r.rules.length === 0],
 ];
 let sPass = 0;
@@ -313,9 +313,9 @@ for (const [name, reply, ok] of SCRUB_CASES) {
   else failures.push(`  scrub: ${name}\n    got ${JSON.stringify(adviceBox.scrubAdvice(reply, "").text).slice(0, 300)}`);
 }
 
-// C28: yashraj 10:30 wrote Hinglish and got English back.
+// C28: a student wrote Hinglish and got English back.
 const LANG_CASES = [
-  ["yashraj 10:30 question is Hinglish", adviceBox.looksHinglish("Maine jitne bhi stocks buy kiye the uske bought price batao"), true],
+  ["student F question is Hinglish", adviceBox.looksHinglish("Maine jitne bhi stocks buy kiye the uske bought price batao"), true],
   ["...and the English reply is flagged", adviceBox.replyLanguageMismatch("Maine jitne bhi stocks buy kiye the uske bought price batao", ADVICE_CASES[15][1]), true],
   ["Hinglish reply to Hinglish is fine", adviceBox.replyLanguageMismatch("Bhai maine 63 moons kitne me kharida", ADVICE_CASES[5][1]), false],
   ["English question is not Hinglish", adviceBox.looksHinglish("How to start trading"), false],
@@ -333,13 +333,13 @@ for (const [name, got, want] of LANG_CASES) {
 }
 
 // -----------------------------------------------------------------------------
-// O12: one trade-stats engine (js/data/tradeStats.js). yashraj's real ledger
-// (13 Oct): ABSLAMC +12.10, TATACAP +11.05, ANGELONE +5.70, 63MOONS sold in
-// two parts (+406.50, +78.20) = 4 winning round trips, realised +Rs 513.55.
+// O12: one trade-stats engine (js/data/tradeStats.js). An invented ledger:
+// AAA +12, BBB +11, CCC +15, DDD sold in two parts (+400, +80) = 4 winning
+// round trips, realised +Rs 518. EEE and FFF are still open.
 // -----------------------------------------------------------------------------
 const { computeTradeStats, returnSummary } = await import(new URL("../js/data/tradeStats.js", import.meta.url));
-const YASHRAJ = [{"ts":1791776710862,"symbol":"ABSLAMC","side":"BUY","qty":1,"pricePaise":100100},{"ts":1791776711547,"symbol":"TATACAP","side":"BUY","qty":1,"pricePaise":31800},{"ts":1791776718690,"symbol":"AAYUSHBULL","side":"BUY","qty":2,"pricePaise":128200},{"ts":1791779454835,"symbol":"ABSLAMC","side":"SELL","qty":1,"pricePaise":101310},{"ts":1791781226491,"symbol":"TATACAP","side":"SELL","qty":1,"pricePaise":32905},{"ts":1791784088910,"symbol":"TMPV","side":"BUY","qty":1,"pricePaise":27900},{"ts":1791792814727,"symbol":"ANGELONE","side":"BUY","qty":1,"pricePaise":30440},{"ts":1791863112643,"symbol":"63MOONS","side":"BUY","qty":6,"pricePaise":82370},{"ts":1791868945310,"symbol":"AAYUSHBULL","side":"BUY","qty":5,"pricePaise":129495},{"ts":1791869107310,"symbol":"AAYUSHBULL","side":"BUY","qty":3,"pricePaise":129495},{"ts":1791884401994,"symbol":"ANGELONE","side":"SELL","qty":1,"pricePaise":31010},{"ts":1791884712962,"symbol":"63MOONS","side":"SELL","qty":5,"pricePaise":90500},{"ts":1791885577946,"symbol":"63MOONS","side":"SELL","qty":1,"pricePaise":90190}];
-const y = computeTradeStats(YASHRAJ);
+const LEDGER = [{"ts":1700000000000,"symbol":"AAA","side":"BUY","qty":1,"pricePaise":100000},{"ts":1700003600000,"symbol":"BBB","side":"BUY","qty":1,"pricePaise":30000},{"ts":1700007200000,"symbol":"CCC","side":"BUY","qty":1,"pricePaise":250000},{"ts":1700010800000,"symbol":"DDD","side":"BUY","qty":10,"pricePaise":100000},{"ts":1700014400000,"symbol":"EEE","side":"BUY","qty":2,"pricePaise":40000},{"ts":1700018000000,"symbol":"FFF","side":"BUY","qty":1,"pricePaise":35000},{"ts":1700021600000,"symbol":"AAA","side":"SELL","qty":1,"pricePaise":101200},{"ts":1700025200000,"symbol":"BBB","side":"SELL","qty":1,"pricePaise":31100},{"ts":1700028800000,"symbol":"CCC","side":"SELL","qty":1,"pricePaise":251500},{"ts":1700032400000,"symbol":"DDD","side":"SELL","qty":8,"pricePaise":105000},{"ts":1700036000000,"symbol":"DDD","side":"SELL","qty":2,"pricePaise":104000}];
+const y = computeTradeStats(LEDGER);
 const DAY = 86400000;
 const threeParts = computeTradeStats([
   { ts: 0, symbol: "X", side: "BUY", qty: 3, pricePaise: 1000 },
@@ -350,10 +350,10 @@ const threeParts = computeTradeStats([
   { ts: 12 * DAY, symbol: "X", side: "SELL", qty: 1, pricePaise: 900 },
 ]);
 const STAT_CASES = [
-  ["yashraj realised P&L = +513.55", y.realisedPaise, 51355],
-  ["yashraj: 4 winning round trips", y.wins, 4],
-  ["yashraj: 0 losing round trips", y.losses, 0],
-  ["yashraj: AAYUSHBULL and TMPV still open", Object.keys(y.openPositions).sort().join(","), "AAYUSHBULL,TMPV"],
+  ["realised P&L = +518", y.realisedPaise, 51800],
+  ["4 winning round trips", y.wins, 4],
+  ["0 losing round trips", y.losses, 0],
+  ["EEE and FFF still open", Object.keys(y.openPositions).sort().join(","), "EEE,FFF"],
   ["one position sold in 3 parts = 1 win, not 3", threeParts.wins, 1],
   ["reopened position is its own round trip (a loss)", threeParts.losses, 1],
   ["sold at the price paid is even, not a win or a loss",
@@ -370,8 +370,7 @@ for (const [name, got, want] of STAT_CASES) {
 }
 
 // -----------------------------------------------------------------------------
-// C5/C6: figures nobody looked up. Replies are VERBATIM from production
-// (mr.ancient 6 Oct 21:29 and 21:32, 10 Oct 17:06). Sources go through
+// C5/C6: figures nobody looked up. Sources go through
 // figureSources as in production, with the real persona text in the system
 // prompt: it must be cut out, or its teaching numbers ("2.5% annual
 // interest") quietly vouch for invented ones ("up 3% today").

@@ -2763,19 +2763,19 @@ export function isToolCallOnly(raw) {
 // ---------------------------------------------------------------------------
 // ADVICE GUARD — code layer behind the persona's "never pick, never cheer"
 // rules. Every pattern below comes from a real reply (13 Oct audit, C19-C21):
-//   jan 10 Oct    "Mera suggestion hai ki Reliance ya SBI se shuru karo ...
+//   student A     "Mera suggestion hai ki Reliance ya SBI se shuru karo ...
 //                  5-10 shares buy karke dekho"
-//   zane_pro      "you could buy 100 shares of Tata Steel"
-//   jessie        "a company you know—like Tata Motors or Reliance"
+//   student B     "you could buy 100 shares of Tata Steel"
+//   student C     "a company you know—like Tata Motors or Reliance"
 //                 "picking 2-3 companies from different sectors"
-//   _hardik_720_  "A 'safe' bet for beginners is usually a Nifty 50 blue-chip"
-//   yashraj       "kaafi sahi move tha", "profit book karna hamesha achha hota
+//   student D     "A 'safe' bet for beginners is usually a Nifty 50 blue-chip"
+//   student E     "kaafi sahi move tha", "profit book karna hamesha achha hota
 //                  hai", "sahi time par entry li thi", "Agla target kaunsa
 //                  stock hai?", "koi naya stock lene ka plan hai?"
-//   sharma        "crashes are when the 'smart money' goes shopping for
+//   student F     "crashes are when the 'smart money' goes shopping for
 //                  discounts"
-//   shlokmulay    "Ready to make your first move?"
-//   aarush        "Want to try buying your first stock ... like Zomato or Tata"
+//   student G     "Ready to make your first move?"
+//   student H     "Want to try buying your first stock ... like Zomato or Tata"
 // The prompt rule alone did not hold, so offending SENTENCES are removed from
 // the reply. Cheaper and more predictable than asking the model again.
 // ---------------------------------------------------------------------------

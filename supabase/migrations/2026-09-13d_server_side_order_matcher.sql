@@ -11,8 +11,7 @@
 -- So an order could only ever fill while the user personally had StockSaathi
 -- open in a tab, on a weekday, between 09:15 and 15:30 IST. That window is
 -- the school day for a product aimed at 13-18 year olds. One affected user
--- wrote, in the same thread where he was asking why his order never filled:
--- "Yaar me 8 se 2 baje busy rahta hu to trading kaise karu".
+-- said as much while asking why an order never filled.
 --
 -- Result: 75 pending orders, 42 of which already met their fill condition,
 -- the oldest untouched for 87 days, with the users' cash reserved against

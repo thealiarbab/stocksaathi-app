@@ -107,7 +107,7 @@ export function suggestEmail(raw) {
   }
 
   // A provider glued onto something: "gmail.comgmail.com", "3333gmail.com",
-  // "kushwahaariteshgmail.com". Repeats collapse; anything else most likely
+  // "kumarrahulgmail.com". Repeats collapse; anything else most likely
   // belonged before the "@" (ananya@3333gmail.com -> ananya3333@gmail.com).
   for (const p of POPULAR) {
     if (domain.endsWith(p) && domain.length > p.length) {

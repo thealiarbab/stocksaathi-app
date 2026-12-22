@@ -113,7 +113,7 @@ Read before touching: `edge/ops-watch/`, the `ops_*` SQL functions, `api/_ops.js
 - **Real shared networks are never IP-blocked** (`2026-12-01e`): 4+ browsers
   with 3+ calls each on one IP in the hour (a school, an office, a mobile
   carrier) are left out of the per-IP rules and the clustering signal; each
-  browser is still judged alone. A DPS Varanasi class (26 browsers) tripped
+  browser is still judged alone. One school class (26 browsers) tripped
   both on 1 Dec. Since `2026-12-01f` such a network also needs 3+ signed-in
   accounts on it (once any row in the hour carries an account).
 - **Signed-in accounts** (`2026-12-01f`): the app sets cookie `ss_at` (the
