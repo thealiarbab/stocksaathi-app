@@ -1111,6 +1111,36 @@ function openTail(main) {
   state.tailSince = new Date().toISOString();
   connectTail(main);
 }
+// EventSource cannot send a header, and a token in the address ends up in
+// request logs. Same events as EventSource ("open", "error" and the named
+// ones), read with fetch and the token in the Authorization header.
+function openEventStream(url, token) {
+  const es = new EventTarget();
+  const stop = new AbortController();
+  es.close = () => stop.abort();
+  (async () => {
+    try {
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" }, signal: stop.signal, cache: "no-store" });
+      if (!res.ok || !res.body) throw new Error(`http_${res.status}`);
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += value;
+        let cut;
+        while ((cut = buf.indexOf("\n\n")) >= 0) {
+          const part = buf.slice(0, cut);
+          buf = buf.slice(cut + 2);
+          const kind = /^event: (.+)$/m.exec(part)?.[1], data = /^data: (.*)$/m.exec(part)?.[1];
+          if (kind && !stop.signal.aborted) es.dispatchEvent(new MessageEvent(kind, { data }));
+        }
+      }
+    } catch {}
+    if (!stop.signal.aborted) es.dispatchEvent(new Event("error"));
+  })();
+  return es;
+}
 function connectTail(main) {
   clearTimeout(state.tailRetry);
   state.tailRetry = null;
@@ -1125,8 +1155,7 @@ function connectTail(main) {
   }
   const token = getToken();
   if (!token) { stopTail(); toast({ kind: "error", message: "No admin token." }); return; }
-  const url = `/api/ai?op=admin-tail&token=${encodeURIComponent(token)}&since=${encodeURIComponent(state.tailSince)}`;
-  const es = new EventSource(url);
+  const es = openEventStream(`/api/ai?op=admin-tail&since=${encodeURIComponent(state.tailSince)}`, token);
   state.tail = es;
   const drop = (retryMs) => {
     try { es.close(); } catch {}

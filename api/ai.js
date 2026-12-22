@@ -3835,10 +3835,11 @@ async function opAdminDbSql(req, origin) {
     note: `sql_len=${sql.length}`,
   }, async () => {
     const r = await execSql(sql);
-    return { beforeState: { sql: sql.slice(0, 500) }, afterState: r, ok: !r.error };
+    // The log keeps the statement and its size; the rows can be anyone's data.
+    return { beforeState: { sql: sql.slice(0, 500) }, afterState: r.error ? { error: r.error } : { count: r.count }, ok: !r.error, reply: r };
   });
-  if (result.afterState?.error) return j(400, result.afterState, origin);
-  return j(200, result.afterState, origin);
+  if (result.reply?.error) return j(400, result.reply, origin);
+  return j(200, result.reply, origin);
 }
 
 // Invoke an arbitrary Supabase RPC. { rpcName, params, reason }.
@@ -3999,10 +4000,11 @@ async function opAdminAuthMagicLink(req, origin) {
       body: JSON.stringify({ type: "magiclink", email }),
     });
     const rb = r.ok ? await r.json() : await r.text();
-    return { beforeState: { email }, afterState: rb, ok: r.ok };
+    // The link signs in as the student: it goes to the caller, not to the log.
+    return { beforeState: { email }, afterState: { ok: r.ok, status: r.status }, ok: r.ok, reply: rb };
   });
-  if (!result.ok) return j(502, { error: "magic_link_failed", detail: result.afterState }, origin);
-  return j(200, { ok: true, link: result.afterState?.action_link || null }, origin);
+  if (!result.ok) return j(502, { error: "magic_link_failed", detail: result.reply }, origin);
+  return j(200, { ok: true, link: result.reply?.action_link || null }, origin);
 }
 
 async function opAdminAuthUpdateEmail(req, origin) {
@@ -4135,7 +4137,8 @@ async function opAuthLogin(req, origin) {
       const rows = await r.json();
       email = Array.isArray(rows) && rows[0]?.email ? String(rows[0].email).toLowerCase() : "";
       // Unknown username answers exactly like a wrong password.
-      if (!email) return j(400, { error_code: "invalid_credentials", left: null, max: TRY_MAX }, origin);
+      // It takes the same path, with an address that can have no account.
+      if (!email) email = `${handle}@no-account.invalid`;
     }
     const st = await authAttempt("pw", email, "check");
     if (st?.locked) return lockedReply(st, origin);
@@ -5062,22 +5065,11 @@ async function opAdminGhWorkflowTrigger(req, origin) {
 // the bearer path.
 // =============================================================================
 
-function checkAdminQuery(url) {
-  const env = globalThis.process?.env || {};
-  const expected = (env.ADMIN_TOKEN || "").trim();
-  const token = String(url.searchParams.get("token") || "").trim();
-  if (!expected || !token) return { ok: false, reason: "missing_token" };
-  if (token.length !== expected.length) return { ok: false, reason: "bad_token" };
-  let diff = 0;
-  for (let i = 0; i < token.length; i++) diff |= token.charCodeAt(i) ^ expected.charCodeAt(i);
-  return diff === 0 ? { ok: true } : { ok: false, reason: "bad_token" };
-}
-
 const TAIL_POLL_MS = 10_000;
 
 async function opAdminTail(req, origin) {
   const url = new URL(req.url);
-  const gate = checkAdminQuery(url);
+  const gate = checkAdmin(req);
   if (!gate.ok) return new Response("not_authorised", { status: 401 });
 
   const encoder = new TextEncoder();
