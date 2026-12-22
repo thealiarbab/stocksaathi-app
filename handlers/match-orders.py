@@ -9,11 +9,10 @@ stack: no pg_cron, no pg_net, no Supabase Edge Function, no Vercel cron.
 
 An order therefore filled only while the user personally had StockSaathi open,
 on a weekday, between 09:15 and 15:30 IST. For a product aimed at 13-18 year
-olds that window is the school day. One affected user asked, in the very
-thread where he was chasing a stuck order: "Yaar me 8 se 2 baje busy rahta hu
-to trading kaise karu". By 2026-09-13 that had produced 75 pending orders, 42
-of them already past their fill condition, the oldest untouched for 87 days,
-with the users' cash reserved the entire time.
+olds that window is the school day. One affected student said as
+much while chasing a stuck order. By 2026-09-13 that had produced 75 pending
+orders, 42 of them already past their fill condition, the oldest untouched for
+87 days, with the users' cash reserved the entire time.
 
 This endpoint is the fix. It runs on a schedule, independent of any browser.
 The user can close the tab, uninstall the PWA, throw the phone in a lake —
@@ -411,7 +410,7 @@ def run_match(force=False, dry=False, backfill=False):
         })
         if ok2 and isinstance(res, dict) and res.get("ok"):
             filled.append({"order_id": o["id"], "symbol": o["symbol"],
-                           "side": side, "user_id": res.get("user_id"),
+                           "side": side,
                            "fill_price": res.get("fill_price")})
         elif ok2 and isinstance(res, dict) and res.get("reason"):
             # Closed by the fill core itself (a queued SELL for shares the

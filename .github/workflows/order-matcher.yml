@@ -64,13 +64,22 @@ jobs:
             -H "Authorization: Bearer $CRON_SECRET" \
             "https://stocksaathi.co.in/api/match-orders?force=$FORCE&dry=$DRY")
           echo "HTTP $code"
-          cat /tmp/match.json; echo
+          # Counts only: these logs are public.
+          python3 - <<'PY'
+          import json
+          try:
+              d = json.load(open("/tmp/match.json"))
+          except Exception:
+              d = {}
+          print({k: d.get(k) for k in ("ok", "market", "checked", "filled", "waiting", "elapsed_ms")},
+                "errors:", len(d.get("errors") or []))
+          PY
           [ "$code" = "200" ] || exit 1
 
       - name: Fail the run if the matcher reported fill errors
         run: |
           errs=$(python3 -c "import json;d=json.load(open('/tmp/match.json'));print(len(d.get('errors') or []))")
           if [ "$errs" != "0" ]; then
-            echo "::error::matcher reported $errs fill error(s) — see the JSON above"
+            echo "::error::matcher reported $errs fill error(s)"
             exit 1
           fi
