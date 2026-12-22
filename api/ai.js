@@ -5131,8 +5131,8 @@ async function opAdminAuditLog(req, origin, url) {
 
 // -----------------------------------------------------------------------------
 // op: signup-count — how many new profiles landed today (IST), this week, all-time.
-// Uses SUPABASE_SERVICE_ROLE_KEY to bypass RLS on profiles. Public-read
-// numeric count only — no PII leaked.
+// Public: totals and per-day counts only, never a row about a person. The
+// owner list is op=admin-signup-count, behind checkAdmin.
 // -----------------------------------------------------------------------------
 async function opSignupCount(req, origin) {
   const env = globalThis.process?.env || {};
@@ -5141,7 +5141,6 @@ async function opSignupCount(req, origin) {
   }
 
   const url = new URL(req.url);
-  const detailed = url.searchParams.get("detailed") === "1";
   const days = Math.max(1, Math.min(60, parseInt(url.searchParams.get("days") || "14", 10)));
 
   // IST day-start for "today" in UTC
@@ -5205,44 +5204,7 @@ async function opSignupCount(req, origin) {
       .sort((a, b) => (a[0] < b[0] ? 1 : -1))
       .map(([day, count]) => ({ day, count }));
 
-    const base = { today, week, total, byDay: byDayArr, asOf: new Date().toISOString() };
-    if (!detailed) return j(200, base, origin);
-
-    // Detailed mode — include the actual user rows (capped) + aggregate
-    // stats per user. Server-role only; anyone hitting ?detailed=1 gets
-    // real PII, so consider gating with a shared admin token before you
-    // expose this beyond your own dashboard.
-    const profilesRes = await sbFetch(`/rest/v1/profiles?select=id,username,display_name,email,age,school,city,risk_profile,onboarded,created_at&order=created_at.desc&limit=200`);
-    const profiles = profilesRes.ok ? await profilesRes.json() : [];
-
-    const portRes = await sbFetch(`/rest/v1/portfolios?select=user_id,cash_paise,starting_cash_paise,updated_at&limit=2000`);
-    const ports = portRes.ok ? await portRes.json() : [];
-    const portByUser = {};
-    for (const p of ports) portByUser[p.user_id] = p;
-
-    const txRes = await sbFetch(`/rest/v1/transactions?select=user_id&limit=5000`);
-    const txs = txRes.ok ? await txRes.json() : [];
-    const tradeCountByUser = {};
-    for (const t of txs) tradeCountByUser[t.user_id] = (tradeCountByUser[t.user_id] || 0) + 1;
-
-    const users = profiles.map(p => ({
-      id: p.id,
-      username: p.username,
-      displayName: p.display_name,
-      email: p.email,
-      age: p.age,
-      school: p.school,
-      city: p.city,
-      riskProfile: p.risk_profile,
-      onboarded: p.onboarded,
-      createdAt: p.created_at,
-      cashRupees: portByUser[p.id] ? Math.round((portByUser[p.id].cash_paise || 0) / 100) : null,
-      startingCashRupees: portByUser[p.id] ? Math.round((portByUser[p.id].starting_cash_paise || 10000000) / 100) : 100000,
-      tradeCount: tradeCountByUser[p.id] || 0,
-      lastActive: portByUser[p.id]?.updated_at || p.created_at,
-    }));
-
-    return j(200, { ...base, users }, origin);
+    return j(200, { today, week, total, byDay: byDayArr, asOf: new Date().toISOString() }, origin);
   } catch (e) {
     return j(502, { error: "query_failed", detail: String(e.message).slice(0, 100) }, origin);
   }
