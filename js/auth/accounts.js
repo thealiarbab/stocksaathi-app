@@ -490,6 +490,7 @@ export async function loginAccount({ emailOrUsername, password }) {
 export async function logoutAccount() {
   // 1. Null caches synchronously — any re-render between now and the
   //    next tick will see no user.
+  const uid = currentUser()?.id || null;
   _cachedUser = null;
   _signOuts++;
   try { writeSession(null); } catch {}
@@ -497,12 +498,13 @@ export async function logoutAccount() {
   // 2. Network signOut, raced against a 3s timeout.
   const client = await sb();
   if (client) {
-    // A chat edited in the last second may still be waiting to be saved, and
-    // step 4 removes this browser's copy. Send it while the session is valid.
-    try {
-      const { flushThreads } = await import("../features/chatCloud.js");
-      await Promise.race([flushThreads(), new Promise((resolve) => setTimeout(resolve, 2000))]);
-    } catch {}
+    // While the session is still valid: save a chat edited in the last second
+    // (step 4 removes this browser's copy) and turn this browser's push off.
+    const last = [
+      import("../features/chatCloud.js").then((m) => m.flushThreads()),
+      import("../features/notifications.js").then((m) => { m.resetInbox(); return m.pausePush(uid); }),
+    ];
+    await Promise.race([Promise.allSettled(last), new Promise((resolve) => setTimeout(resolve, 2500))]);
     try {
       await Promise.race([
         client.auth.signOut(),
@@ -818,7 +820,9 @@ export async function deleteCurrentAccount() {
         ? "Account deletion isn't available right now. Email grievance@stocksaathi.co.in and we'll erase your data within 30 days."
         : "Couldn't delete your account: " + (error.message || "unknown error") + ". Nothing was deleted. Try again, or email grievance@stocksaathi.co.in.");
     }
-    const uid = _cachedUser?.id || currentUser()?.id || null;
+    const uid = currentUser()?.id || null;
+    const pushOff = import("../features/notifications.js").then((m) => { m.resetInbox(); return m.pausePush(uid, { remember: false }); }).catch(() => {});
+    await Promise.race([pushOff, new Promise((resolve) => setTimeout(resolve, 2500))]);
     try { await client.auth.signOut({ scope: "local" }); } catch {}
     try { localStorage.removeItem("ss.sb.session.v1"); } catch {}
     _cachedUser = null;

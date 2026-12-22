@@ -31,6 +31,15 @@ async function authWithTimeout(fn, name, ms = 5000) {
   return Promise.race([p, t]);
 }
 
+// Alerts were turned off here at this account's last logout: turn them back on.
+// Once per account per page load.
+let _pushBackFor = null;
+function pushBack(uid) {
+  if (_pushBackFor === uid) return;
+  _pushBackFor = uid;
+  import("../features/notifications.js").then((m) => m.resumePush(uid)).catch(() => {});
+}
+
 export async function bootSync() {
   if (_booted) return;
   _booted = true;
@@ -66,6 +75,7 @@ export async function bootSync() {
         await refreshCurrentUser();
         if (session?.user) {
           await loadAllFromDb();
+          pushBack(session.user.id);
         } else if (event === "SIGNED_OUT") {
           // Signed out in another tab, or the session expired: clear up here
           // too. Not for a visitor (sign-up also sends SIGNED_OUT), and not if
@@ -75,6 +85,7 @@ export async function bootSync() {
           if (wasSignedIn && !session) (await import("../auth/deviceData.js")).clearDeviceData();
           const { switchUser } = await import("../state.js");
           switchUser();
+          _pushBackFor = null;
         }
       } catch (e) { console.warn("[sync] auth change handling failed:", e?.message || e); }
     }, 0);
@@ -89,6 +100,7 @@ export async function bootSync() {
     if (sessData?.session?.user) {
       await refreshCurrentUser();
       await loadAllFromDb();
+      pushBack(sessData.session.user.id);
     }
   } catch (e) {
     console.warn("[sync] bootSync getSession failed:", e?.message || e);

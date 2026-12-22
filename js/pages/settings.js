@@ -216,6 +216,8 @@ export function renderSettings(main) {
       if (scope === "global") {
         const { sb } = await import("../db/supabase.js");
         const client = await sb();
+        const { pausePushEverywhere } = await import("../features/notifications.js");
+        await Promise.race([pausePushEverywhere(), new Promise((r) => setTimeout(r, 2500))]);
         try { await client?.auth.signOut({ scope: "global" }); } catch {}
       }
       await logoutAccount();

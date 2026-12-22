@@ -80,12 +80,29 @@ if (sweepDeviceData) {
   ok("a visitor's own searches stay", !!local.getItem("ss.search.recent.v1"));
 }
 
+// ---- Push stops at logout, even with no server to tell ---------------------------
+{
+  let on = true;
+  const sub = { endpoint: "https://push.test/1", toJSON: () => ({ endpoint: "https://push.test/1", keys: {} }), unsubscribe: async () => { on = false; return true; } };
+  navigator.serviceWorker = { getRegistration: async () => ({ pushManager: { getSubscription: async () => (on ? sub : null) } }) };
+  put("PushManager", function () {}); put("Notification", { permission: "granted" });
+  const push = await import("../js/features/notifications.js");
+  await push.pausePush?.("id-one");
+  ok("logout turns push off in this browser", !on);
+  ok("and remembers whose it was, for their next login", local.getItem("ss.pushBack.v1.id-one") === sub.endpoint);
+  on = true;
+  await push.pausePush?.("id-two", { remember: false });
+  ok("a deleted account's push is not remembered", !on && !local.getItem("ss.pushBack.v1.id-two"));
+  const src = readFileSync(join(ROOT, "js/auth/accounts.js"), "utf8");
+  ok("logout and account deletion both call it", (src.match(/pausePush\(/g) || []).length === 2);
+}
+
 // ---- Every key the site uses is on one of the two lists ------------------------
 const DEVICE = [
   "ss.settings.v1", "ss.term.lang", "ss.ui2", "ss.coachfab.v1", "ss.coach.width.v1", "ss.chat.sideW.v1", "ss.stocks-view",            // choices
   "ss.quotes.v1", "ss.quotes.v2", "ss.quotes.v3", "ss.nifty50.v1", "ss.range52w.v1",                                            // market data
   "ss.customCrashes.v1", "ss.customCrashes.queryIndex.v1",                                                                    // replays made here
-  "ss.memorial.buffett", "ss.notice.seen.", "ss.pushAsk.v1", "ss.biasnote.v1", "ss.heard.backfill.v2", "ss.preview.headsup", "ss.rm.owner.v1", "ss.instp.v1", // already shown
+  "ss.memorial.buffett", "ss.notice.seen.", "ss.pushAsk.v1", "ss.pushBack.v1.", "ss.biasnote.v1", "ss.heard.backfill.v2", "ss.preview.headsup", "ss.rm.owner.v1", "ss.instp.v1", // already shown
   "ss.vid.v1", "ss.sid.v1", "ss.perf", "ss.sw", "ss.chunkReload", "ss.sb.viaOwnDomain", "ss.googleOn",                            // plumbing
   "ss.accounts.v1", "ss.session.v1", "ss.sb.session.v1",                                                                      // the sign-in itself, handled in accounts.js
   "ss.adminToken.v1", "ss.adminSignupsPrefs.v1", "ss.adminLastTab.v1", "ss.adminIssuesPrefs.v1", "ss.adminFunnelPrefs.v1", "ss.adminBills.v1", "ss.adminBehaviourPrefs.v1", // the owner's admin page

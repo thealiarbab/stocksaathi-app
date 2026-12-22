@@ -18,6 +18,11 @@ Status of the "How did you hear" card, checked against the database: `heard_sett
   `push_hook_secret`). Keys come from Vault via `admin_push_config()`
   (service_role); VAPID public key is in notifications.js. 22:00-07:00 IST
   pushes are `deferred`; cron `notify-morning` flushes them at 07:05 IST.
+- Push goes off at logout and comes back at that account's next login in the
+  same browser, with the same categories and no new permission prompt
+  (`pausePush` / `resumePush`; owner's order, shared school computers). "Log
+  out everywhere" switches off every device of the account. A new way to sign
+  out must go through `logoutAccount()`.
 - To notify a user from SQL: insert into `public.notifications` (category
   orders/account/coach/achievements). Push follows automatically.
 

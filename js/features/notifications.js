@@ -11,7 +11,7 @@
 // RLS), with a refetch on focus as the fallback.
 // =============================================================================
 
-import { sb } from "../db/supabase.js";
+import { sb, sbSignedIn } from "../db/supabase.js";
 
 // Public half of the VAPID key pair; the private half is in Vault.
 export const VAPID_PUBLIC_KEY = "BC6r3vJ9ogpV33jH0WUO0B_e5eZnZr4AOKG9J9OTKsu2tJn2O_2SWjaH54Q5w8IWA6WoAm0qdgVprHsdOnc5L_s";
@@ -172,6 +172,78 @@ export async function disablePush() {
     try { await sub.unsubscribe(); } catch {}
   }
   return "off";
+}
+
+// ---- Off at logout, back on at that person's next login (owner, 22 Dec) ---------
+// Shared computers: after a logout nobody should see the last student's order
+// alerts. The browser keeps its "Allow", so nobody is asked twice. Which
+// subscription to restore is remembered per account on this device; its row,
+// readable only by its owner, holds the chosen categories and proves that this
+// account was the one that had alerts on here.
+const BACK_KEY = "ss.pushBack.v1.";
+
+async function localSub() {
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();   // .ready never settles without a worker
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+async function ownRow(client, endpoint) {
+  const { data } = await client.from("push_subscriptions").select("categories,disabled").eq("endpoint", endpoint).maybeSingle();
+  return data || null;
+}
+
+/** At logout: stop push in this browser. `remember`: restore it at `userId`'s next login. */
+export async function pausePush(userId, { remember = true } = {}) {
+  try {
+    const sub = await localSub();
+    if (!sub) return;
+    if (remember && userId) { try { localStorage.setItem(BACK_KEY + userId, sub.endpoint); } catch {} }
+    const tellServer = (async () => {
+      const client = await sbSignedIn();
+      // Someone else's leftover subscription: saving would move it to this account.
+      if (client && await ownRow(client, sub.endpoint)) await save(sub, { disabled: true });
+    })().catch(() => {});
+    await Promise.race([tellServer, new Promise((r) => setTimeout(r, 1500))]);
+    await sub.unsubscribe();
+  } catch (e) { console.warn("[push] off at logout failed:", e?.message || e); }
+}
+
+/** "Log out everywhere": stop push on this account's other devices too. */
+export async function pausePushEverywhere() {
+  try {
+    const client = await sbSignedIn();
+    if (!client) return;
+    const { data } = await client.from("push_subscriptions").select("endpoint,p256dh,auth,user_agent").eq("disabled", false);
+    await Promise.all((data || []).map((r) => client.rpc("save_push_subscription", {
+      p_endpoint: r.endpoint, p_p256dh: r.p256dh, p_auth: r.auth, p_categories: null, p_user_agent: r.user_agent, p_disabled: true,
+    })));
+  } catch (e) { console.warn("[push] off everywhere failed:", e?.message || e); }
+}
+
+let _resuming = false;
+/** At login: put push back if this account had it on in this browser. */
+export async function resumePush(userId) {
+  if (!userId || _resuming || !pushSupported() || Notification.permission !== "granted") return;
+  _resuming = true;
+  try {
+    let endpoint = null;
+    try { endpoint = localStorage.getItem(BACK_KEY + userId); } catch {}
+    let sub = await localSub();
+    // Still subscribed here but switched off by "Log out everywhere" elsewhere.
+    const known = endpoint || sub?.endpoint;
+    if (!known) return;
+    const client = await sbSignedIn();
+    if (!client) return;
+    const row = await ownRow(client, known);
+    if (row && (endpoint || row.disabled)) {
+      const reg = await navigator.serviceWorker.ready;
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toKey(VAPID_PUBLIC_KEY) });
+      await save(sub, { categories: row.categories });
+    }
+    try { localStorage.removeItem(BACK_KEY + userId); } catch {}
+  } catch (e) {
+    console.warn("[push] back on at login failed:", e?.message || e);   // tried again on the next page load
+  } finally { _resuming = false; }
 }
 
 /** Categories this device receives (all when not subscribed yet). */
