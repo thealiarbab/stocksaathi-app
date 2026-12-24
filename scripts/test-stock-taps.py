@@ -269,7 +269,12 @@ def cancel_button(browser, look2=False):
               "1 order is waiting" in words and "₹2,640.00 is set aside for it." in words and page.locator("[data-cancel-order]").count() == 0, words)
         wait_row.tap()
     page.wait_for_selector("[data-cancel-order]", timeout=25000)
-    page.wait_for_timeout(1500)
+    # The page is laid out once more when the first prices land; tap after that.
+    page.evaluate("""() => new Promise((done) => {
+      let t = setTimeout(done, 1500);
+      new MutationObserver(() => { clearTimeout(t); t = setTimeout(done, 1500); }).observe(document.querySelector('#main'), { childList: true, subtree: true });
+      setTimeout(done, 9000);
+    })""")
     if look2:
         s = page.evaluate(PF2)
         check("the new portfolio is drawn: 4 holdings, 4 trades", s["page"] and s["rows"] == 4 and s["trades"] == 4, s)
@@ -449,7 +454,10 @@ MK2 = r"""() => {
   const root = document.querySelector('.m2');
   return { page: !!root, n: rows.length,
     onFirstScreen: rows.filter((r) => Math.round(r.getBoundingClientRect().bottom) <= floor).length,
-    heights: [...new Set(rows.map((r) => Math.round(r.getBoundingClientRect().height)))],
+    heights: [...rows.filter((r) => r.querySelector('.who').checkVisibility({ contentVisibilityAuto: true })).reduce((m, r) => {   // equally long names are equally high, priced or not
+      const k = [...r.querySelector('.who').children].map((c) => Math.round(c.getBoundingClientRect().height)).join('+');
+      return m.set(k, (m.get(k) || new Set()).add(Math.round(r.getBoundingClientRect().height)));
+    }, new Map())].filter(([, h]) => h.size > 1 || Math.min(...h) < 64).map(([k, h]) => [k, ...h]),
     priced: prices.length, badPrices: prices.filter((p) => !/^₹[\d,]+\.\d\d$/.test(p)).slice(0, 5),
     tags: document.querySelectorAll('.m2-row .u-tag.up, .m2-row .u-tag.down').length,
     funds: document.querySelectorAll('.m2-row.fund').length,
@@ -540,7 +548,7 @@ def new_look_markets(browser):
     x = page.evaluate(XP2)
     check("All stocks opens the full list under a Back line", x["bar"] == "All stocks" and s["page"] and s["n"] >= 50 and s["h1"] == 1, [x["bar"], s])
     check("at least 4 rows are on the first screen", s["onFirstScreen"] >= 4, s["onFirstScreen"])
-    check("every row is the same height, priced or not", s["heights"] == [64], s["heights"])
+    check("a row is as high as its name needs, priced or not, and never under 64", not s["heights"], s["heights"])
     check("prices show two decimals", s["priced"] >= 4 and not s["badPrices"], s["badPrices"])
     check("rows carry an up or down tag", s["tags"] >= 4, s["tags"])
     check("nothing is wider than the screen", s["overflowX"] == 0, s["overflowX"])
@@ -578,7 +586,7 @@ def new_look_markets(browser):
     page.wait_for_selector(".m2-row.fund", timeout=30000)
     page.wait_for_timeout(1500)
     s = page.evaluate(MK2)
-    check("Mutual funds lists funds, with category and plan chips", s["tab"].startswith("Mutual funds") and s["funds"] >= 10 and len(s["chips"]) == 2, s)
+    check("Mutual funds lists funds, with category and plan chips", s["tab"].startswith("Mutual funds") and s["funds"] >= 10 and len(s["chips"]) == 3, s)
     goals = page.evaluate("() => [...document.querySelectorAll('[data-fund-goal]')].filter((g) => g.getBoundingClientRect().top < innerHeight - 60).length")
     check("the goals stand first, above the funds", goals >= 4 and s["onFirstScreen"] == 0, goals)
     page.locator('[data-fund-goal="grow"]').tap()
@@ -588,7 +596,7 @@ def new_look_markets(browser):
     page.go_back()
     page.wait_for_selector("[data-fund-goal]", timeout=10000)
     s = page.evaluate(MK2)
-    check("fund rows are the same height too", s["heights"] == [64], s["heights"])
+    check("fund rows keep to the same rule", not s["heights"], s["heights"])
     check("the tab row still fits the phone", page.evaluate("() => { const t = document.querySelector('.m2-tabs'); return t.scrollWidth <= t.clientWidth + 1; }"))
 
     page.locator('[data-kind="EQUITY"]').tap()
@@ -681,10 +689,10 @@ def new_look_logos(browser):
     page.wait_for_timeout(2000)
     rows = page.evaluate(PINS, '.m2 .m2-row[data-rendered="1"] .u-pin')
     waiting = page.evaluate("() => document.querySelectorAll('.m2 .m2-row[data-stub=\"1\"] img.u-logo').length")
-    heights = page.evaluate("() => [...new Set([...document.querySelectorAll('.m2 .m2-row[data-sym]')].map((r) => Math.round(r.getBoundingClientRect().height)))]")
+    heights = page.evaluate(MK2)["heights"]
     check("list rows show logos, in a 40 px circle", sum(1 for p in rows if p["logo"]) >= 3 and all((p["w"], p["h"]) == (40, 40) for p in rows) and all(p["round"] for p in rows if p["logo"]), rows[:4])
     check("a row still waiting off screen asks for no picture", waiting == 0, waiting)
-    check("rows keep one height with logos in them", heights == [64], heights)
+    check("rows keep their height with logos in them", not heights, heights)
 
     page.goto(BASE + "/stocks/HDFCBANK", wait_until="domcontentloaded")
     page.wait_for_selector(".s2-id .u-pin.has-logo", timeout=45000)
@@ -1132,6 +1140,68 @@ def new_look_fund(browser):
     ctx.close()
 
 
+def new_look_trades(browser):
+    print("\n-- new look: the trade history page")
+    t = ui_stub.trade
+    more = [t(1, "ITC", "BUY", 20, 30420, "2026-10-28T05:10:00Z"), t(2, "ITC", "SELL", 20, 30785, "2026-11-15T06:10:00Z")]
+    more[1]["bias_flags"] = [{"bias": "panic_sell", "severity": 0.8, "evidence": {
+        "symbol": "ITC", "sold_pct": 100, "drop_pct": 2.9, "drop_sessions": 1, "typical_day_pct": 1.1, "pl_pct": 1.0}}]
+    more += [t(10 + i, "TCS", "BUY", 1, 300000 + i, "2026-12-%02dT05:12:00Z" % (1 + i % 9)) for i in range(30)]
+    # 1 Bosch before the 1:20 split of 23 December is 20 today: no 95% fall.
+    more.append(t(50, "BOSCHLTD", "BUY", 1, 3600000, "2026-12-01T06:12:00Z"))
+    ctx = ui_stub.new_context(browser, BASE, 360, 668, trades=more)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+    page.wait_for_selector('[data-act="toggle"]', timeout=25000)
+    page.wait_for_timeout(1500)
+    page.locator('[data-act="toggle"]').click()
+    page.wait_for_selector(".t2-row", timeout=15000)
+    page.wait_for_timeout(1500)
+    text = lambda sel: [x.strip() for x in page.locator(sel).all_inner_texts()]
+    check("Home opens the history at its own address", "view=trades" in page.url and page.locator("h1").count() == 1, page.url)
+    check("the chips count every kind", text("[data-sidepick]") == ["All 37", "Buys 36", "Sells 1", "Notes 1"], text("[data-sidepick]"))
+    check("30 trades first, then the rest", page.locator(".t2-row").count() == 30 and text("[data-more]") == ["Show 7 more"], text("[data-more]"))
+    page.locator("[data-more]").click()
+    page.wait_for_timeout(200)
+    check("Show more adds them", page.locator(".t2-row").count() == 37 and page.locator("[data-more]").count() == 0, page.locator(".t2-row").count())
+    bosch = page.locator(".t2-row", has_text="Bosch").first.inner_text() if page.locator(".t2-row", has_text="Bosch").count() else ""
+    check("a split is not read as a fall", bool(bosch) and not re.search(r"Down [89]\d", bosch), bosch)
+    # The same button stays under the finger while prices come in.
+    page.evaluate("() => { window.__row = document.querySelector('.t2-row'); }")
+    page.wait_for_timeout(1000)
+    check("rows are kept, not swapped", page.evaluate("() => window.__row.isConnected"))
+    page.locator('[data-sidepick="sells"]').click()
+    page.wait_for_timeout(150)
+    check("Sells shows the one sale and Clear", page.locator(".t2-row").count() == 1 and page.locator("[data-clear]").count() == 1)
+    page.locator("[data-clear]").click()
+    page.locator("[data-find]").click()
+    page.keyboard.type("zzz")
+    page.wait_for_timeout(150)
+    check("nothing found says so and hides the card", "No trades match." in page.locator(".t2-none").inner_text() and not page.locator("[data-card]").is_visible())
+    page.locator(".t2-none [data-clear]").click()
+    page.locator("[data-find]").click()
+    page.locator('[data-pick="stock"]').click()
+    page.locator(".ps-opt", has_text="ITC").first.click()
+    page.wait_for_timeout(200)
+    check("the pick sheet filters by one stock", page.locator(".t2-row").count() == 2, page.locator(".t2-row").count())
+    page.locator(".t2-row", has=page.locator(".t2-note")).click()
+    page.wait_for_selector(".t2-sheet", timeout=5000)
+    page.wait_for_timeout(1500)
+    words = page.locator(".t2-sheet").inner_text()
+    check("a trade opens with its numbers", all(w in words for w in ("Sold ITC", "Average cost", "\u20b9304.20", "+\u20b973.00 (+1.20%)", "Held for", "18 days", "None", "panic selling")), words[:600])
+    page.locator("[data-others]").click()
+    page.wait_for_timeout(400)
+    check("the sheet closes on every trade in that stock", page.locator(".t2-sheet").count() == 0 and page.locator(".t2-row").count() == 2)
+    page.go_back()
+    page.wait_for_selector(".p2", timeout=8000)
+    check("Back is Home", "view=" not in page.url and page.evaluate("() => document.documentElement.dataset.u2page") == "portfolio", page.url)
+    check("history: no script errors", not errs, errs[:3])
+    ctx.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -1140,7 +1210,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund):
+                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

@@ -14,6 +14,7 @@ import { formatRupees, formatPrice, formatPct, deltaClass, formatQty } from "../
 import { isUi2 } from "../features/ui2.js";
 import { portfolioView2, readLine } from "./portfolio/view2.js";
 import { openValueSheet } from "./portfolio/valueSheet.js";
+import { isTradesUrl, openTrades, renderTrades } from "./portfolio/trades.js";
 import { setNavSub } from "../components/nav.js";
 import { getInstrument } from "../data/universe.js";
 // Hotfix57a: portfolio holdings of MFs were rendering bare-stub names
@@ -37,6 +38,7 @@ import { stockChart, attachStockChartHover } from "../components/charts.js";
 import { attachChartZoom } from "../components/chartZoom.js";
 import { fetchDigest, cachedDigest } from "../features/portfolioDigest.js";
 import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
+import { inTodaysShares } from "../data/shareEvents.js";
 import { pickPricePaise, valueHolding } from "../data/valuation.js";
 import { pfDay, loadPfDay, pfDayWindow, dayChangePaise } from "../data/portfolioDay.js";
 import { askChoice } from "../components/askChoice.js";
@@ -283,6 +285,8 @@ function pfYBounds(values) {
 }
 
 export function renderPortfolio(main) {
+  // New look: the trade history has its own page, /portfolio?view=trades.
+  if (isUi2() && isTradesUrl()) { renderTrades(main); return; }
   let cancelled = false;
   let pollUnsub = null;
 
@@ -1027,6 +1031,7 @@ export function renderPortfolio(main) {
     main.querySelectorAll("[data-act]").forEach(el => {
       on(el, "click", () => {
         const a = el.dataset.act;
+        if (a === "toggle" && isUi2()) { openTrades(); return; }
         if (a === "toggle") { actView.open = !actView.open; actView.limit = ACT_PAGE; }
         else if (a === "more") actView.limit += ACT_PAGE;
         else if (a.startsWith("side:")) { actView.side = a.slice(5); actView.limit = ACT_PAGE; }
@@ -1262,8 +1267,10 @@ function afterLine(t, inst) {
   const q = actQuote(t.symbol);
   if (!q || !(t.pricePaise > 0)) return "";
   const now = q.pricePaise;
-  const pct = (now - t.pricePaise) / t.pricePaise;
-  const diffPaise = Math.round((now - t.pricePaise) * Number(t.qty || 0));
+  // In today's shares: across a 1:10 split the price alone looks like a 90% fall.
+  const own = inTodaysShares(t);
+  const pct = (now - own.pricePaise) / own.pricePaise;
+  const diffPaise = Math.round((now - own.pricePaise) * Number(own.qty || 0));
   const ago = fmtAgo(Date.now() - t.ts);
   const isMf = String(t.symbol).startsWith("MF_");
   const unitWord = isMf ? "units" : (Number(t.qty) === 1 ? "share" : "shares");
@@ -1343,6 +1350,8 @@ function activityModel(state) {
       sym: t.symbol, side: t.side, name: inst?.name || t.symbol, kind: inst?.kind,
       fund: String(t.symbol).startsWith("MF_"), qty: Number(t.qty || 0),
       pricePaise: t.pricePaise, valuePaise: t.valuePaise,
+      // The same trade in today's shares, for "since you bought" across a split.
+      ownPaise: inTodaysShares(t).pricePaise, ownQty: Number(inTodaysShares(t).qty || 0),
       when: `${d.toLocaleDateString("en-IN", { ...IST, day: "numeric", month: "short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) })}, ${pfClock(t.ts)}`,
       month: d.toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" }),
       plPaise: sell ? sell.plPaise : null, avgCostPaise: sell ? sell.avgCostPaise : null,

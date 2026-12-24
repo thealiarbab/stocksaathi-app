@@ -210,6 +210,7 @@ async function loadOnce() {
       };
     }
 
+    _tradesRead = !txns.error;
     const nextTxns = txns.error ? state.transactions : (txns.data || []).reverse().map(t => ({
       id: t.id, idempotencyKey: t.idempotency_key, ts: new Date(t.created_at).getTime(),
       symbol: t.symbol, side: t.side, qty: Number(t.qty),
@@ -313,6 +314,11 @@ export async function dbAddCoachMessage(msg) {
 // newest 200, so win/loss, realised P&L and hold times would quietly drop
 // older trades once a user passed 200 (O12). Same { data, error } shape as a
 // single query.
+// Whether the last read of the trades worked: null before the first one. The
+// trade history says "could not be loaded" instead of "No trades yet".
+let _tradesRead = null;
+export const tradesRead = () => _tradesRead;
+
 async function fetchAllTransactions(client, uid) {
   const PAGE = 1000;
   const rows = [];

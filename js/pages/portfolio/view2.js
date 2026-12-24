@@ -188,8 +188,8 @@ function newsBlock(c) {
 // What the price did after a trade, in the student's own rupees.
 function afterBlock(t) {
   if (t.nowPaise == null) return "";
-  const pct = (t.nowPaise - t.pricePaise) / t.pricePaise;
-  const diff = Math.round((t.nowPaise - t.pricePaise) * t.qty);
+  const pct = (t.nowPaise - t.ownPaise) / t.ownPaise;
+  const diff = Math.round((t.nowPaise - t.ownPaise) * t.ownQty);
   const flat = Math.abs(pct) < 0.0005;
   const units = t.fund ? "units" : t.qty === 1 ? "share" : "shares";
   let tone = "flat";
@@ -228,33 +228,11 @@ function tradeRow(t) {
 function tradesBlock(c) {
   const a = c.activity;
   if (!a.total) return "";
-  const n = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
-  if (!a.open) {
-    return `
-      <section class="p2-sec p2-act" id="pf-activity" aria-label="Trades">
-        <h2>Recent trades</h2>
-        <div class="p2-rows">${a.rows.map(tradeRow).join("")}</div>
-        ${a.total > 5 ? `<button type="button" class="u-more" data-act="toggle" data-track="p2_trades_all">Show all ${a.total} trades</button>` : ""}
-      </section>`;
-  }
-  const chip = (key, label) => `<button type="button" class="u-chip${a.side === key ? " on" : ""}" data-act="side:${key}" aria-pressed="${a.side === key}">${label}</button>`;
-  let month = "";
-  const rows = a.rows.map((t) => {
-    const head = t.month !== month ? `<div class="p2-month">${escapeHtml(t.month)}</div>` : "";
-    month = t.month;
-    return head + tradeRow(t);
-  }).join("");
   return `
     <section class="p2-sec p2-act" id="pf-activity" aria-label="Trades">
-      <h2>Trade history</h2>
-      <div class="p2-chips">
-        ${chip("all", "All")}${chip("BUY", "Buys")}${chip("SELL", "Sells")}
-        <button type="button" class="u-chip pick${a.symLabel ? " on" : ""}" data-act-sym aria-haspopup="dialog"><span>${a.symLabel ? escapeHtml(a.symLabel) : "All stocks"}</span>${icon("next", { size: 16 })}</button>
-      </div>
-      <p class="p2-note u-num">${n(a.count, "trade")}: ${n(a.buys, "buy")}${a.buys ? ` (${formatPrice(a.investedPaise)} put in)` : ""}, ${n(a.sells, "sell")}${a.pricedSells ? ` (<b class="${deltaClass(a.bookedPaise)}">${formatPrice(a.bookedPaise, { sign: true })}</b> booked, ${a.wins} at a profit)` : ""}</p>
-      <div class="p2-rows">${rows || `<p class="p2-note">No trades match.</p>`}</div>
-      ${a.more ? `<button type="button" class="u-more" data-act="more">Show ${a.more} more</button>` : ""}
-      <button type="button" class="u-more" data-act="toggle">Show less</button>
+      <h2>Recent trades</h2>
+      <div class="p2-rows">${a.rows.map(tradeRow).join("")}</div>
+      <button type="button" class="u-more" data-act="toggle" data-track="p2_trades_all">${a.total > 5 ? `Show all ${a.total} trades` : "Trade history"}</button>
     </section>`;
 }
 

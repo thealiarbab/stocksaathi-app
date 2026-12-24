@@ -144,7 +144,7 @@ export function closeNote() {
 }
 
 // ---- Explainer sheet ------------------------------------------------------------
-function openExplainer(result, { name, hi }) {
+export function openExplainer(result, { name, hi }) {
   const prevFocus = document.activeElement;
   const overlay = document.createElement("div");
   overlay.className = "modal-overlay tn-overlay";
@@ -202,6 +202,10 @@ function askSaathi(term, name, hi) {
   const text = hi
     ? `Mere ${name || "is"} trade pe "${term}" wala note aaya. Isko mere trade ke saath samjhao?`
     : `I got a note about "${term}" on my ${name || ""} trade. Can you go through it with me?`.replace("my  trade", "my trade");
+  askSaathiText(text);
+}
+/** Open Saathi with this text already in the box. */
+export function askSaathiText(text) {
   setSetting("coachPanelOpen", true);
   let tries = 0;
   const fill = () => {
