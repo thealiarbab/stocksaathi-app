@@ -10,7 +10,7 @@ import { buildOrderBook, buildRecentTrades } from "../data/orderBook.js";
 import { getPriceAt, getTodayChange, marketStatus } from "../data/prices.js";
 import { lineChart, stockChart, attachStockChartHover } from "../components/charts.js";
 import { attachChartZoom, intervalForScale } from "../components/chartZoom.js";
-import { formatRupees, formatPrice, formatPct, deltaClass, formatQty } from "../money.js";
+import { formatRupees, formatPrice, formatPct, deltaClass, formatQty, dayMovePaise } from "../money.js";
 import { getState, subscribe, recordCoachMessage, addToWatchlist, removeFromWatchlist, setSetting } from "../state.js";
 import { coach } from "../coach/orchestrator.js";
 import { primeRealCloses } from "../data/realCloses.js";
@@ -847,7 +847,7 @@ function render(inst, symbol) {
   const priceLoading = inst.kind !== "MF" && !liveQuote;
   const curPrice = liveQuote?.pricePaise ?? getPriceAt(symbol, 0);
   const change = liveQuote?.changePct ?? getTodayChange(symbol);
-  const dayChangeVal = change == null ? null : Math.round(curPrice * change);
+  const dayChangeVal = dayMovePaise(curPrice, change, liveQuote?.changePct != null ? liveQuote.prevClosePaise : null);
   // The before-trade line, drawn with the panel so a quote-tick redraw keeps
   // it as it is. Never from the seeded price: only once a real quote is in.
   const huPanel = headsUpInPanel() && !priceLoading;

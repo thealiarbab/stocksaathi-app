@@ -118,6 +118,14 @@ export function formatPct(n, { decimals = 2, sign = false } = {}) {
 /**
  * Return sign-aware class name for coloring.
  */
+/** The day's move in paise, measured from yesterday's close. change is a
+ *  fraction (0.01 = 1%); without a close it is worked back out of the change. */
+export function dayMovePaise(pricePaise, change, prevClosePaise) {
+  if (!(pricePaise > 0) || !Number.isFinite(change)) return null;
+  if (prevClosePaise > 0) return Math.round(pricePaise - prevClosePaise);
+  return change > -1 ? Math.round(pricePaise - pricePaise / (1 + change)) : null;
+}
+
 export function deltaClass(n) {
   if (n > 0) return "up";
   if (n < 0) return "down";

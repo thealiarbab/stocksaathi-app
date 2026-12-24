@@ -1,6 +1,6 @@
 // formatPrice: a price always shows both decimals and is never rounded to
 // whole rupees (owner's rule). formatRupees keeps its own behaviour.
-import { formatPrice, formatRupees } from "../js/money.js";
+import { formatPrice, formatRupees, dayMovePaise } from "../js/money.js";
 
 let failed = 0;
 function eq(got, want, what) {
@@ -21,6 +21,11 @@ eq(formatPrice(1359000000), "₹1,35,90,000.00", "crore grouping");
 eq(formatPrice(null), "—", "no price");
 eq(formatPrice(NaN), "—", "not a number");
 eq(formatRupees(86200), "₹862", "formatRupees is unchanged");
+// The day's move is measured from yesterday's close, not from today's price.
+eq(dayMovePaise(290000, -0.1131, 327000), -37000, "Bosch, 24 Dec 2026: 3,270 to 2,900");
+eq(dayMovePaise(12000, 0.2, null), 2000, "no close: worked back out of the change");
+eq(dayMovePaise(12000, 0, 12000), 0, "no move");
+eq(dayMovePaise(12000, null, 11000), null, "no change known");
 
 if (failed) process.exit(1);
-console.log("money: formatPrice ok (12 checks)");
+console.log("money: formatPrice and dayMovePaise ok (16 checks)");
