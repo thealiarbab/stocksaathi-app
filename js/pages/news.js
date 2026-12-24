@@ -9,6 +9,8 @@ import { aiLang } from "../features/aiLang.js";
 import { ensureUniverseLoaded, getAllInstruments } from "../data/universeLoader.js";
 import { icon as lineIcon } from "../components/icons.js";
 import { toast } from "../components/toast.js";
+import { isUi2 } from "../features/ui2.js";
+import { renderNews2 } from "./news/view2.js";
 
 // Tickers the AI names are only linked when they are real listed symbols.
 let knownSymbols = null;
@@ -96,12 +98,41 @@ function seedTakes(items) {
 
 // Stocks a story is about: the keyword matcher's tickers plus every listed
 // company the Saathi take judged. Drives the holdings / watchlist tabs.
-function storyTickers(n) {
+export function storyTickers(n) {
   const fromAi = (aiTags.get(headlineKey(n.headline))?.impacts || []).map(x => x.ticker);
   return [...(n.symbols || []), ...fromAi];
 }
 
+// ---- For the new look (news/view2.js): the same stories, notes and links ----
+const takeListeners = new Set();
+/** Called after a note arrived or failed. Returns the way to stop it. */
+export function onTake(fn) { takeListeners.add(fn); return () => takeListeners.delete(fn); }
+const tellTakes = () => { for (const fn of [...takeListeners]) { try { fn(); } catch (e) { console.warn("[news] listener failed:", e); } } };
+/** { tldr, impacts, loading } of a story, or undefined when none was asked for. */
+export const takeOf = (n) => aiTags.get(headlineKey(n.headline));
+/** Ask for Saathi's note on a story, once. */
+export function askTake(n) { seedTakes([n]); enqueueAiTag(null, n); }
+/** The latest stories, or [] when no feed answered. */
+export async function fetchStories(force = false) {
+  let items = [];
+  try { items = await getNews({ limit: 1000, lang: aiLang() ? "hi" : "", force }); } catch (e) { console.warn("news load failed:", e); }
+  if (aiTagsLang !== langTag()) { aiTags.clear(); aiTagsLang = langTag(); }
+  seedTakes(items);
+  if (items.length) newsCache = items;
+  return items;
+}
+/** Open a story at its publisher, counted as read. */
+export function openArticle(n) {
+  const url = withUtm(n.url);
+  // The headline, not the URL, is what the coach can talk about.
+  track("news_click", n.headline || url, {
+    host: (() => { try { return new URL(url).hostname; } catch { return null; } })(),
+  });
+  if (url && url !== "#") window.open(url, "_blank", "noopener");
+}
+
 export function renderNews(main) {
+  if (isUi2()) { renderNews2(main); return; }
   _newsCancel.cancelled = true;
   _newsCancel = { cancelled: false };
   const myToken = _newsCancel;
@@ -384,6 +415,7 @@ async function fetchAiTag({ main, n, hk, ctrl }) {
     if (aiTags.get(hk) !== asked) return;
     aiTags.set(hk, { sentiment: j.sentiment || "neutral", tldr: j.tldr, impacts: j.impacts || [], loading: false });
     patchNewsItem(main, hk);
+    tellTakes();
   } catch (e) {
     clearTimeout(timer);
     const isAbort = e?.name === "AbortError";
@@ -397,6 +429,7 @@ async function fetchAiTag({ main, n, hk, ctrl }) {
       const el = main?.querySelector(`[data-ai-hk="${cssEscape(hk)}"]`);
       if (el) el.remove();
     }
+    tellTakes();
   } finally {
     aborters.delete(hk);
   }

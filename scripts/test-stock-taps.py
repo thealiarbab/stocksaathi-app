@@ -33,6 +33,7 @@ import datetime
 import json
 import os
 import re
+import time
 import sys
 from urllib.parse import unquote
 from pathlib import Path
@@ -1140,6 +1141,62 @@ def new_look_fund(browser):
     ctx.close()
 
 
+def new_look_news(browser):
+    print("\n-- new look: news, one story, and the news on Home")
+    now = int(time.time() * 1000)
+    heads = [("HDFC Bank cuts home loan rates for new borrowers", 38), ("Reliance to add 500 stores", 119), ("Nifty 50 ends the week higher", 200)]
+    heads += [("Story number %d about the market" % i, 300 + i) for i in range(40)]
+    items = [{"h": h, "s": "Two lines from the publisher.", "src": "Mint", "u": "https://example.com/%d" % i, "ts": now - m * 60000, "take": None} for i, (h, m) in enumerate(heads)]
+    asked, alive = [], {"v": True}
+    def feed(route):
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "items": items}) if alive["v"] else '{"ok":false}')
+    def note(route):
+        asked.append(1)
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"tldr": "One saved note.", "sentiment": "bullish", "impacts": []}))
+    ctx = ui_stub.new_context(browser, BASE, 360, 668)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    ctx.route("**/api/news*", feed)
+    ctx.route("**/api/ai?op=news-tldr*", note)
+    ctx.route(lambda u: "rss2json" in u, lambda r: r.abort())
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE + "/news", wait_until="domcontentloaded")
+    page.wait_for_selector(".n2-row", timeout=25000)
+    page.wait_for_timeout(1500)
+    row = lambda i: page.locator(".n2-row").nth(i).inner_text()
+    check("30 stories first, then the rest", page.locator(".n2-row").count() == 30 and page.locator("[data-more]").inner_text() == "Show more (13 left)", page.locator(".n2-row").count())
+    check("what the student holds stands under the headline", "You hold 12" in row(0), row(0))
+    check("an age is cut down, never rounded up", "1h ago" in row(1), row(1))
+    check("no mood words", not re.search(r"Bullish|Bearish|Neutral", page.locator("body").inner_text()))
+    check("no note is asked for before a story is opened", not asked, len(asked))
+    page.locator(".n2-row").first.click()
+    page.wait_for_selector(".n2-note p", timeout=8000)
+    page.wait_for_timeout(400)
+    check("one story asks for one note and shows it", len(asked) == 1 and "One saved note." in page.locator(".n2-sheet").inner_text(), len(asked))
+    check("the note fits on the page", page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+    page.keyboard.press("Escape")
+    page.locator('[data-spot="mine"]').click()
+    page.wait_for_timeout(200)
+    check("My stocks shows only what is held", page.locator(".n2-row").count() == 2, page.locator(".n2-row").count())
+    alive["v"] = False
+    page.locator(".n2-refresh").click()
+    page.wait_for_timeout(1200)
+    check("a failed refresh keeps the list", page.locator(".n2-row").count() == 2, page.locator(".n2-row").count())
+    page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+    page.wait_for_selector("[data-news-retry]", timeout=25000)
+    check("Home says that the news did not load", "Couldn't load news" in page.locator(".p2-newsfail").inner_text())
+    alive["v"] = True
+    page.locator("[data-news-retry]").click()
+    page.wait_for_selector(".p2-news", timeout=10000)
+    page.wait_for_timeout(500)
+    page.locator(".p2-news").first.click()
+    page.wait_for_selector(".n2-sheet", timeout=5000)
+    check("a story on Home opens the story, not the list", page.url.endswith("/portfolio") and "HDFC" in page.locator(".n2-sheet").inner_text(), page.url)
+    check("no script errors", not errs, errs[:3])
+    ctx.close()
+
+
 def new_look_trades(browser):
     print("\n-- new look: the trade history page")
     t = ui_stub.trade
@@ -1210,7 +1267,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades):
+                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

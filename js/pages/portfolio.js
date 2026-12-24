@@ -31,6 +31,7 @@ import { getQuoteBatch, getDataSource, subscribeToQuotes, getCachedQuotes } from
 import { listPendingOrders, cancelOrder, onOrdersChanged } from "../features/limitOrders.js";
 import { go } from "../navigation.js";
 import { getNews, fmtRelativeTime, labelSentiment } from "../data/news.js";
+import { openStory, storySymbol } from "./news/view2.js";
 import { rollDigits, clock24 } from "../components/figures.js";
 import { mountValueChart } from "../components/valueChart.js";
 import { dailyPoints } from "../data/valueLine.js";
@@ -50,6 +51,7 @@ import { icon as lineIcon } from "../components/icons.js";
 
 let newsItems = [];
 let newsAsked = false;   // the news has answered, with or without stories
+let newsFailed = false;  // no feed answered; "no stories right now" would be untrue
 let quoteCache = {};
 let pendingOrders = [];
 // Queued orders being cancelled right now. The template draws the busy
@@ -437,24 +439,39 @@ export function renderPortfolio(main) {
         render();
       } catch (e) { console.warn("quote refresh:", e); }
     }
-    try {
-      const items = await getNews({ limit: 5, filterSymbols: syms.length ? syms : null });
-      if (cancelled) return;
-      newsItems = items;
-    } catch {
-      try {
-        const items = await getNews({ limit: 5 });
-        if (cancelled) return;
-        newsItems = items;
-      } catch {}
-    }
+    await loadNews(syms);
     if (cancelled) return;
-    newsAsked = true;
     render();
     // Fire the AI digest once quotes + news have landed. Cached hits return
     // instantly; uncached generation runs ~2 s on Gemini Pro and patches in.
     refreshAiDigest();
   }
+
+  // Stories about what the student holds. With none of those, the latest
+  // ones; with none at all, no feed answered.
+  async function loadNews(syms) {
+    let all = [];
+    try { all = await getNews({ limit: syms.length ? 1000 : 5 }); } catch (e) { console.warn("news load failed:", e); }
+    if (cancelled) return;
+    const mine = all.filter(n => n.symbols?.some(s => syms.includes(s)));
+    newsFailed = !all.length;
+    if (all.length) newsItems = (mine.length ? mine : all).slice(0, 5);
+    newsAsked = true;
+  }
+  function onNewsClick(e) {
+    if (e.target.closest("[data-news-retry]")) {
+      newsAsked = false;
+      render();
+      loadNews(Object.keys(getState().holdings)).then(() => { if (!cancelled) render(); });
+      return;
+    }
+    // New look: a story opens as a sheet, without leaving Home.
+    const row = isUi2() && !e.ctrlKey && !e.metaKey && !e.shiftKey ? e.target.closest(".news-item[data-nid]") : null;
+    const story = row && newsItems.find((n) => String(n.id) === row.dataset.nid);
+    if (story) { e.preventDefault(); openStory(story); }
+  }
+  main.addEventListener("click", onNewsClick);
+  window.addEventListener("ss:navigate", () => main.removeEventListener("click", onNewsClick), { once: true });
 
   async function refreshAiDigest() {
     if (aiDigestLoading) return;
@@ -711,9 +728,9 @@ export function renderPortfolio(main) {
       },
       digestHtml: renderDigestCard(),
       activity: activityModel(state),
-      newsAsked,
+      newsAsked, newsFailed,
       news: newsItems.slice(0, 5).map(n => ({
-        id: n.id, source: n.source, when: fmtRelativeTime(n.ts),
+        id: n.id, symbol: storySymbol(n), source: n.source, when: fmtRelativeTime(n.ts),
         sentiment: n.sentiment, sentimentLabel: labelSentiment(n.sentiment), headline: n.headline,
       })),
     }) : `
@@ -884,7 +901,9 @@ export function renderPortfolio(main) {
                     </div>
                     <div class="headline" style="font-size: var(--text-sm);">${escapeHtml(n.headline)}</div>
                   </a>`).join("")}</div>`
-              : `<p class="muted text-sm">${newsAsked ? "No stories right now." : "Loading market news…"}</p>`
+              : newsAsked && newsFailed
+                ? `<p class="muted text-sm">Couldn't load news. Market news feeds are temporarily unreachable. Try refreshing in a minute.</p><button type="button" class="btn btn-ghost btn-sm" data-news-retry data-track="home_news_retry">Try again</button>`
+                : `<p class="muted text-sm">${newsAsked ? "No stories right now." : "Loading market news…"}</p>`
             }
           </div>
 

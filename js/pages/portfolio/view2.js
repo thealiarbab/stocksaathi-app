@@ -10,6 +10,7 @@
 //   [data-cancel-order]  [data-orders-toggle]  [data-value-open]
 //   [data-rm-enter]  [data-rm-toggle]  .news-item[data-nid]
 import { digits } from "../../components/figures.js";
+import { getInstrument } from "../../data/universe.js";
 import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
 import { escapeHtml, escapeAttr } from "../stock/html.js";
@@ -179,9 +180,13 @@ function newsBlock(c) {
       <h2>In the news<a href="/news" data-track="p2_news_all">See all${icon("next", { size: 16 })}</a></h2>
       ${c.news.length ? `<div class="p2-rows">${c.news.map((n) => `
         <a href="/news" class="news-item p2-news" data-nid="${escapeAttr(n.id)}">
-          <span class="u-ico">${icon("news", { size: 20 })}</span>
+          ${n.symbol ? pin(getInstrument(n.symbol), n.symbol) : `<span class="u-ico">${icon("news", { size: 20 })}</span>`}
           <span class="who"><span class="headline">${escapeHtml(n.headline)}</span><span class="meta">${escapeHtml(n.source)}, ${escapeHtml(n.when)}</span></span>
-        </a>`).join("")}</div>` : `<p class="p2-note">${c.newsAsked ? "No stories right now." : "Loading market news…"}</p>`}
+        </a>`).join("")}</div>` : !c.newsAsked
+        ? `<p class="p2-note">Loading market news…</p><div class="p2-newswait" aria-hidden="true"><i class="skeleton"></i><i class="skeleton"></i><i class="skeleton"></i></div>`
+        : c.newsFailed
+          ? `<div class="p2-newsfail"><p><b>Couldn't load news</b></p><p>Market news feeds are temporarily unreachable. Try refreshing in a minute.</p><button type="button" class="u-pb line" data-news-retry data-track="home_news_retry">Try again</button></div>`
+          : `<p class="p2-note">No stories right now.</p>`}
     </section>`;
 }
 
