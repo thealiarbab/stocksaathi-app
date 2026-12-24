@@ -6166,7 +6166,7 @@ a.pill:hover, a.pill:focus-visible { text-decoration: underline; text-underline-
   }
   /* The chart is drawn 800 by 360 and fills the column's width, so its box must grow with it. */
   html:not(.adm-on):not([data-ui="2"]) #stock-chart-host { height: clamp(16.25rem, 44vh, 22.5rem) !important; }
-  html[data-ui="2"][data-u2page]:not(.adm-on) .main { max-width: 73.75rem !important; }
+  html[data-ui="2"][data-u2page]:not(.adm-on, [data-u2page="more"], [data-u2page="inbox"], [data-u2page="news"], [data-u2page="settings"]) .main { max-width: 73.75rem !important; }
 }
 
 /* Line icons in the current look (20 Dec 2026: the emoji that stood in for

@@ -262,7 +262,7 @@ export function mountNav() {
 
         <nav class="nav-links" aria-label="Main navigation">
           ${topLinks.map(l => `
-            <a href="/${l.route}" class="nav-link ${seg === l.route ? "active" : ""}">${(u2 && U2_LABELS[l.route]) || l.label}</a>
+            <a href="/${l.route}" class="nav-link ${seg === l.route && !onMore() ? "active" : ""}">${(u2 && U2_LABELS[l.route]) || l.label}</a>
           `).join("")}
           ${!u2 && !state.isAuthed && canSwitchLook() ? `<button type="button" class="nav-link" data-look-switch data-track="look_switch_top">Try the new look</button>` : ""}
         </nav>
@@ -400,7 +400,7 @@ export function mountNav() {
     ];
     for (const link of links) {
       const linkSeg = new URL(link.href, location.origin).pathname.replace(/^\/+/, "").split("/")[0];
-      const active = linkSeg === seg;
+      const active = linkSeg === seg && !onMore();
       link.classList.toggle("active", active);
       if (active) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
