@@ -155,6 +155,9 @@ def order_button(browser):
         print("skip (the market is open right now; this part needs the closed-market path)")
         ctx.close()
         return
+    # On a busy PC the price can come later than open_stock waits. Without one
+    # the page rightly refuses the order, so wait until the total is in rupees.
+    page.wait_for_function("() => /₹\\d/.test(document.querySelector('#os-total')?.textContent || '')", timeout=25000)
     idle = page.evaluate("() => document.querySelector('#place-trade-btn').textContent.trim()")
     btn = page.locator("#place-trade-btn")
     btn.scroll_into_view_if_needed()
