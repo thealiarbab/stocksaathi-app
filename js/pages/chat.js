@@ -1648,7 +1648,9 @@ async function liveStarters() {
     const snap = await (await fetch("/api/ai?op=search-snapshot&v=3")).json();
     const col = (n) => snap.cols.indexOf(n);
     const [S, D, MC] = [col("s"), col("d"), col("mc")];
-    const big = snap.rows.filter(r => r[MC] >= 20000 && typeof r[D] === "number");
+    // A move past 25% in a day at this size is nearly always a share split or
+    // bonus in the raw close, not a real rise or fall: never ask about it.
+    const big = snap.rows.filter(r => r[MC] >= 20000 && typeof r[D] === "number" && Math.abs(r[D]) <= 25);
     const when = snap.asOf ? new Date(snap.asOf + "T12:00:00+05:30").toLocaleDateString("en-IN", { weekday: "long" }) : "";
     const isToday = snap.asOf === new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
     const day = isToday ? "today" : `on ${when}`;
