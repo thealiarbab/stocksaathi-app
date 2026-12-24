@@ -114,8 +114,9 @@ const dayText = (iso) => { try { return new Date(iso).toLocaleDateString("en-IN"
 // ---------------------------------------------------------------------------
 const _queue = [];
 let _card = null, _timer = null;
+let _leaving = false;   // the last card is still fading out; its own timer calls next()
 
-function enqueue(item) { _queue.push(item); if (!_card) next(); }
+function enqueue(item) { _queue.push(item); if (!_card && !_leaving) next(); }
 function next() {
   const item = _queue.shift();
   if (!item) return;
@@ -148,7 +149,8 @@ function mountToast(card, codes, target) {
     _card = null;
     if (why === "dismissed") track(target, { action: "dismissed" });
     card.classList.remove("is-in");
-    setTimeout(() => { card.remove(); next(); }, reduced() ? 0 : 240);
+    _leaving = true;
+    setTimeout(() => { card.remove(); _leaving = false; next(); }, reduced() ? 0 : 240);
   }
   card.querySelector(".ach-x")?.addEventListener("click", () => close("dismissed"));
   card.querySelector("[data-open]")?.addEventListener("click", () => {
@@ -533,7 +535,7 @@ export async function openAchievements({ focus = null } = {}) {
         const nu = NOW_UNIT[md.metric];
         if (!nu || !(v > 0)) return "";
         if (f.best && !(v > Number(evOf.get(f.best.code)?.evidence?.value ?? f.best.threshold))) return "";
-        return `<p class="ach-live">${esc(T(f.best ? "Now" : "So far"))}: ${esc(num(Math.floor(v * 10) / 10) + T(nu[0], nu[1]))}</p>`;
+        return `<p class="ach-live">${esc(f.best ? T("Now", "Abhi") : T("So far", "Ab tak"))}: ${esc(num(Math.floor(v * 10) / 10) + T(nu[0], nu[1]))}</p>`;
       })();
       const tiers = f.list.length > 1 ? `<ul class="ach-tiers" aria-label="${T("Tiers", "Tiers")}">${f.list.map((t) => {
         const on = f.got.includes(t);

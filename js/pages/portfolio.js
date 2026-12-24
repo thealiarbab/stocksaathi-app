@@ -24,7 +24,7 @@ import { getInstrument } from "../data/universe.js";
 // stockDetail.js uses (Hotfix52a) so MF detail and portfolio agree.
 import { ensureUniverseLoaded, ensureMfUniverseLoaded } from "../data/universeLoader.js";
 import { marketStatus } from "../data/prices.js";
-import { getQuoteBatch, getDataSource, subscribeToQuotes, getCachedQuotes } from "../data/marketData.js";
+import { getQuoteBatch, getHistory, getDataSource, subscribeToQuotes, getCachedQuotes } from "../data/marketData.js";
 import { listPendingOrders, cancelOrder, onOrdersChanged } from "../features/limitOrders.js";
 import { go } from "../navigation.js";
 import { getNews, fmtRelativeTime, labelSentiment } from "../data/news.js";
@@ -33,6 +33,7 @@ import { attachChartZoom } from "../components/chartZoom.js";
 import { fetchDigest, cachedDigest } from "../features/portfolioDigest.js";
 import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
 import { pickPricePaise, valueHolding } from "../data/valuation.js";
+import { dayValueLine } from "../data/dayValue.js";
 import { openPickSheet } from "../components/pickSheet.js";
 import { morphHtml } from "../components/morph.js";
 import { rmOwnerSwitch, rmLookOn, rmEnterPending } from "../features/realityLook.js";
@@ -137,6 +138,69 @@ function buildPfSeries(histRows, liveValuePaise) {
     else out.push(pt);
   }
   return out;
+}
+
+// 1D: the day worked out from every share's own prices (data/dayValue.js). The
+// prices are fetched once 1D is opened, and again while the market is open.
+// Until they are in, and when the day cannot be worked out, the page draws what
+// it has: `shown` is the range that was on screen before the tap.
+let pfDay = { key: "", bars: null, quotes: {}, ts: 0, busy: false, tried: false };
+const PF_DAY_FRESH_MS = 2 * 60_000;
+
+/** Shares bought or sold in the last days: 1D needs the prices of those sold as well. */
+function pfRecentTrades(state) {
+  const since = Date.now() - 6 * 86400000;
+  return (state.transactions || []).filter((t) => t.ts >= since && t.symbol)
+    .map((t) => ({ sym: t.symbol, side: t.side, qty: Number(t.qty) || 0, pricePaise: Number(t.pricePaise), valuePaise: t.valuePaise == null ? NaN : Number(t.valuePaise), ts: Number(t.ts) }));
+}
+const pfIsFund = (sym) => String(sym).startsWith("MF_") || getInstrument(sym)?.kind === "MF";
+function pfDaySyms(state) {
+  return [...new Set([...Object.keys(state.holdings || {}), ...pfRecentTrades(state).map((t) => t.sym)])].filter((s) => !pfIsFund(s)).sort();
+}
+
+async function loadPfDay(state, done) {
+  const syms = pfDaySyms(state), key = syms.join();
+  const again = pfDay.key === key && pfDay.bars;
+  if (pfDay.busy || (pfDay.key === key && pfDay.tried && (!marketStatus().open || Date.now() - pfDay.ts < PF_DAY_FRESH_MS))) return;
+  pfDay = again ? { ...pfDay, busy: true } : { key, bars: null, quotes: {}, ts: 0, busy: true, tried: false };
+  const bars = {}, left = syms.slice();
+  let quotes = {};
+  const one = async () => {
+    for (let sym; (sym = left.shift());) {
+      try {
+        const h = await getHistory(sym, "1d", "5m", { noCache: !!again });
+        // Daily closes (nse_eod) are not prices from inside the day.
+        if (h?.source === "yahoo") bars[sym] = h.ohlc.map((k) => ({ t: k.t, c: k.c }));
+      } catch { /* no prices: dayValueLine decides */ }
+    }
+  };
+  try {
+    const [q] = await Promise.all([getQuoteBatch(syms).catch(() => ({})), one(), one(), one(), one(), one()]);
+    quotes = q || {};
+  } finally {
+    pfDay = { key, bars, quotes, ts: Date.now(), busy: false, tried: true };
+    done();
+  }
+}
+
+/** The 1D line in the shape of pfWindow, or null when it cannot be worked out. */
+function pfDayWindow(state, holdings, pfValue, allPriced) {
+  if (!allPriced || !pfDay.bars || pfDay.key !== pfDaySyms(state).join()) return null;
+  const trades = pfRecentTrades(state);
+  const held = new Map(holdings.map((h) => [h.sym, h]));
+  const items = [...new Set([...held.keys(), ...trades.map((t) => t.sym)])].map((sym) => {
+    const h = held.get(sym), q = pfDay.quotes[sym];
+    const real = q && q.source !== "synthetic" ? q : null;
+    const px = h ? h.curPx : real?.pricePaise ?? null;
+    const change = h && h.dayChange != null ? h.dayChange : real?.changePct;
+    return {
+      sym, fund: pfIsFund(sym), qty: h ? Number(h.h.qty) : 0, pxPaise: px,
+      prevPaise: real?.prevClosePaise > 0 ? real.prevClosePaise : Number.isFinite(change) && change > -1 && px > 0 ? px / (1 + change) : null,
+      quoteTs: real?.ts ? Number(real.ts) || Date.parse(real.ts) : NaN,
+      bars: pfDay.bars[sym] || [],
+    };
+  });
+  return dayValueLine({ nowValuePaise: pfValue, items, trades });
 }
 
 function pfRangeCutoff(key) {
@@ -591,7 +655,14 @@ export function renderPortfolio(main) {
     // Full range ladder, always offered — same shape as the markets chart.
     // Sparse windows are handled by carrying the last known value forward
     // (see pfWindow) rather than by hiding the button.
-    const pfWin = hasRealHistory ? pfWindow(pfSeries, pfChart.range) : { pts: [], fromMs: 0, toMs: 0 };
+    const onDay = hasRealHistory && pfChart.range === "1D";
+    if (onDay) setTimeout(() => { if (!cancelled) loadPfDay(getState(), () => { if (!cancelled) render(); }); }, 0);
+    const pfDayWin = onDay ? pfDayWindow(state, holdings, pfValue, allPriced) : null;
+    if (pfDayWin) pfChart.before = "1D";   // after a trade the prices load again: stay on 1D
+    // While the day's prices load, the range before stays drawn: a two-point
+    // line that turns into another one is a flicker.
+    const pfDrawn = onDay && !pfDayWin && !pfDay.tried ? pfChart.before || "1D" : pfChart.range;
+    const pfWin = pfDayWin || (hasRealHistory ? pfWindow(pfSeries, pfDrawn) : { pts: [], fromMs: 0, toMs: 0 });
     const pfXr = pfZoomedRange(pfWin);
     const pfOhlc = pfWin.pts.map(pt => ({
       t: pt.t, o: pt.v, h: pt.v, l: pt.v, c: pt.v, synthetic: !!pt.synthetic,
@@ -642,7 +713,7 @@ export function renderPortfolio(main) {
         has: hasRealHistory,
         svg: hasRealHistory ? stockChart(pfOhlc, {
           height: pfChartHeight(), width: pfChartWidth(), mode: "area", xAxisRange: pfXr,
-          min: pfBounds.min, max: pfBounds.max, showPoints: pfOhlc.length <= 40,
+          min: pfBounds.min, max: pfBounds.max, showPoints: !pfDayWin && pfOhlc.length <= 40,
           lastLabelFormat: (paise) => formatPrice(paise), axisFormat: "span", bare: true, barePad: window.innerWidth < 900 ? 16 : 0,
         }) : "",
         ranges: PF_RANGES.map(r => ({ key: r.key, label: r.key === "ALL" ? "All" : r.key, on: pfChart.range === r.key })),
@@ -726,7 +797,7 @@ export function renderPortfolio(main) {
                     max: pfBounds.max,
                     // Few samples? Show where they actually are, so a straight
                     // run between two points does not read as continuous data.
-                    showPoints: pfOhlc.length <= 40,
+                    showPoints: !pfDayWin && pfOhlc.length <= 40,
                     lastLabelFormat: (paise) => formatRupees(paise, { compact: true }),
                     // Portfolio spreads are small relative to a lakh-scale
                     // total, so the y-axis needs span-derived precision or
@@ -887,7 +958,7 @@ export function renderPortfolio(main) {
             headerRow,
             `<strong style="font-size:13px;">${formatRupees(Math.round(interpClose))}</strong>`,
             `<span style="color:${cls}">${formatRupees(Math.round(deltaPaise), { sign: true })} (${formatPct(pct, { sign: true })})</span>`,
-            `<span style="color:var(--text-dim)">since ${new Date(first.t).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span>`,
+            `<span style="color:var(--text-dim)">since ${pfDayWin ? "the previous close" : new Date(first.t).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span>`,
           ];
         },
       });
@@ -898,7 +969,7 @@ export function renderPortfolio(main) {
         if (!key || key === pfChart.range) return;
         // Every range switch resets zoom: centerMs from the previous window
         // would land outside the new one. Same rule stockDetail uses.
-        pfChart = { range: key, zoom: { scale: 1, centerMs: null, manualPan: false } };
+        pfChart = { range: key, before: pfChart.range, zoom: { scale: 1, centerMs: null, manualPan: false } };
         render();
       });
     });

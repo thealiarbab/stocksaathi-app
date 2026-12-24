@@ -127,13 +127,14 @@ export async function upsertShare({ threadId, title, messages, hideAmounts, exis
   return { id: data.id, url: `${location.origin}/share/${data.id}` };
 }
 
+/** The links that are on. null when they could not be read. */
 export async function listShares() {
   const client = await sb();
-  if (!client) return [];
+  if (!client) return null;
   const { data, error } = await client.from("chat_shares")
     .select("id,thread_id,title,hide_amounts,revoked,views,created_at,updated_at")
     .eq("revoked", false).order("created_at", { ascending: false }).limit(100);
-  return error ? [] : (data || []);
+  return error ? null : (data || []);
 }
 
 export async function revokeShare(id) {
@@ -143,12 +144,13 @@ export async function revokeShare(id) {
   return !error;
 }
 
-/** Public read of a shared chat (works signed out). null if missing or revoked. */
+/** Public read of a shared chat (works signed out). null if missing or revoked; throws when it could not be read. */
 export async function fetchShared(id) {
   const client = await sb();
-  if (!client) return null;
+  if (!client) throw new Error("not loaded");
   const { data, error } = await client.rpc("get_shared_chat", { p_id: String(id || "") });
-  return error ? null : data;
+  if (error) throw new Error(error.message);
+  return data;
 }
 
 // ---- Feedback ---------------------------------------------------------------

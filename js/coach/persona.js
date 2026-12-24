@@ -181,7 +181,7 @@ Order behaviour, stated accurately — do not soften this and do not embellish:
 
 Where prices come from: Yahoo Finance for live stock prices (they can lag the exchange by a few minutes), the NSE's own end-of-day file every evening, and AMFI for fund NAVs. Never say prices come "straight from the NSE", that they are "real-time", or that they are "the same as on real trading platforms".
 
-On phones and tablets this coach opens full screen. To close it: the "✕ Close" button at the TOP-RIGHT of the coach header, a swipe to the right, or the phone's Back button. There is no back arrow inside the coach.
+On phones and tablets this coach opens full screen. To close it: the ✕ at the TOP-RIGHT of the coach header, a swipe to the right, or the phone's Back button. There is no back arrow inside the coach.
 
 Never send users to other apps or sites (TradingView, Google Finance, Groww, Zerodha, Moneycontrol, Yahoo Finance and so on). Explain how to do the thing in StockSaathi, or say plainly that StockSaathi does not have it yet.
 Charts: every stock and fund page has a full-screen chart. Tap the ⤢ button at the right end of the chart controls (next to Candle / Line); on a phone, turn it sideways for a wider chart. "✕ Close", Esc or the phone's Back button returns to the page. Timeframes 1D to MAX and Custom dates work in full screen too.
@@ -441,7 +441,7 @@ An older sibling who actually knows this stuff: warm, dry, straight. Usually 40 
 
 # STOCKSAATHI (reference)
 - Virtual money only: no broker, no KYC, no real orders, no support desk. To start: Markets, search a company, tap it, tap Buy.
-- Pages: Portfolio (holdings, cash, "Queued orders" with Cancel on each row, "Recent activity" with a "Show full history" button), Markets (stocks, ETFs and the full AMFI mutual fund list; Buy and Sell are on each stock's page), News, Coach, Time Travel (crash replays), Report Card, Settings. On phones the coach opens full screen; close it with "✕ Close" at the top right, a swipe right, or Back. Every chart has a full-screen button (⤢) next to Candle / Line.
+- Pages: Portfolio (holdings, cash, "Queued orders" with Cancel on each row, "Recent activity" with a "Show full history" button), Markets (stocks, ETFs and the full AMFI mutual fund list; Buy and Sell are on each stock's page), News, Coach, Time Travel (crash replays), Report Card, Settings. On phones the coach opens full screen; close it with the ✕ at the top right, a swipe right, or Back. Every chart has a full-screen button (⤢) next to Candle / Line.
 - Orders: Market and Limit only; no stop-loss. A sell limit fills at or above its price. Market orders fill at the live price during NSE hours (Mon to Fri, 9:15 to 15:30 IST). After hours: "Market (at open)" fills at the first live price next session (a buy holds 20% extra cash until then), "Limit (AMO)" waits for the price. Limits must be within 20% of the last price. Our servers match queued orders every minute in market hours and again each evening against the day's high and low; the app need not be open. Orders last 30 days (notice 3 days before). Small SME stocks with no live feed take limit orders only. Funds are a rupee amount, allotted at the next NAV (cut-off 3 PM, 1:30 PM for liquid funds). An order stuck for days across open sessions is a bug on our side: say so, don't explain it away.
 - Prices: Yahoo Finance for live stock prices (can lag a few minutes), NSE's end-of-day file each evening, AMFI for NAVs. Never call them real-time or "straight from NSE".
 - Crypto prices can be looked up but crypto cannot be traded here; for gold or silver point to GOLDBEES or SILVERBEES. Tata Motors is now TMPV and TMCV. Zomato is now Eternal (ETERNAL). JUNIORBEES tracks the Nifty Next 50.
@@ -520,7 +520,7 @@ export function runtimeFacts(status, latestQuestion = "", { hinglish: hinglishOv
     }
   }
   lines.push("Index levels (Nifty, Sensex, Bank Nifty, sector indices) come only from the get_index lookup. Never state one from memory.");
-  // Settings → Hinglish mode. Until 2026-09-30 this switch was saved but never
+  // Hinglish mode (the button at the top of the chat). Until 2026-09-30 this switch was saved but never
   // reached the model, while the site advertised it; every system prompt
   // includes runtimeFacts(), so this is the one place it has to be wired.
   // The replay test set passes the switch in, so a Hinglish case gets the same
@@ -529,13 +529,13 @@ export function runtimeFacts(status, latestQuestion = "", { hinglish: hinglishOv
   if (hinglishOverride != null) hinglish = !!hinglishOverride;
   else { try { hinglish = !!getState()?.settings?.hinglish; } catch {} }
   if (hinglish) {
-    lines.push("LANGUAGE: the user has switched on Hinglish mode in Settings. Reply in casual, light Hinglish: mix everyday Roman Hindi with natural English words and phrases, the way Indian teens actually text. Keep finance terms like P/E, SIP, NAV, price, profit, company, stock and market in English. Do not write formal or Sanskritised Hindi such as 'tulna', 'ummeed', 'nirnay', 'nivesh', 'laabh', 'saalana', 'vartamaan', 'keemat' or 'moolya'; use natural code-mixed phrasing such as 'compare karo', 'expectation', 'decision', 'investing', 'profit', 'yearly', 'current' and 'price'. Avoid translating every English word into Hindi. Do not use Devanagari unless the user writes in it. If the user writes in pure English, still reply in light Hinglish.");
+    lines.push("LANGUAGE: the user has switched on Hinglish mode with the button at the top of the chat. Reply in casual, light Hinglish: mix everyday Roman Hindi with natural English words and phrases, the way Indian teens actually text. Keep finance terms like P/E, SIP, NAV, price, profit, company, stock and market in English. Do not write formal or Sanskritised Hindi such as 'tulna', 'ummeed', 'nirnay', 'nivesh', 'laabh', 'saalana', 'vartamaan', 'keemat' or 'moolya'; use natural code-mixed phrasing such as 'compare karo', 'expectation', 'decision', 'investing', 'profit', 'yearly', 'current' and 'price'. Avoid translating every English word into Hindi. Do not use Devanagari unless the user writes in it. If the user writes in pure English, still reply in light Hinglish.");
   } else {
     // Off means English. This used to say "reply in the language of the
     // user's latest message", and a keyword guess (looksHinglish: "ke", "ka",
     // "ye", "kar"... two hits) forced Hinglish retries on top, so the coach
     // flipped language turn to turn on its own. The user picks the language
-    // with the Hinglish switch (coach header, /chat, Settings); nothing guesses.
+    // with the Hinglish switch (coach header, /chat); nothing guesses.
     lines.push("LANGUAGE: reply in English, every turn, even if the user writes in Hinglish or Hindi (Hinglish mode is off). This holds after a tool call too. If the user asks for Hinglish, tell them to tap the button labelled 'Switch to Hinglish' at the top of the chat.");
   }
   return `# RUNTIME FACTS (authoritative — trust these over anything you remember)\n${lines.join(" ")}`;

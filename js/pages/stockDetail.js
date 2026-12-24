@@ -310,10 +310,10 @@ if (typeof window !== "undefined") {
 }
 
 // The chart drawing alone (the new look wraps it in its own box).
-function chartSvg2(inst, chartView, xAxisRange) {
+function chartSvg2(inst, chartView, xAxisRange, base = null) {
   // On the page: the line and nothing else. Full screen is for study, so the
   // price and date text come back there.
-  const opts = { height: computeChartHeight(), width: computeChartWidth(), xAxisRange, bare: !_chartFs, barePad: window.innerWidth < 900 ? 16 : 0 };
+  const opts = { height: computeChartHeight(), width: computeChartWidth(), xAxisRange, base, bare: !_chartFs, barePad: window.innerWidth < 900 ? 16 : 0 };
   try {
     if (inst.kind === "MF") {
       return ui.chartMode === "candle"
@@ -917,6 +917,11 @@ function render(inst, symbol) {
     }]);
   }
   const closes = chartOhlc.map(k => k.c);
+  // 1D is measured from yesterday's close, like the number above it. It used to
+  // be measured from the day's first price, so a stock that opened high and
+  // slipped back drew a red line under a green number. Only when the bars and
+  // the price are of the same day.
+  const dayBase = ui.timeframe === "1D" && inst.kind !== "MF" && _sameDay && dayChangeVal != null ? curPrice - dayChangeVal : null;
 
   // sessionWindow — the "full bounds" the zoom gesture engine operates on.
   // Computed for every timeframe so zoom works everywhere, not just 1D:
@@ -1091,7 +1096,7 @@ function render(inst, symbol) {
       : null,
     chart: {
       fs: _chartFs, fsAnimate: _chartFsAnimate, loading: historyLoading, terminated: wound, none: noChart,
-      svg: historyLoading || noChart || wound ? "" : chartSvg2(inst, chartView, chartXAxisRange),
+      svg: historyLoading || noChart || wound ? "" : chartSvg2(inst, chartView, chartXAxisRange, dayBase),
       eodDays: eodOnly && !noChart ? liveHistory.ohlc.length : 0,
       lastSession: liveHistory?._fallbackLabel && ui.timeframe === "1D" ? liveHistory._fallbackLabel : "",
       ranges: TF_ORDER_2.filter(tf => !(inst.kind === "MF" && tf === "1D")).map(tf => ({
@@ -1248,7 +1253,7 @@ function render(inst, symbol) {
                      <div class="dim text-sm" style="max-width: 360px; margin-top: 4px;">Our price-history source doesn't cover it. The price above is real; a chart appears once enough daily closes are recorded.</div>
                    </div>
                  </div>`
-              : `<div id="stock-chart-host" style="height: clamp(260px, 44vh, 360px); width: 100%;">${stockChart(chartView, { height: computeChartHeight(), mode: ui.chartMode, width: computeChartWidth(), xAxisRange: chartXAxisRange })}</div>`}
+              : `<div id="stock-chart-host" style="height: clamp(260px, 44vh, 360px); width: 100%;">${stockChart(chartView, { height: computeChartHeight(), mode: ui.chartMode, width: computeChartWidth(), xAxisRange: chartXAxisRange, base: dayBase })}</div>`}
           ${eodOnly && !noChart ? `
             <div class="dim text-xs" style="margin-top: 6px; padding: 4px 8px; background: var(--bg-soft); border-radius: var(--r-sm); display: inline-flex; align-items: center; gap: 6px;">
               <span aria-hidden="true">${lineIcon("calendar", { size: 16 })}</span>

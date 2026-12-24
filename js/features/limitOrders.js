@@ -115,14 +115,14 @@ export async function listPendingOrders() {
 
 export async function listAllOrders(limit = 50) {
   const client = await sb();
-  if (!client) return [];
+  if (!client) return null;
   const { data, error } = await client.from("limit_orders")
     .select("*")
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) {
     console.error("[limit] listAllOrders select error:", error.message, error.code, error.details);
-    return [];
+    return null;   // could not be read, as in listPendingOrders: never "no orders"
   }
   return data || [];
 }

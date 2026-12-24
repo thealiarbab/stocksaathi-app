@@ -107,6 +107,7 @@ function model(rc, weeks, state) {
     .filter((x) => x.n && !x.n.needsTrades && x.key !== "market").sort((a, b) => a.n.left - b.n.left);
   return {
     graded, wk, score, grade, rawGrade: o.grade, parts, plat, prev, saved, best, low, since,
+    weeksKnown: Array.isArray(weeks),   // false: the saved weeks could not be loaded, so nothing may be said about them
     name: state.user?.displayName || state.user?.username || "",
     plating: graded ? W.cardPlating(grade) : "plain",
     stats: W.PART_KEYS.map((k) => ({ key: k, score: parts[k], dir: W.dirOf(prev?.parts?.[k], parts[k]) })),
@@ -253,7 +254,8 @@ function hero(vm, rc, hi) {
 
 function changed(vm, hi) {
   let body;
-  if (!vm.prev) body = `<p class="rc4-quiet">${T("This is your first saved card. From next week this shows which parts moved.", "Yeh tumhara pehla saved card hai. Agle hafte se yahan dikhega kaunsa hissa hila.")}</p>`;
+  if (!vm.weeksKnown) body = `<p class="rc4-quiet">${T("Earlier weeks are not loaded yet.", "Pichhle hafte abhi load nahi hue.")}</p>`;
+  else if (!vm.prev) body = `<p class="rc4-quiet">${T("This is your first saved card. From next week this shows which parts moved.", "Yeh tumhara pehla saved card hai. Agle hafte se yahan dikhega kaunsa hissa hila.")}</p>`;
   else if (!vm.changes.length) body = `<p class="rc4-quiet">${T(`All parts are within 2 marks of your card of ${day(vm.prev.week)}.`, `Saare hisse ${day(vm.prev.week)} ke card se 2 marks ke andar hain.`)}</p>`;
   else body = `<ul class="rc4-chg">${vm.changes.slice(0, 4).map((c) => `<li>${mark(c.by > 0 ? "up" : "down")}<b>${esc(NAME[c.key])}</b><span>${T(`${c.was} to ${c.now}`, `${c.was} se ${c.now}`)}</span></li>`).join("")}</ul>`;
   return `<section class="rc4-sec"><h2>${T("What changed this week", "Is hafte kya badla")}</h2>${body}</section>`;
@@ -320,11 +322,12 @@ function mainFact(p, hi) {
 function storyScreens({ vm, rc, input }, hi) {
   const nTrades = (input.trades || []).length;
   const lw = rc.pillars.learning?.detail;
+  const inWeeks = (one, more) => (!lw?.weeks ? "" : lw.weeks > 1 ? more(lw) : lw.showed === 1 ? one : "");
   const art = (bg, inner) => `<div class="rc4-art">${starSvg(bg)}<span>${inner}</span></div>`;
   const s = [];
   s.push({ bg: C.indigo, html: `${art("#4355E0", miniSvg({ w: 128, score: "?", grade: "", plating: vm.plating }))}
     <p class="rc4-big">${T("Your card for the week is in.", "Is hafte ka card aa gaya.")}</p>
-    <p class="rc4-small">${esc(T(`${nTrades} trade${nTrades === 1 ? "" : "s"}${lw?.weeks ? ` and ${lw.showed} of your last ${lw.weeks} weeks` : ""} went into it. Here is what counted most.`, `${nTrades} trade${nTrades === 1 ? "" : "s"}${lw?.weeks ? ` aur pichhle ${lw.weeks} me se ${lw.showed} hafte` : ""} isme gine gaye. Sabse zyada kya gina, dekho.`))}</p>` });
+    <p class="rc4-small">${esc(T(`${nTrades} trade${nTrades === 1 ? "" : "s"}${inWeeks(" and your last week", (w) => ` and ${w.showed} of your last ${w.weeks} weeks`)} went into it. Here is what counted most.`, `${nTrades} trade${nTrades === 1 ? "" : "s"}${inWeeks(" aur pichhla hafta", (w) => ` aur pichhle ${w.weeks} me se ${w.showed} hafte`)} isme gine gaye. Sabse zyada kya gina, dekho.`))}</p>` });
   if (vm.best) {
     const b = vm.best, was = vm.prev?.parts?.[b.key];
     const moved = Number.isFinite(was) && Math.abs(b.score - was) >= W.MOVE_MARKS;
@@ -343,10 +346,11 @@ function storyScreens({ vm, rc, input }, hi) {
   if (vm.changes?.length) {
     const up = vm.changes.filter((c) => c.by > 0).length, dn = vm.changes.length - up;
     const say = (n, en, hiW) => (n ? T(`${n === 1 ? "One part" : n === 2 ? "Two parts" : n + " parts"} ${en}`, `${n} hisse ${hiW}`) : "");
+    const down = say(dn, "down", "neeche");
     s.push({ bg: C.navy, html: `<ul class="rc4-lst">${vm.changes.slice(0, 6).map((c) => `<li><b class="${c.by > 0 ? "up" : "dn"}">${c.by > 0 ? "+" : "−"}${Math.abs(c.by)}</b>${esc(NAME[c.key])}</li>`).join("")}</ul>
-      <p class="rc4-big">${esc([say(up, "up", "upar"), say(dn, "down", "neeche")].filter(Boolean).join(", ") + ".")}</p>
+      <p class="rc4-big">${esc([say(up, "up", "upar"), up ? down.charAt(0).toLowerCase() + down.slice(1) : down].filter(Boolean).join(", ") + ".")}</p>
       <p class="rc4-small">${esc(T(`Against your card of ${day(vm.prev.week, true)}.`, `${day(vm.prev.week, true)} ke card ke saamne.`))}</p>` });
-  } else {
+  } else if (vm.weeksKnown) {
     s.push({ bg: C.navy, html: `<ul class="rc4-lst">${vm.stats.filter((x) => Number.isFinite(x.score)).map((x) => `<li><b>${x.score}</b>${esc(NAME[x.key])}</li>`).join("")}</ul>
       <p class="rc4-big">${vm.prev ? T("Every part held steady.", "Har hissa tika raha.") : T("Your first saved card.", "Tumhara pehla saved card.")}</p>
       <p class="rc4-small">${vm.prev ? esc(T(`Nothing moved 3 marks since ${day(vm.prev.week, true)}.`, `${day(vm.prev.week, true)} se kuch bhi 3 marks nahi hila.`)) : T("Next week this screen shows what moved.", "Agle hafte yahan dikhega kya hila.")}</p>` });
@@ -437,7 +441,7 @@ function shareNums(vm) {
   if (vm.prev && Number.isFinite(vm.prev.score)) {
     const d = vm.score - vm.prev.score;
     out.push({ big: (d > 0 ? "+" : d < 0 ? "−" : "") + Math.abs(d), small: T("on my last card", "pichhle card se"), tone: d > 0 ? "up" : d < 0 ? "down" : "" });
-  } else out.push({ big: T("Week 1", "Hafta 1"), small: T("my first card", "mera pehla card") });
+  } else if (vm.weeksKnown) out.push({ big: T("Week 1", "Hafta 1"), small: T("my first card", "mera pehla card") });
   return out;
 }
 /** The card as a 1080 x 1920 PNG blob. */

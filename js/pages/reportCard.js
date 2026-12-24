@@ -77,7 +77,7 @@ const BADGES = [
   { code: "first_trade",    title: "First Steps",    ic: "sprout", desc: "Placed your first trade" },
   { code: "diversified",    title: "Well Diversified", ic: "pie", desc: "Held ≥5 positions across ≥3 sectors" },
   { code: "held_through_dip", title: "Held the Line", ic: "shield", desc: "Overrode a panic-sell signal" },
-  { code: "time_traveler",  title: "Time Traveler",  ic: "clock", desc: "Completed a crash replay scenario" },
+  { code: "time_traveler",  title: "Time Traveller",  ic: "clock", desc: "Completed a crash replay scenario" },
   { code: "coach_listener", title: "Coach Listener", ic: "cap", desc: "Received 10+ coach messages" },
   { code: "no_fomo",        title: "No FOMO",        ic: "pause", desc: "No pump-chase flags in last 30 days" },
   { code: "long_term",      title: "Long Termer",    ic: "bank", desc: "Held a position for ≥30 days" },

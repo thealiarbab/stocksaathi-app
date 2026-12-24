@@ -68,6 +68,9 @@ const inr = (paise) =>
 const pct = (n) => (n >= 0 ? "+" : "") + n.toFixed(2) + "%";
 const signed = (paise) => (paise >= 0 ? "+" : "−") + inr(Math.abs(paise));
 
+/** India's date. toISOString() alone gives London's, a day early until 05:30 in the morning. */
+const istDay = (ms) => new Date(Number(ms) + 19800000).toISOString().slice(0, 10);
+
 /**
  * Realised P&L per closing SELL, walked oldest-first over a running average
  * cost. Same algorithm as execGetTradeHistory in agent.js — deliberately, so
@@ -85,7 +88,8 @@ function realisedPaise(transactions) {
       b.avg = newQty > 0 ? Math.round((b.avg * b.qty + t.pricePaise * t.qty) / newQty) : t.pricePaise;
       b.qty = newQty;
     } else {
-      if (b.qty > 0) total += Math.round((t.pricePaise - b.avg) * t.qty);
+      // Only shares that were held, as on the portfolio page (data/tradeStats.js).
+      if (b.qty > 1e-9) total += Math.round((t.pricePaise - b.avg) * Math.min(t.qty, b.qty));
       b.qty = Math.max(0, b.qty - t.qty);
     }
     book[t.symbol] = b;
@@ -179,7 +183,7 @@ async function pendingOrderLines() {
       lines.push(`  ${o.side} ${Number(o.qty)} ${o.symbol} limit ${inr(o.limit_price_paise)} (placed ${placed})`);
     }
     if (orders.length > 6) lines.push(`  …and ${orders.length - 6} more — call get_limit_orders for all of them.`);
-    lines.push(`Our server checks pending orders every 5 minutes in market hours (09:15-15:30 IST, Mon-Fri) and fills one as soon as the price reaches its limit; the app does not need to be open. If the user says they bought something they cannot see or sell, it is almost certainly one of these orders — tell them so.`);
+    lines.push(`Our server checks pending orders every minute in market hours (09:15-15:30 IST, Mon-Fri) and fills one as soon as the price reaches its limit; the app does not need to be open. If the user says they bought something they cannot see or sell, it is almost certainly one of these orders — tell them so.`);
     return lines;
   } catch {
     return null;
@@ -192,7 +196,7 @@ const OLD_PRICE_MS = 3 * 86400000;
 const priceAge = (q) => {
   const ts = Number(q?.ts);
   if (!Number.isFinite(ts) || Date.now() - ts < OLD_PRICE_MS) return "";
-  return ` (LAST TRADED ${new Date(ts).toISOString().slice(0, 10)} — thinly traded, this price is old)`;
+  return ` (LAST TRADED ${istDay(ts)} — thinly traded, this price is old)`;
 };
 
 /**
@@ -344,7 +348,7 @@ export async function buildDossier() {
     const now30 = Date.now() - 30 * 86400000;
     const recent = txns.filter((t) => t.ts >= now30).length;
     const last = txns.slice().sort((a, b) => b.ts - a.ts)[0];
-    L.push(`Trades ${txns.length} total, ${recent} in the last 30 days. Last: ${last.side} ${last.symbol} on ${new Date(last.ts).toISOString().slice(0, 10)}.`);
+    L.push(`Trades ${txns.length} total, ${recent} in the last 30 days. Last: ${last.side} ${last.symbol} on ${istDay(last.ts)}.`);
   } else {
     L.push(`Trades 0 — this user has NEVER placed a trade. Say exactly that if asked; do not invent one.`);
   }

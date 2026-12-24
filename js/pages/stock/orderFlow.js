@@ -156,7 +156,9 @@ async function noteAfterOrder({ symbol, side, qty, pricePaise }) {
     const biases = evaluateDecision({ symbol, side, qty, pricePaise });
     const note = pickNote(biases);
     if (!note) return false;
-    showTradeNote(note, { name: symbol });
+    // An order that fills later carries no flags of ours. The report card works
+    // out these two by itself from the filled trade (coach/biasLedger.js).
+    showTradeNote(note, { name: symbol, counted: note.bias === "churning" || note.bias === "anchoring" });
     recordCoachMessage({
       id: genId(), ts: Date.now(), eventType: side, triggerSymbol: symbol, model: "template",
       payload: { reflection: biasCopy(note, { name: symbol }).note, historical_context: null, warning_level: "caution", suggested_q: biasCopy(note).question, citations: [`${note.bias}: ${Math.round(note.severity * 100)}% conf`] },
@@ -754,6 +756,7 @@ async function executeTrade(inst, side, qty, pricePaise, o = {}) {
       txn = await place();
     }
     booked = true;
+    const flagsSaved = !!biases;   // checked before the order, so the trade carries them
     const bookedPaise = Number(txn?.pricePaise) > 0 ? txn.pricePaise : fillPrice;
     const movedText = txn?.priceAdjusted
       ? ` (price moved from ${formatRupees(txn.shownPaise)})`
@@ -771,7 +774,8 @@ async function executeTrade(inst, side, qty, pricePaise, o = {}) {
     const msg = await coach({ type: side, symbol: inst.symbol, qty, pricePaise: bookedPaise, txnId: txn?.id, isFirstTrade, holdingBefore, biases });
     recordCoachMessage(msg);
     const note = pickNote(biases);
-    if (note) showTradeNote(note, { name: inst.symbol });
+    // The two "too much in one" patterns are saved but not counted (PATTERNS in coach/reportCardCore.js).
+    if (note) showTradeNote(note, { name: inst.symbol, counted: flagsSaved && !/concentration$/.test(note.bias) });
   } catch (e) {
     if (booked) console.error("[trade] after the fill:", e);
     else fail(e.message || "Trade failed");

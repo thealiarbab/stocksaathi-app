@@ -14,5 +14,6 @@ node "%~dp0test-shared-chat.mjs" || exit /b 1
 node "%~dp0check-op-access.mjs" || exit /b 1
 node "%~dp0test-logout-cleanup.mjs" || exit /b 1
 node "%~dp0test-share-events.mjs" || exit /b 1
+node "%~dp0test-day-value.mjs" || exit /b 1
 "%PY%" "%~dp0smoke_test.py" %*
 exit /b %ERRORLEVEL%

@@ -1049,7 +1049,7 @@ export function cardAsText(c) {
     return out.join("\n");
   }
   if (c?.type === "activity") {
-    const day = (t) => new Date(t).toISOString().slice(0, 10);
+    const day = (t) => new Date(Number(t) + 19800000).toISOString().slice(0, 10);   // India's date
     const orders = c.kind === "orders";
     const out = [line(orders ? ["Date", "Side", "Name", "Symbol", "Qty", "Price (Rs)", "Status"] : ["Date", "Side", "Name", "Symbol", "Qty", "Price (Rs)", "Value (Rs)", "Booked profit (Rs)"])];
     for (const r of rows) out.push(line(orders ? [day(r.t), r.d === "S" ? "SELL" : "BUY", r.n, r.s, r.q, r.p, r.st] : [day(r.t), r.d === "S" ? "SELL" : "BUY", r.n, r.s, r.q, r.p, r.v, r.pl]));

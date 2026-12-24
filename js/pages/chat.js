@@ -624,9 +624,6 @@ export function renderChat(main, opts = {}) {
             });
           }
         }
-      } finally {
-        m_pending = false;
-        m_abortController = null;
       }
       rerender();
       refreshSide();
@@ -856,7 +853,7 @@ export function renderChat(main, opts = {}) {
       const row = messagesEl.querySelector(`.cc-row[data-i="${i}"]`);
       if (!m || !row) return;
       const col = row.querySelector(".cc-user-col");
-      col.innerHTML = `<div class="cc-edit"><textarea class="cc-edit-box" rows="2" aria-label="Edit your message">${escapeHtml(m.text)}</textarea>
+      col.innerHTML = `<div class="cc-edit"><textarea class="cc-edit-box" rows="2" maxlength="2000" aria-label="Edit your message">${escapeHtml(m.text)}</textarea>
         <div class="cc-edit-actions"><button type="button" class="cc-btn cc-btn-ghost" data-edit-cancel>Cancel</button><button type="button" class="cc-btn cc-btn-primary" data-edit-send>Send</button></div></div>`;
       const box = col.querySelector("textarea");
       const grow = () => { box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight, 240) + "px"; };
@@ -925,6 +922,7 @@ export function renderChat(main, opts = {}) {
       if (m_abortController) { try { m_abortController.abort(); } catch {} }
       m_abortController = null;
       m_pending = false;
+      m_turn++;   // the stopped turn may still finish; it must not free the box of the next one
     };
     const newChat = (folder = null) => {
       stopStream();
@@ -1280,6 +1278,16 @@ export function renderChat(main, opts = {}) {
 
 let m_pending = false;
 let m_abortController = null;
+// One answer at a time. Each turn has a number, and only the newest one may
+// free the box: a stopped turn ends later than the next one begins.
+let m_turn = 0;
+function startTurn() { m_pending = true; return ++m_turn; }
+function endTurn(turn) {
+  if (turn !== m_turn) return false;
+  m_pending = false;
+  m_abortController = null;
+  return true;
+}
 const openProjects = new Set();   // projects expanded in the sidebar
 const collapsed = new Set();      // ...and ones the user closed
 let sideQuery = "";
@@ -1545,14 +1553,14 @@ async function produceReply(text) {
 }
 
 async function runCommandReply(text) {
-  m_pending = true;
+  const turn = startTurn();
   nameNewChat();
   const sess = getActiveSession(sessionsData);
   const typing = document.getElementById("chat-messages");
   typing?.insertAdjacentHTML("beforeend", renderTyping());
   try {
     const res = await runCommand(text);
-    if (res.text == null && res.ask) { m_pending = false; return sendAndReply(res.ask); }
+    if (res.text == null && res.ask) return sendAndReply(res.ask);   // not awaited here: its errors go to the caller
     sess.messages.push({ role: "assistant", text: res.text || "I didn't catch that command. Type /help to see them.", card: res.card || undefined, ts: nextTs(sess.messages) });
     sess.updatedAt = Date.now();
     saveChat();
@@ -1566,7 +1574,7 @@ async function runCommandReply(text) {
     saveChat();
     logChatTurn({ userText: "", assistantText: replyText, model: "command-error", sessionId: sess.id, surface: "chat_page", replyTs: reply.ts });
   } finally {
-    m_pending = false;
+    endTurn(turn);
   }
 }
 
@@ -1617,8 +1625,13 @@ function openModal(html, onWire) {
   wrap.querySelector("button, input")?.focus();
 }
 
+const NOT_REACHED = "Couldn't reach StockSaathi's servers. Check your connection and try again.";
+
 async function openShare(sess) {
-  const existing = (await listShares()).find((x) => x.thread_id === sess.id);
+  const shares = await listShares();
+  // Not knowing whether a link is on, "Create link" would make a second one beside it.
+  if (!shares) { toast({ kind: "error", message: NOT_REACHED }); return; }
+  const existing = shares.find((x) => x.thread_id === sess.id);
   openModal(`
     <div class="cc-modal-head"><h2>Share this chat</h2><button type="button" class="cc-x" data-close aria-label="Close">&times;</button></div>
     <p class="cc-modal-sub">Anyone with the link can read this chat as it is now. Messages you add later stay private until you update the link.</p>
@@ -1654,7 +1667,7 @@ async function openSharedLinks() {
   const rows = await listShares();
   openModal(`
     <div class="cc-modal-head"><h2>Shared links</h2><button type="button" class="cc-x" data-close aria-label="Close">&times;</button></div>
-    ${rows.length ? `<ul class="cc-share-list">${rows.map((r) => `<li data-id="${escapeAttr(r.id)}"><a href="/share/${encodeURIComponent(r.id)}" target="_blank" rel="noopener">${escapeHtml(r.title)}</a>
+    ${!rows ? `<p class="cc-modal-sub">${NOT_REACHED}</p>` : rows.length ? `<ul class="cc-share-list">${rows.map((r) => `<li data-id="${escapeAttr(r.id)}"><a href="/share/${encodeURIComponent(r.id)}" target="_blank" rel="noopener">${escapeHtml(r.title)}</a>
       <span>${escapeHtml(new Date(r.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" }))} · ${r.views} view${r.views === 1 ? "" : "s"}</span>
       <button type="button" class="cc-btn cc-btn-ghost" data-revoke="${escapeAttr(r.id)}">Turn off</button></li>`).join("")}</ul>`
       : `<p class="cc-modal-sub">You haven't shared any chats.</p>`}`, (box) => {
@@ -1694,7 +1707,7 @@ async function liveStarters() {
   try {
     const news = await getNews({ limit: 30 });
     const picked = (news || [])
-      .filter(n => n?.headline && n.headline.length < 90)
+      .filter(n => n?.headline && n.headline.length < 90 && n.source !== "Offline cache")   // not the made-up two of data/news.js
       .slice(0, 12)
       .sort((a, b) => (b.sentiment !== "neutral") - (a.sentiment !== "neutral"))
       .slice(0, 2);
@@ -1973,9 +1986,39 @@ function pushAssistant(text) {
   saveChat();
 }
 
+// The send box after a turn: typing goes on, Stop is Send again.
+function restoreComposer() {
+  // Re-read from the DOM rather than trusting captured refs: a re-render
+  // between send and completion replaces these nodes, and a stale ref here is
+  // how the composer ends up stuck on "thinking".
+  const el = chatHost();
+  const shellNow = el?.querySelector(".composer-shell");
+  shellNow?.classList.remove("is-busy");
+  shellNow?.querySelector(".composer-dots")?.remove();
+
+  const inputNow = el?.querySelector("#chat-input");
+  if (inputNow) {
+    inputNow.removeAttribute("readonly");
+    inputNow.removeAttribute("disabled");
+    inputNow.placeholder = composerHint();
+    // Same rationale as above — desktop auto-focus is fine, mobile
+    // pops a keyboard the user didn't ask for.
+    if (canAutoFocus()) inputNow.focus();
+  }
+  const stopBtn = el?.querySelector("#chat-stop");
+  if (stopBtn) {
+    stopBtn.outerHTML = `<button class="composer-btn" id="chat-send" type="submit" title="Send" aria-label="Send message">&#8593;</button>`;
+  }
+}
+
 async function sendAndReply(userText) {
-  m_pending = true;
+  const turn = startTurn();
   nameNewChat();
+  try { return await answerTurn(userText, turn); }
+  finally { if (endTurn(turn)) restoreComposer(); }   // also when it threw
+}
+
+async function answerTurn(userText, turn) {
   m_abortController = new AbortController();
   const signal = m_abortController.signal;
 
@@ -2068,29 +2111,8 @@ async function sendAndReply(userText) {
     }
   };
 
-  const restoreForm = () => {
-    // Re-read from the DOM rather than trusting the captured refs: a
-    // re-render between send and completion replaces these nodes, and a
-    // stale ref here is how the composer ends up stuck on "thinking".
-    const el = chatHost();
-    const shellNow = el?.querySelector(".composer-shell");
-    shellNow?.classList.remove("is-busy");
-    shellNow?.querySelector(".composer-dots")?.remove();
-
-    const inputNow = el?.querySelector("#chat-input") || input;
-    if (inputNow) {
-      inputNow.removeAttribute("readonly");
-      inputNow.removeAttribute("disabled");
-      inputNow.placeholder = composerHint();
-      // Same rationale as above — desktop auto-focus is fine, mobile
-      // pops a keyboard the user didn't ask for.
-      if (canAutoFocus()) inputNow.focus();
-    }
-    const stopBtn = el?.querySelector("#chat-stop");
-    if (stopBtn) {
-      stopBtn.outerHTML = `<button class="composer-btn" id="chat-send" type="submit" title="Send" aria-label="Send message">&#8593;</button>`;
-    }
-  };
+  // Not while a newer turn is running: its Stop button stays.
+  const restoreForm = () => { if (!m_pending || turn === m_turn) restoreComposer(); };
 
   const state = getState();
   // Preserve full session history without arbitrary truncation
@@ -2157,8 +2179,7 @@ async function sendAndReply(userText) {
       // Unconditionally, in a finally: whatever goes wrong above, the composer
       // must come back. A stuck m_pending is worse than a missing reply
       // because it eats every message the user sends afterwards.
-      m_pending = false;
-      m_abortController = null;
+      endTurn(turn);
       restoreForm();
     }
     return;
@@ -2347,8 +2368,7 @@ async function sendAndReply(userText) {
     }
     const replyTs = qIdx >= 0 ? (ownerMessages[qIdx].ts || Date.now()) + 1 : Date.now();
     clearInterval(traceTick);
-    m_pending = false;
-    m_abortController = null;
+    endTurn(turn);
     restoreForm();
     if (live) {
       _freshReply = live; _freshAt = Date.now();
@@ -2501,8 +2521,7 @@ Answer only the latest message. Do not restate prices or facts from earlier turn
       resolve();
     }, 2000);
   });
-  m_pending = false;
-  m_abortController = null;
+  endTurn(turn);
   restoreForm();
   const entry = ownerMessages[placeholderIdx];
   // True while the bubble still holds the stream's own text (no retry ran),

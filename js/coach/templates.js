@@ -12,7 +12,7 @@
 // =============================================================================
 
 import { formatAnalog } from "./historicalAnalog.js";
-import { formatRupees, formatPct } from "../money.js";
+import { formatPrice, formatPct } from "../money.js";
 import { getInstrument } from "../data/universe.js";
 
 /** Pick a random variant using a stable-ish seed. */
@@ -34,7 +34,7 @@ const FIRST_TRADE = [
 
 const NORMAL_BUY = [
   (tick) => ({
-    reflection: `Noted — ${tick.qty} unit${tick.qty === 1 ? "" : "s"} of ${tick.name} at ${formatRupees(tick.pricePaise)}. Position averaging starts here.`,
+    reflection: `Noted — ${tick.qty} unit${tick.qty === 1 ? "" : "s"} of ${tick.name} at ${formatPrice(tick.pricePaise)}. Position averaging starts here.`,
     suggested_q: "Is this position meant to be held for weeks, months, or years? Answer now — future-you will drift.",
   }),
   (tick) => ({
@@ -45,8 +45,9 @@ const NORMAL_BUY = [
 
 const NORMAL_SELL = [
   (tick) => ({
-    reflection: `Sold ${tick.qty} ${tick.name} at ${formatRupees(tick.pricePaise)}. ${tick.plPct >= 0 ? "Profit booked." : "Loss realised."}`,
-    suggested_q: tick.plPct >= 0
+    // plPct is missing when the holding before the sale is not known: then nothing is said about it.
+    reflection: `Sold ${tick.qty} ${tick.name} at ${formatPrice(tick.pricePaise)}.${tick.plPct > 0 ? " Profit booked." : tick.plPct < 0 ? " Loss realised." : tick.plPct === 0 ? " That is the price you paid, so no profit and no loss." : ""}`,
+    suggested_q: tick.plPct > 0
       ? "You'll be tempted to buy this back if it goes up more. Will you? Why?"
       : "Was this sell driven by the thesis changing, or by the price moving?",
   }),

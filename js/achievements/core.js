@@ -571,7 +571,8 @@ export function evaluate(facts, defs) {
 export function progressFor(def, facts) {
   if (def.metric === "season") {
     const n = Number(facts?.season?.[def.code]?.n ?? 0);
-    return { value: n, target: Number(def.threshold), pct: Math.min(1, n / Number(def.threshold)) };
+    const of = Number(def.threshold);
+    return { value: n, target: of, pct: of > 0 ? Math.min(1, n / of) : 0 };
   }
   const v = Number(facts?.m?.[def.metric] ?? 0);
   const t = Number(def.threshold);

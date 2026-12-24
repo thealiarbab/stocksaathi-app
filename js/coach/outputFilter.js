@@ -50,7 +50,7 @@ export function filterOutput(response) {
   // a Socratic question. Citation titles/notes are scanned too.
   const citationText = Array.isArray(response.citations)
     ? response.citations.map(c =>
-        [c?.title, c?.note, c?.text, c?.label].filter(Boolean).join(" "))
+        typeof c === "string" ? c : [c?.title, c?.note, c?.text, c?.label].filter(Boolean).join(" "))
         .join(" ")
     : "";
   const full = [

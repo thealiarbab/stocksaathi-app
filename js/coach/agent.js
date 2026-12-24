@@ -534,12 +534,20 @@ async function execSearchStocks(input) {
   return { ok: true, query: q, results: matches, count: matches.length };
 }
 
+// India's date and time. toISOString() alone gives London's, a day early until 05:30 in the morning.
+const istStamp = (ms) => new Date(Number(ms) + 19800000).toISOString();
+const istTime = (iso) => { const ms = Date.parse(iso); return Number.isFinite(ms) ? istStamp(ms).slice(0, 19) + "+05:30" : iso; };
+
 async function execGetMarketNews(input) {
   try {
     const items = await getNews({
       limit: Math.min(input.limit || 5, 12),
       filterSymbols: input.symbols?.length ? input.symbols.map(s => s.toUpperCase()) : null,
     });
+    // With no feed at all getNews() hands back two made-up headlines so that a page is not empty
+    // (FALLBACK_ITEMS). They are no news. A list for one company may be empty while there is news.
+    const [newest] = items.length || !input.symbols?.length ? items : await getNews({ limit: 1 });
+    if (!newest || newest.source === "Offline cache") return { ok: false, error: "News could not be loaded right now." };
     return {
       ok: true,
       headlines: items.map(n => ({
@@ -697,6 +705,8 @@ async function execGetTradeHistory(input) {
   await loadFundNames((state.transactions || []).map((t) => t?.symbol));
   const limit = Math.min(Math.max(1, Number(input?.limit) || 20), 50);
   const wantSym = input?.symbol ? resolveSymbolFuzzy(String(input.symbol)) : null;
+  // A name nobody knows used to give every trade, without a word that the name was not found.
+  if (input?.symbol && !wantSym) return { ok: false, error: `${noListing(String(input.symbol))} For all trades, call get_trade_history without a symbol.` };
 
   const all = Array.isArray(state.transactions) ? state.transactions : [];
   const rows = (wantSym ? all.filter(t => t.symbol === wantSym) : all)
@@ -716,14 +726,16 @@ async function execGetTradeHistory(input) {
   // reported with the realised P&L it actually produced.
   const book = {};
   const realised = new Map();
-  for (const t of rows.slice().reverse()) {
+  // Sorted afresh: turning `rows` round would put a sale before its buy when both have the same time.
+  for (const t of (wantSym ? all.filter(t => t.symbol === wantSym) : all).slice().sort((a, b) => a.ts - b.ts)) {
     const b = book[t.symbol] || { qty: 0, avg: 0 };
     if (t.side === "BUY") {
       const newQty = b.qty + t.qty;
       b.avg = newQty > 0 ? Math.round((b.avg * b.qty + t.pricePaise * t.qty) / newQty) : t.pricePaise;
       b.qty = newQty;
     } else {
-      if (b.qty > 0) realised.set(t.id, Math.round((t.pricePaise - b.avg) * t.qty));
+      // Only shares that were held, as on the portfolio page (data/tradeStats.js).
+      if (b.qty > 1e-9) realised.set(t.id, Math.round((t.pricePaise - b.avg) * Math.min(t.qty, b.qty)));
       b.qty = Math.max(0, b.qty - t.qty);
     }
     book[t.symbol] = b;
@@ -733,7 +745,7 @@ async function execGetTradeHistory(input) {
     const inst = getInstrument(t.symbol);
     const pl = realised.get(t.id);
     return {
-      date: new Date(t.ts).toISOString().slice(0, 10),
+      date: istStamp(t.ts).slice(0, 10),
       symbol: t.symbol,
       name: inst?.name || t.symbol,
       side: t.side,
@@ -777,6 +789,8 @@ async function execGetWatchlist() {
       note: "The watchlist is EMPTY. Say exactly that. Do not list holdings instead — a watchlist and a portfolio are different things.",
     };
   }
+  // Fund names come with the fund list, which loads on demand (as in get_user_portfolio).
+  await loadFundNames(symbols);
   let quotes = {};
   try { quotes = (await getQuoteBatch(symbols)) || {}; } catch { quotes = {}; }
   return {
@@ -789,7 +803,8 @@ async function execGetWatchlist() {
     // whole watchlist as unpriceable.
     watchlist: symbols.map((sym) => {
       const inst = getInstrument(sym);
-      const q = quotes[sym];
+      // A synthetic quote is a drawn chart walk, not a price.
+      const q = quotes[sym]?.source === "synthetic" ? undefined : quotes[sym];
       const hasPrice = q && Number.isFinite(q.pricePaise);
       return {
         symbol: sym,
@@ -863,8 +878,8 @@ async function execGetLimitOrders(args = {}) {
       qty: r.qty,
       limit_price_inr: r.limit_price_paise != null ? r.limit_price_paise / 100 : null,
       status: r.status,
-      placed_at: r.created_at,
-      filled_at: r.filled_at || undefined,
+      placed_at: istTime(r.created_at),
+      filled_at: r.filled_at ? istTime(r.filled_at) : undefined,
       filled_price_inr: r.filled_price_paise != null ? r.filled_price_paise / 100 : undefined,
     })),
     note: "A PENDING order is not a holding yet. The only honest reasons one is unfilled are (a) the market has not opened, or (b) the price has not reached their limit. Order matching runs server-side on a schedule — the user does NOT need the app open. If they say it has been stuck for days, that is OUR bug: tell them to report it, never explain it away.",
@@ -1366,7 +1381,10 @@ async function execGetMutualFund(args = {}) {
 async function execReadChart(args = {}) {
   const raw = String(args.symbol || "").trim();
   // An index name ("Nifty", "Sensex", "Bank Nifty") reads that index.
-  const idx = /nifty|sensex|vix|\bindex\b/i.test(raw) ? INDEX_MAP.find(([re]) => re.test(raw.toLowerCase())) : null;
+  // NIFTYBEES and the like are funds with their own price, not the index.
+  const own = getInstrument(raw.toUpperCase());
+  const isFund = (own && !own._stub) || /bees\b|\betf\b/i.test(raw);
+  const idx = !isFund && /nifty|sensex|vix|\bindex\b/i.test(raw) ? INDEX_MAP.find(([re]) => re.test(raw.toLowerCase())) : null;
   const sym = idx ? idx[2] : resolveSymbolFuzzy(raw);
   if (!sym) return { ok: false, error: `No NSE/BSE stock matches "${raw}". Use search_stocks to find the symbol.` };
   const fetchSym = idx ? idx[1] : sym;

@@ -371,6 +371,9 @@ export const DIVERSIFICATION = {
   basketCounts: 5,           // a fund or ETF is a basket: counts as 5 positions
   dustShare: 0.02,           // positions under 2% of the invested money are not "real"
 };
+// A share that is still short of what is needed never reads as if it got there:
+// 19.7% invested used to say "Only 20% ... Unlocks at 20%".
+const pctBelow = (share, need) => (pct(share) < pct(need) ? Math.max(1, pct(share)) : Math.floor(share * 1000) / 10);
 const noSector = (s) => !s || /^(unknown|other|etf)$/i.test(String(s));
 
 function scoreDiversification(input) {
@@ -384,7 +387,7 @@ function scoreDiversification(input) {
   }
   const investedShare = invested / total;
   if (positions.length < 2 && investedShare < DIVERSIFICATION.minInvestedShare) {
-    return { state: "locked", unlock: { key: "small", pct: Math.max(1, pct(investedShare)), need: pct(DIVERSIFICATION.minInvestedShare) }, facts: [] };
+    return { state: "locked", unlock: { key: "small", pct: pctBelow(investedShare, DIVERSIFICATION.minInvestedShare), need: pct(DIVERSIFICATION.minInvestedShare) }, facts: [] };
   }
   const C = DIVERSIFICATION;
   const isBasket = (p) => p.kind === "MF" || p.kind === "ETF";

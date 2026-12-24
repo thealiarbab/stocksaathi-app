@@ -124,10 +124,33 @@ const OLD_LABEL = {
   hi: { panic: "tez girawat ke turant baad bechna", chase: "already uchhal chuka stock kharidna", churn: "ek hi stock me jaldi andar bahar", overtrade: "ek din me 10 ya zyada trade", avg_down: "cost se kaafi neeche stock me aur daalna", disposition: "winner bech ke losers pakde rehna" },
 };
 
+/** The sentences about one trade or one week: "1 of your last 1 sells" is no English. */
+function onlyOne(key, yes, hi) {
+  switch (key) {
+    case "panic":
+      return hi ? "Tumhara pichhla sell tez girawat ke turant baad, loss me tha." : "Your last sell came right after a sharp fall, at a loss.";
+    case "chase":
+      return hi ? "Tumhara pichhla buy aise stock me tha jo pehle hi uchhal chuka tha." : "Your last buy was into a stock that had already jumped.";
+    case "avg_down":
+      return hi ? "Tumhara pichhla buy aise stock me aur daalna tha jo tumhari cost se kaafi neeche tha." : "Your last buy added to a stock that was well below what you paid.";
+    case "researched":
+      return hi ? `Pichhle naye buy se pehle tumne stock ko dekha-parkha${yes ? "" : " nahi"}.`
+        : yes ? "Your last new buy came after you looked into the stock first." : "Your last new buy came without looking into the stock first.";
+    case "impulse":
+      return hi ? "Yeh buy stock pehli baar kholne ke kuch minute me, bina research ke." : "It was bought within minutes of first opening the stock, with no research.";
+    case "weeks":
+      return hi ? (yes ? "Pichhle hafte me tumne app khola." : "Pichhle hafte me app nahi khula.")
+        : yes ? "You opened the app in the last week." : "The app was not opened in the last week.";
+    default:
+      return null;
+  }
+}
+
 /** One fact from the core, as a sentence. */
 export function factText(f, hi = false) {
   if (!f) return "";
   const n = f.n;
+  if (f.of === 1 && (n > 0 || f.key === "researched" || f.key === "weeks")) { const one = onlyOne(f.key, n > 0 || !!f.active, hi); if (one) return one; }
   switch (f.key) {
     // ---- discipline
     case "panic":
@@ -167,8 +190,8 @@ export function factText(f, hi = false) {
         : `You made ${rupees(f.plPaise)}, ${f.pct}% on the most you had invested at once (${rupees(f.peakPaise)}).`;
     case "loss":
       return hi
-        ? `Tumne ${rupees(f.plPaise)} gawaye, sabse zyada lagaye paise (${rupees(f.peakPaise)}) par ${f.pct}%.`
-        : `You lost ${rupees(f.plPaise)}, ${f.pct}% on the most you had invested at once (${rupees(f.peakPaise)}).`;
+        ? `Tumne ${rupees(f.plPaise)} gawaye, sabse zyada lagaye paise (${rupees(f.peakPaise)}) par ${Math.abs(f.pct)}%.`
+        : `You lost ${rupees(f.plPaise)}, ${Math.abs(f.pct)}% on the most you had invested at once (${rupees(f.peakPaise)}).`;
     case "drawdown":
       return hi
         ? `Sabse buri girawat: account apne high se ${rupees(f.dropPaise)} neeche gaya (lagaye paise ka ${f.pct}%).`

@@ -13,7 +13,14 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 
 export async function renderSharedChat(main, params) {
   main.innerHTML = `<div class="share-page"><p class="share-loading">Loading the shared chat…</p></div>`;
-  const data = await fetchShared(params?.id);
+  let data;
+  try { data = await fetchShared(params?.id); } catch (e) {
+    console.warn("[share] load failed:", e?.message || e);
+    main.innerHTML = `<div class="share-page"><div class="empty-state"><h3>This chat could not be loaded</h3>
+      <p>Couldn't reach StockSaathi's servers. Check your connection and try again.</p><button type="button" class="btn btn-primary" id="share-again">Try again</button></div></div>`;
+    main.querySelector("#share-again")?.addEventListener("click", () => renderSharedChat(main, params));
+    return;
+  }
   if (!data) {
     document.title = "Chat not found | StockSaathi";
     main.innerHTML = `<div class="share-page"><div class="empty-state"><h3>This link doesn't work</h3>

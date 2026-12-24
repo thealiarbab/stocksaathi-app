@@ -296,6 +296,11 @@ export function stockChart(ohlc, {
   // Bare mode only: empty space left and right of the line, in chart units
   // (a phone passes its page margin so the line lines up with the text).
   barePad = 0,
+  // What the line is measured against, in the series' own unit: yesterday's
+  // close on a stock's 1D. The line's colour, the dashed line and the touch dot
+  // all compare with it, as the number above the chart does. Without it: the
+  // first point.
+  base = null,
 } = {}) {
   if (!ohlc.length) return "";
   const useTimeAxis = xAxisRange && Number.isFinite(xAxisRange.fromMs) && Number.isFinite(xAxisRange.toMs) && xAxisRange.toMs > xAxisRange.fromMs;
@@ -316,8 +321,11 @@ export function stockChart(ohlc, {
   }
   const allHighs = visibleOhlc.map(k => k.h ?? k.c);
   const allLows  = visibleOhlc.map(k => k.l ?? k.c);
-  const dataMax = Math.max(...allHighs);
-  const dataMin = Math.min(...allLows);
+  // The whole day shows yesterday's close as well; zoomed in, only the prices.
+  const hasBase = Number.isFinite(base) && base > 0;
+  const showBase = hasBase && ohlc.length - visibleOhlc.length <= 2;
+  const dataMax = Math.max(...allHighs, ...(showBase ? [base] : []));
+  const dataMin = Math.min(...allLows, ...(showBase ? [base] : []));
   // Hotfix44c: tightened from 0.08 -> 0.03 (same fix as 44a/b on
   // dualLineChart + lineChart). Used by every stock detail page
   // candlestick. The fallback `dataMax * 0.01` (1% of max) only kicks
@@ -486,7 +494,7 @@ export function stockChart(ohlc, {
     const xFirst = toXk(ohlc[0], 0);
     const xLast  = toXk(ohlc[ohlc.length - 1], ohlc.length - 1);
     const areaD = d + ` L${xLast.toFixed(2)},${paddingTop + plotH} L${xFirst.toFixed(2)},${paddingTop + plotH} Z`;
-    const firstClose = ohlc[0].c;
+    const firstClose = hasBase ? base : ohlc[0].c;
     const lastClose = ohlc[ohlc.length - 1].c;
     const up = lastClose >= firstClose;
     const color = up ? "var(--positive)" : "var(--negative)";
@@ -532,10 +540,11 @@ export function stockChart(ohlc, {
     }
   }
 
-  // Previous-close baseline (first candle's open as anchor) — spans the
-  // full plot width regardless of axis mode (it's a horizontal reference).
-  const baseY = toY(ohlc[0].o ?? ohlc[0].c);
-  const baseline = `<line x1="${paddingLeft}" x2="${width - paddingRight}" y1="${baseY}" y2="${baseY}" stroke="var(--text-dim, #878E9C)" stroke-width="1" stroke-dasharray="3,4" opacity="0.4" />`;
+  // The dashed line: yesterday's close when it was given, else the first
+  // candle's open. Spans the full plot width regardless of axis mode.
+  const basePrice = hasBase ? base : (ohlc[0].o ?? ohlc[0].c);
+  const baseY = toY(basePrice);
+  const baseline = hasBase && (base < min || base > max) ? "" : `<line x1="${paddingLeft}" x2="${width - paddingRight}" y1="${baseY}" y2="${baseY}" stroke="var(--text-dim, #878E9C)" stroke-width="1" stroke-dasharray="3,4" opacity="0.4" />`;
 
   // Last-price label — anchors to the LAST candle's actual x position
   // (not the plot's right edge) so when the time axis extends past
@@ -581,7 +590,7 @@ export function stockChart(ohlc, {
            data-pl="${paddingLeft}" data-pr="${paddingRight}"
            data-pt="${paddingTop}" data-pb="${paddingBottom}"
            ${xAxisAttrs}
-           data-min="${min}" data-max="${max}" data-n="${ohlc.length}">
+           data-min="${min}" data-max="${max}" data-n="${ohlc.length}"${hasBase ? ` data-base="${base}"` : ""}>
         <!-- chart-plot-area wraps the zoomable/pannable plot content. The
              zoom gesture engine (chartZoom.js) applies a transient
              transform="translate(tx) scale(sx, 1)" to THIS group during a
@@ -784,10 +793,8 @@ export function attachStockChartHover(container, ohlc, {
       }
       if (dotHalo) { dotHalo.setAttribute("cx", dotX); dotHalo.setAttribute("cy", dotY); }
       if (dotCore) { dotCore.setAttribute("cx", dotX); dotCore.setAttribute("cy", dotY); }
-      // Dot color anchors on first-bucket CLOSE — matches the area
-      // path's up/down baseline (Hotfix62f reverted both back to .c
-      // for Groww parity).
-      const dotColor = dotClose >= ohlc[0].c
+      // The dot compares with what the line compares with.
+      const dotColor = dotClose >= (+svg.dataset.base || ohlc[0].c)
         ? "var(--positive, #00B386)"
         : "var(--negative, #EB5757)";
       if (dotColor !== lastColor) {

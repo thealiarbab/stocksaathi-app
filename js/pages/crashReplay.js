@@ -1107,7 +1107,7 @@ function renderReplay(main, scenario) {
       heldBeat: scenario.finalDelta > 0,
       delta: scenario.finalDelta,
       crashTitle: scenario.title,
-      indexDrop: `${scenario.indexDrop}%`,
+      indexDrop: scenario.indexDrop,   // the text adds the percent sign
       recoveryDays: scenario.recoveryDays,
     }).then(msg => {
       msg.triggerSymbol = scenario.id;

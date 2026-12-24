@@ -71,8 +71,12 @@ export function pickNote(results) {
 
 let _card = null, _hideTimer = null;
 
-/** Show the after-trade note for one detector result. */
-export function showTradeNote(result, { name } = {}) {
+/**
+ * Show the after-trade note for one detector result.
+ * counted: this pattern was saved with the trade and the report card reads it.
+ * Without that the line under the note is left out.
+ */
+export function showTradeNote(result, { name, counted = false } = {}) {
   if (!result || !biasCopy(result)) return;
   markShown(result);
   closeNote();
@@ -93,7 +97,7 @@ export function showTradeNote(result, { name } = {}) {
     <p class="tn-body">${esc(c.note)}</p>
     <div class="tn-foot">
       <button type="button" class="tn-learn">${esc(c.learn)}</button>
-      <span class="tn-meta">${hi ? "Report card me gina jaata hai" : "Saathi notes this for your report card"}</span>
+      ${counted ? `<span class="tn-meta">${hi ? "Report card me gina jaata hai" : "Saathi notes this for your report card"}</span>` : ""}
     </div>`;
   place(card);
   document.body.appendChild(card);
