@@ -561,7 +561,7 @@ function renderSelector(main) {
       if (stage) {
         // Inline error message + actionable suggestions.
         const err = document.createElement("p");
-        err.style.cssText = "margin: var(--sp-3) 0 var(--sp-2) 0; color: var(--negative); font-size: var(--text-sm);";
+        err.style.cssText = "margin: var(--sp-3) 0 var(--sp-2) 0; color: var(--down-ink); font-size: var(--text-sm);";
         const isAuthIssue = /quota|key|rate-?limit/i.test(msg);
         const extra = isAuthIssue ? "" : " Pick an event below, or rephrase.";
         err.textContent = msg + extra;

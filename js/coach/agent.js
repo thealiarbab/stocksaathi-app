@@ -1725,7 +1725,14 @@ async function readToolStream(res, onText, signal, onReasoning) {
   else signal?.addEventListener("abort", onAbort, { once: true });
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      let part;
+      try { part = await reader.read(); }
+      catch (e) {
+        // The connection broke: what was written so far is kept ("cut").
+        if (!text || signal?.aborted) throw e;
+        part = { done: true };
+      }
+      const { done, value } = part;
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split(String.fromCharCode(10));
@@ -1781,6 +1788,9 @@ async function readToolStream(res, onText, signal, onReasoning) {
   } finally {
     signal?.removeEventListener("abort", onAbort);
   }
+  // Every whole answer ends with a finish word. Without one the connection
+  // closed early, and half a lookup request cannot be run.
+  if (!finish && !signal?.aborted) { finish = "cut"; calls.length = 0; }
   const tool_calls = calls.filter(Boolean);
   return {
     choices: [{
@@ -1823,9 +1833,27 @@ function waitForSignal(promise, signal) {
   });
 }
 
-export async function runAgent({ system, messages, onStep, onText, onReasoning, profile = "fast", signal }) {
+// keepUnfinished: an answer that was stopped, or cut off by the connection,
+// comes back with the words it had, after an onStep({ action: "unfinished" }).
+// Its figures pass the same check as a whole answer's.
+export async function runAgent({ keepUnfinished = false, ...opts }) {
+  const turn = { shown: "", cut: false, conv: [] };
+  const answer = await runAgentTurn({
+    ...opts,
+    onText: opts.onText && ((t) => { turn.shown = t || ""; opts.onText(t); }),
+    onStep: (st) => { if (st.action === "tool_calls") turn.shown = ""; opts.onStep?.(st); },
+  }, turn);
+  if (!keepUnfinished || answer || !turn.shown.trim() || !(turn.cut || opts.signal?.aborted)) return answer;
+  const bad = unsourcedFigures(turn.shown, figureSources(opts.system, turn.conv));
+  const kept = bad.length ? dropFigureSentences(turn.shown, bad) : turn.shown.trim();
+  if (kept) opts.onStep?.({ action: "unfinished" });
+  return kept || null;
+}
+
+async function runAgentTurn({ system, messages, onStep, onText, onReasoning, profile = "fast", signal }, turn) {
   let loops = 0;
   const conv = messages.map(m => ({ ...m }));
+  turn.conv = conv;
 
   // Tracks whether the previous turn executed tools. If it did, THIS turn has
   // the results in hand and is only writing the answer, so it needs no
@@ -1862,6 +1890,7 @@ export async function runAgent({ system, messages, onStep, onText, onReasoning, 
       return null;
     }
     const msg = choice.message || {};
+    if (choice.finish_reason === "cut") { turn.cut = true; return null; }
 
     // Tool-use branch: Groq/OpenAI format has msg.tool_calls array
     const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];

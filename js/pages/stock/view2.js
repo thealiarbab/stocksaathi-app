@@ -111,7 +111,7 @@ function chartBlock(c) {
   } else if (k.terminated) {
     body = `<div class="s2-host s2-host-note"><div><b>Scheme wound up</b><p>No NAV has been published for this fund since ${escapeHtml(c.inst.nav_date || "it matured")}, so there is no chart to show.</p></div></div>`;
   } else if (k.none) {
-    body = `<div id="stock-chart-host" class="s2-host s2-host-note"><div><b>No chart for this stock yet</b><p>The price above is real. A chart appears once enough daily closes are recorded.</p></div></div>`;
+    body = `<div id="stock-chart-host" class="s2-host s2-host-note"><div><b>No chart for this stock yet</b><p>A chart appears once enough daily closes are recorded.</p></div></div>`;
   } else {
     body = `<div id="stock-chart-host" class="s2-host">${k.svg}</div>`;
   }

@@ -102,6 +102,7 @@ export function shareSnapshot(messages, { hideAmounts = false } = {}) {
       const out = { role: x.role, text, ts: x.ts };
       if (x.card && !hideAmounts) out.card = x.card;
       if (out.card && x.cardWithText) out.cardWithText = true;
+      if (x.unfinished) out.unfinished = true;
       if (x.chart && !hideAmounts) out.chart = x.chart;
       return out;
     });

@@ -2183,13 +2183,13 @@ async function runAiSearch(query, render, showGoals) {
       // store debt-to-equity or absolute debt yet (pending Phase 2 of
       // Hotfix28). Saying that out loud is friendlier than "0 matches".
       const ql = query.toLowerCase();
-      let rationale = d?.rationale || "No matches in the current universe.";
+      let rationale = d?.rationale || "Nothing here matches that. Try a company name, or words like \"bank stocks\" or \"under ₹100\".";
       if (/\b(borrow|liability|liabilit)\b/.test(ql) && !/\bdebt\b/.test(ql)) {
-        rationale = "Saathi doesn't track absolute borrowings yet. Try 'highest debt-to-equity' (a leverage ratio) or other queries about price, P/E, dividend yield, market cap, 52-week high/low, beta, ROE.";
+        rationale = "Saathi can't look up how much money a company has borrowed. It can compare debt with what the owners put in: try \"debt free\" or \"highest debt to equity\".";
       } else if (/\b(volume|liquidity|turnover|float)\b/.test(ql)) {
-        rationale = "Saathi doesn't track trading volume in the universe yet. Try queries about price, P/E, dividend yield, market cap, 52-week high/low, beta, ROE, or sectors.";
+        rationale = "Saathi can't sort by how many shares were bought and sold. It can sort by price, company size, dividend, or the highest and lowest price of the year.";
       } else if (/\b(promoter|insider|shareholding|fii|dii)\b/.test(ql)) {
-        rationale = "Saathi doesn't have shareholding-pattern data yet. Try queries about price, P/E, dividend yield, market cap, 52-week high/low, beta, ROE, or sectors.";
+        rationale = "Saathi can't look up who owns how much of a company. It can sort by price, company size, dividend, or the highest and lowest price of the year.";
       }
       aiSearch = { matches: [], rationale };
     }

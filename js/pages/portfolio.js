@@ -954,7 +954,7 @@ export function renderPortfolio(main) {
           }
           const deltaPaise = interpClose - first.c;
           const pct = first.c ? deltaPaise / first.c : 0;
-          const cls = deltaPaise >= 0 ? "var(--positive)" : "var(--negative)";
+          const cls = deltaPaise >= 0 ? "var(--up-ink)" : "var(--down-ink)";
           return [
             headerRow,
             `<strong style="font-size:13px;">${formatRupees(Math.round(interpClose))}</strong>`,

@@ -86,8 +86,13 @@
 
   /* Chart palette — charts.js reads these with #10B981 / #EF4444 fallbacks.
      Defining both light + dark values here is the single source of truth. */
-  --green: #10B981;
-  --red: #EF4444;
+  --green: #007A5C;
+  --red: #A83838;
+  /* Words and chart lines that mean up or down. In the light theme the bright
+     shades are too pale to read on white (2.7 to 1), so these are darker.
+     Buttons and tags keep the bright ones. */
+  --up-ink: var(--green);
+  --down-ink: var(--red);
   --yellow: #F39C12;
 
   --saffron: #FF8A2A;               /* India accent */
@@ -188,6 +193,8 @@
   /* Brighter variants so charts/sparklines stay readable on dark bg. */
   --green: #34D399;
   --red: #F87171;
+  --up-ink: var(--positive);
+  --down-ink: var(--negative);
   --yellow: #FBBF24;
 }
 
@@ -416,8 +423,8 @@ hr { border: none; border-top: 1px solid var(--divider); margin: var(--sp-4) 0; 
 .faint { color: var(--text-faint); }
 .strong { color: var(--text-strong); }
 .brand { color: var(--brand); }
-.up { color: var(--positive); }
-.down { color: var(--negative); }
+.up { color: var(--up-ink); }
+.down { color: var(--down-ink); }
 .warn { color: var(--warning); }
 .center { text-align: center; }
 .right { text-align: right; }
@@ -476,7 +483,7 @@ hr { border: none; border-top: 1px solid var(--divider); margin: var(--sp-4) 0; 
 .btn-sell:hover:not(:disabled) { background: #DA3D3D; }
 .btn-danger {
   background: transparent;
-  color: var(--negative);
+  color: var(--down-ink);
   border-color: var(--border);
 }
 .btn-danger:hover:not(:disabled) { background: var(--negative-soft); border-color: var(--negative); }
@@ -520,8 +527,8 @@ hr { border: none; border-top: 1px solid var(--divider); margin: var(--sp-4) 0; 
   line-height: 1.4;
   letter-spacing: 0.01em;
 }
-.pill-green { background: var(--positive-soft); color: var(--positive); }
-.pill-red { background: var(--negative-soft); color: var(--negative); }
+.pill-green { background: var(--positive-soft); color: var(--up-ink); }
+.pill-red { background: var(--negative-soft); color: var(--down-ink); }
 .pill-yellow { background: var(--warning-soft); color: var(--warning); }
 .pill-blue { background: var(--accent-soft); color: var(--accent); }
 .pill-saffron { background: var(--saffron-soft); color: var(--saffron); }

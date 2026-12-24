@@ -527,7 +527,7 @@ function renderDrawer(state, allLinks, active, pfValue, ms) {
         <span>${mark("tune")} Settings</span>
         <span class="muted">›</span>
       </a>
-      <button class="drawer-link" id="drawer-logout" style="text-align: left; color: var(--negative);">
+      <button class="drawer-link" id="drawer-logout" style="text-align: left; color: var(--down-ink);">
         <span>${mark("leave")} Log out</span>
       </button>
     ` : `

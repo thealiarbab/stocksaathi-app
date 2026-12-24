@@ -497,7 +497,7 @@ export function stockChart(ohlc, {
     const firstClose = hasBase ? base : ohlc[0].c;
     const lastClose = ohlc[ohlc.length - 1].c;
     const up = lastClose >= firstClose;
-    const color = up ? "var(--positive)" : "var(--negative)";
+    const color = up ? "var(--up-ink)" : "var(--down-ink)";
     let dots = "";
     if (showPoints) {
       for (let i = 0; i < ohlc.length; i++) {
@@ -795,8 +795,8 @@ export function attachStockChartHover(container, ohlc, {
       if (dotCore) { dotCore.setAttribute("cx", dotX); dotCore.setAttribute("cy", dotY); }
       // The dot compares with what the line compares with.
       const dotColor = dotClose >= (+svg.dataset.base || ohlc[0].c)
-        ? "var(--positive, #00B386)"
-        : "var(--negative, #EB5757)";
+        ? "var(--up-ink)"
+        : "var(--down-ink)";
       if (dotColor !== lastColor) {
         lastColor = dotColor;
         if (dotHalo) dotHalo.setAttribute("fill", dotColor);
@@ -866,8 +866,8 @@ export function attachStockChartHover(container, ohlc, {
       tipLines = [
         headerRow,
         `<strong style="font-size:13px;">${fmt(priceRow)}</strong>`,
-        `<span>O <strong>${fmt(k.o)}</strong>  H <strong style="color:var(--positive)">${fmt(k.h)}</strong></span>`,
-        `<span>L <strong style="color:var(--negative)">${fmt(k.l)}</strong>  C <strong>${fmt(k.c)}</strong></span>`,
+        `<span>O <strong>${fmt(k.o)}</strong>  H <strong style="color:var(--up-ink)">${fmt(k.h)}</strong></span>`,
+        `<span>L <strong style="color:var(--down-ink)">${fmt(k.l)}</strong>  C <strong>${fmt(k.c)}</strong></span>`,
         k.v ? `<span style="color:var(--text-dim)">Vol ${k.v.toLocaleString("en-IN")}</span>` : "",
       ].filter(Boolean);
     }

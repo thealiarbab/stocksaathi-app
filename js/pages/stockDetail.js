@@ -1266,7 +1266,7 @@ function render(inst, symbol) {
                    <div>
                      <div style="font-size: 28px; opacity: .5;" aria-hidden="true">${lineIcon("fall", { size: 28 })}</div>
                      <div class="font-semi" style="color: var(--text-strong);">Chart not available for this stock yet</div>
-                     <div class="dim text-sm" style="max-width: 360px; margin-top: 4px;">Our price-history source doesn't cover it. The price above is real; a chart appears once enough daily closes are recorded.</div>
+                     <div class="dim text-sm" style="max-width: 360px; margin-top: 4px;">Our price-history source doesn't cover it. A chart appears once enough daily closes are recorded.</div>
                    </div>
                  </div>`
               : `<div id="stock-chart-host" style="height: clamp(260px, 44vh, 360px); width: 100%;">${stockChart(chartView, { height: computeChartHeight(), mode: ui.chartMode, width: computeChartWidth(), xAxisRange: chartXAxisRange, base: dayBase })}</div>`}
@@ -2200,7 +2200,7 @@ function _openCustomRangeModal({ initialFrom, initialTo, onSubmit }) {
             <input class="input" id="custom-to" type="date" value="${escapeAttr(defTo)}" max="${todayIso}" />
           </div>
         </div>
-        <div id="custom-range-err" class="dim text-xs" style="color: var(--negative); min-height: 16px; margin-bottom: var(--sp-2);"></div>
+        <div id="custom-range-err" class="dim text-xs" style="color: var(--down-ink); min-height: 16px; margin-bottom: var(--sp-2);"></div>
         <div style="display:flex; gap: var(--sp-2); justify-content: flex-end;">
           <button class="btn btn-ghost" id="custom-range-cancel" type="button">Cancel</button>
           <button class="btn btn-primary" id="custom-range-apply" type="button">Apply</button>
@@ -2444,7 +2444,7 @@ function renderOrderBook(symbol, curPrice) {
       ${open ? `
       <div class="grid ob-grid" style="grid-template-columns: 1fr 1fr; gap: var(--sp-4);">
         <div>
-          <div class="text-xs uppercase muted" style="margin-bottom: var(--sp-2); color: var(--positive);">Bids (buy)</div>
+          <div class="text-xs uppercase muted" style="margin-bottom: var(--sp-2); color: var(--up-ink);">Bids (buy)</div>
           <div class="table-wrap">
             <table class="table ob-table" style="font-size: var(--text-sm);">
               <thead><tr><th class="num">Qty</th><th class="num">Price</th></tr></thead>
@@ -2458,7 +2458,7 @@ function renderOrderBook(symbol, curPrice) {
           </div>
         </div>
         <div>
-          <div class="text-xs uppercase muted" style="margin-bottom: var(--sp-2); color: var(--negative);">Asks (sell)</div>
+          <div class="text-xs uppercase muted" style="margin-bottom: var(--sp-2); color: var(--down-ink);">Asks (sell)</div>
           <div class="table-wrap">
             <table class="table ob-table" style="font-size: var(--text-sm);">
               <thead><tr><th class="num">Price</th><th class="num">Qty</th></tr></thead>

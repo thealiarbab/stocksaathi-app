@@ -1369,6 +1369,7 @@ function renderBubble(m) {
   const done = !(m.streaming || m.status || !m.text);
   const actions = !done ? "" : preview && i >= 0 && isUi2() && m.text === STOPPED ? `
     <div class="cc-actions-row"><button type="button" class="cc-btn cc-again" data-regen="${i}">${I.regen}Ask again</button></div>` : preview && i >= 0 ? `
+    ${m.unfinished ? `<div class="cc-cut"><span>Not finished</span><button type="button" class="cc-btn cc-again" data-regen="${i}">${I.regen}Ask again</button></div>` : ""}
     <div class="cc-actions-row">
       ${verNav(i)}
       <button type="button" class="cc-act" data-copy aria-label="Copy reply">${I.copy}<span>Copy</span></button>
@@ -2219,6 +2220,7 @@ async function answerTurn(userText, turn) {
     reRenderOuter();   // show typing indicator
     let replyText = null;
     let errorText = null;
+    let unfinished = false;      // stopped or cut off: the words it had are kept
     const lookupProvenance = [];
     const collectLookupStep = (step) => {
       if (step?.action === "tool_results") {
@@ -2311,9 +2313,11 @@ async function answerTurn(userText, turn) {
         messages,
         profile: "fast",
         signal,
+        keepUnfinished: true,
         onText: (t) => showLive(t || "", false),
         onReasoning,
         onStep: (st) => {
+          if (st.action === "unfinished") { unfinished = true; return; }
           collectLookupStep(st);
           traceStep(trace, st);
           if (st.action === "tool_calls" || st.action === "figure_check") trace.answerAt = 0;
@@ -2358,6 +2362,7 @@ async function answerTurn(userText, turn) {
       ...(ex.card && isPreview() ? { card: ex.card, cardWithText: true, ...(ex.cards && ex.cards.length > 1 ? { cards: ex.cards.slice(1) } : {}) } : {}),
       // Questions to tap next (the [[ask: ...]] marker); shown under the latest reply only.
       ...(ex.next && ex.next.length ? { next: ex.next } : {}),
+      ...(unfinished && cleanedReply?.trim() ? { unfinished: true } : {}),
     };
     // Stamp the reply just after ITS question, not when it finished: chats
     // are re-sorted by ts on sync, so a slow answer used to land below a
@@ -2543,14 +2548,12 @@ Answer only the latest message. Do not restate prices or facts from earlier turn
     // mutation is invisible.
     if (entry.text) entry.text = stripScaffolding(entry.text);
     if (result?.aborted) {
-      // User clicked Stop — keep whatever streamed so far and add a warm
-      // sign-off rather than the clinical "[stopped]".
-      const suffix = "\n\nI stopped there. Ask me to go on if you want the rest.";
-      entry.text = entry.text.trim()
-        ? entry.text.trim() + suffix
-        : STOPPED;
+      // The student pressed Stop: whatever was written stays, marked "Not finished".
+      if (entry.text.trim()) entry.unfinished = true; else entry.text = STOPPED;
     } else if (result?.error && !entry.text.trim()) {
       entry.text = "Hmm, I'm having trouble reaching my brain right now. Give it a sec and try again?";
+    } else if (result?.error) {
+      entry.unfinished = true;   // the connection broke halfway
     } else if (!entry.text.trim() && result?.text) {
       entry.text = result.text;
     } else if (looksLikeLookupOffer(entry.text) || looksLikeFetchPromise(entry.text)) {

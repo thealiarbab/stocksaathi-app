@@ -648,7 +648,7 @@ function showConfirm(inst, symbol, curPrice, qty) {
         <div class="modal-head">
           <div class="modal-icon ${side === "BUY" ? "success" : "warn"}">${side === "BUY" ? "✓" : "↓"}</div>
           <div>
-            <div class="text-xs uppercase font-bold" style="color: ${side === "BUY" ? "var(--positive)" : "var(--negative)"};">${side} order</div>
+            <div class="text-xs uppercase font-bold" style="color: ${side === "BUY" ? "var(--up-ink)" : "var(--down-ink)"};">${side} order</div>
             <h2>Confirm your ${side.toLowerCase()}</h2>
           </div>
         </div>
@@ -668,7 +668,7 @@ function showConfirm(inst, symbol, curPrice, qty) {
             <div style="margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--border);">
               <div class="flex items-center justify-between">
                 <span class="dim text-xs uppercase">${side === "BUY" ? "Total cost" : "Total proceeds"}</span>
-                <span class="font-mono font-bold" style="font-size: var(--text-xl); color: ${side === "BUY" ? "var(--negative)" : "var(--positive)"};">
+                <span class="font-mono font-bold" style="font-size: var(--text-xl); color: ${side === "BUY" ? "var(--down-ink)" : "var(--up-ink)"};">
                   ≈ ${side === "BUY" ? "−" : "+"}${formatPrice(total)}
                 </span>
               </div>
