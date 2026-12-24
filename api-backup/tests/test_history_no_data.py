@@ -66,3 +66,29 @@ def test_candles_still_returned(monkeypatch):
     monkeypatch.setattr(history.urllib.request, "urlopen", _body(raw))
     out = _fetch()
     assert out["ohlc"][0]["c"] == 1100 and out["ticker"] == "NOSUCH.NS"
+
+
+def test_slow_yahoo_stops_at_the_deadline(monkeypatch):
+    now = [100.0]
+
+    def _open(req, timeout=None):
+        now[0] += timeout
+        raise socket.timeout()
+    monkeypatch.setattr(history.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(history.urllib.request, "urlopen", _open)
+    assert _fetch() == {"error": "yahoo_unreachable"}
+    # The browser gives up at 7 s; four 8 s waits in a row ran to 32 s.
+    assert now[0] - 100.0 <= history.YAHOO_DEADLINE_S + 0.01
+
+
+def test_slow_first_host_leaves_the_rest_of_the_time_to_the_second(monkeypatch):
+    now, waits = [100.0], []
+
+    def _open(req, timeout=None):
+        waits.append(timeout)
+        now[0] += 2.0
+        raise _http(503)
+    monkeypatch.setattr(history.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(history.urllib.request, "urlopen", _open)
+    assert _fetch() == {"error": "yahoo_unreachable"}
+    assert waits == [5.0, 3.0, 1.0]

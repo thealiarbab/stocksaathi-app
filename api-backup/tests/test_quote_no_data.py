@@ -62,7 +62,7 @@ def test_timeout_tries_one_host_per_ticker(monkeypatch):
         raise socket.timeout()
     monkeypatch.setattr(quote, "yahoo_get", _get)
     quote.fetch_one("RELIANCE")
-    # .NS and .BO, one host each: worst case 2 x 8 s, not 4 x 8 s.
+    # .NS and .BO, one host each.
     assert len(calls) == 2
 
 
@@ -75,3 +75,16 @@ def test_429_still_tries_the_other_host(monkeypatch):
     monkeypatch.setattr(quote, "yahoo_get", _get)
     quote.fetch_one("RELIANCE")
     assert len(calls) == 4
+
+
+def test_slow_yahoo_stops_at_the_deadline(monkeypatch):
+    now = [100.0]
+
+    def _get(url, headers, timeout):
+        now[0] += timeout
+        raise socket.timeout()
+    monkeypatch.setattr(quote.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(quote, "yahoo_get", _get)
+    assert quote.fetch_one("RELIANCE")["error"] == "yahoo_unreachable"
+    # The browser gives up at 7 s; two 8 s waits in a row ran to 16 s.
+    assert now[0] - 100.0 <= quote.YAHOO_DEADLINE_S + 0.01

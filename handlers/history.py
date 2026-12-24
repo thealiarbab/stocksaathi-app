@@ -22,6 +22,7 @@ Prices are in PAISE (integer) to keep all math in the frontend integer-safe.
 
 import re
 import json
+import time
 import urllib.request
 import urllib.error
 from http.server import BaseHTTPRequestHandler
@@ -36,6 +37,13 @@ YAHOO_HOSTS = [
     "https://query1.finance.yahoo.com/v8/finance/chart",
     "https://query2.finance.yahoo.com/v8/finance/chart",
 ]
+
+# The browser drops this answer after 7 s (FETCH_TIMEOUT_MS in
+# js/data/marketData.js) and then tries Yahoo itself and two public proxies
+# before it shows the exchange closes. Four 8 s calls in a row ran to 21 s in
+# a slow-Yahoo spell, so all Yahoo work for one request shares this limit.
+# Same value as LIVE_YAHOO_DEADLINE_S in live-quote.py.
+YAHOO_DEADLINE_S = 5.0
 
 _SYMBOL_RE = re.compile(r"^[A-Z0-9.\-\^=_&]{1,24}$")
 _RANGE_RE = re.compile(r"^(1d|5d|1mo|3mo|6mo|1y|2y|5y|10y|ytd|max)$")
@@ -75,7 +83,12 @@ def fetch_yahoo(symbol, range_, interval, period1=None, period2=None, events=Fal
     # the real failures (timeout, connection, 429, 5xx) apart so a symbol
     # Yahoo does not carry gets a 404, and only a real failure gets 502.
     failed = False
+    t0 = time.monotonic()
     for ticker, base in ((t, b) for t in tickers for b in YAHOO_HOSTS):
+        left = YAHOO_DEADLINE_S - (time.monotonic() - t0)
+        if left < 0.5:
+            failed = True
+            break
         if period1 and period2:
             url = f"{base}/{url_quote(ticker, safe='.')}?interval={interval}&period1={int(period1)}&period2={int(period2)}"
         else:
@@ -88,7 +101,7 @@ def fetch_yahoo(symbol, range_, interval, period1=None, period2=None, events=Fal
                 "Accept": "application/json,text/plain,*/*",
                 "Accept-Language": "en-US,en;q=0.9",
             })
-            with urllib.request.urlopen(req, timeout=8) as r:
+            with urllib.request.urlopen(req, timeout=left) as r:
                 data = json.loads(r.read())
         except urllib.error.HTTPError as e:
             if e.code != 404:
@@ -217,7 +230,6 @@ class handler(BaseHTTPRequestHandler):
             self._json(code, {"ok": False, "error": data["error"]})
             return
 
-        import time
         self._json(200, {
             "ok": True,
             "symbol": symbol,

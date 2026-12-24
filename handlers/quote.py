@@ -6,6 +6,7 @@ structure. Tries query1 then query2 with a realistic User-Agent.
 
 import re
 import json
+import time
 import urllib.request
 import urllib.error
 from http.server import BaseHTTPRequestHandler
@@ -26,6 +27,11 @@ HOSTS = [
     "https://query2.finance.yahoo.com/v8/finance/chart",
 ]
 
+# All Yahoo work for one request shares this limit: the browser drops the
+# answer after 7 s (FETCH_TIMEOUT_MS in js/data/marketData.js). Same value as
+# LIVE_YAHOO_DEADLINE_S in live-quote.py.
+YAHOO_DEADLINE_S = 5.0
+
 _SYMBOL_RE = re.compile(r"^[A-Z0-9.\-\^=_&]{1,24}$")
 
 
@@ -45,19 +51,24 @@ def fetch_one(symbol):
     # Yahoo does not carry gets a 404, and only a real failure gets 502.
     failed = False
     # A timeout or dropped connection on one host is not retried on the
-    # other host for the same ticker: that doubled the worst case to 32 s
-    # and the upstream connections in a burst. A 429/5xx still tries it.
+    # other host for the same ticker: that doubled the wait and
+    # the upstream connections in a burst. A 429/5xx still tries it.
     dead = set()
+    t0 = time.monotonic()
     for ticker, base in ((t, b) for t in tickers for b in HOSTS):
         if ticker in dead:
             continue
+        left = YAHOO_DEADLINE_S - (time.monotonic() - t0)
+        if left < 0.5:
+            failed = True
+            break
         try:
             url = f"{base}/{url_quote(ticker, safe='.')}?interval=1d&range=5d"
             raw = yahoo_get(url, {
                 "User-Agent": UA,
                 "Accept": "application/json,text/plain,*/*",
                 "Accept-Language": "en-US,en;q=0.9",
-            }, 8)
+            }, left)
             data = json.loads(raw)
             result = (data.get("chart") or {}).get("result") or [{}]
             if not result:
