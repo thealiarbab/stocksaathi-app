@@ -167,7 +167,8 @@ export function fundFamilies(list, nowMs = Date.now()) {
 
 // "Monthly - Income Distribution cum capital withdrawal option" -> "Monthly IDCW"
 const optionLabel = (v) => {
-  if (v.growthRank <= 1 && v.keyLength <= 1) return "Growth";
+  // "ETF - Growth - Direct Plan - Growth" says it twice.
+  if (v.growthRank <= 1 && (v.keyLength <= 1 || v.kind === "growth")) return "Growth";
   return v.optionWords.replace(/income distribution (cum|and) capital withdrawal( option)?/i, "IDCW").replace(/\s*-\s*/g, " ").replace(/\s+(option|plan)$/i, "").trim() || v.inst.option_type || "Growth";
 };
 
@@ -262,7 +263,7 @@ export function fundKindWord(inst) {
   const group = fundCategory(inst);
   if (group === "FoF") return /overseas/i.test(c) ? "Invests abroad" : "Buys other funds";
   if (group === "Commodity") return /silver/i.test(c) ? "Silver ETF" : "Gold ETF";
-  if (group === "Index") return /etf/i.test(c) ? "ETF" : "Index of bonds";
+  if (group === "Index") return /etf/i.test(c) ? "ETF" : /hybrid/i.test(c) ? "Index of shares and bonds" : "Index of bonds";
   if (/sectoral|thematic/i.test(c) && group === "Equity") return "Sector or theme";
   if (group === "Solution" && /interval fund/i.test(inst.name || "")) return "Interval fund";
   if (!c.includes(" - ") || group === "Solution") return categoryWord(group);

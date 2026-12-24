@@ -110,6 +110,7 @@ export function mountNav() {
   // callback logs a "ResizeObserver loop" error.
   window.addEventListener("resize", fitNav);
   watchLogoTaps();
+  if (isUi2()) import("./offStrip.js").then((m) => m.startOffStrip()).catch(() => {});
   document.fonts?.ready?.then(fitNav).catch(() => {});
   // (Set up above the first render: render() calls fitNav.)
   render();

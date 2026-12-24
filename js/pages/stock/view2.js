@@ -189,10 +189,13 @@ function todayBlock(c) {
   const traded = count(q.volume);
   const now = c.curPrice > 0 ? c.curPrice : q.low;
   const w = c.week52;
+  // On a closed day, and before the market opens, these are not today's.
+  const shut = !c.ms.open && !/today$/.test(c.ms.lastCloseLabel || "");
+  const day = shut ? "Last session's" : "Today's";
   return `
     <section class="s2-sec" aria-label="Low and high">
       <h2>Low and high</h2>
-      ${span("Today's low", "Today's high", q.low, q.high, now)}
+      ${span(`${day} low`, `${day} high`, q.low, q.high, now)}
       ${w ? span("52-week low", "52-week high", Math.min(w.lowPaise, q.low), Math.max(w.highPaise, q.high), now) : ""}
       <div class="u-grid2">
         ${q.prevClosePaise > 0 ? cell("Previous close", formatPrice(q.prevClosePaise)) : ""}

@@ -77,6 +77,8 @@ for (const [category, name, word] of [
   ["Life Cycle Funds - Life Cycle Fund with Maturity of 5 Years", "x", "Life cycle"], ["Other Scheme - FoF Domestic", "ABC Gold Fund", "Gold"], ["Other Scheme - FoF Domestic", "ABC Gold and Silver Fund", "Buys other funds"],
   ["Other Scheme - Other  ETFs", "x", "ETF"], ["Debt Scheme - Banking and PSU Fund", "x", "Banking and PSU debt"], ["Equity Scheme - Sectoral/ Thematic", "x", "Sector or theme"],
 ]) eq(F.fundKindWord({ category, name, category_bucket: F.fundGroupFor(category) }), word, `${category} in words`);
+eq(F.fundKindWord({ category: "Index Funds - Hybrid Fund", name: "HDFC Nifty LargeMidcap250 Plus 8-13 yr G-sec 70:30 Index Fund - Direct Plan - Growth", category_bucket: "Index" }), "Index of shares and bonds", "an index fund that also holds shares");
+eq(F.fundRowLine({ category: "Exchange Traded Funds (ETFs) - Debt ETF", name: "UTI Nifty 1D Rate Liquid ETF - Growth - Direct Plan - Growth", category_bucket: "Index" }), "ETF", "a name that says Growth twice");
 
 // The real list, on the day the app counted it.
 {

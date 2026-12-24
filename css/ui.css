@@ -1388,6 +1388,7 @@ html[data-ui="2"] .n2 { color: var(--text); font-size: var(--fs-15); line-height
 html[data-ui="2"] .n2 [hidden] { display: none; }
 html[data-ui="2"] .n2-refresh[data-busy] .ic { animation: u2-spin 1s linear infinite; }
 html[data-ui="2"] .n2-off { margin: 0; padding: 8px 16px; background: var(--surface); font-size: var(--fs-13); color: var(--muted); }
+html[data-ui="2"] .nb-text span { display: block; -webkit-line-clamp: none; }
 html[data-ui="2"] .n2-rail { position: relative; display: flex; gap: 4px; padding: 6px 10px 12px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
 html[data-ui="2"] .n2-rail::-webkit-scrollbar { display: none; }
 html[data-ui="2"] .n2-spot {
