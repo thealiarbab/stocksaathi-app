@@ -2,7 +2,7 @@
 // He opens a secret link once; that sets a cookie. vercel.json sends /live here only
 // with that cookie or with the link, so for everybody else /live is the site's own 404.
 // Only fingerprints stand here. The secret has 256 random bits, so they give nothing away.
-import { PAGE, ICONS, V } from "./_livePage.js";
+import { PAGE, ICONS, CREW, V } from "./_livePage.js";
 
 export const config = { runtime: "edge" };
 
@@ -31,7 +31,9 @@ export default async function handler(req) {
     const token = q.get("t") || "";
     if ((await sha256(token)) !== FILES_HASH) return notFound(req);
     const keep = { ...base, "Cache-Control": "private, max-age=86400" };
-    if (Object.hasOwn(ICONS, file)) return new Response(Uint8Array.from(atob(ICONS[file]), (c) => c.charCodeAt(0)), { headers: { ...keep, "Content-Type": "image/png" } });
+    const picture = (data, type) => new Response(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), { headers: { ...keep, "Content-Type": type } });
+    if (q.get("c")) return picture(CREW, "image/webp");
+    if (Object.hasOwn(ICONS, file)) return picture(ICONS[file], "image/png");
     if (file !== "app") return notFound(req);
     const icons = Object.keys(ICONS).flatMap((n) => ["any", "maskable"].map((purpose) => ({ src: `/live/${token}-${n}?v=${V}`, sizes: `${n}x${n}`, type: "image/png", purpose })));
     return new Response(JSON.stringify({ id: "/live", name: "StockSaathi live", short_name: "StockSaathi live", start_url: "/live?app=1", scope: "/live", display: "standalone", background_color: "#181715", theme_color: "#181715", icons }), { headers: { ...keep, "Content-Type": "application/manifest+json" } });
