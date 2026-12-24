@@ -95,7 +95,7 @@ function priceBlock(c) {
   } else {
     // Closed: the change is the last session's, and the order sheet says when it opens.
     const shut = !c.ms.open && !!c.quote?.ts;
-    chg = `<div class="s2-chgrow"><div class="chg ${deltaClass(c.change)} u-num">${formatPrice(c.dayChangeVal, { sign: true })} (${formatPct(c.change, { sign: true })}) ${shut ? "last session" : "today"}</div>${shut ? `<span class="s2-shut">Market closed</span>` : ""}</div>${freshLine(c)}`;
+    chg = `<div class="s2-chgrow"><div class="chg ${deltaClass(c.change)} u-num">${formatPrice(c.dayChangeVal, { sign: true })} (${formatPct(c.change, { sign: true })}) <span class="s2-when">${shut ? "last session" : "today"}</span></div>${shut ? `<span class="s2-shut">Market closed</span>` : ""}</div>${freshLine(c)}`;
   }
   return `<div class="s2-price"><div class="big u-num">${formatPrice(c.curPrice)}</div>${chg}</div>`;
 }
@@ -112,6 +112,13 @@ function chartBlock(c) {
   } else {
     body = `<div id="stock-chart-host" class="s2-host">${k.svg}</div>`;
   }
+  const zoomBtn = k.zoom ? `<button type="button" class="s2-tool" id="zoom-reset-btn">Reset zoom (${escapeHtml(k.zoom)})</button>` : "";
+  // The line under the chart: nothing lies on the chart itself, so no button hides a price.
+  const under = k.canFs || k.zoom ? `<div class="s2-under">
+          <span>Paper trading, virtual money</span>
+          ${zoomBtn}
+          ${k.canFs ? `<button type="button" class="u-tap chart-fs-btn s2-fs" id="chart-fs-btn" aria-label="Full-screen chart">${icon("expand", { size: 20 })}</button>` : ""}
+        </div>` : "";
   const notes = [
     k.eodDays ? `Last ${k.eodDays} trading days, NSE closing prices. There is no fuller history for this stock.` : "",
     k.lastSession ? `Showing the last session, ${escapeHtml(k.lastSession)}. NSE was closed today.` : "",
@@ -130,8 +137,7 @@ function chartBlock(c) {
       </div>
       <div class="card s2-chart-card">
         ${body}
-        ${k.zoom ? `<button type="button" class="s2-tool" id="zoom-reset-btn">Reset zoom (${escapeHtml(k.zoom)})</button>` : ""}
-        ${k.canFs ? `<button type="button" class="u-tap chart-fs-btn s2-fs" id="chart-fs-btn" aria-label="Full-screen chart">${icon("expand", { size: 20 })}</button>` : ""}
+        ${k.fs ? zoomBtn : under}
         ${notes}
       </div>
     </div>`;
@@ -192,7 +198,7 @@ function todayBlock(c) {
 function askRow(c) {
   if (!c.isAuthed) return "";
   return `<button type="button" class="s2-ask" data-s2-saathi data-track="s2_saathi">
-      <span><b>Ask Saathi</b> about ${escapeHtml(shortName(c.inst, c.symbol))}</span>${icon("next", { size: 20 })}
+      ${icon("saathi", { size: 20 })}<span><b>Ask Saathi</b> about ${escapeHtml(shortName(c.inst, c.symbol))}</span>${icon("next", { size: 20 })}
     </button>`;
 }
 
