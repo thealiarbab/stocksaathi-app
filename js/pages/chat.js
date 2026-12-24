@@ -16,6 +16,7 @@ import { turnSystem, turnLangNote } from "../coach/turnSystem.js";
 import { normalizeLookupProvenance, withLookupProvenance } from "../coach/lookupProvenance.js";
 import { getNews } from "../data/news.js";
 import { isUi2 } from "../features/ui2.js";
+import { icon } from "../components/icons.js";
 import { postersHtml2, mountPosters2, onPoster2 } from "./chat/posters2.js";
 import {
   loadSessions, saveSessions, getActiveSession, setActiveSession,
@@ -455,8 +456,8 @@ export function renderChat(main, opts = {}) {
         <aside class="cc-side" id="cc-side" aria-label="Your chats">
           <div class="cc-side-grip" role="separator" aria-orientation="vertical" aria-label="Resize chat list" tabindex="0" title="Drag to resize · double-click to reset"></div>
           <div class="cc-side-top">
-            <span class="cc-side-name">Saathi</span>
-            <button class="cc-side-close" id="cc-side-close" type="button" aria-label="Close chat list">&times;</button>
+            <span class="cc-side-name">${isUi2() ? "Past chats" : "Saathi"}</span>
+            <button class="cc-side-close" id="cc-side-close" type="button" aria-label="Close chat list">${isUi2() ? icon("back", { size: 22 }) : "&times;"}</button>
           </div>
           <button id="chat-new-btn" class="cc-side-new" type="button">
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
@@ -469,7 +470,7 @@ export function renderChat(main, opts = {}) {
           </label>
           ${isPreview() ? `<button type="button" class="cc-side-guide" data-open-guide>
             <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 8-4 4 4 4"/><path d="m17 8 4 4-4 4"/><path d="m14 4-4 16"/></svg>
-            Commands guide</button>` : ""}
+            ${isUi2() ? "<span>Commands guide<small>What /chart, /compare and the others do</small></span>" : "Commands guide"}</button>` : ""}
           <nav class="cc-list" id="cc-list">${renderChatList()}</nav>
         </aside>
         <button class="cc-scrim" id="cc-scrim" type="button" aria-label="Close chat list" tabindex="-1"></button>
@@ -477,8 +478,8 @@ export function renderChat(main, opts = {}) {
         <section class="cc-main">
           <header class="cc-head">
             <button class="cc-chip-btn cc-menu-btn" id="cc-open-side" type="button" aria-controls="cc-side" aria-expanded="${hostWidth() <= 900 ? drawerOpen : !sidebarHidden}" aria-label="${hostWidth() <= 900 ? (drawerOpen ? "Close chat list" : "Open chat list") : (sidebarHidden ? "Show chat list" : "Hide chat list")}">
-              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-              Chats
+              ${isUi2() ? `${icon("replay", { size: 22 })}<span>Chats</span>` : `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+              Chats`}
             </button>
             <div class="cc-id">
               <h1 class="cc-title">${chatLog.length ? escapeHtml(active.title || "Saathi") : "Saathi"}</h1>
@@ -1237,10 +1238,12 @@ export function renderChat(main, opts = {}) {
   function chatItem(x, snip = "") {
     const isActive = x.id === sessionsData.activeId;
     const title = (x.messages || []).length ? (x.title || "New chat") : "New chat";
+    const look2 = isUi2();
+    if (look2 && !snip) snip = previewLine2(x);
     return `
       <div class="cc-item ${isActive ? "is-active" : ""}" data-id="${escapeAttr(x.id)}">
         <button type="button" class="cc-item-open" data-open="${escapeAttr(x.id)}" ${isActive ? 'aria-current="page"' : ""}>
-          <span class="cc-item-title">${escapeHtml(title)}</span>
+          <span class="cc-item-title">${escapeHtml(title)}</span>${look2 && (x.messages || []).length ? `<span class="cc-item-when">${escapeHtml(when2(x.updatedAt || x.createdAt))}</span>` : ""}
           ${snip ? `<span class="cc-item-snip">${escapeHtml(snip)}</span>` : ""}
         </button>
         <button type="button" class="cc-item-more" data-more aria-label="Options for ${escapeAttr(title)}" aria-haspopup="menu">&middot;&middot;&middot;</button>
@@ -1312,6 +1315,20 @@ function verNav(i) {
 // The reply that just finished, so its follow-up buttons ease in once and
 // never again on a later repaint.
 let _freshReply = null, _freshAt = 0;
+
+// New look, the list of past chats: the start of Saathi's last answer in plain
+// text, and when the chat was last used. Both from the student's own chat.
+function previewLine2(x) {
+  const m = (x.messages || []).findLast?.((k) => k.role !== "user" && !k.status && k.text);
+  if (!m) return "";
+  return hideChartMarkers(String(m.text)).replace(/[*_`#>|]+/g, "").replace(/\s+/g, " ").trim().slice(0, 90);
+}
+function when2(ms) {
+  if (!ms) return "";
+  const d = new Date(ms), n = new Date();
+  if (d.toDateString() === n.toDateString()) return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", ...(d.getFullYear() === n.getFullYear() ? {} : { year: "numeric" }) });
+}
 
 function renderBubble(m) {
   const streamAttr = m.streaming ? ` data-streaming="1"` : "";

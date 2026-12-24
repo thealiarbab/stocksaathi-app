@@ -1529,3 +1529,53 @@ html[data-ui="2"] .k2-poster:not(.now) .art * { animation-play-state: paused; }
   html[data-ui="2"] .cc-main .k2-poster .art * { animation-play-state: running; }
   html[data-ui="2"] .cc-main .k2-dots { display: none; }
 }
+
+/* Saathi, the open chat and the list of past chats (the owner's drawing). */
+html[data-ui="2"] .cc-user { background: var(--surface-elev); border-color: transparent; color: var(--text); border-radius: var(--rad-l) var(--rad-l) var(--rad-s) var(--rad-l); font-size: var(--fs-15); }
+html[data-ui="2"] .cc-bot { font-size: var(--fs-15); line-height: 1.6; }
+html[data-ui="2"] .cc-composer .composer-btn { background: var(--saathi); color: var(--on-face); box-shadow: none; }
+html[data-ui="2"] .cc-composer .composer-shell:focus-within { border-color: var(--saathi); box-shadow: none; }
+html[data-ui="2"] .cc-next-q:hover { border-color: var(--saathi); background: var(--saathi-tint); }
+html[data-ui="2"] .cc-next-q { min-height: 36px; font-size: var(--fs-13); }
+html[data-ui="2"] .cc-proj-add { color: var(--saathi); }
+html[data-ui="2"] .cc-side-guide small { display: none; }
+html[data-ui="2"] .cc-item-title { grid-area: t; }
+html[data-ui="2"] .cc-item-when { grid-area: w; font-size: var(--fs-12); color: var(--muted); white-space: nowrap; }
+html[data-ui="2"] .cc-item-snip { grid-area: s; }
+@media (min-width: 900px) {
+  html[data-ui="2"] .cc-item-when,
+  html[data-ui="2"] .cc-search:not(:focus-within) ~ .cc-list .cc-item-snip { display: none; }
+}
+@media not all and (min-width: 900px) {
+  html[data-ui="2"] .cc-head { gap: 4px; }
+  html[data-ui="2"] .cc-head .cc-chip-btn:not(.coach-lang) { width: 40px; height: 40px; padding: 0; justify-content: center; border-color: transparent; background: transparent; }
+  html[data-ui="2"] .cc-menu-btn > span { display: none; }
+  html[data-ui="2"] .cc-main:has(.cc-panel:not(.is-empty)) .cc-id { flex-direction: column; align-items: flex-start; gap: 1px; }
+  html[data-ui="2"] .cc-main:has(.cc-panel:not(.is-empty)) .cc-id::before { content: "Saathi"; font-size: var(--fs-15); font-weight: 700; line-height: 1.2; color: var(--text); }
+  html[data-ui="2"] .cc-main:has(.cc-panel:not(.is-empty)) .cc-title { max-width: 100%; font-size: var(--fs-12); font-weight: 400; letter-spacing: 0; line-height: 1.3; color: var(--muted); }
+
+  html[data-ui="2"] .cc-side { width: 100vw; border: 0; border-radius: 0; box-shadow: none; padding-left: 16px; padding-right: 16px; }
+  html[data-ui="2"] .cc-side-top { justify-content: flex-start; gap: 8px; padding: 0 0 12px; }
+  html[data-ui="2"] .cc-side-close { order: -1; width: 40px; height: 40px; margin-left: -10px; border: 0; background: transparent; color: var(--text); }
+  html[data-ui="2"] .cc-side-name { font-size: var(--fs-20); }
+  html[data-ui="2"] .cc-side-new,
+  html[data-ui="2"] .cc-side-guide { height: auto; min-height: 60px; padding: 0; gap: 14px; background: transparent; font-size: var(--fs-15); font-weight: 600; text-align: left; color: var(--text); }
+  html[data-ui="2"] .cc-side-new > svg,
+  html[data-ui="2"] .cc-side-guide > svg { box-sizing: border-box; width: 44px; height: 44px; padding: 13px; border-radius: var(--rad-m); background: var(--surface); }
+  html[data-ui="2"] .cc-side-new { order: 1; }
+  html[data-ui="2"] .cc-side .cc-search { height: 48px; margin-bottom: 8px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--rad-m); background: var(--surface); }
+  html[data-ui="2"] .cc-side .cc-search:focus-within { border-color: var(--saathi); }
+  html[data-ui="2"] .cc-side-guide { order: 2; }
+  html[data-ui="2"] .cc-side-guide small { display: block; margin-top: 2px; font-size: var(--fs-13); font-weight: 400; color: var(--muted); }
+  html[data-ui="2"] .cc-list { order: 3; }
+  html[data-ui="2"] .cc-group + .cc-group { margin-top: 24px; }
+  html[data-ui="2"] .cc-group-name { margin: 0 0 4px; font-size: var(--fs-13); font-weight: 600; color: var(--muted); }
+  html[data-ui="2"] .cc-group-row { padding: 0; }
+  html[data-ui="2"] .cc-list-empty { margin: 4px 0 0; }
+  html[data-ui="2"] .cc-item,
+  html[data-ui="2"] .cc-item.is-active { border-radius: 0; background: transparent; border-bottom: 1px solid var(--border); }
+  html[data-ui="2"] .cc-item:last-child { border-bottom: 0; }
+  html[data-ui="2"] .cc-item-open { display: grid; grid-template: "t w" auto "s s" auto / minmax(0, 1fr) auto; column-gap: 12px; row-gap: 3px; align-items: baseline; padding: 13px 4px 13px 0; }
+  html[data-ui="2"] .cc-item .cc-item-title { font-size: var(--fs-15); font-weight: 600; color: var(--text); }
+  html[data-ui="2"] .cc-item-snip { font-size: var(--fs-13); color: var(--muted); }
+}
