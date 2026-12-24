@@ -171,7 +171,9 @@ jobs:
       - name: Share splits never draw as a crash
         run: node scripts/test-share-events.mjs
       - name: The 1D value chart is worked out from real prices
-        run: node scripts/test-day-value.mjs
+        run: |
+          node scripts/test-day-value.mjs
+          node scripts/test-value-line.mjs
       - name: A crash replay draws real days only
         run: node scripts/test-replay-window.mjs
 
@@ -199,6 +201,11 @@ jobs:
         run: |
           if [ ! -f scripts/pregen-crashes.mjs ]; then
             echo "scripts/pregen-crashes.mjs not present on this branch — skipped"
+            exit 0
+          fi
+          # The script takes the version from customCrash.js itself: one copy, nothing to compare.
+          if grep -qE 'import \{[^}]*CURRENT_PROMPT_VERSION[^}]*\} from "../js/features/customCrash.js"' scripts/pregen-crashes.mjs; then
+            echo "OK: pregen imports the version from customCrash.js"
             exit 0
           fi
           v1=$(grep -oE 'CURRENT_PROMPT_VERSION = "[^"]+"' js/features/customCrash.js | head -1 | sed 's/.*"\(.*\)"/\1/')

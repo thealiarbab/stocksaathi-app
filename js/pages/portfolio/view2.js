@@ -7,7 +7,7 @@
 // Names the listeners in portfolio.js and app.js look for, kept from the old
 // template: #pf-chart-host  [data-pf-range]  #pf-zoom-reset  #pf-activity
 //   [data-act="toggle|more|side:<key>"]  [data-act-sym]  #order-list
-//   [data-cancel-order]
+//   [data-cancel-order]  [data-orders-toggle]  [data-value-open]
 //   [data-rm-enter]  [data-rm-toggle]  .news-item[data-nid]
 import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
@@ -37,54 +37,65 @@ function totalBlock(c) {
   const n = c.unpriced;
   return `
     <div class="p2-total">
-      <div class="big u-num">${formatPrice(c.pfValue)}</div>
+      <div class="big u-num${formatPrice(c.pfValue).length > 13 ? " long" : ""}" aria-label="${formatPrice(c.pfValue)}">${[...formatPrice(c.pfValue)].map((d) => `<span aria-hidden="true">${d}</span>`).join("")}</div>
       ${realityBadge(c)}
-      <div class="chg u-num ${deltaClass(c.deltaPaise)}">${formatPrice(c.deltaPaise, { sign: true })} (${formatPct(c.returnPct, { sign: true })}) since you started</div>
+      <div class="chg u-num"><b class="${deltaClass(c.deltaPaise)}">${formatPrice(c.deltaPaise, { sign: true })} (${formatPct(c.returnPct, { sign: true })})</b> since you started</div>
       ${c.dayPaise != null && c.holdings.length ? `<div class="day u-num">${c.marketOpen ? "Today" : "Last session"} <b class="${deltaClass(c.dayPaise)}">${formatPrice(c.dayPaise, { sign: true })}</b> on what you hold</div>` : ""}
       ${n ? `<div class="day">${n} holding${n === 1 ? " has" : "s have"} no live price yet and ${n === 1 ? "is" : "are"} counted at what you paid.</div>` : ""}
       ${c.outsidePaise > 100 ? `<div class="day">The return is on ${formatPrice(c.capitalPaise)} put in: your ${formatPrice(c.startingCashPaise)} start plus ${formatPrice(c.outsidePaise)} that came in outside trades. Money received is not profit.</div>` : ""}
       <div class="p2-acts">
-        <a class="u-pb buy" href="/stocks" data-track="p2_invest">${icon("plus", { size: 18 })}Invest</a>
-        <a class="u-pb line" href="/report-card" data-track="p2_report_card">${icon("card", { size: 18 })}Report card</a>
+        <a class="u-pb buy" href="/stocks" data-track="p2_invest">${icon("plus", { size: 20 })}Invest</a>
+        <a class="u-pb line" href="/report-card" data-track="p2_report_card">${icon("card", { size: 20 })}Report card</a>
       </div>
     </div>`;
 }
 
+/** "+₹1,082.37 (+1.08%) since 12 Oct 2026". p: the point under the finger, else the last one. */
+export function readLine(l, p) {
+  const v = p ? p.v : l.pts[l.pts.length - 1].v, d = Math.round(v - l.start);
+  return `<b class="${deltaClass(d)}">${formatPrice(d, { sign: true })} (${formatPct(l.start ? d / l.start : 0, { sign: true })})</b> since ${escapeHtml(l.since)}`;
+}
+
+export const rangeButtons = (ranges) => ranges.map((r) => `<button type="button" class="tf-btn${r.on ? " active" : ""}" data-pf-range="${escapeAttr(r.key)}" aria-pressed="${!!r.on}">${escapeHtml(r.label)}</button>`).join("");
+
+// The line itself is drawn by components/valueChart.js into #pf-chart-host.
+// data-keep: a redraw of the page leaves it alone.
 function chartBlock(c) {
   const k = c.chart;
+  if (!k.has && c.hasTrades) {
+    return `<section class="p2-chart none" aria-label="Value over time"><h2>Value over time</h2><div class="p2-nochart"><p>The chart could not be loaded. It returns when the page updates.</p></div></section>`;
+  }
   if (!k.has) {
-    return `<div class="p2-chart"><div id="pf-chart-host" class="p2-host p2-host-empty"><div><b>Your chart starts with your first trade</b><p>Buy any stock or fund and your total is recorded from then on.</p></div></div></div>`;
+    return `<section class="p2-chart none" aria-label="Value over time"><h2>Value over time</h2><div class="p2-nochart"><b>Your chart starts with your first trade</b><p>Buy any stock or fund and your total is recorded from then on.</p></div></section>`;
   }
   return `
-    <div class="p2-chart">
-      <h2>Value over time</h2>
-      <div id="pf-chart-host" class="p2-host">${k.svg}</div>
-      <div class="p2-ranges">
-        ${k.ranges.map((r) => `<button type="button" class="tf-btn${r.on ? " active" : ""}" data-pf-range="${escapeAttr(r.key)}">${escapeHtml(r.label)}</button>`).join("")}
-        ${k.zoom ? `<button type="button" class="p2-tool" id="pf-zoom-reset">Reset zoom (${escapeHtml(k.zoom)})</button>` : ""}
-      </div>
+    <section class="p2-chart" aria-label="Value over time">
+      <h2>Value over time<button type="button" class="u-tap" data-value-open aria-label="Open the chart on its own page" data-track="p2_value_open">${icon("expand", { size: 20 })}</button></h2>
+      <p class="p2-read u-num" id="pf-read">${readLine(k.line)}</p>
+      <div class="p2-hostbox${k.loading ? " loading" : ""}"><div id="pf-chart-host" class="p2-host" data-keep></div></div>
       ${k.waiting ? `<p class="p2-note">The line ends at your last recorded total until every holding has a price.</p>` : ""}
-    </div>`;
+      <div class="p2-ranges${k.loading ? " loading" : ""}">${rangeButtons(k.ranges)}</div>
+    </section>`;
 }
 
 // A box with one number. Every box opens something: students tapped the old
 // look's boxes about 1,470 times a week on phones and nothing happened.
 // to: a path, or "#id" for a part of this page (portfolio.js scrolls to it).
-function tile(label, value, tone, to, track) {
+function tile(label, value, tone, to, track, note = "") {
   const here = to.startsWith("#") ? ` data-scroll-to="${to}"` : "";
-  return `<a class="p2-tile" href="${to}"${here} data-track="${track}"><span class="l">${label}</span><span class="v u-num${tone ? ` ${tone}` : ""}">${value}</span></a>`;
+  return `<a class="p2-tile" href="${to}"${here} data-track="${track}"><span class="l">${label}</span><span class="v u-num${tone ? ` ${tone}` : ""}${value.length > 12 ? " long" : ""}">${value}</span>${note ? `<span class="n u-num">${note}</span>` : ""}</a>`;
 }
 
 function splitBlock(c) {
   const held = c.holdings.length ? "#p2-holdings" : "/stocks";
   return `
     <div class="p2-split">
-      ${tile("Cash", formatPrice(c.cash), "", "/stocks", "p2_tile_cash")}
-      ${tile("In stocks and funds", formatPrice(c.holdValue), "", held, "p2_tile_held")}
+      ${tile("Cash", formatPrice(c.cash), "", "/stocks", "p2_tile_cash", c.asidePaise > 0 ? `${formatPrice(c.asidePaise)} set aside` : "Ready to invest")}
+      ${tile("In stocks and funds", formatPrice(c.holdValue), "", held, "p2_tile_held", c.holdings.length ? `${c.holdings.length} holding${c.holdings.length === 1 ? "" : "s"}` : "Nothing bought yet")}
     </div>
     ${c.hasTrades ? `<div class="p2-split pl">
-      ${tile("Booked by selling", formatPrice(c.bookedPaise, { sign: true }), deltaClass(c.bookedPaise), "#pf-activity", "p2_tile_booked")}
-      ${tile("On paper, still holding", c.allPriced ? formatPrice(c.paperPaise, { sign: true }) : "…", c.allPriced ? deltaClass(c.paperPaise) : "", held, "p2_tile_paper")}
+      ${tile("Booked by selling", formatPrice(c.bookedPaise, { sign: true }), deltaClass(c.bookedPaise), "#pf-activity", "p2_tile_booked", "Already in your cash")}
+      ${tile("On paper, still holding", c.allPriced ? formatPrice(c.paperPaise, { sign: true }) : "…", c.allPriced ? deltaClass(c.paperPaise) : "", held, "p2_tile_paper", c.allPriced ? "Changes until you sell" : "Waiting for a price")}
     </div>` : ""}`;
 }
 
@@ -132,15 +143,23 @@ function holdingsBlock(c) {
 function ordersBlock(c) {
   if (c.ordersUnavailable && !c.orders.length) {
     return `
-      <section class="p2-sec" id="order-list" aria-label="Queued orders">
-        <h2>Queued orders</h2>
-        <p class="p2-note">Your queued orders could not be loaded just now. Nothing has been cancelled, and any queued order will still go through. Try again in a moment.</p>
+      <section class="p2-sec" id="order-list" aria-label="Waiting orders">
+        <h2>Waiting orders</h2>
+        <p class="p2-note">Your waiting orders could not be loaded just now. Nothing has been cancelled, and any waiting order will still go through. Try again in a moment.</p>
       </section>`;
   }
   if (!c.orders.length) return "";
+  // One row, so the holdings stay on the first screen. A tap opens the list.
+  const n = c.orders.length, them = n === 1 ? "it" : "them";
+  const head = `
+      <button type="button" class="u-row p2-wait" data-orders-toggle aria-expanded="${c.ordersOpen}" data-track="p2_orders">
+        <span class="u-ico">${icon("hourglass", { size: 20 })}</span>
+        <span class="who"><b>${n === 1 ? "1 order is waiting" : `${n} orders are waiting`}</b><span class="u-num">${c.asidePaise > 0 ? `${formatPrice(c.asidePaise)} is set aside for ${them}.` : `Nothing is set aside for ${them}.`}</span></span>
+        <span class="chev">${icon("next", { size: 20 })}</span>
+      </button>`;
+  if (!c.ordersOpen) return `<section class="p2-sec p2-queue" id="order-list" aria-label="Waiting orders">${head}</section>`;
   return `
-    <section class="p2-sec" id="order-list" aria-label="Queued orders">
-      <h2>Queued orders<span>${c.orders.length}</span></h2>
+    <section class="p2-sec p2-queue open" id="order-list" aria-label="Waiting orders">${head}
       <p class="p2-note">${escapeHtml(c.ordersWhen)}</p>
       <div class="p2-rows">
         ${c.orders.map((o) => `
@@ -155,11 +174,11 @@ function ordersBlock(c) {
 function newsBlock(c) {
   return `
     <section class="p2-sec" aria-label="News">
-      <h2>In the news<a href="/news" data-track="p2_news_all">See all</a></h2>
+      <h2>In the news<a href="/news" data-track="p2_news_all">See all${icon("next", { size: 16 })}</a></h2>
       ${c.news.length ? `<div class="p2-rows">${c.news.map((n) => `
         <a href="/news" class="news-item p2-news" data-nid="${escapeAttr(n.id)}">
-          <span class="meta">${escapeHtml(n.source)}, ${escapeHtml(n.when)}<i class="sentiment ${escapeAttr(n.sentiment)}">${escapeHtml(n.sentimentLabel)}</i></span>
-          <span class="headline">${escapeHtml(n.headline)}</span>
+          <span class="u-ico">${icon("news", { size: 20 })}</span>
+          <span class="who"><span class="headline">${escapeHtml(n.headline)}</span><span class="meta">${escapeHtml(n.source)}, ${escapeHtml(n.when)}</span></span>
         </a>`).join("")}</div>` : `<p class="p2-note">${c.newsAsked ? "No stories right now." : "Loading market news…"}</p>`}
     </section>`;
 }
@@ -194,7 +213,7 @@ function tradeRow(t) {
     <div class="p2-trade">
       <div class="u-row">
         <span class="who">
-          <b><i class="${t.side === "BUY" ? "up" : "down"}">${t.side === "BUY" ? "Buy" : "Sell"}</i> <a href="/stocks/${encodeURIComponent(t.sym)}">${escapeHtml(t.name)}</a></b>
+          <b><i class="${t.side === "BUY" ? "up" : "down"}">${t.side === "BUY" ? "Buy" : "Sell"}</i> <a href="/stocks/${encodeURIComponent(t.sym)}">${escapeHtml(shortName({ name: t.name }, t.sym))}</a></b>
           <span class="u-num">${escapeHtml(t.when)}, ${formatQty(t.qty, t.kind)} ${units} at ${formatPrice(t.pricePaise)}</span>
           ${sold ? `<span class="u-num">${formatPrice(t.valuePaise)} back to cash, average cost ${formatPrice(t.avgCostPaise)}</span>` : ""}
         </span>

@@ -13,6 +13,12 @@
 //
 // An icon inside a button that also has text needs no label. A button with
 // only an icon needs one (or an aria-label on the button itself).
+import { isUi2 } from "../features/ui2.js";
+
+// New look: Saathi's mark is two strokes, as in the Android app. Never a face
+// (the owner's word); the face below stays in the old look only.
+const STROKES = "<path d='M5 8.2A8 8 0 0 1 19.6 9.5 4.2 4.2 0 0 1 12.5 13'/><path d='M19 15.8A8 8 0 0 1 4.4 14.5 4.2 4.2 0 0 1 11.5 11'/>";
+
 const PATHS = {
   "alert": "<path d='M12 4 21 19.5H3z'/><path d='M12 10v4.5M12 17v.2'/>",
   "book": "<path d='M5 5.5A1.5 1.5 0 0 1 6.5 4H19v13H6.5A1.5 1.5 0 0 0 5 18.5z'/><path d='M5 18.5A1.5 1.5 0 0 0 6.5 20H19v-3'/><path d='M9 8.5h6'/>",
@@ -74,7 +80,7 @@ const PATHS = {
 export const ICON_NAMES = Object.keys(PATHS);
 
 export function icon(name, { size = 24, label = "", cls = "" } = {}) {
-  const d = PATHS[name];
+  const d = (name === "saathi" || name === "saathi-face") && isUi2() ? STROKES : PATHS[name];
   if (!d) return "";
   const a11y = label
     ? `role="img" aria-label="${String(label).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}"`

@@ -12,7 +12,9 @@
 import { getState, subscribe, setReservedCashPaise, getReturnSummary } from "../state.js";
 import { formatRupees, formatPrice, formatPct, deltaClass, formatQty } from "../money.js";
 import { isUi2 } from "../features/ui2.js";
-import { portfolioView2 } from "./portfolio/view2.js";
+import { portfolioView2, readLine } from "./portfolio/view2.js";
+import { openValueSheet } from "./portfolio/valueSheet.js";
+import { setNavSub } from "../components/nav.js";
 import { getInstrument } from "../data/universe.js";
 // Hotfix57a: portfolio holdings of MFs were rendering bare-stub names
 // ("MF_151908 ·") with synthetic walk-anchor LTPs (₹3,328.47 for a fund
@@ -28,6 +30,8 @@ import { getQuoteBatch, getHistory, getDataSource, subscribeToQuotes, getCachedQ
 import { listPendingOrders, cancelOrder, onOrdersChanged } from "../features/limitOrders.js";
 import { go } from "../navigation.js";
 import { getNews, fmtRelativeTime, labelSentiment } from "../data/news.js";
+import { mountValueChart } from "../components/valueChart.js";
+import { dailyPoints } from "../data/valueLine.js";
 import { stockChart, attachStockChartHover } from "../components/charts.js";
 import { attachChartZoom } from "../components/chartZoom.js";
 import { fetchDigest, cachedDigest } from "../features/portfolioDigest.js";
@@ -79,6 +83,11 @@ const PF_RANGES = [
 // Mirrors stockDetail's ui.zoom. Lives at module scope because render()
 // repaints main.innerHTML wholesale on every state change and 15s quote poll.
 let pfChart = { range: "ALL", zoom: { scale: 1, centerMs: null, manualPan: false } };
+// New look: the chart (components/valueChart.js), its own page, and whether the
+// waiting orders are unfolded.
+let pfLine = null;        // { host, chart, key }
+let pfValueSheet = null;
+let pfOrdersOpen = false;
 let pfHoverDetach = null;
 let pfZoomDetach = null;
 // Removes every listener the last draw attached (see render()).
@@ -95,7 +104,6 @@ let pfResizeT = null;
 
 function pfChartHeight() {
   if (typeof window === "undefined") return 300;
-  if (isUi2()) return window.innerWidth < 900 ? 160 : 280;   // new look: on a phone the chart sits under the holdings
   return window.innerWidth < 640 ? 240 : 300;
 }
 
@@ -104,7 +112,6 @@ function pfChartWidth() {
   if (pfChartDims?.w) return pfChartDims.w;
   const iw = window.innerWidth;
   if (iw >= 900) return 800;
-  if (isUi2()) return Math.max(280, iw);   // new look: edge to edge below 900 px
   if (iw >= 640) return 640;
   return Math.max(280, Math.min(440, iw - 48));
 }
@@ -205,6 +212,51 @@ function pfDayWindow(state, holdings, pfValue, allPriced) {
   });
   return dayValueLine({ nowValuePaise: pfValue, items, trades });
 }
+
+const IST = { timeZone: "Asia/Kolkata" };
+const pfDate = (ms) => new Date(ms).toLocaleDateString("en-IN", { ...IST, day: "numeric", month: "short", year: "numeric" });
+const pfClock = (ms) => new Date(ms).toLocaleTimeString("en-GB", { ...IST, hour: "2-digit", minute: "2-digit" });
+const clock24 = (s) => String(s || "").replace(/(\d{1,2}):(\d\d) (AM|PM)/g, (_, h, m, x) => `${String((h % 12) + (x === "PM" ? 12 : 0)).padStart(2, "0")}:${m}`);
+
+/** New look: a window of the saved totals as the line to draw, and the words for it. */
+function pfLineModel(win, key, day) {
+  // One saved total is a dot, never a flat line that did not happen.
+  const real = win.pts.length === 2 && win.pts[1].synthetic ? win.pts.slice(0, 1) : win.pts;
+  const pts = day ? real : dailyPoints(real);
+  const fine = day || (pts.length === real.length && pts.length < 40 && real.some((p, i) => i && pfDate(p.t) === pfDate(real[i - 1].t)));      // more than one point a day: the hour counts
+  return {
+    key, pts, span: day ? { fromMs: win.fromMs, toMs: win.toMs } : null, start: pts[0].v,
+    since: day ? "the previous close" : pfDate(pts[0].t),
+    stamp: (t) => (day ? pfClock(t) : fine ? `${pfDate(t)}, ${pfClock(t)}` : pfDate(t)),
+  };
+}
+let pfSheetModel = null;
+
+/** Only the digits of the total that changed roll in: up when it grew. */
+function rollTotal(el, was) {
+  const now = el?.textContent;
+  if (!was || !now || now === was || now.length !== was.length || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const from = Number(now.replace(/[^\d.]/g, "")) > Number(was.replace(/[^\d.]/g, "")) ? "0.4em" : "-0.4em";
+  [...el.children].forEach((d, i) => {
+    if (now[i] !== was[i]) d.animate([{ transform: `translateY(${from})`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  });
+}
+
+/** Draws the line, or lets the drawn one move. The page's HTML only holds its empty box. */
+function syncPfLine(l) {
+  const host = document.getElementById("pf-chart-host");
+  if (!l || !host) { pfLine?.chart.destroy(); pfLine = null; return; }
+  const onScrub = (p) => { const el = document.getElementById("pf-read"); if (el) el.innerHTML = readLine(l, p); };
+  const data = { pts: l.pts, span: l.span, start: l.start, stamp: l.stamp, format: (v) => formatPrice(Math.round(v)), onScrub };
+  if (pfLine && pfLine.host !== host) { pfLine.chart.destroy(); pfLine = null; }
+  if (pfLine) pfLine.chart.set({ ...data, still: pfLine.key === l.key });
+  else pfLine = { host, chart: mountValueChart(host, data) };
+  pfLine.key = l.key;
+  pfValueSheet?.update();
+}
+
+/** The second line of the top bar, long and for a narrow phone. */
+const navHours = (ms) => (ms.open ? ["Market open till 15:30", "Open till 15:30"] : ms.state === "pre-open" ? ["Pre-open till 09:15", "Pre-open"] : [`Closed. ${clock24(ms.nextOpenLabel)}`.trim(), clock24(ms.nextOpenLabel) || "Closed"]);
 
 function pfRangeCutoff(key) {
   if (key === "ALL") return -Infinity;
@@ -400,6 +452,9 @@ export function renderPortfolio(main) {
     pollUnsub?.();
     ordersUnsub();
     pfWireAbort?.abort();
+    pfLine?.chart.destroy(); pfLine = null;
+    window.removeEventListener("scroll", onScroll2);
+    setNavSub();
     // Hotfix57a: detach the universe-loaded listeners so navigating away
     // from /portfolio doesn't leave them firing render() against a stale
     // closure (which would either throw or silently rebuild a DOM that's
@@ -413,8 +468,15 @@ export function renderPortfolio(main) {
   window.addEventListener("ss:navigate", onLeave, { once: true });
   if (isUi2()) document.documentElement.setAttribute("data-u2page", "portfolio");
   window.addEventListener("resize", onResize);
+  // New look, phone: once the big total has scrolled away, the top bar shows it.
+  function onScroll2() {
+    const big = main.querySelector(".p2-total .big");
+    document.documentElement.toggleAttribute("data-u2past", !!big && big.getBoundingClientRect().bottom < (document.querySelector(".nav")?.getBoundingClientRect().bottom || 0));
+  }
+  if (isUi2()) window.addEventListener("scroll", onScroll2, { passive: true });
   function onResize() {
     clearTimeout(pfResizeT);
+    if (isUi2()) return;   // the new look's chart follows its box by itself
     pfResizeT = setTimeout(() => {
       if (cancelled) return;
       const host = main.querySelector("#pf-chart-host");
@@ -689,27 +751,23 @@ export function renderPortfolio(main) {
       };
     });
     const msNow = marketStatus();
+    // New look: the same window as one point a day, with the words for it.
+    const pfLine2 = !u2 || !pfSeries.length || !state.transactions.length ? null : pfLineModel(hasRealHistory && pfWin.pts.length ? pfWin : { pts: pfSeries }, pfDrawn, !!pfDayWin);
+    const pfRanges = PF_RANGES.map(r => ({ key: r.key, label: r.key === "ALL" ? "All" : r.key, on: pfChart.range === r.key }));
     const html = u2 ? portfolioView2({
       rm: { look: rmLookOn(state), owner: rmOwnerSwitch(state), enter: rmEnterPending(state), account: !!state.portfolio.realityMode },
       startingCashPaise: state.portfolio.startingCashPaise,
-      cash, holdValue, pfValue, deltaPaise, returnPct, unpriced, dayPaise,
+      cash, asidePaise: reserved, holdValue, pfValue, deltaPaise, returnPct, unpriced, dayPaise,
       marketOpen: msNow.open,
       outsidePaise: ret.outsidePaise, capitalPaise: ret.capitalPaise,
       hasTrades: state.transactions.length > 0, bookedPaise, paperPaise, allPriced,
       holdings,
-      orders: orders2, ordersUnavailable,
+      orders: orders2, ordersUnavailable, ordersOpen: pfOrdersOpen,
       ordersWhen: msNow.open
         ? "A limit order fills when the price reaches your price."
-        : `The market ${String(msNow.nextOpenLabel || "opens on the next trading day").replace(/^Opens/, "opens")}. Orders fill from then.`,
+        : `The market ${(u2 ? clock24 : String)(msNow.nextOpenLabel || "opens on the next trading day").replace(/^Opens/, "opens")}. Orders fill from then.`,
       chart: {
-        has: hasRealHistory,
-        svg: hasRealHistory ? stockChart(pfOhlc, {
-          height: pfChartHeight(), width: pfChartWidth(), mode: "area", xAxisRange: pfXr,
-          min: pfBounds.min, max: pfBounds.max, showPoints: !pfDayWin && pfOhlc.length <= 40,
-          lastLabelFormat: (paise) => formatPrice(paise), axisFormat: "span", bare: true, barePad: window.innerWidth < 900 ? 16 : 0,
-        }) : "",
-        ranges: PF_RANGES.map(r => ({ key: r.key, label: r.key === "ALL" ? "All" : r.key, on: pfChart.range === r.key })),
-        zoom: pfZoomed ? `${pfChart.zoom.scale.toFixed(1)}×` : "",
+        has: !!pfLine2, line: pfLine2, ranges: pfRanges, loading: onDay && !pfDayWin && !pfDay.tried,
         waiting: hasRealHistory && !allPriced,
       },
       digestHtml: renderDigestCard(),
@@ -893,6 +951,17 @@ export function renderPortfolio(main) {
         </div>
       </div>
     `;
+    if (u2) {
+      pfSheetModel = pfLine2 && {
+        line: pfLine2, big: pfValue, ranges: pfRanges,
+        boxes: [
+          { label: "Booked by selling, already in your cash", value: formatPrice(bookedPaise, { sign: true }), tone: deltaClass(bookedPaise) },
+          { label: "On paper, changes until you sell", value: allPriced ? formatPrice(paperPaise, { sign: true }) : "…", tone: allPriced ? deltaClass(paperPaise) : "" },
+        ],
+      };
+      setNavSub(navHours(msNow), { total: formatPrice(pfValue), move: dayPaise != null && holdings.length ? formatPrice(dayPaise, { sign: true }) : "", cls: deltaClass(dayPaise || 0) });
+      setTimeout(() => { if (!cancelled) syncPfLine(pfLine2); }, 0);
+    }
     // Same page as the last draw (a price tick with no change, a state
     // notice about something not shown here): leave the DOM alone.
     const drawn = main.firstElementChild;
@@ -908,9 +977,11 @@ export function renderPortfolio(main) {
     pfWireAbort = new AbortController();
     const wire = pfWireAbort.signal;
     const on = (el, type, fn, opts) => { if (el) el.addEventListener(type, fn, { ...(opts || {}), signal: wire }); };
+    const total2 = u2 ? main.querySelector(".p2-total .big")?.textContent : null;
     if (drawn && drawn.__drawnHtml != null) morphHtml(main, html, { syncInputs: true });
     else main.innerHTML = html;
     if (main.firstElementChild) main.firstElementChild.__drawnHtml = html;
+    if (u2) rollTotal(main.querySelector(".p2-total .big"), total2);
 
     // Chart: crosshair + tooltip, and the range selector. Both have to be
     // re-wired on every render because render() replaces main.innerHTML
@@ -919,7 +990,7 @@ export function renderPortfolio(main) {
     const chartHost = main.querySelector("#pf-chart-host");
     // Fit the drawing to the real box (see pfChartDims). setTimeout, not
     // requestAnimationFrame, so it also runs in a background tab.
-    if (chartHost && hasRealHistory) {
+    if (!u2 && chartHost && hasRealHistory) {
       const drawnW = pfChartWidth();
       setTimeout(() => {
         if (cancelled || !chartHost.isConnected) return;
@@ -929,7 +1000,7 @@ export function renderPortfolio(main) {
         render();
       }, 0);
     }
-    if (chartHost && pfOhlc.length > 1) {
+    if (!u2 && chartHost && pfOhlc.length > 1) {
       pfHoverDetach = attachStockChartHover(chartHost, pfOhlc, {
         mode: "area",
         // The stock tooltip reports O/H/L/C and quantises to NSE's 5-paise
@@ -954,16 +1025,19 @@ export function renderPortfolio(main) {
         },
       });
     }
-    main.querySelectorAll("[data-pf-range]").forEach(btn => {
-      on(btn, "click", () => {
-        const key = btn.dataset.pfRange;
-        if (!key || key === pfChart.range) return;
-        // Every range switch resets zoom: centerMs from the previous window
-        // would land outside the new one. Same rule stockDetail uses.
-        pfChart = { range: key, before: pfChart.range, zoom: { scale: 1, centerMs: null, manualPan: false } };
-        render();
-      });
+    const pickRange = (key) => {
+      if (!key || key === pfChart.range) return;
+      // Every range switch resets zoom: centerMs from the previous window
+      // would land outside the new one. Same rule stockDetail uses.
+      pfChart = { range: key, before: pfChart.range, zoom: { scale: 1, centerMs: null, manualPan: false } };
+      render();
+    };
+    main.querySelectorAll("[data-pf-range]").forEach(btn => { on(btn, "click", () => pickRange(btn.dataset.pfRange)); });
+    on(main.querySelector("[data-value-open]"), "click", () => {
+      if (pfValueSheet || !pfSheetModel) return;
+      pfValueSheet = openValueSheet({ get: () => pfSheetModel, pick: pickRange, onClose: () => { pfValueSheet = null; } });
     });
+    on(main.querySelector("[data-orders-toggle]"), "click", () => { pfOrdersOpen = !pfOrdersOpen; render(); });
 
     on(main.querySelector("#pf-zoom-reset"), "click", () => {
       pfChart.zoom = { scale: 1, centerMs: null, manualPan: false };
@@ -972,7 +1046,7 @@ export function renderPortfolio(main) {
 
     // Wheel / pinch / drag-pan, via the same engine the markets chart uses.
     if (pfZoomDetach) { try { pfZoomDetach(); } catch {} pfZoomDetach = null; }
-    if (chartHost && pfOhlc.length > 1 && pfWin.toMs > pfWin.fromMs) {
+    if (!u2 && chartHost && pfOhlc.length > 1 && pfWin.toMs > pfWin.fromMs) {
       pfZoomDetach = attachChartZoom(chartHost, {
         getState: () => ({
           scale: pfChart.zoom.scale,
@@ -1095,6 +1169,11 @@ export function renderPortfolio(main) {
 
   function renderDigestCard() {
     if (!aiDigest && !aiDigestLoading) return "";
+    if (isUi2()) {
+      const head = `<div class="pf-digest-head"><span class="pf-digest-label">${lineIcon("saathi", { size: 16 })}Saathi</span></div>`;
+      if (!aiDigest) return `<div class="pf-digest-card loading">${head}<div class="pf-digest-body">Reading your portfolio…<i class="skeleton"></i><i class="skeleton"></i><i class="skeleton short"></i></div></div>`;
+      return `<div class="pf-digest-card">${head}<div class="pf-digest-body">${escapeHtml(aiDigest.narrative)}</div>${aiDigestLoading ? `<div class="pf-digest-more">Refreshing…</div>` : ""}</div>`;
+    }
     if (aiDigestLoading && !aiDigest) {
       return `
         <div class="pf-digest-card loading">
@@ -1328,7 +1407,7 @@ function activityModel(state) {
       sym: t.symbol, side: t.side, name: inst?.name || t.symbol, kind: inst?.kind,
       fund: String(t.symbol).startsWith("MF_"), qty: Number(t.qty || 0),
       pricePaise: t.pricePaise, valuePaise: t.valuePaise,
-      when: `${d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone: "Asia/Kolkata" })}, ${d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}`,
+      when: `${d.toLocaleDateString("en-IN", { ...IST, day: "numeric", month: "short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) })}, ${pfClock(t.ts)}`,
       month: d.toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" }),
       plPaise: sell ? sell.plPaise : null, avgCostPaise: sell ? sell.avgCostPaise : null,
       nowPaise: q && t.pricePaise > 0 ? q.pricePaise : null, ago: fmtAgo(Date.now() - t.ts),

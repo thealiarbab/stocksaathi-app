@@ -22,7 +22,22 @@ const PAGE_TITLES = {
   portfolio: "Home", stocks: "Markets", chat: "Coach", news: "News", "crash-replay": "Time Travel",
   "report-card": "Report card", settings: "Settings", learn: "Guides", "learn-stock-market": "Guides",
 };
-const pageTitle = (seg) => PAGE_TITLES[seg] || "StockSaathi";
+const pageTitle = (seg) => (seg === "chat" && isUi2() ? "Saathi" : PAGE_TITLES[seg] || "StockSaathi");
+// New look: the coach is called Saathi everywhere, and the first page is Home.
+const U2_LABELS = { portfolio: "Home", chat: "Saathi" };
+
+// The second line of a phone's top bar on Home (new look): the market's hours,
+// and the total once the big number has scrolled away. Set by portfolio.js.
+let navSub = { text: "", bar: null };
+export function setNavSub([text, short] = [], bar = null) {
+  const narrow = window.innerWidth <= 340;   // no room for the long words
+  navSub = { text: narrow ? short : text, bar: bar && narrow ? { ...bar, move: "" } : bar };
+  if (!text) document.documentElement.removeAttribute("data-u2past");
+  const el = document.querySelector("[data-nav-sub]");
+  if (el) { const html = navSubHtml(); if (el.innerHTML !== html) el.innerHTML = html; }
+}
+const navSubHtml = () => (navSub.text
+  ? `<span class="a">${escapeHtml(navSub.text)}</span>${navSub.bar ? `<span class="b u-num" aria-hidden="true">${escapeHtml(navSub.bar.total)}${navSub.bar.move ? ` <i class="${navSub.bar.cls}">${escapeHtml(navSub.bar.move)}</i>` : ""}</span>` : ""}` : "");
 
 const LINKS_AUTH = [
   { route: "portfolio", label: "Portfolio", ic: "home" },
@@ -169,13 +184,13 @@ export function mountNav() {
         ? [
             { route: "portfolio", label: "Home",    icon: lineIcon("home", { size: 22 }) },
             { route: "stocks",    label: "Markets", icon: lineIcon("markets", { size: 22 }) },
-            { route: "chat",      label: "Coach",   icon: lineIcon("saathi", { size: 22 }) },
+            { route: "chat",      label: "Saathi",  icon: lineIcon("saathi", { size: 22 }) },
             { route: "__menu",    label: "More",    icon: lineIcon("more", { size: 22 }) },
           ]
         : [
             { route: "",       label: "Home",    icon: lineIcon("home", { size: 22 }) },
             { route: "stocks", label: "Markets", icon: lineIcon("markets", { size: 22 }) },
-            { route: "chat",   label: "Coach",   icon: lineIcon("saathi", { size: 22 }) },
+            { route: "chat",   label: "Saathi",  icon: lineIcon("saathi", { size: 22 }) },
             { route: "login",  label: "Log in",  icon: lineIcon("user", { size: 22 }) },
           ])
       : state.isAuthed
@@ -238,12 +253,13 @@ export function mountNav() {
           <span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 64 64" width="22" height="22" style="display:block;"><path d="M16 40 L26 28 L34 36 L48 20" stroke="white" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="48" cy="20" r="3.5" fill="white"/></svg></span>
           <span>StockSaathi</span>
         </a>
+        ${u2 && state.isAuthed ? `<div class="nav-head"><span class="nav-title" data-nav-title>${escapeHtml(pageTitle(seg))}</span>` : ""}
         ${u2 ? `<button type="button" class="nav-beta" data-look-info aria-label="New look, Beta. About it, and the way back to the old look" data-track="nav_beta">Beta</button>` : ""}
-        ${u2 && state.isAuthed ? `<span class="nav-title" data-nav-title>${escapeHtml(pageTitle(seg))}</span>` : ""}
+        ${u2 && state.isAuthed ? `<span class="nav-sub" data-nav-sub>${navSubHtml()}</span></div>` : ""}
 
         <nav class="nav-links" aria-label="Main navigation">
           ${topLinks.map(l => `
-            <a href="/${l.route}" class="nav-link ${seg === l.route ? "active" : ""}">${l.label}</a>
+            <a href="/${l.route}" class="nav-link ${seg === l.route ? "active" : ""}">${(u2 && U2_LABELS[l.route]) || l.label}</a>
           `).join("")}
           ${!u2 && !state.isAuthed && canSwitchLook() ? `<button type="button" class="nav-link" data-look-switch data-track="look_switch_top">Try the new look</button>` : ""}
         </nav>
@@ -502,7 +518,7 @@ function renderDrawer(state, allLinks, active, pfValue, ms) {
     <div class="drawer-section">Navigate</div>
     ${allLinks.map(l => `
       <a href="/${l.route}" class="drawer-link ${active === l.route ? "active" : ""}" data-close-on-click>
-        <span>${mark(l.ic)} ${l.label}</span>
+        <span>${mark(l.ic)} ${(isUi2() && U2_LABELS[l.route]) || l.label}</span>
         <span class="muted">${mark("next", 18)}</span>
       </a>
     `).join("")}

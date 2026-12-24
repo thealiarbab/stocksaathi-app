@@ -73,7 +73,7 @@ const ROUTES = [
   // should be their own page"). Redirect to the portfolio page's
   // pending-orders card rather than 404 them. A replace navigation
   // so the bad URL doesn't pollute history.
-  { name: "orders-redirect", match: /^\/orders\/?$/,                        render: () => { go("/portfolio", { replace: true }); setTimeout(() => { document.querySelector("#order-list")?.scrollIntoView({ behavior: "smooth" }); }, 300); }, public: true },
+  { name: "orders-redirect", match: /^\/orders\/?$/,                        render: () => { go("/portfolio", { replace: true }); setTimeout(() => { document.querySelector('[data-orders-toggle][aria-expanded="false"]')?.click(); document.querySelector("#order-list")?.scrollIntoView({ behavior: "smooth" }); }, 300); }, public: true },
   // Hotfix60a: /stocks + /stocks/<sym> are PUBLIC. The markets browser
   // is read-only for anonymous users — no holdings, no watchlist saves,
   // just live prices and the universe. Previously these were auth-gated

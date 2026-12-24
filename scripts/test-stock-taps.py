@@ -259,6 +259,13 @@ def cancel_button(browser, look2=False):
     page.errors = []
     page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
     page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+    if look2:
+        wait_row = page.locator("[data-orders-toggle]")
+        wait_row.wait_for(timeout=25000)
+        words = wait_row.inner_text()
+        check("the waiting order is one row and says what is set aside",
+              "1 order is waiting" in words and "₹2,640.00 is set aside for it." in words and page.locator("[data-cancel-order]").count() == 0, words)
+        wait_row.tap()
     page.wait_for_selector("[data-cancel-order]", timeout=25000)
     page.wait_for_timeout(1500)
     if look2:
@@ -268,7 +275,7 @@ def cancel_button(browser, look2=False):
         check("no emoji on the page", not s["emoji"], s["emoji"])
         check("every rupee amount shows two decimals", not s["rounded"], s["rounded"])
         check("the floating Saathi button is off the phone page", not s["fab"], s)
-        check("the Home chart is a bare line: no price text, no grid", s["axisText"] == 0, s["axisText"])
+        check("the Home chart is one drawn line, no price text", s["line"] and s["axisText"] == 0, [s["line"], s["axisText"]])
     look = """() => { const b = document.querySelector('[data-cancel-order]');
       return b && { disabled: b.disabled, busy: b.hasAttribute('data-busy'), text: b.textContent.trim() }; }"""
     btn = page.locator("[data-cancel-order]").first
@@ -294,7 +301,7 @@ def cancel_button(browser, look2=False):
       const drawn = () => [...document.querySelectorAll('*')].find((e) => e.__drawnHtml != null)?.__drawnHtml;
       const before = drawn();
       const m = await import('/js/state.js');
-      m.setReservedCashPaise(m.getReservedCashPaise(m.getState()) + 12300);
+      const st = m.getState(); m.setState({ portfolio: { ...st.portfolio, cashPaise: st.portfolio.cashPaise + 12300 } });
       await new Promise((r) => setTimeout(r, 600));
       return before != null && drawn() !== before;
     }""")
@@ -320,6 +327,8 @@ PF2 = r"""() => {
     overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     emoji: (root ? root.innerText.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu) || [] : []).join(''),
     rounded: money.match(/₹[\d,]+(?![\d,]|\.\d\d)/g) || [],
+    line: (() => { const c = document.querySelector('#pf-chart-host canvas'); if (!c || !c.width) return false;
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 200) return true; return false; })(),
     axisText: document.querySelectorAll('#pf-chart-host .chart-axis-label, #pf-chart-host .chart-grid').length,
     fab: !!fab && getComputedStyle(fab).display !== 'none' && getComputedStyle(fab).visibility !== 'hidden' };
 }"""
@@ -345,6 +354,41 @@ HOME2 = r"""() => {
       .filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent.trim().slice(0, 30)),
     overflowX: d.scrollWidth - d.clientWidth };
 }"""
+
+
+def value_chart(page):
+    """The line of the total on Home, and its own page."""
+    host = page.locator("#pf-chart-host")
+    host.scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    page.evaluate("() => { window.__c = document.querySelector('#pf-chart-host canvas'); }")
+    read = lambda: page.locator("#pf-read").inner_text()
+    rest = read()
+    check("the chart says the change and since when", re.search(r"^[+-]?₹[\d,]+\.\d\d \([+-]?\d+\.\d\d%\) since \d", rest) is not None, rest)
+    box = host.bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.4, box["y"] + 60)
+    page.wait_for_timeout(150)
+    tip = page.locator("#pf-chart-host .vc-tip").inner_text()
+    touched = read()
+    check("a finger on the line reads that day", "₹" in tip and "202" in tip and touched != rest, [tip, touched])
+    page.evaluate("""async () => { const m = await import('/js/state.js'); const st = m.getState(); m.setState({ portfolio: { ...st.portfolio, cashPaise: st.portfolio.cashPaise + 100 } }); await new Promise((r) => setTimeout(r, 500)); }""")
+    check("the reading stays when the page redraws", page.locator("#pf-chart-host .vc-tip.on").count() == 1 and read() == touched, read())
+    page.mouse.move(2, 2)
+    page.wait_for_timeout(150)
+    check("the reading goes with the finger", page.locator("#pf-chart-host .vc-tip.on").count() == 0 and read() != touched and read().split("since")[1] == rest.split("since")[1], read())
+    page.locator('[data-pf-range="1M"]').tap()
+    page.wait_for_timeout(500)
+    check("another range moves the same line", page.evaluate("() => window.__c === document.querySelector('#pf-chart-host canvas')")
+          and page.locator('[data-pf-range="1M"]').get_attribute("aria-pressed") == "true")
+    page.locator('[data-pf-range="ALL"]').tap()
+    page.locator("[data-value-open]").tap()
+    page.wait_for_selector(".p2v canvas", state="attached", timeout=5000)
+    page.wait_for_timeout(400)
+    words = page.locator(".p2v").inner_text()
+    check("its own page has the total, the range's highest and lowest", all(w in words for w in ("Your total now", "Highest", "Lowest", "How the line is made")), words[:200])
+    page.go_back()
+    page.wait_for_timeout(400)
+    check("Back closes it and stays on Home", page.locator(".p2v").count() == 0 and page.evaluate("() => location.pathname") == "/portfolio")
 
 
 def new_look_portfolio(browser):
@@ -374,6 +418,7 @@ def new_look_portfolio(browser):
     check("the chart sits under the holdings", f["chartTop"] > f["lastRowBottom"], [f["chartTop"], f["lastRowBottom"]])
     check("nothing in a holding or a box is cut short", not f["clipped"], f["clipped"])
     check("nothing is wider than the screen", f["overflowX"] == 0, f["overflowX"])
+    value_chart(page)
     booked = page.locator('[data-track="p2_tile_booked"]')
     booked.scroll_into_view_if_needed()
     booked.tap()
