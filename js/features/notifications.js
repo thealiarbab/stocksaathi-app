@@ -25,6 +25,7 @@ export const CATEGORIES = [
 
 let _items = [];
 let _loadedFor = null;
+let _failed = false;   // the last read did not come through
 let _channel = null;
 const _subs = new Set();
 
@@ -38,6 +39,8 @@ export function onInbox(fn) {
 }
 export const unreadCount = () => _items.filter((n) => !n.read_at).length;
 export const inboxItems = () => _items;
+/** "ready", "loading" (nothing read yet) or "failed": an empty list only means "no notifications" when it was read. */
+export const inboxState = () => (_loadedFor ? "ready" : _failed ? "failed" : "loading");
 
 // Also hands Realtime the session token: a channel that joins before
 // supabase-js does so joins as anon and is refused (see sbRealtime).
@@ -52,14 +55,18 @@ async function uid(client) {
 /** Load the newest 50 and start listening. Safe to call repeatedly. */
 export async function loadInbox({ force = false } = {}) {
   const client = await sb();
-  if (!client) return;
+  if (!client) { if (!_loadedFor) { _failed = true; emit(); } return; }
   const me = await uid(client);
-  if (!me) { _items = []; _loadedFor = null; emit(); return; }
+  if (!me) { _items = []; _loadedFor = null; _failed = false; emit(); return; }
   if (!force && _loadedFor === me) return;
-  const { data, error } = await client.from("notifications")
-    .select("id,kind,category,title,body,url,created_at,read_at")
-    .order("created_at", { ascending: false }).limit(50);
-  if (error) { console.warn("[inbox] load failed:", error.message); return; }
+  let data = null, error = null;
+  try {
+    ({ data, error } = await client.from("notifications")
+      .select("id,kind,category,title,body,url,created_at,read_at")
+      .order("created_at", { ascending: false }).limit(50));
+  } catch (e) { error = e; }
+  if (error) { console.warn("[inbox] load failed:", error.message || error); _failed = true; emit(); return; }
+  _failed = false;
   _items = data || [];
   _loadedFor = me;
   emit();
@@ -108,7 +115,7 @@ export async function markRead(ids = null) {
 
 /** Forget the signed-out user's inbox. */
 export function resetInbox() {
-  _items = []; _loadedFor = null; emit();
+  _items = []; _loadedFor = null; _failed = false; emit();
   const ch = _channel;   // kept: _channel is empty by the time sb() answers
   _channel = null;
   if (ch) sb().then((c) => c?.removeChannel(ch)).catch(() => {});

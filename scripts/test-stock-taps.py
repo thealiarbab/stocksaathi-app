@@ -381,14 +381,7 @@ def value_chart(page):
     check("another range moves the same line", page.evaluate("() => window.__c === document.querySelector('#pf-chart-host canvas')")
           and page.locator('[data-pf-range="1M"]').get_attribute("aria-pressed") == "true")
     page.locator('[data-pf-range="ALL"]').tap()
-    page.locator("[data-value-open]").tap()
-    page.wait_for_selector(".p2v canvas", state="attached", timeout=5000)
-    page.wait_for_timeout(400)
-    words = page.locator(".p2v").inner_text()
-    check("its own page has the total, the range's highest and lowest", all(w in words for w in ("Your total now", "Highest", "Lowest", "How the line is made")), words[:200])
-    page.go_back()
-    page.wait_for_timeout(400)
-    check("Back closes it and stays on Home", page.locator(".p2v").count() == 0 and page.evaluate("() => location.pathname") == "/portfolio")
+    check("no button to the chart's own page yet (the owner has not seen that page)", page.locator("[data-value-open]").count() == 0)
 
 
 def new_look_portfolio(browser):

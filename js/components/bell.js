@@ -10,7 +10,7 @@
 import { go } from "../navigation.js";
 import { toast } from "./toast.js";
 import {
-  onInbox, loadInbox, markRead, unreadCount, inboxItems,
+  onInbox, loadInbox, markRead, unreadCount, inboxItems, inboxState,
   pushSupported, pushState, enablePush, needsHomeScreen,
 } from "../features/notifications.js";
 
@@ -88,6 +88,14 @@ function closePanel() {
 const outside = (e) => { if (_panel && !e.target.closest(".nb-panel") && !e.target.closest("#nav-bell")) closePanel(); };
 const onEsc = (e) => { if (e.key === "Escape") closePanel(); };
 
+// An empty list says "all caught up" only when it was really read.
+function emptyNote() {
+  const st = inboxState();
+  if (st === "failed") return `<div class="nb-empty" role="alert"><b>Notifications did not load</b><span>Something went wrong on our side, or the internet is gone.</span><button type="button" class="nb-btn" data-nb="again">Try again</button></div>`;
+  if (st === "loading") return `<div class="nb-empty" role="status"><span>Loading your notifications…</span></div>`;
+  return `<div class="nb-empty"><b>You're all caught up</b><span>Order fills, refunds and other updates show up here.</span></div>`;
+}
+
 async function drawPanel() {
   if (!_panel) return;
   const box = _panel.querySelector(".nb-panel");
@@ -112,13 +120,14 @@ async function drawPanel() {
           <span class="nb-ico nb-${esc(n.category)}">${CAT_ICON[n.category] || CAT_ICON.account}</span>
           <span class="nb-text"><b>${esc(n.title)}</b>${n.body ? `<span>${esc(n.body)}</span>` : ""}</span>
           <span class="nb-time">${esc(ago(n.created_at))}</span>
-        </button>`).join("") : `<div class="nb-empty"><b>You're all caught up</b><span>Order fills, refunds and other updates show up here.</span></div>`}
+        </button>`).join("") : emptyNote()}
     </div>
     <a class="nb-foot" href="/settings#notifications">Notification settings</a>`;
   box.onclick = async (e) => {
     const b = e.target.closest("[data-nb]");
     if (b?.dataset.nb === "close") return closePanel();
     if (b?.dataset.nb === "all") return markRead(null);
+    if (b?.dataset.nb === "again") { b.disabled = true; b.textContent = "Loading…"; return loadInbox({ force: true }); }
     if (b?.dataset.nb === "push") {
       b.disabled = true; b.textContent = "Turning on…";
       try {

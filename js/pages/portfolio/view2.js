@@ -42,6 +42,7 @@ function totalBlock(c) {
       ${realityBadge(c)}
       <div class="chg u-num"><b class="${deltaClass(c.deltaPaise)}">${formatPrice(c.deltaPaise, { sign: true })} (${formatPct(c.returnPct, { sign: true })})</b> since you started</div>
       ${c.dayPaise != null && c.holdings.length ? `<div class="day u-num">${c.marketOpen ? "Today" : "Last session"} <b class="${deltaClass(c.dayPaise)}">${formatPrice(c.dayPaise, { sign: true })}</b> on what you hold</div>` : ""}
+      ${c.asideUnknown ? `<div class="day">Your waiting orders did not load. If you have any, the cash set aside for them is missing here.</div>` : ""}
       ${n ? `<div class="day">${n} holding${n === 1 ? " has" : "s have"} no live price yet and ${n === 1 ? "is" : "are"} counted at what you paid.</div>` : ""}
       ${c.outsidePaise > 100 ? `<div class="day">The return is on ${formatPrice(c.capitalPaise)} put in: your ${formatPrice(c.startingCashPaise)} start plus ${formatPrice(c.outsidePaise)} that came in outside trades. Money received is not profit.</div>` : ""}
       <div class="p2-acts">
@@ -71,7 +72,7 @@ function chartBlock(c) {
   }
   return `
     <section class="p2-chart" aria-label="Value over time">
-      <h2>Value over time<button type="button" class="u-tap" data-value-open aria-label="Open the chart on its own page" data-track="p2_value_open">${icon("expand", { size: 20 })}</button></h2>
+      <h2>Value over time</h2>
       <p class="p2-read u-num" id="pf-read">${readLine(k.line)}</p>
       <div class="p2-hostbox${k.loading ? " loading" : ""}"><div id="pf-chart-host" class="p2-host" data-keep></div></div>
       ${k.waiting ? `<p class="p2-note">The line ends at your last recorded total until every holding has a price.</p>` : ""}

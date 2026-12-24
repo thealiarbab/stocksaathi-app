@@ -9,7 +9,7 @@
 // producing hero values that disagreed with the holdings-table sum. We now
 // derive these locally from the same quoteCache-first holdings array the
 // table displays, so the two views AGREE.
-import { getState, subscribe, setReservedCashPaise, getReturnSummary } from "../state.js";
+import { getState, subscribe, setReservedCashPaise, getReservedCashPaise, getReturnSummary } from "../state.js";
 import { formatRupees, formatPrice, formatPct, deltaClass, formatQty } from "../money.js";
 import { isUi2 } from "../features/ui2.js";
 import { portfolioView2, readLine } from "./portfolio/view2.js";
@@ -55,6 +55,14 @@ let pendingOrders = [];
 // while the request is still running (see docs/agents/stock-page.md).
 const pfCancelling = new Set();
 let ordersUnavailable = false;
+let ordersKnown = false;   // the list was read at least once
+// Cash held for waiting buys. Until the list is here, the sum the account sync
+// brought along: from an empty list the total came out too small.
+function heldForOrders(state) {
+  return ordersKnown
+    ? pendingOrders.reduce((sum, o) => sum + (o.side === "BUY" ? Number(o.reserved_cash || 0) : 0), 0)
+    : getReservedCashPaise(state);
+}
 let aiDigest = null;      // { narrative, mood } | null
 let aiDigestLoading = false;
 
@@ -344,6 +352,7 @@ export function renderPortfolio(main) {
     if (cancelled) return;
     if (o === null) { ordersUnavailable = true; render(); return; }
     ordersUnavailable = false;
+    ordersKnown = true;
     pendingOrders = o;
     syncReserved(o);
     render();
@@ -364,6 +373,7 @@ export function renderPortfolio(main) {
         return;
       }
       ordersUnavailable = false;
+      ordersKnown = true;
       pendingOrders = o;
       syncReserved(o);
       render();
@@ -490,8 +500,7 @@ export function renderPortfolio(main) {
     let holdingsRupees = 0;
     for (const h of holdings) holdingsRupees += h.qty * h.curRupees;
     // Cash held for pending BUY orders is part of the total, as in the hero.
-    const reservedPaise = pendingOrders.reduce(
-      (sum, o) => sum + (o.side === "BUY" ? Number(o.reserved_cash || 0) : 0), 0);
+    const reservedPaise = heldForOrders(state);
     const totalRupees = (state.portfolio.cashPaise + reservedPaise) / 100 + holdingsRupees;
     // Return on the money put in (cash from outside a trade is not profit).
     const deltaPct = getReturnSummary(state).pct * 100;
@@ -604,8 +613,7 @@ export function renderPortfolio(main) {
     // money is in NEITHER bucket. Queueing a Rs 6,287 AMO on a Rs 1,00,019
     // portfolio rendered "Rs 93,732 -6.27% since start" -- telling a
     // teenager they lost 6% for placing an order they had not even filled.
-    const reserved = pendingOrders.reduce(
-      (sum, o) => sum + (o.side === "BUY" ? Number(o.reserved_cash || 0) : 0), 0);
+    const reserved = heldForOrders(state);
     const pfValue = cash + holdValue + reserved;
     // The "since start" number mixes two different things a teenager needs
     // kept apart: profit/loss already BOOKED by selling (it is in cash now)
@@ -689,7 +697,7 @@ export function renderPortfolio(main) {
       outsidePaise: ret.outsidePaise, capitalPaise: ret.capitalPaise,
       hasTrades: state.transactions.length > 0, bookedPaise, paperPaise, allPriced,
       holdings,
-      orders: orders2, ordersUnavailable, ordersOpen: pfOrdersOpen,
+      orders: orders2, ordersUnavailable, asideUnknown: ordersUnavailable && !ordersKnown && !reserved, ordersOpen: pfOrdersOpen,
       ordersWhen: msNow.open
         ? "A limit order fills when the price reaches your price."
         : `The market ${(u2 ? clock24 : String)(msNow.nextOpenLabel || "opens on the next trading day").replace(/^Opens/, "opens")}. Orders fill from then.`,
@@ -724,6 +732,7 @@ export function renderPortfolio(main) {
             ${formatRupees(deltaPaise, { sign: true })} (${formatPct(returnPct, { sign: true })}) since start${unpriced ? `<span class="pf-unpriced" title="No live price yet for ${unpriced} holding${unpriced === 1 ? "" : "s"}: counted at what you paid until one arrives."> · ${unpriced} without a price yet</span>` : ""}
           </div>
           ${dayPaise != null && holdings.length ? `<div class="pf-day tabular">${marketStatus().open ? "Today" : "Last session"} <strong class="${deltaClass(dayPaise)}">${formatRupees(dayPaise, { sign: true })}</strong> on what you hold</div>` : ""}
+          ${ordersUnavailable && !ordersKnown && !reserved ? `<div class="pf-capital dim text-xs">Your waiting orders did not load. If you have any, the cash set aside for them is missing here.</div>` : ""}
           ${ret.outsidePaise > 100 ? `<div class="pf-capital dim text-xs">Return is on ${formatRupees(ret.capitalPaise, { compact: true })} put in: your ${formatRupees(state.portfolio.startingCashPaise, { compact: true })} start plus ${formatRupees(ret.outsidePaise, { compact: true })} that came in outside trades. Money received is not profit.</div>` : ""}
           ${state.transactions.length ? `
           <div class="pf-split tabular">

@@ -1908,7 +1908,12 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
       }
       // Allotment math: units = amount / NAV (rupees). 4 decimal places
       // matches AMFI's standard unit allotment precision.
-      const units = +(amount / navRupees).toFixed(4);
+      let units = +(amount / navRupees).toFixed(4);
+      // Rounded up, the units can cost a paisa more than the amount: ₹5,000.00
+      // at ₹176.90 is 28.2646 units, ₹5,000.01. With all the cash put in, the
+      // server refuses that, so the last digit is cut there.
+      const cashPaise = Number(getState().portfolio?.cashPaise);
+      if (Math.round(amount * 100) <= cashPaise && Math.round(units * curPrice) > cashPaise) units = Math.floor(units * 1e4 - 1 + 1e-6) / 1e4;
       ui.side = "BUY";
       ui.qty = units;
       await placeMfOrder(inst, "BUY", units, curPrice, Math.round(amount * 100));
