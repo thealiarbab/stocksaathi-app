@@ -1325,6 +1325,11 @@ function previewLine2(x) {
 }
 // A chat that has no name of its own yet.
 function noTitle() { return isUi2() ? "New chat" : "Saathi"; }
+// The first question is on its way: the header stops being the empty page's.
+function nameNewChat() {
+  const h = isUi2() && document.querySelector(".cc-title");
+  if (h && h.textContent === "Saathi") h.textContent = noTitle();
+}
 function when2(ms) {
   if (!ms) return "";
   const d = new Date(ms), n = new Date();
@@ -1534,6 +1539,7 @@ async function produceReply(text) {
 
 async function runCommandReply(text) {
   m_pending = true;
+  nameNewChat();
   const sess = getActiveSession(sessionsData);
   const typing = document.getElementById("chat-messages");
   typing?.insertAdjacentHTML("beforeend", renderTyping());
@@ -1962,6 +1968,7 @@ function pushAssistant(text) {
 
 async function sendAndReply(userText) {
   m_pending = true;
+  nameNewChat();
   m_abortController = new AbortController();
   const signal = m_abortController.signal;
 

@@ -1541,7 +1541,8 @@ html[data-ui="2"] .cc-proj-add { color: var(--saathi); }
 html[data-ui="2"] .cc-messages .ts-live { padding: 14px; border: 1px solid var(--border); border-radius: var(--rad-l); background: var(--surface); }
 html[data-ui="2"] .ts-wico { color: var(--saathi); }
 html[data-ui="2"] .ss-pf-row > span { font-family: inherit; font-variant-numeric: tabular-nums; }
-html[data-ui="2"] .cc-slash { padding: 0; overflow: hidden; border-radius: var(--rad-l); box-shadow: none; gap: 0; }
+html[data-ui="2"] .ts-live > :empty { display: none; }
+html[data-ui="2"] .cc-slash { flex: none; padding: 0; overflow: hidden; border-radius: var(--rad-l); box-shadow: none; gap: 0; }
 html[data-ui="2"] .cc-slash button { grid-template-columns: 92px minmax(0, 1fr); align-items: center; min-height: 48px; padding: 6px 16px; border-radius: 0; }
 html[data-ui="2"] .cc-slash button[aria-selected="true"],
 html[data-ui="2"] .cc-slash button:hover { background: var(--saathi-tint); }
