@@ -12,8 +12,7 @@
 // =============================================================================
 
 import { search, onlyMeansFunds, recentSearches, rememberSearch, forgetSearches, snapOf } from "./stockSearch.js";
-import { isUi2 } from "./ui2.js";
-import { fundRowName, fundRowPlan } from "../data/funds.js";
+import { fundRowName, fundRowVersion } from "../data/funds.js";
 
 const TRY = [
   "under ₹100", "top gainers today", "best performing", "bank stocks",
@@ -23,9 +22,7 @@ const TRY = [
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function inr(n) {
   if (!(n > 0)) return "";
-  // New look: every price shows two decimals.
-  const whole = n >= 1000 && !isUi2();
-  return "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: whole ? 0 : 2, minimumFractionDigits: whole ? 0 : 2 });
+  return "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 }
 const KIND_TAG = { ETF: "ETF" };
 
@@ -123,10 +120,10 @@ export function mountSearchSuggest(input, opts) {
         const p = opts.priceOf?.(it.symbol) ?? s?.p ?? (it.kind === "MF" ? it.nav : null);
         const d = opts.changeOf?.(it.symbol) ?? s?.d;
         const name = it.kind === "MF" ? fundRowName(it) : it.name;
-        const tag = it.kind === "MF" ? fundRowPlan(it) : KIND_TAG[it.kind];
+        const tag = it.kind === "MF" ? `<small class="ss-sub">${esc(fundRowVersion(it))}</small>` : KIND_TAG[it.kind] ? ` <span class="ss-tag">${esc(KIND_TAG[it.kind])}</span>` : "";
         row("ss-hit",
           `<span class="ss-sym">${esc(it.kind === "MF" ? "Fund" : it.symbol)}</span>
-           <span class="ss-name">${esc(name || it.symbol)}${tag ? ` <span class="ss-tag">${esc(tag)}</span>` : ""}</span>
+           <span class="ss-name">${esc(name || it.symbol)}${tag}</span>
            <span class="ss-px tabular">${esc(inr(p))}</span>
            <span class="ss-ch tabular ${d > 0 ? "up" : d < 0 ? "down" : ""}">${d != null && Number.isFinite(d) ? `${d > 0 ? "+" : ""}${d.toFixed(2)}%` : ""}</span>`,
           () => opts.onPick(it, q));

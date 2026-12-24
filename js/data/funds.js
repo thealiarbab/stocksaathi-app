@@ -179,6 +179,8 @@ export const fundRowName = (inst) => splitFundName(inst.name || inst.symbol).fun
 export const versionIn = (inst) => ({ inst, plan: planOf(inst), ...readVersion(splitFundName(inst.name).version) });
 /** "Direct", or nothing for a fund without plans (an ETF). */
 export const fundRowPlan = (inst) => { const v = versionIn(inst); return v.saysPlan ? v.plan : ""; };
+/** "Regular, Growth": tells two versions of one fund apart in the search box. */
+export const fundRowVersion = (inst) => { const v = versionIn(inst); return [v.saysPlan ? v.plan : "", optionLabel(v)].filter(Boolean).join(", "); };
 /** "Flexi cap"; "Monthly IDCW, Flexi cap" for a version that pays out. */
 export function fundRowLine(inst) {
   const option = optionLabel(versionIn(inst));

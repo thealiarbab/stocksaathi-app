@@ -1040,7 +1040,9 @@ export function renderStocks(main) {
     filter.fundKind = "all";
     visibleCount = PAGE_SIZE;
     renderList();
-    window.scrollTo(0, id ? 0 : _goalsY);
+    // Up to the goal: the page's top, or in the old look below the mood card.
+    const head = main.querySelector("#fund-head");
+    window.scrollTo(0, !id ? _goalsY : head ? Math.max(0, head.getBoundingClientRect().top + window.scrollY - 76) : 0);
   }
   function openGoal(id) {
     if (history.state?.ssFund) history.replaceState({ ...history.state, ssFund: id }, "", location.href);
@@ -1135,14 +1137,21 @@ export function renderStocks(main) {
   // late-resolving callback that calls render() to decide whether
   // to skip a redundant render that would wipe hydrated cards.
   // Search helpers used by the box, the dropdown and the summary line.
+  let _wordTab = null;   // { from, to }: the tab typed words opened, and the one before
   function applyQueryKind(q) {
     const k = queryKind(q);
     if (k === "INDEX") ensureMfUniverseLoaded();   // the ETFs tab then lists the index mutual funds too
     const target = k === "MF" ? KIND_MF : k === "ETF" || k === "INDEX" ? KIND_ETF : null;
-    if (target && filter.kind !== target && filter.kind !== "watchlist") {
-      filter.kind = target;
+    // The words chose the tab ("index fund" opens ETFs). Other words give the
+    // student's own tab back, unless they tapped a tab since.
+    const own = !target && _wordTab && filter.kind === _wordTab.to ? _wordTab.from : null;
+    if (!target) _wordTab = null;
+    const next = target || own;
+    if (next && filter.kind !== next && filter.kind !== "watchlist") {
+      if (target) _wordTab = { from: _wordTab?.from || filter.kind, to: target };
+      filter.kind = next;
       filter.sector = "all";
-      if (target === KIND_MF) loadFunds(); else leaveGoal();
+      if (next === KIND_MF) loadFunds(); else leaveGoal();
       return true;
     }
     return false;
@@ -1368,7 +1377,7 @@ export function renderStocks(main) {
 
       <div id="stocks-grid-host" data-total="${fullList.length}">${filter.q.trim() && !aiSearch ? searchSummaryHtml(_lastSearch, fullList.length) : ""}${list.length === 0
         ? emptyHtml()
-        : `${viewMode === "tiles" ? _tileHeaderHtml() : ""}<div class="stocks-grid stocks-grid--${viewMode}">${list.map(inst => renderStubRow(inst, viewMode)).join("")}</div>${truncated ? `<div class="flex justify-center stocks-pager" style="margin-top: var(--sp-4); gap: 8px; flex-wrap: wrap;"><button class="btn btn-ghost" id="stocks-show-more">Show ${Math.min(PAGE_SIZE, fullList.length - list.length)} more (${fullList.length - list.length} remaining)</button><button class="btn btn-ghost" id="stocks-show-all">Show all ${fullList.length}</button></div>` : ""}${footHtml()}`}</div>
+        : `${viewMode === "tiles" ? _tileHeaderHtml(filter.kind) : ""}<div class="stocks-grid stocks-grid--${viewMode}">${list.map(inst => renderStubRow(inst, viewMode)).join("")}</div>${truncated ? `<div class="flex justify-center stocks-pager" style="margin-top: var(--sp-4); gap: 8px; flex-wrap: wrap;"><button class="btn btn-ghost" id="stocks-show-more">Show ${Math.min(PAGE_SIZE, fullList.length - list.length)} more (${fullList.length - list.length} remaining)</button><button class="btn btn-ghost" id="stocks-show-all">Show all ${fullList.length}</button></div>` : ""}${footHtml()}`}</div>
     `;
     // The goals and a goal's chips, wherever they are drawn next.
     if (!bodyOnly) main.querySelector(u2 ? "#m2-body" : "#fund-head")?.addEventListener("click", onFundTap);
@@ -1456,6 +1465,7 @@ export function renderStocks(main) {
       if (u2 && _listOpen && filter.kind === KIND_EQUITY && btn.dataset.kind === KIND_EQUITY && !filter.q.trim() && !aiSearch) { backToExplore(); return; }
       if (filter.kind === KIND_MF && btn.dataset.kind === KIND_MF && filter.fundGoal && fundsOn()) { backToGoals(); return; }
       filter.kind = btn.dataset.kind;
+      _wordTab = null;
       if (filter.kind !== KIND_MF) leaveGoal();
       filter.sector = "all";      // sector list changes between Stocks / ETFs / MFs / Watchlist
       visibleCount = PAGE_SIZE;
@@ -1649,7 +1659,7 @@ export function renderStocks(main) {
         </div>`;
     const footerHtml = pagerHtml + footHtml();
 
-    const headerHtml = viewMode === "tiles" ? _tileHeaderHtml() : viewMode === "rows" ? listHead2(filter.kind) : "";
+    const headerHtml = viewMode === "tiles" ? _tileHeaderHtml(filter.kind) : viewMode === "rows" ? listHead2(filter.kind) : "";
     if (list.length <= CHUNK_THRESHOLD) {
       // Synchronous path — small lists render in one shot.
       host.innerHTML = `${summaryHtml}${headerHtml}<div class="stocks-grid stocks-grid--${viewMode}">${list.map(inst => renderStubRow(inst, viewMode)).join("")}</div>${footerHtml}`;
@@ -2529,7 +2539,7 @@ function searchEmptyHtml(q, kind) {
   return `<div class="empty-state ss-empty-state"><span class="emoji">${lineIcon("search", { size: 48 })}</span>
       <h3>Nothing in ${escapeHtml(TAB_NAME[kind] || "this list")} for “${escapeHtml(q.trim())}”</h3>
       ${els ? `<p class="ss-empty-row">${Object.entries(els.by).map(([k, n]) =>
-        `<button type="button" class="btn btn-ghost btn-sm" data-ss-kind="${escapeAttr(k)}">${n.toLocaleString("en-IN")} in ${escapeHtml(TAB_NAME[k] || k)}${els.top[0]?.kind === k ? ` · ${escapeHtml(els.top[0].kind === KIND_MF ? (els.top[0].name || "").slice(0, 32) : els.top[0].symbol)}` : ""}</button>`).join(" ")}</p>` : ""}
+        `<button type="button" class="btn btn-ghost btn-sm" data-ss-kind="${escapeAttr(k)}">${n.toLocaleString("en-IN")} in ${escapeHtml(TAB_NAME[k] || k)}${els.top[0]?.kind === k ? ` · ${escapeHtml(els.top[0].kind === KIND_MF ? fundRowName(els.top[0]) : els.top[0].symbol)}` : ""}</button>`).join(" ")}</p>` : ""}
       ${r.didYouMean ? `<p class="ss-empty-row"><button type="button" class="btn btn-ghost btn-sm" data-ss-q="${escapeAttr(r.didYouMean)}">Did you mean “${escapeHtml(r.didYouMean)}”?</button></p>` : ""}
       ${words >= 2
         ? `<p class="ss-empty-row"><button type="button" class="btn btn-primary btn-sm" data-ss-ask="1">Ask Saathi</button></p><p class="muted text-sm">Saathi can answer what the search box can't, like "companies that make phones".</p>`
@@ -2869,7 +2879,9 @@ function renderStubRow(inst, mode) {
 // can scan the column meaning. Hidden + omitted in card mode. CSS hides
 // volume + 52W headers below their respective viewport breakpoints in
 // lockstep with the row cells (same media queries).
-function _tileHeaderHtml() {
+function _tileHeaderHtml(kind) {
+  // A fund has one price a day and no volume or 52-week range here.
+  if (kind === KIND_MF) return `<div class="stocks-grid--tiles-header is-funds" role="row"><div>Fund</div><div class="col-num">Price of one unit</div></div>`;
   return `
     <div class="stocks-grid--tiles-header" role="row">
       <div>Company</div>

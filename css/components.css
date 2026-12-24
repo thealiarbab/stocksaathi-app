@@ -2512,6 +2512,28 @@ html.rm-on[data-theme="light"] .qty-short { background: rgba(240, 62, 62, 0.05);
   .stocks-grid--tiles-header .col-spark { display: none; }
 }
 
+/* Mutual funds: goals first, then a table with one price per fund */
+.mf-h { margin: var(--sp-5) 0 var(--sp-3); font-size: var(--text-lg); }
+#fund-head > .mf-h:first-child { margin-top: 0; }
+.mf-goals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.mf-goal { display: flex; align-items: center; gap: 12px; min-width: 0; padding: var(--sp-3); text-align: left; font: inherit; font-size: var(--text-sm); color: var(--text-strong); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); cursor: pointer; }
+.mf-goal:hover { border-color: var(--border-strong); }
+.mf-goal .stock-avatar { flex: none; }
+.mf-goal b, .mf-goal .muted { display: block; }
+.mf-facts { display: grid; max-width: 520px; margin: var(--sp-3) 0 var(--sp-4); font-size: var(--text-sm); }
+.mf-facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.mf-facts dt { color: var(--text-muted); }
+.mf-facts dd { margin: 0; font-weight: 600; }
+.mf-note { margin: var(--sp-3) 0; }
+#fund-filters { margin-bottom: var(--sp-4); }
+.stocks-grid--tiles-header.is-funds,
+.stocks-grid--tiles-header.is-funds + .stocks-grid--tiles .stock-card { grid-template-columns: minmax(0, 1fr) 130px; }
+.stocks-grid--tiles-header.is-funds + .stocks-grid--tiles .tile-price { text-align: right; }
+.is-funds + .stocks-grid--tiles .tile-spark, .is-funds + .stocks-grid--tiles .tile-change-cell,
+.is-funds + .stocks-grid--tiles .tile-vol-cell, .is-funds + .stocks-grid--tiles .tile-52w-cell { display: none; }
+@media (max-width: 1100px) { .mf-goals { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .mf-goal { flex-direction: column; align-items: flex-start; gap: 8px; } }
+
 .risk-pill {
   font-size: var(--text-10);
   font-weight: 700;
@@ -5798,6 +5820,7 @@ body.chart-fs-open #main { animation: none; transform: none; }
 .ss-hit .ss-ch { font-size: var(--text-xs); min-width: 58px; text-align: right; white-space: nowrap; color: var(--text-dim); }
 .ss-hit .ss-ch.up { color: var(--up-ink); }
 .ss-hit .ss-ch.down { color: var(--down-ink); }
+.ss-hit .ss-sub { display: block; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-xs); color: var(--text-dim); }
 .ss-tag { font-size: var(--text-10); padding: 1px 6px; border-radius: 999px; background: var(--bg-subtle); color: var(--text-dim); margin-left: 4px; }
 .ss-dym { color: var(--text-muted); }
 .ss-dym b { color: var(--brand); }
@@ -5821,6 +5844,7 @@ button.ss-pill-x:hover { border-color: var(--brand); }
 .ss-asof { font-size: var(--text-xs); color: var(--text-dim); }
 .ss-note { font-size: var(--text-xs); color: var(--text-muted); margin: -4px 0 var(--sp-3); max-width: 70ch; }
 .ss-empty-state .ss-empty-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
+.ss-empty-row .btn { max-width: 100%; height: auto; white-space: normal; }
 @media (max-width: 640px) {
   .stocks-toolbar .input-prefix { max-width: none; flex-basis: 100%; }
   .ss-hit .ss-sym { display: none; }

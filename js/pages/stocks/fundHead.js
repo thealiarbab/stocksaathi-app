@@ -26,10 +26,10 @@ export function goalsHtml(fams) {
       <section class="m2-sec m2-fundsall"><h2>All funds${fams ? `<span class="n">${funds(fams.all.length)}</span>` : ""}</h2></section>`;
   }
   return `
-    <h2>Start from a goal</h2>
-    <div class="stocks-grid stocks-grid--cards">${FUND_GOALS.map(g => `
-      <button type="button" class="stock-card" data-fund-goal="${g.id}" data-track="mf_goal_${g.id}"><span class="stock-head"><span class="stock-avatar">${icon(g.icon, { size: 20 })}</span><span class="stock-title"><b>${escapeHtml(g.name)}</b><br><span class="muted text-sm">${count(g)}</span></span></span></button>`).join("")}</div>
-    <h2>All funds</h2>`;
+    <h2 class="mf-h">Start from a goal</h2>
+    <div class="mf-goals">${FUND_GOALS.map(g => `
+      <button type="button" class="mf-goal" data-fund-goal="${g.id}" data-track="mf_goal_${g.id}"><span class="stock-avatar">${icon(g.icon, { size: 20 })}</span><span><b>${escapeHtml(g.name)}</b><span class="muted text-sm">${count(g)}</span></span></button>`).join("")}</div>
+    <h2 class="mf-h">All funds</h2>`;
 }
 
 // One goal: what these funds are, then a chip for each kind.
@@ -52,11 +52,11 @@ export function goalHtml(fams, goal, kind) {
   }
   return `
     <p><button type="button" class="btn btn-ghost btn-sm" data-fund-back>${icon("back", { size: 16 })} All goals</button></p>
-    <h2>${escapeHtml(goal.name)}</h2>
+    <h2 class="mf-h">${escapeHtml(goal.name)}</h2>
     <p>${escapeHtml(goal.fact)}</p>
-    <p class="muted text-sm">${facts.map(([l, v]) => `${l}: ${escapeHtml(v)}`).join("<br>")}</p>
+    <dl class="mf-facts">${facts.map(([l, v]) => `<div><dt>${l}</dt><dd>${escapeHtml(v)}</dd></div>`).join("")}</dl>
     <div class="filter-pills">${chip("filter-pill")}</div>
-    <p class="muted text-sm">${fams ? `${funds(all.length)}, A to Z. This is not a ranking.` : ""}</p>`;
+    <p class="muted text-sm mf-note">${fams ? `${funds(all.length)}, A to Z. This is not a ranking.` : ""}</p>`;
 }
 
 // Where the list stands until it is here.
