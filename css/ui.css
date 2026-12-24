@@ -1356,6 +1356,10 @@ html[data-ui="2"] .nav-beta {
   background: var(--saathi-tint); color: var(--saathi);
   font-family: inherit; font-size: var(--fs-11); font-weight: 600; cursor: pointer;
 }
+@media (min-width: 900px) {
+  html[data-ui="2"] .nav-beta { margin-left: -10px; margin-right: auto; }
+  html[data-ui="2"] .nav-links { margin-right: auto; }
+}
 html[data-ui="2"] .nav-beta::after { content: ""; position: absolute; inset: -11px -4px; }
 html[data-ui="2"] .nav-u2-in .nav-title { flex: 0 1 auto; order: 1; }
 html[data-ui="2"] .nav-u2-in .nav-beta { order: 2; }
