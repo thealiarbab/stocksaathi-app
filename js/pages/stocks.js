@@ -1041,7 +1041,7 @@ export function renderStocks(main) {
     visibleCount = PAGE_SIZE;
     renderList();
     // Up to the goal: the page's top, or in the old look below the mood card.
-    const head = main.querySelector("#fund-head");
+    const head = isUi2() ? null : main.querySelector("#fund-head");
     window.scrollTo(0, !id ? _goalsY : head ? Math.max(0, head.getBoundingClientRect().top + window.scrollY - 76) : 0);
   }
   function openGoal(id) {
