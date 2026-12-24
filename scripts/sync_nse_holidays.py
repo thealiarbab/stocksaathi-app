@@ -22,6 +22,7 @@ It never guesses a date, and it refuses to write when the answer looks wrong
   python scripts/sync_nse_holidays.py                fetch and write
   python scripts/sync_nse_holidays.py --dry-run      fetch and report only
   python scripts/sync_nse_holidays.py --from FILE    use a saved JSON answer
+  python scripts/sync_nse_holidays.py --push         send the calendar file to the database (CRON_SECRET)
 
 Exit code 0 = calendar is right (changed or not). 1 = needs a person.
 Stdlib only.
@@ -31,6 +32,7 @@ import json
 import os
 import re
 import sys
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -131,7 +133,27 @@ def render_matcher(src, cal):
     return flat.replace("\n", nl)
 
 
+def push():
+    """The calendar as it stands -> public.nse_holidays, so the daily note stays
+    away on a holiday. Sent every evening: a night that failed heals itself."""
+    secret = os.environ.get("CRON_SECRET")
+    if not secret:
+        raise SystemExit("CRON_SECRET is not set")
+    rows = sorted(read_calendar(CAL.read_text(encoding="utf-8")).items())
+    req = urllib.request.Request("https://stocksaathi.co.in/api/admin-ingest-eod",
+                                 data=json.dumps({"nse_holidays": rows}).encode(), method="POST",
+                                 headers={"Authorization": "Bearer " + secret, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        res = json.loads(r.read())
+    if not res.get("ok") or res.get("holidays") != len(rows):
+        say("error", "the database did not take the holiday list")
+        sys.exit(1)
+    print(f"database: {len(rows)} dates, years {res.get('years')}")
+
+
 def main():
+    if "--push" in sys.argv:
+        return push()
     dry = "--dry-run" in sys.argv
     today = dt.datetime.now(IST).date()
     cal_src = CAL.read_text(encoding="utf-8")

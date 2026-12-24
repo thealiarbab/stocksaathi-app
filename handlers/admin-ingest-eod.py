@@ -35,6 +35,10 @@ With "share_events": [[symbol, ex_date, factor, subject], ...] (splits and
 bonus issues, scripts/sync_share_events.py): stored and applied by
 admin_ingest_share_events() (migration 2026-12-24b).
 
+With "nse_holidays": [[YYYY-MM-DD, name], ...] (the whole calendar,
+scripts/sync_nse_holidays.py --push): public.nse_holidays is made equal to it
+for the years it covers. send_daily_recap() sends nothing on those days.
+
 Auth: Authorization: Bearer <CRON_SECRET> (or ADMIN_TOKEN). Stdlib only.
 """
 
@@ -120,6 +124,33 @@ def ingest_bse(trade_date, rows):
     return {"ok": True, "exchange": "BSE", "stored": len(records), "status": refresh_status()}
 
 
+def set_holidays(rows):
+    """Make public.nse_holidays equal to the site's calendar, year by year.
+    Refuses a list that looks cut off: NSE has 14 to 20 holidays a year."""
+    days = {}
+    for r in rows if isinstance(rows, list) else []:
+        if not isinstance(r, (list, tuple)) or len(r) != 2:
+            raise ValueError("each holiday is [day, name]")
+        day, name = str(r[0]), str(r[1]).strip()[:120]
+        if not _DATE_RE.match(day) or not name:
+            raise ValueError("bad holiday: %s" % day[:20])
+        days[day] = name
+    years = sorted({d[:4] for d in days})
+    if not years or any(sum(d[:4] == y for d in days) < 8 for y in years):
+        raise ValueError("too few holidays, nothing changed")
+    _post("nse_holidays?on_conflict=day", [{"day": d, "name": n} for d, n in sorted(days.items())],
+          prefer="resolution=merge-duplicates,return=minimal")
+    # Dates NSE has dropped since, only in the years this list covers.
+    for y in years:
+        keep = ",".join(sorted(d for d in days if d[:4] == y))
+        req = urllib.request.Request(
+            f"{SUPA_URL}/rest/v1/nse_holidays?and=(day.gte.{y}-01-01,day.lte.{y}-12-31)&day=not.in.({keep})",
+            headers={"apikey": SUPA_SRV, "Authorization": f"Bearer {SUPA_SRV}", "Prefer": "return=minimal"}, method="DELETE")
+        with urllib.request.urlopen(req, timeout=20) as r:
+            r.read()
+    return {"ok": True, "holidays": len(days), "years": years}
+
+
 def refresh_status():
     """Rights entitlements that stopped trading -> expired. Never fails an import."""
     try:
@@ -198,6 +229,13 @@ class handler(BaseHTTPRequestHandler):
             # them and applies the ones whose day has come.
             try:
                 return self._respond(200, _post("rpc/admin_ingest_share_events", {"p": data["share_events"]}, timeout=55))
+            except Exception as e:
+                return self._respond(500, {"ok": False, "error": str(e)[:300]})
+        if data.get("nse_holidays") is not None:
+            try:
+                return self._respond(200, set_holidays(data["nse_holidays"]))
+            except ValueError as e:
+                return self._respond(400, {"ok": False, "error": str(e)[:300]})
             except Exception as e:
                 return self._respond(500, {"ok": False, "error": str(e)[:300]})
         if data.get("kind") == "status":
