@@ -86,11 +86,11 @@ def bucket_for(category):
         return "Index"
     if re.search(r"^equity scheme|equity fund", c):
         return "Equity"
-    if re.search(r"^debt scheme|debt fund|liquid fund|gilt|bond fund|duration fund|money market|overnight", c):
+    if re.search(r"^debt scheme|^income/debt oriented scheme|debt fund|liquid fund|gilt|bond fund|duration fund|money market|overnight", c):
         return "Debt"
     if re.search(r"^hybrid scheme|hybrid fund|balanced|arbitrage|equity savings|conservative hybrid|aggressive hybrid|multi asset|dynamic asset", c):
         return "Hybrid"
-    if re.search(r"solution|retirement|children", c):
+    if re.search(r"solution|retirement|children|life cycle fund", c):
         return "Solution"
     if c == "income":
         return "Debt"
@@ -118,7 +118,7 @@ def risk_for(category, bucket):
             return "low"
         return "med"
     if bucket == "Debt":
-        if re.search(r"credit risk|long duration", c) and not re.search(r"10 year", c):
+        if re.search(r"credit risk|long duration|long term fund", c) and not re.search(r"10 year", c):
             return "med"
         return "low"
     return "med"

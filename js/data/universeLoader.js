@@ -15,6 +15,7 @@
 // pages can re-render with the proper sector / risk / industry tags.
 // =============================================================================
 
+import { fundFamilies, fundGrouper, fundGroupFor, fundRiskFor } from "./funds.js";
 import { FEATURED_SYMBOLS, FEATURED_MF_CODES, FEATURED_MFS, LEGACY_MF_ALIASES, ONBOARDING_PORTFOLIOS } from "./curated.js";
 
 export { ONBOARDING_PORTFOLIOS, FEATURED_SYMBOLS, FEATURED_MF_CODES, LEGACY_MF_ALIASES };
@@ -26,7 +27,6 @@ let _mergedBySymbol = null;        // lazy: full ∪ MF placeholders ∪ AMFI MF
 let _unlistedBySymbol = null;      // listed:false rows, lookup only
 let _mergedList = null;            // Object.values(_mergedBySymbol), built once (U13)
 let _sectorsCache = null;          // lazy: union of sectors
-let _categoriesCache = null;       // lazy: MF category bucket list
 let _loadPromise = null;           // de-dupes concurrent ensureUniverseLoaded calls
 let _mfLoadPromise = null;         // de-dupes concurrent ensureMfUniverseLoaded calls
 
@@ -210,6 +210,10 @@ export function ensureMfUniverseLoaded() {
       const byS = {};
       for (const r of rows) {
         if (!r || !r.symbol) continue;
+        // AMFI renamed its debt categories and added life cycle funds; the
+        // list builder filed both under "Other", where no filter finds them.
+        const moved = !r.category_bucket || r.category_bucket === "Other";
+        const group = moved ? fundGroupFor(r.category) : r.category_bucket;
         byS[r.symbol] = {
           // Card / detail components share the EQUITY shape; map AMFI fields
           // onto the same property names (sector → category_bucket so the
@@ -230,13 +234,16 @@ export function ensureMfUniverseLoaded() {
           divYield: null,
           beta: null,
           logo: r.amc ? r.amc.split(/\s+/).slice(0, 2).map(w => w[0]).join("").slice(0, 3).toUpperCase() : "MF",
-          sector: r.category_bucket || "Other",   // Equity / Debt / Hybrid / Index / etc.
+          sector: group,   // Equity / Debt / Hybrid / Index / etc.
           ...r,
+          category_bucket: group,
+          risk: moved ? fundRiskFor(r.category, group) : r.risk,
         };
       }
       _mfBySymbol = byS;
       _mergedBySymbol = null; _mergedList = null;       // invalidate so getAllInstruments rebuilds
-      _categoriesCache = null;
+      _families = null;
+      warmFamilies();
       try {
         window.dispatchEvent(new CustomEvent("ss:mf-universe-loaded", { detail: { count: rows.length } }));
       } catch (_) {}
@@ -271,7 +278,7 @@ export function getAllInstruments() {
 // Full sector list — sorted, deduped, ETF rows excluded so the sector-pill
 // row doesn't render a literal "ETF" button (ETFs get their own kind pill).
 // MFs are also excluded — when the Mutual Funds tab is active stocks.js
-// switches to category-bucket pills via getMfCategoryBuckets().
+// switches to category-bucket pills from FUND_CATEGORIES (funds.js).
 export function getAllSectors() {
   if (!_fullBySymbol) return SECTORS;
   if (_sectorsCache) return _sectorsCache;
@@ -283,20 +290,35 @@ export function getAllSectors() {
   return _sectorsCache;
 }
 
-// MF category buckets (Equity / Index / Hybrid / Debt / Solution / Commodity
-// / FoF). Used by the Mutual Funds tab in stocks.js — replaces the sector
-// pill row when filter.kind === "MF". Excludes "Other" since the bucketFor
-// build step normalises everything into one of the named buckets now.
-export function getMfCategoryBuckets() {
-  if (!_mfBySymbol) return [];
-  if (_categoriesCache) return _categoriesCache;
-  const order = ["Equity", "Index", "Hybrid", "Debt", "Solution", "Commodity", "FoF"];
-  const present = new Set();
-  for (const r of Object.values(_mfBySymbol)) {
-    if (r.category_bucket) present.add(r.category_bucket);
-  }
-  _categoriesCache = order.filter(b => present.has(b));
-  return _categoriesCache;
+// ── One row per fund (./funds.js) ──────────────────────────────────────────
+// Going through 14,000 names takes a slow phone about half a second, so it is
+// done in short steps after the list lands, and "ss:fund-families" says when
+// it is ready. Someone who needs it sooner gets it at once.
+let _families = null;
+let _warming = 0;
+
+export function isMfUniverseLoaded() { return !!_mfBySymbol; }
+export function fundFamiliesReady() { return !!_families; }
+export function getFundFamilies() {
+  if (_families) return _families;
+  const f = fundFamilies(_mfBySymbol ? Object.values(_mfBySymbol) : MUTUAL_FUNDS);
+  if (_mfBySymbol) _families = f;   // the few featured funds are not worth keeping
+  return f;
+}
+
+function warmFamilies() {
+  const mine = ++_warming, rows = Object.values(_mfBySymbol), group = fundGrouper();
+  let at = 0;
+  const step = () => {
+    if (mine !== _warming) return;
+    if (_families) at = rows.length;   // someone needed them sooner
+    const until = performance.now() + 8;
+    while (at < rows.length && performance.now() < until) group.add(rows[at++]);
+    if (at < rows.length) { setTimeout(step, 16); return; }
+    _families = _families || group.done();
+    try { window.dispatchEvent(new CustomEvent("ss:fund-families")); } catch (_) {}
+  };
+  setTimeout(step, 0);
 }
 
 // =============================================================================

@@ -3,7 +3,8 @@
 // for buy/sell. Panic-sell intervention before SELL executes.
 // =============================================================================
 
-import { getInstrument, canonicalSymbol, ensureMfUniverseLoaded, ensureUniverseLoaded } from "../data/universe.js";
+import { getInstrument, canonicalSymbol, ensureMfUniverseLoaded, ensureUniverseLoaded, isMfUniverseLoaded, fundFamiliesReady, getFundFamilies } from "../data/universe.js";
+import { categoryWord, fundCategory, versionChoices, versionIn, versionLabel } from "../data/funds.js";
 import { track } from "../features/track.js";
 import { getQuote, getHistory, getMfHistory, subscribeToQuotes, getFundamentals, getFreshCachedQuote } from "../data/marketData.js";
 import { buildOrderBook, buildRecentTrades } from "../data/orderBook.js";
@@ -30,6 +31,7 @@ import { mountOrderSteps } from "./stock/orderSteps.js";
 import { isUi2 } from "../features/ui2.js";
 import { stockView2 } from "./stock/view2.js";
 import { icon as lineIcon } from "../components/icons.js";
+import { openPickSheet } from "../components/pickSheet.js";
 
 // The order code (./stock/orderFlow.js) redraws this page through render().
 setOrderRedraw(render);
@@ -1129,6 +1131,7 @@ function render(inst, symbol) {
     blockReason: blocked,
     mfBoxHtml: inst.kind === "MF" && !blocked ? renderMfInvestBox(inst, symbol, curPrice, holding, huHtml) : "",
     rights: isRightsEntitlement(inst),
+    fundVersion: fundVersionOf(inst),
     huHtml, tradeBusy: _tradeBusy, tradeLabel: tradeBtnLabel(),
   }) : `
     <div style="margin-bottom: var(--sp-5);">
@@ -1147,7 +1150,7 @@ function render(inst, symbol) {
             <div>
               <h1 style="font-size: var(--text-2xl); margin-bottom: 2px;">${escapeHtml(inst.name || symbol)}</h1>
               <div class="dim text-xs">
-                ${[symbol, inst.kind === "MF" ? "Mutual Fund" : inst.exchange === "BSE" ? "BSE" : inst.exchange === "NSE_SME" ? "NSE SME" : "NSE", inst.kind === "MF" ? (inst.category_bucket || inst.category || "") : (inst.sector || "")].filter(Boolean).map(escapeHtml).join(" · ")}
+                ${[symbol, inst.kind === "MF" ? "Mutual Fund" : inst.exchange === "BSE" ? "BSE" : inst.exchange === "NSE_SME" ? "NSE SME" : "NSE", inst.kind === "MF" ? categoryWord(fundCategory(inst)) : (inst.sector || "")].filter(Boolean).map(escapeHtml).join(" · ")}
                 ${inst.kind === "MF" ? "" : `<span class="data-badge market-status" tabindex="0" style="margin-left: 8px; position: relative;" data-ms-state="${ms.state}">
                   <span class="dot ${ms.open ? "" : ms.state === "pre-open" ? "preopen" : "closed"}"></span>
                   NSE · ${ms.state === "open" ? "Live" : ms.state === "pre-open" ? "Pre-open" : "Closed"}${ms.state !== "open" ? " · " + escapeHtml(ms.istTime) : ""}
@@ -1169,6 +1172,7 @@ function render(inst, symbol) {
               </div>
             </div>
           </div>
+          ${fundVersionOf(inst) ? `<button type="button" class="btn btn-ghost btn-sm" data-fund-version aria-haspopup="dialog">${escapeHtml(fundVersionOf(inst))}</button>` : ""}
           <button class="btn btn-ghost btn-sm watch-btn">${isWatched ? "★ Watching" : "☆ Watchlist"}</button>
         </div>
 
@@ -1750,6 +1754,18 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
     });
   }
 
+  // Direct or Regular, growth or payout: another version of the same fund is
+  // another page. It takes this one's place, so Back still leads to the list.
+  on(main.querySelector("[data-fund-version]"), "click", async () => {
+    const choices = versionChoices(getFundFamilies(), inst);
+    if (!choices.length) return;
+    const picked = await openPickSheet({
+      title: "Plan and option", value: symbol,
+      options: choices.map(v => ({ value: v.inst.symbol, label: versionLabel(v), hint: versionHint(v) })),
+    });
+    if (picked && picked !== symbol) go("/stocks/" + encodeURIComponent(picked), { replace: true });
+  });
+
   on(main.querySelector(".watch-btn"), "click", () => {
     if (getState().watchlist.includes(symbol)) {
       removeFromWatchlist(symbol);
@@ -2022,9 +2038,9 @@ function renderFundamentals(inst, live, hi52, lo52) {
     return [
       fundRow(termHtml("Current NAV"), navStr),
       fundRow(termHtml("NAV date"), navDate),
-      fundRow(termHtml("Category"), escapeHtml(inst.category || inst.category_bucket || "—")),
+      fundRow(termHtml("Category"), escapeHtml(inst.category || categoryWord(fundCategory(inst)) || "—")),
       fundRow(termHtml("Plan type"), escapeHtml(inst.plan_type || "—")),
-      fundRow(termHtml("Option"), escapeHtml(inst.option_type || "—")),
+      fundRow(termHtml("Option"), escapeHtml(versionLabel(versionIn(inst)).replace(/^(Direct|Regular) plan, /, ""))),
       fundRow(termHtml("AMC"), escapeHtml(inst.amc || "—")),
       fundRow(termHtml("Benchmark"), escapeHtml(inst.bench || "—")),
       fundRow(termHtml("AMFI code"), escapeHtml(inst.amfi_code || (inst.symbol || "").replace(/^MF_/, ""))),
@@ -2073,6 +2089,18 @@ function renderFundamentals(inst, live, hi52, lo52) {
     tma ? fundRow(termHtml("200-day moving average", "200-day avg"), tma) : "",
     fundRow(termHtml("Risk tier"), `<span class="risk-pill ${inst.risk || "med"}">${(inst.risk || "med").toUpperCase()}</span>`, true),
   ].filter(Boolean).join("");
+}
+
+// "Direct plan, Growth", when the fund has another version to switch to.
+function fundVersionOf(inst) {
+  if (inst.kind !== "MF" || !isMfUniverseLoaded()) return "";
+  const v = versionIn(inst);
+  if (fundFamiliesReady() ? !versionChoices(getFundFamilies(), inst).length : !v.saysPlan) return "";
+  return versionLabel(v);
+}
+function versionHint(v) {
+  return [v.plan === "Regular" && v.saysPlan ? "A distributor's commission is part of the yearly cost" : v.saysPlan ? "Lower yearly cost, no distributor" : "",
+    v.kind.split(" ").includes("idcw") ? "pays money out, and its price drops by that much" : ""].filter(Boolean).join("; ");
 }
 
 // Build the MF-appropriate Invest/SIP/Redeem box. Replaces the entire

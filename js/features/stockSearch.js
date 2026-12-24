@@ -349,7 +349,9 @@ function understand(qn) {
   if ((m = take(/\b(all|any|every)[\s-]*(sizes?|companies)\b|\binclude small\b/))) f.allSizes = true;
 
   // Kind
-  if ((m = take(/\b(mutual funds?|mfs?|sips?|elss)\b/))) { kind = "MF"; chips.push({ id: "kind", label: "Mutual funds", phrase: m[0].trim() }); }
+  if ((m = take(/\b(mutual funds?|mfs?|sips?)\b/))) { kind = "MF"; chips.push({ id: "kind", label: "Mutual funds", phrase: m[0].trim() }); }
+  // "elss" stays in the words: it is in the funds' names. Taken out, it listed every fund.
+  else if ((m = rest.match(/\belss\b/))) { kind = "MF"; chips.push({ id: "kind", label: "Mutual funds", phrase: "elss" }); }
   else if ((m = take(/\b(etfs?|exchange traded funds?|index funds?)\b/) || (f.follows && take(/\bfunds?\b/)))) {
     kind = m[0].startsWith("e") ? "ETF" : "INDEX";
     chips.push({ id: "kind", label: kind === "INDEX" ? "Index funds" : "ETFs", phrase: m[0].trim() });
@@ -727,6 +729,15 @@ export function rememberSearch(q) {
   } catch {}
 }
 export function forgetSearches() { try { localStorage.removeItem(RECENT_KEY); } catch {} }
+
+/** Only "mutual funds", "best sip": nothing to search for, so the page shows the goals. */
+export function onlyMeansFunds(query) {
+  const qn = norm(query);
+  if (!qn) return false;
+  const u = understand(qn);
+  return u.kind === "MF" && u.chips.length === 1 && !u.like && !u.sectors.length
+    && u.rest.split(" ").every(w => !w || STOP.has(w) || /^\d+$/.test(w));
+}
 
 /** "ETF" / "MF" / "INDEX" when the words ask for that kind of instrument, else null. */
 export function queryKind(query) {

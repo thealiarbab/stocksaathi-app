@@ -37,6 +37,7 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import { fundGroupFor, fundRiskFor } from "../js/data/funds.js";
 
 const brotli = promisify(zlib.brotliCompress);
 
@@ -52,58 +53,8 @@ const UA = "Mozilla/5.0 (compatible; StockSaathi-Build/1.0; +https://stocksaathi
 
 const isCheck = process.argv.includes("--check");
 
-// ── Category bucket mapping ─────────────────────────────────────────────────
-// Five top-level buckets the UI exposes as filter chips: Equity, Debt, Hybrid,
-// Index/ETF (passive), Solution (Retirement/Childrens), Other (Gold/Silver/
-// FoF/Overseas). Match against the AMFI category string.
-function bucketFor(category) {
-  const c = category.toLowerCase();
-  // Order matters — gold/silver beat the generic ETF check because Gold ETFs
-  // are functionally commodity exposure, not passive equity. FoF / Overseas
-  // beat the index check because some International index trackers ship
-  // under "Fund of Fund - Overseas".
-  if (/gold|silver/.test(c)) return "Commodity";
-  if (/fund of fund|overseas|international|fof/.test(c)) return "FoF";
-  if (/index fund|etf|exchange traded/.test(c)) return "Index";
-  if (/^equity scheme|equity fund/.test(c)) return "Equity";
-  if (/^debt scheme|debt fund|liquid fund|gilt|bond fund|duration fund|money market|overnight/.test(c)) return "Debt";
-  if (/^hybrid scheme|hybrid fund|balanced|arbitrage|equity savings|conservative hybrid|aggressive hybrid|multi asset|dynamic asset/.test(c)) return "Hybrid";
-  if (/solution|retirement|children/.test(c)) return "Solution";
-  // Close-ended scheme short-name categories (no parenthesized sub-category):
-  //   "Income"  → fixed-maturity debt plans (FMPs / closed-end income funds)
-  //   "Growth"  → closed-end equity funds
-  //   "ELSS"    → closed-end tax-saving equity (rare; mostly open-ended now)
-  if (c === "income") return "Debt";
-  if (c === "growth") return "Equity";
-  if (c === "elss") return "Equity";
-  return "Other";
-}
-
-// Risk tier — derived from the category bucket. Equity / Sectoral / Small-cap
-// / Mid-cap → high; Index Equity / Large-cap / Aggressive Hybrid → med; Debt
-// / Liquid / Money Market → low; Gold / FoF → med; everything else → med.
-function riskFor(category, bucket) {
-  const c = category.toLowerCase();
-  if (/sectoral|thematic|small cap|micro cap/.test(c)) return "high";
-  if (bucket === "Equity") {
-    if (/large cap|focused|elss|dividend yield|value/.test(c)) return "med";
-    return "high";
-  }
-  if (bucket === "Index") return "med";
-  if (bucket === "Hybrid") {
-    if (/aggressive hybrid|equity savings|multi asset/.test(c)) return "med";
-    if (/conservative|arbitrage/.test(c)) return "low";
-    return "med";
-  }
-  if (bucket === "Debt") {
-    if (/credit risk|long duration|gilt fund$/.test(c) && !/10 year/.test(c)) return "med";
-    return "low";
-  }
-  if (bucket === "Commodity") return "med";
-  if (bucket === "FoF") return "med";
-  if (bucket === "Solution") return "med";
-  return "med";
-}
+// Category bucket and risk: the page's own rules (js/data/funds.js), so a fund
+// is never under one heading in the list and another on its page.
 
 // Best-effort benchmark inference from category. Only common buckets get
 // explicit benches; everything else falls back to a generic "BSE/NSE Index".
@@ -264,7 +215,7 @@ async function main() {
       // every scheme would silently classify as Regular/Growth.
       const classifySrc = [schemeName, planCol, optionCol].filter(Boolean).join(" - ");
       const { plan_type, option_type } = parsePlanAndOption(classifySrc);
-      const bucket = bucketFor(currentCategory || "Other");
+      const bucket = fundGroupFor(currentCategory || "Other");
       rows.push({
         symbol: `MF_${amfi_code}`,
         amfi_code,
@@ -279,7 +230,7 @@ async function main() {
         isin_idcw:   (isin2 && isin2 !== "-") ? isin2 : null,
         nav,
         nav_date: parseAmfiDate(dateStr),
-        risk: riskFor(currentCategory || "", bucket),
+        risk: fundRiskFor(currentCategory || "", bucket),
         bench: benchFor(currentCategory || "", bucket),
         kind: "MF",
       });

@@ -1244,6 +1244,34 @@ html[data-ui="2"] .m2-bar span { margin-left: 6px; font-size: var(--fs-13); colo
 html[data-ui="2"] .m2-bar + .m2-chips { padding-top: 0; }
 
 html[data-ui="2"] .m2-pager { padding: 8px 0; }
+/* Mutual funds: eight goals first, then every fund (js/pages/stocks/fundHead.js). */
+html[data-ui="2"] .m2-goalgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0 16px; }
+html[data-ui="2"] .m2-goal {
+  display: flex; flex-direction: column; align-items: flex-start; min-width: 0; min-height: 124px; padding: 12px;
+  border-radius: var(--rad-m); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text); text-align: left; -webkit-tap-highlight-color: transparent;
+}
+html[data-ui="2"] .m2-goal:active { background: var(--raised); }
+html[data-ui="2"] .m2-goal:focus-visible { outline: 2px solid var(--saathi); outline-offset: 2px; }
+html[data-ui="2"] .m2-fundhead .gi { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--rad-m); background: var(--raised); color: var(--text); }
+html[data-ui="2"] .m2-goal b { margin-top: 10px; font-size: var(--fs-13); font-weight: 600; line-height: 1.3; }
+html[data-ui="2"] .m2-goal .n { min-height: 16px; margin-top: auto; padding-top: 4px; font-size: var(--fs-12); color: var(--muted); font-variant-numeric: tabular-nums; }
+html[data-ui="2"] .m2-fundhead h2 .n { margin-left: auto; font-size: var(--fs-13); font-weight: 400; color: var(--muted); }
+html[data-ui="2"] .m2-fundsall { padding-bottom: 0; }
+html[data-ui="2"] .m2-fundsall h2 { margin-bottom: 0; }
+html[data-ui="2"] .m2-fundhead + .m2-chips { padding-top: 4px; }
+html[data-ui="2"] .m2-goalhead { padding: 4px 16px 0; }
+html[data-ui="2"] .m2-goalhead .say { display: flex; align-items: flex-start; gap: 12px; }
+html[data-ui="2"] .m2-goalhead .say p { margin: 0; font-size: var(--fs-15); line-height: 1.5; }
+html[data-ui="2"] .m2-goalhead dl { margin: 16px 0 0; }
+html[data-ui="2"] .m2-goalhead dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 11px 0; font-size: var(--fs-13); box-shadow: inset 0 -1px 0 var(--line); }
+html[data-ui="2"] .m2-goalhead dt { color: var(--muted); }
+html[data-ui="2"] .m2-goalhead dd { margin: 0; text-align: right; }
+html[data-ui="2"] .m2-goalhead h2 { display: flex; align-items: center; gap: 8px; margin: 20px 0 4px; font-size: var(--fs-17); font-weight: 600; letter-spacing: 0; }
+html[data-ui="2"] .m2-kinds { display: flex; gap: 8px; margin: 0 -16px; padding: 8px 16px; overflow-x: auto; scrollbar-width: none; }
+html[data-ui="2"] .m2-kinds::-webkit-scrollbar { display: none; }
+html[data-ui="2"] .s2-version { padding: 10px 16px 0; }
+html[data-ui="2"] .s2-version .u-chip.pick span { max-width: 30ch; }
 html[data-ui="2"] .m2-note { margin: 0; padding: 14px 16px; font-size: var(--fs-13); color: var(--muted); text-align: center; }
 
 /* What the search box says back: a count, how it read the words, dead ends */
@@ -1297,6 +1325,18 @@ html[data-ui="2"] .m2 .empty-state .btn-primary { background: var(--saathi-tint)
   html[data-ui="2"] .m2-body > .m2-bar { padding: 0; margin-top: 8px; }
   html[data-ui="2"] .m2-body > .m2-bar + .m2-chips { grid-row: auto; grid-column: 1 / -1; justify-self: start; margin-top: 0; }
   html[data-ui="2"] .m2-body > #market-mood-slot { margin-top: 14px; }
+  html[data-ui="2"] .m2-body > .m2-fundhead + .m2-chips { grid-row: auto; grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
+  html[data-ui="2"] .m2-goalgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  html[data-ui="2"] .m2-goal:hover { background: var(--raised); }
+  html[data-ui="2"] .m2-goalhead dl { max-width: 560px; }
+  html[data-ui="2"] .m2-goalhead,
+  html[data-ui="2"] .m2-kinds { padding-left: 0; padding-right: 0; }
+  html[data-ui="2"] .m2-kinds { margin: 0; }
+  html[data-ui="2"] .s2-version { padding-left: 0; padding-right: 0; }
+  /* A fund has no volume and no yearly range here: name, chart, price, plan. */
+  html[data-ui="2"] .m2 .m2-head.fund,
+  html[data-ui="2"] .m2 .m2-row.fund { grid-template-columns: 40px minmax(0, 1fr) 96px 160px 160px; }
+  html[data-ui="2"] .m2-goalgrid,
   html[data-ui="2"] .m2-sec h2,
   html[data-ui="2"] .m2-cards,
   html[data-ui="2"] .m2-sectors,

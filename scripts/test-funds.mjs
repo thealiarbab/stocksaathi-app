@@ -1,0 +1,115 @@
+// Funds: one row per fund, groups, kinds and goals (js/data/funds.js).
+// The cases are the Android app's own (FundTest.kt): both must answer the same.
+import { readFileSync } from "node:fs";
+import * as F from "../js/data/funds.js";
+
+let ok = 0, bad = 0;
+const eq = (got, want, what) => {
+  if (JSON.stringify(got) === JSON.stringify(want)) ok++;
+  else { bad++; console.log(`FAIL ${what}\n  got  ${JSON.stringify(got)}\n  want ${JSON.stringify(want)}`); }
+};
+
+for (const [name, fund, version] of [
+  ["Axis Focused Fund - Direct Plan - IDCW Option", "Axis Focused Fund", "Direct Plan - IDCW Option"],
+  ["ANGEL ONE NIFTY 1D RATE LIQUID ETF - GROWTH - Direct Plan - Growth", "ANGEL ONE NIFTY 1D RATE LIQUID ETF", "GROWTH - Direct Plan - Growth"],
+  ["ICICI Prudential Regular Savings Fund - Regular Plan - Growth", "ICICI Prudential Regular Savings Fund", "Regular Plan - Growth"],
+  ["ABC Bond Fund-Direct Growth", "ABC Bond Fund", "Direct Growth"],
+  ["ABC Bond Fund (Direct) - Growth", "ABC Bond Fund", "(Direct) - Growth"],
+  ["ABC Liquid ETF-IDCW", "ABC Liquid ETF", "IDCW"],
+  ["ABC Bond Fund - IDCW-Re-investment", "ABC Bond Fund", "IDCW-Reinvestment"],
+  ["BHARAT Bond ETF - April 2032", "BHARAT Bond ETF - April 2032", ""],
+  ["ABC Retirement Fund - Aggressive Plan - Direct Plan - Growth", "ABC Retirement Fund - Aggressive Plan", "Direct Plan - Growth"],
+  ["ABC Overnight Fund - IDCW Up to 3 Yrs", "ABC Overnight Fund", "IDCW Up to 3 Yrs"],
+  ["ABC Plan Series 113 (1228 Days)", "ABC Plan Series 113 (1228 Days)", ""],
+  ["Nifty Dividend Opportunities 50", "Nifty Dividend Opportunities 50", ""],
+  ["", "", ""], ["Direct Plan", "Direct Plan", ""], ["-", "", ""], ["Growth", "Growth", ""],
+]) eq(F.splitFundName(name), { fund, version }, name);
+
+const fund = (code, name, amc = "ABC Mutual Fund") => ({ symbol: `MF_${code}`, name, amc, kind: "MF", nav: 10 });
+{
+  const fams = F.fundFamilies([
+    fund(1, "ABC Banking & PSU Fund - Regular Plan - Monthly - Income Distribution cum capital withdrawal"),
+    fund(2, "ABC BANKING AND PSU FUND (Formerly known as ABC Old Fund) - Regular Plan - Growth"),
+    fund(3, "ABC Banking & PSU Fund - Direct Plan - IDCW"),
+    fund(4, "ABC Banking & PSU Fund - Unclaimed Redemption"),
+    fund(5, "ABC Banking & PSU Fund - Direct Plan - Institutional Growth"),
+    fund(6, "ABC Banking & PSU Fund - Direct Plan - Growth Option"),
+    fund(7, "ABC Banking & PSU Fund - Direct Plan - Growth", "XYZ Mutual Fund"),
+    fund(8, "ABC Banking & PSU Fund - Regular Plan - IDCW Option"),
+    fund(9, "ABC Gilt ETF"),
+  ]);
+  eq(fams.all.map(f => f.name), ["ABC Banking & PSU Fund", "ABC Banking & PSU Fund", "ABC Gilt ETF"], "one row per fund");
+  const f = fams.all[0], v = f.versions;
+  eq(v.map(x => x.inst.symbol), [1, 2, 3, 4, 5, 6, 8].map(n => `MF_${n}`), "versions of the first");
+  eq(F.opensOn(f, "Direct").inst.symbol, "MF_6", "opens on Direct growth");
+  eq(F.opensOn(f, "Regular").inst.symbol, "MF_2", "opens on Regular growth");
+  eq([F.inPlan(f, "Regular", v[2]), F.inPlan(f, "Direct", v[6]), F.inPlan(f, "Direct", v[0]), F.inPlan(f, "Regular", v[0])].map(x => x.inst.symbol), ["MF_8", "MF_3", "MF_6", "MF_1"], "switch of plan");
+  eq(v[3].forNewMoney, false, "unclaimed money is not for new money");
+  eq(F.opensOn(fams.all[2], "Direct").inst.symbol, "MF_9", "an ETF has one version");
+  eq(fams.of("TCS"), null, "a share is no fund");
+  // Search: each fund once; the words can ask for another version.
+  eq(F.oncePerFund([v[0].inst, v[5].inst, fund(99, "x")], fams).map(i => i.symbol), ["MF_6", "MF_99"], "search shows the fund once");
+  eq(F.oncePerFund([v[1].inst, v[0].inst], fams).map(i => i.symbol), ["MF_2"], "search for the Regular plan keeps it");
+}
+{
+  const f = F.fundFamilies([
+    fund(1, "ABC Fund - Direct Plan - Direct Growth"), fund(2, "ABC Fund - Direct Plan - Direct IDCW"), fund(3, "ABC Fund - Direct Plan - Monthly DCW Payout"),
+    fund(4, "ABC Fund - Regular Plan - Regular Growth"), fund(5, "ABC Fund - Regular Plan - Regular IDCW"),
+    fund(6, "ABC Fund - Regular Plan - Monthly Reinvestment of Income Distribution cum capital withdrawal option"), fund(7, "ABC Fund - Regular Plan - Weekly IDCW"),
+    fund(8, "ABC Fund - Regular Plan - Unclaimed IDCW"),
+  ]).all[0];
+  eq(f.versions.map(v => F.inPlan(f, v.plan === "Direct" ? "Regular" : "Direct", v).inst.symbol), [4, 5, 6, 1, 2, 3, 1, 1].map(n => `MF_${n}`), "the switch keeps the option");
+}
+{
+  const f = F.fundFamilies([fund(1, "ABC Overnight Fund"), fund(2, "ABC Overnight Fund - Regular Plan - Growth"), fund(3, "ABC Overnight Fund - Direct Plan - Daily IDCW")]).all;
+  eq(f.length, 1, "a row without words belongs to the fund");
+  eq(F.opensOn(f[0], "Regular").inst.symbol, "MF_2", "named growth before a row without words");
+}
+
+// Names and groups.
+eq(F.fundGroupFor("Income/Debt Oriented Schemes - Ultra Short Term Fund"), "Debt", "AMFI's new debt words");
+eq(F.fundCategory({ category: "Life Cycle Funds - Life Cycle Fund with Maturity of 30 Years", category_bucket: "Solution" }), "LifeCycle", "life cycle is its own category");
+for (const [category, name, word] of [
+  ["Equity Scheme - Flexi Cap Fund", "x", "Flexi cap"], ["Equity Scheme - Large & Mid Cap Fund", "x", "Large & mid cap"], ["Equity Schemes - Large Cap Fund", "x", "Large cap"],
+  ["Income/Debt Oriented Schemes - Ultra Short Term Fund", "x", "Ultra short term debt"], ["Income/Debt Oriented Schemes - Ultra Short to Short Term Fund", "x", "Ultra short to short term debt"],
+  ["Income/Debt Oriented Schemes - Short Term Fund", "x", "Short term debt"], ["Debt Scheme - Short Duration Fund", "x", "Short term debt"], ["Income", "x", "Debt"],
+  ["Solution Oriented Scheme - Children’s Fund", "x", "Children's"], ["Solution Oriented Scheme - Retirement Fund", "ABC Retirement Fund", "Retirement"],
+  ["Life Cycle Funds - Life Cycle Fund with Maturity of 5 Years", "x", "Life cycle"], ["Other Scheme - FoF Domestic", "ABC Gold Fund", "Gold"], ["Other Scheme - FoF Domestic", "ABC Gold and Silver Fund", "Buys other funds"],
+  ["Other Scheme - Other  ETFs", "x", "ETF"], ["Debt Scheme - Banking and PSU Fund", "x", "Banking and PSU debt"], ["Equity Scheme - Sectoral/ Thematic", "x", "Sector or theme"],
+]) eq(F.fundKindWord({ category, name, category_bucket: F.fundGroupFor(category) }), word, `${category} in words`);
+
+// The real list, on the day the app counted it.
+{
+  const now = Date.parse("2026-12-24T06:00:00Z");
+  const rows = JSON.parse(readFileSync(new URL("../js/data/mfFull.json", import.meta.url)));
+  const t0 = performance.now();
+  const fams = F.fundFamilies(rows.map(r => ({ ...r, kind: "MF" })), now);
+  const ms = performance.now() - t0;
+  const n = fams.all.reduce((s, f) => s + f.versions.length, 0);
+  const running = fams.all.flatMap(f => f.versions.map(v => v.inst));
+  console.log(`${n} running rows, ${fams.all.length} funds, ${Math.round(ms)} ms`);
+  eq(fams.all.length > 1800 && fams.all.length < 3000 && n > 3 * fams.all.length, true, "about a quarter as many funds as rows");
+  eq(running.filter(i => F.fundGroupFor(i.category) === "Other").length, 0, "no running fund in Other");
+  eq(fams.all.every(f => new Set(f.versions.map(v => v.inst.category)).size === 1), true, "one category per fund");
+  for (const f of fams.all) {
+    const v = F.opensOn(f, "Direct");
+    if (v.growthRank === 3 && f.versions.some(x => x.plan === "Direct" && x.forNewMoney && x.growthRank === 0)) eq(f.name, "", "opens on a payout though it has growth");
+  }
+  eq(F.opensOn(fams.of("MF_122640")).inst.symbol, "MF_122639", "Parag Parikh Flexi Cap opens on Direct growth");
+  for (const [s, g] of [["MF_150501", "MF_147290"], ["MF_149313", "MF_146061"], ["MF_119527", "MF_103174"]]) eq(F.opensOn(fams.of(s), "Regular").inst.symbol, g, `${s} in Regular`);
+  const count = {};
+  for (const f of fams.all) { const k = F.fundKind(f.versions[0].inst); count[k] = (count[k] || 0) + 1; }
+  console.log(JSON.stringify(count));
+  for (const g of F.FUND_GOALS) {
+    const list = F.goalFunds(fams, g);
+    eq(list.length > 0 && g.kinds.every(k => count[k] > 0), true, `goal ${g.id} has funds of each kind`);
+    eq(F.riskRange(list) !== "", true, `goal ${g.id} has a risk label`);
+  }
+  if (process.argv.includes("--words")) {
+    const w = {};
+    for (const f of fams.all) { const k = F.fundKindWord(f.versions[0].inst); w[k] = (w[k] || 0) + 1; }
+    console.log(w);
+  }
+}
+console.log(bad ? `${bad} FAILED, ${ok} passed` : `funds: ${ok} checks passed`);
+process.exit(bad ? 1 : 0);

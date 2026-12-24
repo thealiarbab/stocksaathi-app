@@ -17,7 +17,7 @@ export {
   ensureMfUniverseLoaded,
   getAllInstruments,
   getAllSectors,
-  getMfCategoryBuckets,
+  getFundFamilies, fundFamiliesReady, isMfUniverseLoaded,
   getCanonicalCategory,
   getCanonicalCategoryCounts,
 } from "./universeLoader.js";

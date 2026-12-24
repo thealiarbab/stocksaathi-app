@@ -11,8 +11,9 @@
 // file only owns the dropdown.
 // =============================================================================
 
-import { search, recentSearches, rememberSearch, forgetSearches, snapOf } from "./stockSearch.js";
+import { search, onlyMeansFunds, recentSearches, rememberSearch, forgetSearches, snapOf } from "./stockSearch.js";
 import { isUi2 } from "./ui2.js";
+import { fundRowName, fundRowPlan } from "../data/funds.js";
 
 const TRY = [
   "under ₹100", "top gainers today", "best performing", "bank stocks",
@@ -26,12 +27,13 @@ function inr(n) {
   const whole = n >= 1000 && !isUi2();
   return "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: whole ? 0 : 2, minimumFractionDigits: whole ? 0 : 2 });
 }
-const KIND_TAG = { ETF: "ETF", MF: "Fund" };
+const KIND_TAG = { ETF: "ETF" };
 
 /**
  * mountSearchSuggest(input, {
  *   universe(): instrument[]        full list (stable array)
- *   keep(it): bool                  instruments allowed anywhere (hides wound-up funds)
+ *   keep(it, query): bool           instruments allowed anywhere (hides wound-up funds)
+ *   onFunds()                       "mutual funds" was all the words said: show the goals
  *   priceOf(sym), changeOf(sym)     live values when on screen
  *   onPick(inst, query)             a match was chosen
  *   onSubmit(query, result)         Enter with nothing highlighted
@@ -98,8 +100,10 @@ export function mountSearchSuggest(input, opts) {
         html.push(`<button type="button" class="ss-chip" id="ss-opt-${i}" role="option" data-i="${i}">${esc(t)}</button>`);
       }
       html.push(`</div>`);
+    } else if (opts.onFunds && onlyMeansFunds(q)) {
+      row("ss-all", "Mutual funds, sorted by goal <kbd>Enter</kbd>", () => opts.onFunds());
     } else {
-      const r = search(q, opts.universe(), { filter: opts.keep, priceOf: opts.priceOf, changeOf: opts.changeOf });
+      const r = search(q, opts.universe(), { filter: it => opts.keep(it, q), priceOf: opts.priceOf, changeOf: opts.changeOf });
       last = r;
       if (r.didYouMean) row("ss-dym", `Did you mean <b>${esc(r.didYouMean)}</b>?`, () => opts.onQuery(r.didYouMean));
       const shown = r.chips.filter(c => c.id !== "floor");
@@ -118,10 +122,11 @@ export function mountSearchSuggest(input, opts) {
         const s = snapOf(it.symbol);
         const p = opts.priceOf?.(it.symbol) ?? s?.p ?? (it.kind === "MF" ? it.nav : null);
         const d = opts.changeOf?.(it.symbol) ?? s?.d;
-        const name = it.kind === "MF" ? String(it.name || "").replace(/ - (Direct|Regular) Plan.*$/i, "") : it.name;
+        const name = it.kind === "MF" ? fundRowName(it) : it.name;
+        const tag = it.kind === "MF" ? fundRowPlan(it) : KIND_TAG[it.kind];
         row("ss-hit",
           `<span class="ss-sym">${esc(it.kind === "MF" ? "Fund" : it.symbol)}</span>
-           <span class="ss-name">${esc(name || it.symbol)}${KIND_TAG[it.kind] && it.kind !== "MF" ? ` <span class="ss-tag">${KIND_TAG[it.kind]}</span>` : ""}</span>
+           <span class="ss-name">${esc(name || it.symbol)}${tag ? ` <span class="ss-tag">${esc(tag)}</span>` : ""}</span>
            <span class="ss-px tabular">${esc(inr(p))}</span>
            <span class="ss-ch tabular ${d > 0 ? "up" : d < 0 ? "down" : ""}">${d != null && Number.isFinite(d) ? `${d > 0 ? "+" : ""}${d.toFixed(2)}%` : ""}</span>`,
           () => opts.onPick(it, q));
@@ -160,7 +165,7 @@ export function mountSearchSuggest(input, opts) {
       if (active >= 0 && items[active]) { items[active].run(); return; }
       if (!q) return;
       rememberSearch(q);
-      const r = last && input.value.trim() === q ? last : search(q, opts.universe(), { filter: opts.keep, priceOf: opts.priceOf, changeOf: opts.changeOf });
+      const r = last && input.value.trim() === q ? last : search(q, opts.universe(), { filter: it => opts.keep(it, q), priceOf: opts.priceOf, changeOf: opts.changeOf });
       hide();
       opts.onSubmit(q, r, false);
     } else if (e.key === "Escape") {

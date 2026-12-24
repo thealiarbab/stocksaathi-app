@@ -19,24 +19,34 @@ import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct } from "../../money.js";
 import { escapeHtml, escapeAttr } from "../stock/html.js";
 import { pin, shortName } from "../stock/view2.js";
+import { fundRowName, fundRowPlan, fundRowLine } from "../../data/funds.js";
 
 const count = (n) => Number(n).toLocaleString("en-IN");
 
-// The quiet line under a name: ticker and sector; for a fund, its plan and
-// category (the fund house is already in the name).
+const RISK = { low: "low risk", med: "medium risk", high: "high risk" };
+
+// The quiet line under a name: ticker and sector; for a fund, its kind and
+// risk. Its plan stands under the price, with the day the price is of.
 function subLine(inst) {
   if (inst.kind === "MF") {
-    const cat = inst.category_bucket || inst.sector;
-    const bits = [inst.plan_type ? `${inst.plan_type} plan` : "", cat && cat !== "Unknown" ? cat : ""].filter(Boolean);
-    return bits.length ? bits.join(", ") : (inst.amc || inst.symbol);
+    return [fundRowLine(inst), RISK[inst.risk]].filter(Boolean).join(", ") || inst.amc || inst.symbol;
   }
   return inst.sector && inst.sector !== "Unknown" ? `${inst.symbol}, ${inst.sector}` : inst.symbol;
+}
+
+const rowName = (inst) => (inst.kind === "MF" ? fundRowName(inst) : shortName(inst, inst.symbol));
+
+// "Direct, 21 Dec": a fund has one price a day, and not always today's.
+function navLine(inst) {
+  const d = inst.nav_date ? new Date(inst.nav_date) : null;
+  const day = d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", ...(Date.now() - d > 300 * 86400000 ? { year: "numeric" } : {}) }) : "";
+  return [fundRowPlan(inst), day].filter(Boolean).join(", ") || "NAV";
 }
 
 function lead(inst, o) {
   return `
     ${pin(inst, inst.symbol, o)}
-    <span class="who"><b>${escapeHtml(shortName(inst, inst.symbol))}</b><span>${escapeHtml(subLine(inst))}</span></span>`;
+    <span class="who"><b>${escapeHtml(rowName(inst))}</b><span>${escapeHtml(subLine(inst))}</span></span>`;
 }
 
 // Inside of a row that is waiting for its price. Letters only: its logo is
@@ -60,7 +70,7 @@ export function rowBody2(inst, o) {
     ? `<b class="stock-price">${formatPrice(o.pricePaise)}</b>`
     : `<i class="m2-sk w1"></i>`;
   const change = o.fund
-    ? `<span class="m2-quiet">NAV</span>`
+    ? `<span class="m2-quiet">${escapeHtml(navLine(inst))}</span>`
     : o.hasLive && Number.isFinite(o.changePct)
       ? `<span class="stock-change u-tag ${changeTagClass(o.changePct)}"${o.changeFp ? ` data-change-fp="${escapeAttr(o.changeFp)}"` : ""}>${formatPct(o.changePct, { sign: true })}</span>`
       : `<span class="stock-change u-tag flat">…</span>`;
@@ -71,7 +81,8 @@ export function rowBody2(inst, o) {
 }
 
 // Column names, shown from 900 px where a row is a table line.
-export function listHead2() {
+export function listHead2(kind) {
+  if (kind === "MF") return `<div class="m2-head fund" aria-hidden="true"><span>Fund</span><span></span><span>Price of one unit</span><span>Plan and day</span></div>`;
   return `<div class="m2-head" aria-hidden="true"><span>Company</span><span></span><span>Price</span><span>Today</span><span>Volume</span><span>52-week range</span></div>`;
 }
 
@@ -115,11 +126,12 @@ function tabs(c) {
 }
 
 function chips(c) {
-  const out = [pick("sort", c.sortLabel, c.sortOn)];
+  // Funds are listed A to Z: a fund has no size here, and no move of today.
+  const out = c.kind === "MF" ? [] : [pick("sort", c.sortLabel, c.sortOn)];
   if (c.kind === "EQUITY") out.push(pick("sector", c.sector === "all" ? "All sectors" : c.sector, c.sector !== "all"));
   if (c.kind === "MF") {
-    out.push(pick("mfcat", c.mfBucket === "all" ? "All categories" : c.mfBucket, c.mfBucket !== "all"));
-    out.push(pick("mfplan", c.mfPlan === "all" ? "All plans" : `${c.mfPlan} plans`, c.mfPlan !== "all"));
+    out.push(pick("mfcat", c.mfBucket === "all" ? "All categories" : c.mfWord, c.mfBucket !== "all"));
+    out.push(pick("mfplan", `${c.mfPlan} plans`, c.mfPlan !== "Direct"));
   }
   if (c.cashChip) out.push(`<a class="u-chip" href="${escapeAttr(c.cashChip.href)}" title="Stocks your cash can buy one share of" data-track="m2_under_cash">${escapeHtml(c.cashChip.label)}</a>`);
   return `<div class="m2-chips">${out.join("")}</div>`;
@@ -224,9 +236,10 @@ function explore2(e) {
 export function marketsBody2(c) {
   if (c.explore) return explore2(c.explore);
   return `
-    ${c.bar ? `<div class="m2-bar"><button type="button" class="u-tap" data-m2-back aria-label="Back to Markets" data-track="m2_back">${icon("back", { size: 22 })}</button><b>${escapeHtml(c.bar.title)}</b><span class="u-num">${count(c.bar.n)}</span></div>` : ""}
-    ${chips(c)}
-    <div id="market-mood-slot"${c.bar ? " hidden" : ""}>${c.bar ? "" : c.moodHtml}</div>
+    ${c.bar ? `<div class="m2-bar"><button type="button" class="u-tap" data-m2-back aria-label="Back to Markets" data-track="m2_back">${icon("back", { size: 22 })}</button><b>${escapeHtml(c.bar.title)}</b>${c.bar.n == null ? "" : `<span class="u-num">${count(c.bar.n)}</span>`}</div>` : ""}
+    ${c.fundHead != null ? `<div class="m2-fundhead" id="fund-head">${c.fundHead}</div>` : ""}
+    ${c.goalOpen ? "" : chips(c)}
+    <div id="market-mood-slot"${c.bar || c.fundHead ? " hidden" : ""}>${c.bar || c.fundHead ? "" : c.moodHtml}</div>
     ${c.ai ? `
       <div class="m2-ai">
         <div class="top"><b>Saathi's filter</b><span>${count(c.ai.n)} ${c.ai.n === 1 ? "match" : "matches"} for “${escapeHtml(c.ai.query)}”</span><button type="button" class="u-chip" id="ai-search-clear">Clear</button></div>

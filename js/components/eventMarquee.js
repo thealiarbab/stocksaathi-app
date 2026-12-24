@@ -55,7 +55,7 @@ export function getActiveEvents() {
   }
 
   // 2. Recently wound-up MFs (last 30 days). Detection mirrors
-  //    isTerminatedFund in stockDetail.js / _isMfTerminated in stocks.js.
+  //    isTerminatedFund in stockDetail.js / fundHasEnded in data/funds.js.
   //    A wound-up scheme is recent if nav_date is in the last 30 days.
   //    Most zombie schemes are 3+ years old so this section will be
   //    empty most of the time â€” which is intentional. If a real

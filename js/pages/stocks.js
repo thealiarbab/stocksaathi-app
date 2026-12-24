@@ -2,7 +2,7 @@
 // STOCKS — Browse markets. Real-time prices via Yahoo Finance when possible.
 // =============================================================================
 
-import { STOCKS, MUTUAL_FUNDS, SECTORS, INSTRUMENTS, getAllInstruments, getAllSectors, getInstrument, ensureUniverseLoaded, ensureMfUniverseLoaded, getMfCategoryBuckets, getCanonicalCategory, getCanonicalCategoryCounts } from "../data/universe.js";
+import { STOCKS, MUTUAL_FUNDS, SECTORS, INSTRUMENTS, getAllInstruments, getAllSectors, getInstrument, ensureUniverseLoaded, ensureMfUniverseLoaded, isMfUniverseLoaded, fundFamiliesReady, getFundFamilies, getCanonicalCategory, getCanonicalCategoryCounts } from "../data/universe.js";
 import { getTodayChange, marketStatus } from "../data/prices.js";
 import { get52wReal, request52w, on52wLoaded } from "../data/range52w.js";
 import { mountThemedSelect } from "../components/themedSelect.js";
@@ -17,17 +17,20 @@ import { getState, addToWatchlist, removeFromWatchlist, subscribe } from "../sta
 import { toast } from "../components/toast.js";
 import { go } from "../navigation.js";
 import { aiLang } from "../features/aiLang.js";
-import { dailyShape, loadSearchSnapshot, onSearchSnapshot, snapOf, search as searchStocks, queryKind, removeChipFromQuery, searchSnapshotReady, searchSnapshotAsOf, warmSearchIndex } from "../features/stockSearch.js";
+import { dailyShape, loadSearchSnapshot, onSearchSnapshot, snapOf, search as searchStocks, queryKind, onlyMeansFunds, removeChipFromQuery, searchSnapshotReady, searchSnapshotAsOf, warmSearchIndex } from "../features/stockSearch.js";
 import { mountSearchSuggest } from "../features/stockSearchUi.js";
+import { FUND_CATEGORIES, categoryWord, fundCategory, fundGoal, fundHasEnded, fundRowLine, fundRowName, fundRowPlan, goalFunds, isListedVersion, oncePerFund, opensOn, sortByName } from "../data/funds.js";
+import { fundsFoot, fundsWait, goalHtml, goalsHtml } from "./stocks/fundHead.js";
 import { icon as lineIcon } from "../components/icons.js";
 
 // Default tab = Stocks (showing the full universe sorted by index prominence
 // — Nifty 50/100 stocks naturally land on top). No Featured/All split.
-// `mfBucket` and `mfPlan` are MF-tab-only filters — preserved across tab
+// `mfBucket`, `mfPlan`, `fundGoal` (an opened goal) and `fundKind` (one kind of
+// it) belong to the Mutual funds tab. The first two are preserved across tab
 // switches so coming back to Mutual Funds keeps the user's last view.
 // Everyone opens on "Top by size" (18 Oct 2026: the owner wanted A→Z gone for
 // everyone, not just for new users). The dropdown choice is sticky.
-let filter = { q: "", sector: "all", kind: "EQUITY", sort: "marketCap", mfBucket: "all", mfPlan: "all" };
+let filter = { q: "", sector: "all", kind: "EQUITY", sort: "marketCap", mfBucket: "all", mfPlan: "Direct", fundGoal: null, fundKind: "all" };
 // U8: A→Z put tickers that start with a digit (20MICRONS, 21STCENMGM,
 // 360ONE) at the very top, and new users mostly tapped those rows: they
 // became the most-traded stocks on the platform for no reason. Picking a sort
@@ -123,21 +126,28 @@ const KIND_MF = "MF";
 const KIND_EQUITY = "EQUITY";
 const KIND_ETF = "ETF";
 
-// Hotfix46c: terminated-MF detector. Same logic as stockDetail.js's
-// isTerminatedFund() â€” mirrored here so applyFilters can filter the
-// default MF universe without importing across modules. nav < 0.01
-// catches AMFI's floor-rounded post-maturity 0.0001 values (e.g.
-// Kotak Monthly Interval Plan Series 4); nav_date > 365 days catches
-// the long tail of zombie schemes that simply stopped publishing.
-function _isMfTerminated(inst) {
-  if (!inst || inst.kind !== "MF") return false;
-  const nav = typeof inst.nav === "number" ? inst.nav : null;
-  if (nav != null && nav < 0.01) return true;
-  if (inst.nav_date) {
-    const dt = new Date(inst.nav_date);
-    if (!isNaN(dt) && (Date.now() - dt.getTime()) / 86400000 > 365) return true;
+// The Mutual funds tab: one row per fund, A to Z. A fund has no size here and
+// no move of today, so there is nothing else to sort by.
+let _fundRows = { fams: null, key: "", list: [] };
+function fundRows(f) {
+  const fams = getFundFamilies();
+  const key = [f.fundGoal, f.fundKind, f.mfBucket, f.mfPlan].join("|");
+  if (_fundRows.fams !== fams || _fundRows.key !== key) {
+    const goal = fundGoal(f.fundGoal);
+    const funds = goal ? goalFunds(fams, goal, f.fundKind) : sortByName(fams.all.filter(x =>
+      (f.mfBucket === "all" || fundCategory(x.versions[0].inst) === f.mfBucket)
+      && (f.mfPlan !== "Regular" || x.versions.some(v => v.plan === "Regular"))));
+    _fundRows = { fams, key, list: funds.map(x => opensOn(x, f.mfPlan).inst) };
   }
-  return false;
+  return _fundRows.list;
+}
+// A search finds each fund once, under the version its row shows, unless the
+// words ask for another one ("... regular", "... idcw").
+const VERSION_ASKED = /\b(direct|regular|idcw|dividend|bonus|payout|reinvest\w*|daily|weekly|fortnightly|monthly|quarterly|annual)\b/i;
+function inFundSearch(it, q) {
+  if (it.kind !== KIND_MF) return true;
+  if (fundHasEnded(it)) return false;
+  return VERSION_ASKED.test(q) || !fundFamiliesReady() || isListedVersion(getFundFamilies(), it);
 }
 // Seeded sparkline window: how many close-prices to feed into sparkline().
 // 40 ticks at ~5 min intervals ~= 200 min ~= a full trading session of
@@ -234,6 +244,12 @@ export function renderStocks(main) {
     _listOpen = !!history.state?.ssM2List;
     if (!_listOpen) { filter.sector = "all"; filter.sort = "marketCap"; _sortChosen = false; }
   }
+  // Back from a fund into the goal it was picked from. Any other way in starts
+  // at the goals.
+  const goalWas = filter.fundGoal;
+  filter.fundGoal = !filter.q.trim() && fundGoal(history.state?.ssFund) ? history.state.ssFund : null;
+  if (filter.fundGoal) filter.kind = KIND_MF;
+  if (filter.fundGoal !== goalWas) filter.fundKind = "all";
   let pollUnsub = null;
   // One-shot flag — first batch of viewport-visible symbols triggers an
   // immediate getQuoteBatch so users see prices instantly. Subsequent
@@ -310,9 +326,18 @@ export function renderStocks(main) {
   // trying to draw, so it now waits until the browser is idle (or loads
   // at once when the Mutual Funds tab is the one open). The tab shows no
   // count until it lands, never the old "(10)" placeholder.
-  if (filter.kind === KIND_MF) ensureMfUniverseLoaded();
-  else if (typeof requestIdleCallback === "function") requestIdleCallback(() => ensureMfUniverseLoaded(), { timeout: 8000 });
-  else setTimeout(() => ensureMfUniverseLoaded(), 4000);
+  let _fundsFailed = false;
+  function loadFunds() {
+    _fundsFailed = false;
+    ensureMfUniverseLoaded().then(ok => {
+      if (ok || cancelled) return;
+      _fundsFailed = true;
+      if (filter.kind === KIND_MF && pageReady()) renderList();
+    });
+  }
+  if (filter.kind === KIND_MF) loadFunds();
+  else if (typeof requestIdleCallback === "function") requestIdleCallback(() => { if (!cancelled) loadFunds(); }, { timeout: 8000 });
+  else setTimeout(() => { if (!cancelled) loadFunds(); }, 4000);
   // Prices, fundamentals and 3-week chart shapes for every symbol (one
   // CDN-cached file). "Top by size" needs its market values, so the first
   // paint waits for it, but never more than 1.5 s; after that the list
@@ -345,60 +370,37 @@ export function renderStocks(main) {
   if (getAllInstruments().length > 1000) warmIndex();
   window.addEventListener("ss:universe-loaded", warmIndex);
   window.addEventListener("ss:mf-universe-loaded", warmIndex);
-  // Also re-render once AMFI lands so the count pills + grid update.
+  // The fund list has landed. A list that shows funds was drawn without them,
+  // and nothing else draws it again: the Mutual funds tab, saved funds, and
+  // "index fund" under ETFs.
   const onMfLoaded = () => {
     if (cancelled) return;
-    // Hotfix55a: previously this skipped the render when pageReady
-    // was already true (Hotfix23f) â€” to avoid wiping the hydrated
-    // grid for a count-pill update. But that meant the 'Mutual Funds
-    // (10)' pill stayed at the curated placeholder count forever
-    // (until the user happened to click it). User-reported.
-    // Better fix: surgically update JUST the count text on the MF
-    // tab pill + the markets header counts, leaving the grid alone.
-    // Falls through to a full render() only when pageReady is false
-    // (skeleton is still up).
-    const wasReady = pageReady();
-    if (!wasReady) { render(); return; }
-    // Surgical DOM update path. Re-derive the active MF count and
-    // patch the visible label.
-    try {
-      const allInst = getAllInstruments();
-      const equityCt = allInst.filter(i => i.kind === KIND_EQUITY).length;
-      const etfCt    = allInst.filter(i => i.kind === KIND_ETF).length;
-      const mfActive = allInst.filter(i => i.kind === KIND_MF && !_isMfTerminated(i)).length;
-      // Hotfix61a: total = sum of the VISIBLE breakdown, not allInst.length.
-      // Raw rows include 5,000+ wound-up zombie MF schemes that we hide
-      // from the grid via _isMfTerminated, so a "16,665 instruments"
-      // headline followed by "8,741 mutual funds" didn't add up. Total
-      // now equals what the user can actually browse below.
-      const total    = equityCt + etfCt + mfActive;
-      const fmt = (n) => n.toLocaleString("en-IN");
-      const mfPill = main.querySelector('[data-kind="MF"]');
-      // New look: the tab keeps its own shape (name, then a count that shows
-      // from 600 px). The old label here made the tab row run off a phone.
-      if (mfPill && mfActive && isUi2()) mfPill.innerHTML = `Mutual funds<span>${fmt(mfActive)}</span>`;
-      else if (mfPill && mfActive) mfPill.textContent = `Mutual Funds (${fmt(mfActive)})`;
-      const subtitle = main.querySelector("h1 + p.muted");
-      if (subtitle) {
-        const parts = [`${fmt(total)} instruments`];
-        if (equityCt) parts.push(`${fmt(equityCt)} stocks`);
-        if (etfCt)    parts.push(`${fmt(etfCt)} ETFs`);
-        if (mfActive) parts.push(`${fmt(mfActive)} mutual funds`);
-        subtitle.textContent = parts.join(" · ");   // U+00B7
-      }
-    } catch (e) {
-      // If anything goes wrong with the surgical patch, fall back to
-      // a full render â€” a brief grid blink is better than stale text.
-      console.warn("[onMfLoaded surgical update]", e);
-      render();
-      return;
-    }
-    // A list that shows funds was drawn without them, and nothing else drew it
-    // again: the Mutual Funds tab, saved funds, and "index fund" under ETFs.
+    if (!pageReady()) { render(); return; }
     if (filter.kind === KIND_MF || (filter.q && queryKind(filter.q) === "INDEX")
       || (filter.kind === "watchlist" && getState().watchlist.some(s => s.startsWith("MF_")))) renderList();
+    if (fundFamiliesReady()) onFundFamilies();
   };
   window.addEventListener("ss:mf-universe-loaded", onMfLoaded);
+  // Its rows are put together into funds: the tab and the headline get their
+  // count, and the grid stays as it is.
+  const onFundFamilies = () => {
+    if (cancelled || !pageReady()) return;
+    const funds = getFundFamilies().all.length;
+    const fmt = (n) => n.toLocaleString("en-IN");
+    const tab = main.querySelector('[data-kind="MF"]');
+    if (tab && isUi2()) tab.innerHTML = `Mutual funds<span>${fmt(funds)}</span>`;
+    else if (tab) tab.textContent = `Mutual Funds (${fmt(funds)})`;
+    const line = main.querySelector("h1 + p.muted");
+    if (line) line.textContent = headline(funds);
+  };
+  window.addEventListener("ss:fund-families", onFundFamilies);
+  // "5,000 instruments · 2,364 stocks · ...": the sum of what can be browsed.
+  function headline(funds) {
+    const all = getAllInstruments();
+    const stocks = all.filter(i => i.kind === KIND_EQUITY).length, etfs = all.filter(i => i.kind === KIND_ETF).length;
+    const fmt = (n) => n.toLocaleString("en-IN");
+    return [`${fmt(stocks + etfs + funds)} instruments`, stocks && `${fmt(stocks)} stocks`, etfs && `${fmt(etfs)} ETFs`, funds && `${fmt(funds)} mutual funds`].filter(Boolean).join(" · ");
+  }
 
   // Single source: the full merged Tier-1 + Tier-2 universe (~2700 rows).
   // No Featured / All-NSE distinction — the kind pill (Stocks / ETFs / MFs /
@@ -589,6 +591,7 @@ export function renderStocks(main) {
     pollUnsub?.();
     window.removeEventListener("ss:universe-loaded", onUniverseLoaded);
     window.removeEventListener("ss:mf-universe-loaded", onMfLoaded);
+    window.removeEventListener("ss:fund-families", onFundFamilies);
     window.removeEventListener("popstate", onPop);
     offSnapshot();
     if (snapTimer) clearTimeout(snapTimer);
@@ -926,7 +929,7 @@ export function renderStocks(main) {
   // the snapshot, never anything else; a company with neither shows a grey
   // block and is left out of the movers.
   function exploreModel(state) {
-    const bySize = applyFilters(source(), { q: "", sector: "all", kind: KIND_EQUITY, sort: "marketCap", mfBucket: "all", mfPlan: "all" }, state, quoteCache);
+    const bySize = applyFilters(source(), { q: "", sector: "all", kind: KIND_EQUITY, sort: "marketCap" }, state, quoteCache);
     const view = (inst) => {
       const q = quoteCache[inst.symbol];
       const live = q?.pricePaise != null ? q : null;
@@ -1010,11 +1013,76 @@ export function renderStocks(main) {
     if (history.state?.ssM2List) history.back(); else closeList();
   }
   function onPop() {
-    if (cancelled || !_listOpen || history.state?.ssM2List) return;
-    if (!/^\/stocks\/?$/.test(location.pathname)) return;   // leaving Markets: the router takes it from here
-    closeList();
+    if (cancelled || !/^\/stocks\/?$/.test(location.pathname)) return;   // leaving Markets: the router takes it from here
+    const goal = fundGoal(history.state?.ssFund)?.id || null;
+    if (filter.kind === KIND_MF && goal !== filter.fundGoal) { showGoal(goal); return; }
+    if (isUi2() && _listOpen && !history.state?.ssM2List) closeList();
   }
-  if (isUi2()) window.addEventListener("popstate", onPop);
+  window.addEventListener("popstate", onPop);
+
+  // ── Funds by goal (stocks/fundHead.js draws it) ──
+  // An opened goal is one history entry on the same URL, so Back closes it.
+  let _goalsY = 0;               // where the goals stood when one was opened
+  let _headDrawn = "";
+  const fundsOn = () => filter.kind === KIND_MF && !aiSearch && (!filter.q.trim() || onlyMeansFunds(filter.q));
+  const headSig = () => (fundsOn() ? `${filter.fundGoal || "goals"}|${isMfUniverseLoaded()}` : "");
+  function fundHeadHtml() {
+    if (!fundsOn()) return null;
+    const fams = isMfUniverseLoaded() ? getFundFamilies() : null, goal = fundGoal(filter.fundGoal);
+    return goal ? goalHtml(fams, goal, filter.fundKind) : goalsHtml(fams);
+  }
+  const emptyHtml = () => (filter.kind === KIND_MF && !aiSearch && !isMfUniverseLoaded()
+    ? fundsWait(_fundsFailed) : searchEmptyHtml(aiSearch ? "" : filter.q, filter.kind));
+  const footHtml = () => (fundsOn() && isMfUniverseLoaded() ? fundsFoot(fundGoal(filter.fundGoal)) : "");
+  function showGoal(id) {
+    if (id) _goalsY = window.scrollY;
+    filter.fundGoal = id;
+    filter.fundKind = "all";
+    visibleCount = PAGE_SIZE;
+    renderList();
+    window.scrollTo(0, id ? 0 : _goalsY);
+  }
+  function openGoal(id) {
+    if (history.state?.ssFund) history.replaceState({ ...history.state, ssFund: id }, "", location.href);
+    else history.pushState({ ...(history.state || {}), ssFund: id }, "", location.href);
+    showGoal(id);
+  }
+  function backToGoals() {
+    if (history.state?.ssFund) history.back(); else showGoal(null);
+  }
+  // Another tab: the goal is closed, and Back no longer opens it.
+  function leaveGoal() {
+    if (!filter.fundGoal) return;
+    filter.fundGoal = null;
+    filter.fundKind = "all";
+    if (history.state?.ssFund) { const { ssFund, ...rest } = history.state; history.replaceState(rest, "", location.href); }
+  }
+  function onFundTap(e) {
+    const el = e.target.closest("[data-fund-goal], [data-fund-back], [data-fund-kind], [data-fund-retry]");
+    if (!el) return;
+    if (el.dataset.fundGoal) openGoal(el.dataset.fundGoal);
+    else if (el.dataset.fundBack != null) backToGoals();
+    else if (el.dataset.fundRetry != null) { loadFunds(); renderList(); }
+    else if (el.dataset.fundKind !== filter.fundKind) {
+      // One kind of the goal: the chips and the rows change, nothing else.
+      filter.fundKind = el.dataset.fundKind;
+      main.querySelectorAll("[data-fund-kind]").forEach(b => {
+        const on = b.dataset.fundKind === filter.fundKind;
+        b.classList.toggle(isUi2() ? "on" : "active", on);
+        b.setAttribute("aria-pressed", String(on));
+      });
+      visibleCount = PAGE_SIZE;
+      renderList();
+    }
+  }
+  // "best mutual fund": no list of names answers that, the goals do.
+  function showGoals() {
+    if (aiSearch) { aiSearch = null; aiSearchQuery = ""; }
+    if (filter.kind !== KIND_MF) { filter.kind = KIND_MF; filter.sector = "all"; loadFunds(); }
+    leaveGoal();
+    render();
+    window.scrollTo(0, 0);
+  }
 
   function renderSkeletonState() {
     if (isUi2()) { main.innerHTML = marketsSkeleton2(renderMoodSkeletonHtml(), exploreOn()); return; }
@@ -1074,7 +1142,7 @@ export function renderStocks(main) {
     if (target && filter.kind !== target && filter.kind !== "watchlist") {
       filter.kind = target;
       filter.sector = "all";
-      if (target === KIND_MF) ensureMfUniverseLoaded();
+      if (target === KIND_MF) loadFunds(); else leaveGoal();
       return true;
     }
     return false;
@@ -1096,11 +1164,11 @@ export function renderStocks(main) {
     } else if (el.dataset.ssKind) {
       filter.kind = el.dataset.ssKind;
       filter.sector = "all";
-      if (filter.kind === KIND_MF) ensureMfUniverseLoaded();
+      if (filter.kind === KIND_MF) loadFunds(); else leaveGoal();
       visibleCount = PAGE_SIZE;
       render();
     } else if (el.dataset.ssAsk) {
-      runAiSearch(filter.q.trim(), render);
+      runAiSearch(filter.q.trim(), render, showGoals);
     }
   }
 
@@ -1165,11 +1233,9 @@ export function renderStocks(main) {
     // filtered list. Shows "..." until Tier-2 lands.
     const equityCount = universeReady ? allInst.filter(i => i.kind === KIND_EQUITY).length : null;
     const etfCount    = universeReady ? allInst.filter(i => i.kind === KIND_ETF).length : null;
-    // Hotfix46c: show ACTIVE MF count, not the raw 13,969 figure that
-    // includes ~5,000 zombie schemes. The headline number now
-    // reflects what the user actually sees in the grid below.
-    const mfLoadedCt  = allInst.filter(i => i.kind === KIND_MF && !_isMfTerminated(i)).length;
-    const mfCount     = universeReady && mfLoadedCt > 100 ? mfLoadedCt : null;   // only the 10 featured funds until the full list lands
+    // One fund counts once, however many versions it has. No number until the
+    // full list is here.
+    const mfCount     = universeReady && fundFamiliesReady() ? getFundFamilies().all.length : null;
     // Preserve focus + caret on the search input across the re-render — every
     // keystroke triggers this render and the 10s live-quote poll does too, so
     // without this the user can't type more than one character at a time.
@@ -1202,43 +1268,30 @@ export function renderStocks(main) {
     const listBar = u2 && _listOpen && filter.kind === KIND_EQUITY && !filter.q.trim() && !aiSearch
       ? { n: fullList.length, title: filter.sector !== "all" ? filter.sector : filter.sort === "gainers" ? "Top gainers" : filter.sort === "losers" ? "Top losers" : "All stocks" }
       : null;
+    const goal = fundsOn() ? fundGoal(filter.fundGoal) : null;
+    const goalBar = u2 && goal ? { title: goal.name, n: isMfUniverseLoaded() ? goalFunds(getFundFamilies(), goal).length : null } : null;
+    const fundHead = fundHeadHtml();
+    _headDrawn = headSig();
     const c2 = !u2 ? null : {
-      explore: explore ? exploreModel(state) : null, bar: listBar,
+      explore: explore ? exploreModel(state) : null, bar: goalBar || listBar, fundHead, goalOpen: !!goal,
       q: filter.q, asking: aiSearchLoading, kind: filter.kind,
       counts: { stocks: equityCount, etfs: etfCount, funds: mfCount, watchlist: state.watchlist.length },
       sortLabel: sortOptions.find(o => o.value === filter.sort)?.label || "Top by size", sortOn: filter.sort !== "marketCap",
-      sector: filter.sector, mfBucket: filter.mfBucket, mfPlan: filter.mfPlan,
+      sector: filter.sector, mfBucket: filter.mfBucket, mfWord: categoryWord(filter.mfBucket), mfPlan: filter.mfPlan,
       cashChip: filter.kind === KIND_EQUITY && !filter.q ? cashChip2() : null,
       moodHtml: renderMoodHtml(marketMood),
       ai: aiSearch ? { query: aiSearchQuery, n: aiSearch.matches.length, why: aiSearch.rationale || "" } : null,
       total: fullList.length,
       listHtml: explore ? "" : `${filter.q.trim() && !aiSearch ? searchSummaryHtml(_lastSearch, fullList.length) : ""}${list.length === 0
-        ? searchEmptyHtml(aiSearch ? "" : filter.q, filter.kind)
-        : `${listHead2()}<div class="stocks-grid stocks-grid--rows">${list.map(inst => renderStubRow(inst, viewMode)).join("")}</div>${truncated ? pager2(Math.min(PAGE_SIZE, fullList.length - list.length), fullList.length) : ""}`}`,
+        ? emptyHtml()
+        : `${listHead2(filter.kind)}<div class="stocks-grid stocks-grid--rows">${list.map(inst => renderStubRow(inst, viewMode)).join("")}</div>${truncated ? pager2(Math.min(PAGE_SIZE, fullList.length - list.length), fullList.length) : ""}${footHtml()}`}`,
     };
     if (bodyOnly) main.querySelector("#m2-body").innerHTML = marketsBody2(c2);
     else main.innerHTML = u2 ? marketsView2(c2) : `
       <div class="flex items-start justify-between wrap gap-3 stocks-head" style="margin-bottom: var(--sp-4);">
         <div>
           <h1>Markets</h1>
-          <p class="muted">${(() => {
-            // Hotfix61a: total = sum of the visible breakdown counts,
-            // not allInst.length. Raw rows include 5,000+ wound-up
-            // zombie MFs we hide via _isMfTerminated, so the prior
-            // "16,665 instruments · ... · 8,741 mutual funds" headline
-            // didn't add up. Now total = stocks + ETFs + active MFs,
-            // matching what the user can actually browse below.
-            const equityCt = allInst.filter(i => i.kind === KIND_EQUITY).length;
-            const etfCt    = allInst.filter(i => i.kind === KIND_ETF).length;
-            const mfActive = mfCount || 0;
-            const total    = equityCt + etfCt + mfActive;
-            const fmt = (n) => n.toLocaleString("en-IN");
-            const parts = [`${fmt(total)} instruments`];
-            if (equityCt) parts.push(`${fmt(equityCt)} stocks`);
-            if (etfCt)    parts.push(`${fmt(etfCt)} ETFs`);
-            if (mfActive) parts.push(`${fmt(mfActive)} mutual funds`);
-            return parts.join(" · ");   // U+00B7 middle dot (clean UTF-8)
-          })()}</p>
+          <p class="muted">${headline(mfCount || 0)}</p>
         </div>
         <span class="data-badge"><span class="dot"></span> ${escapeHtml(src.name)}</span>
       </div>
@@ -1262,7 +1315,7 @@ export function renderStocks(main) {
           <input type="search" id="stocks-search" enterkeyhint="search" placeholder="Search any stock, or try &quot;under ₹100&quot;, &quot;bank stocks&quot;…" value="${escapeAttr(filter.q)}" />
         </div>
         <button class="btn btn-ghost btn-sm" id="ask-saathi-btn" title="Filter the universe with natural language" ${aiSearchLoading ? "disabled" : ""}>${aiSearchLoading ? "…" : "Ask Saathi"}</button>
-        <div id="stocks-sort" style="min-width: 200px;"></div>
+        ${filter.kind === KIND_MF ? "" : `<div id="stocks-sort" style="min-width: 200px;"></div>`}
         <div class="view-toggle" role="tablist" aria-label="View mode" title="Switch list density">
           <button class="view-toggle-btn ${viewMode === "tiles" ? "active" : ""}" data-view="tiles" role="tab" aria-selected="${viewMode === "tiles"}" title="Compact list (Groww-style)">
             <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="2" width="14" height="2.4" rx="1" fill="currentColor"/><rect x="1" y="6.8" width="14" height="2.4" rx="1" fill="currentColor"/><rect x="1" y="11.6" width="14" height="2.4" rx="1" fill="currentColor"/></svg>
@@ -1282,14 +1335,16 @@ export function renderStocks(main) {
         <button class="filter-pill ${filter.kind === "watchlist" ? "active" : ""}" data-kind="watchlist">★ Watchlist (${state.watchlist.length})</button>
       </div>
       ${filter.kind === KIND_MF ? `
+        <div id="fund-head">${fundHead || ""}</div>
+        <div id="fund-filters"${goal ? " hidden" : ""}>
         <div class="filter-pills" style="margin-bottom: var(--sp-3); max-height: 88px; overflow-y: auto;">
           <button class="filter-pill ${filter.mfBucket === "all" ? "active" : ""}" data-mfbucket="all">All categories</button>
-          ${getMfCategoryBuckets().map(b => `<button class="filter-pill ${filter.mfBucket === b ? "active" : ""}" data-mfbucket="${escapeAttr(b)}">${escapeHtml(b)}</button>`).join("")}
+          ${FUND_CATEGORIES.map(([id, word]) => `<button class="filter-pill ${filter.mfBucket === id ? "active" : ""}" data-mfbucket="${id}">${escapeHtml(word)}</button>`).join("")}
         </div>
         <div class="filter-pills" style="margin-bottom: var(--sp-5);">
-          <button class="filter-pill ${filter.mfPlan === "all" ? "active" : ""}" data-mfplan="all">All plans</button>
-          <button class="filter-pill ${filter.mfPlan === "Direct" ? "active" : ""}" data-mfplan="Direct" title="Direct plans have a lower expense ratio because no distributor commission is built in">Direct</button>
-          <button class="filter-pill ${filter.mfPlan === "Regular" ? "active" : ""}" data-mfplan="Regular" title="Regular plans pay a distributor commission embedded in the expense ratio">Regular</button>
+          <button class="filter-pill ${filter.mfPlan === "Direct" ? "active" : ""}" data-mfplan="Direct" title="Direct plans have a lower expense ratio because no distributor commission is built in">Direct plans</button>
+          <button class="filter-pill ${filter.mfPlan === "Regular" ? "active" : ""}" data-mfplan="Regular" title="Regular plans pay a distributor commission embedded in the expense ratio">Regular plans</button>
+        </div>
         </div>
       ` : filter.kind === KIND_ETF ? `
         <!-- ETF tab: equity-sector pills are useless here (every ETF row has
@@ -1312,9 +1367,11 @@ export function renderStocks(main) {
       `}
 
       <div id="stocks-grid-host" data-total="${fullList.length}">${filter.q.trim() && !aiSearch ? searchSummaryHtml(_lastSearch, fullList.length) : ""}${list.length === 0
-        ? searchEmptyHtml(aiSearch ? "" : filter.q, filter.kind)
-        : `${viewMode === "tiles" ? _tileHeaderHtml() : ""}<div class="stocks-grid stocks-grid--${viewMode}">${list.map(inst => renderStubRow(inst, viewMode)).join("")}</div>${truncated ? `<div class="flex justify-center stocks-pager" style="margin-top: var(--sp-4); gap: 8px; flex-wrap: wrap;"><button class="btn btn-ghost" id="stocks-show-more">Show ${Math.min(PAGE_SIZE, fullList.length - list.length)} more (${fullList.length - list.length} remaining)</button><button class="btn btn-ghost" id="stocks-show-all">Show all ${fullList.length}</button></div>` : ""}`}</div>
+        ? emptyHtml()
+        : `${viewMode === "tiles" ? _tileHeaderHtml() : ""}<div class="stocks-grid stocks-grid--${viewMode}">${list.map(inst => renderStubRow(inst, viewMode)).join("")}</div>${truncated ? `<div class="flex justify-center stocks-pager" style="margin-top: var(--sp-4); gap: 8px; flex-wrap: wrap;"><button class="btn btn-ghost" id="stocks-show-more">Show ${Math.min(PAGE_SIZE, fullList.length - list.length)} more (${fullList.length - list.length} remaining)</button><button class="btn btn-ghost" id="stocks-show-all">Show all ${fullList.length}</button></div>` : ""}${footHtml()}`}</div>
     `;
+    // The goals and a goal's chips, wherever they are drawn next.
+    if (!bodyOnly) main.querySelector(u2 ? "#m2-body" : "#fund-head")?.addEventListener("click", onFundTap);
 
     const searchEl = main.querySelector("#stocks-search");
     if (restore && !bodyOnly) {
@@ -1397,13 +1454,15 @@ export function renderStocks(main) {
     if (!bodyOnly) main.querySelectorAll("[data-kind]").forEach(btn => btn.addEventListener("click", () => {
       // New look: the Stocks tab, tapped while its list is open, goes back to Explore.
       if (u2 && _listOpen && filter.kind === KIND_EQUITY && btn.dataset.kind === KIND_EQUITY && !filter.q.trim() && !aiSearch) { backToExplore(); return; }
+      if (filter.kind === KIND_MF && btn.dataset.kind === KIND_MF && filter.fundGoal && fundsOn()) { backToGoals(); return; }
       filter.kind = btn.dataset.kind;
+      if (filter.kind !== KIND_MF) leaveGoal();
       filter.sector = "all";      // sector list changes between Stocks / ETFs / MFs / Watchlist
       visibleCount = PAGE_SIZE;
       // First click on Mutual Funds — kick the AMFI catalog fetch so the
       // grid populates with all ~14k schemes. Subsequent clicks are no-op
       // because ensureMfUniverseLoaded de-dupes via _mfLoadPromise.
-      if (filter.kind === KIND_MF) ensureMfUniverseLoaded();
+      if (filter.kind === KIND_MF) loadFunds();
       render();
     }));
     if (u2) {
@@ -1420,13 +1479,12 @@ export function renderStocks(main) {
         }),
         mfcat: () => ({
           title: "Fund category", value: filter.mfBucket, searchPlaceholder: "Search categories",
-          options: [{ value: "all", label: "All categories" }, ...getMfCategoryBuckets().map(b => ({ value: b, label: b }))],
+          options: [{ value: "all", label: "All categories" }, ...FUND_CATEGORIES.map(([value, label]) => ({ value, label }))],
           set: v => { filter.mfBucket = v; reset(); },
         }),
         mfplan: () => ({
           title: "Plan", value: filter.mfPlan,
-          options: [{ value: "all", label: "All plans" },
-            { value: "Direct", label: "Direct", hint: "Lower yearly cost, no distributor commission" },
+          options: [{ value: "Direct", label: "Direct", hint: "Lower yearly cost, no distributor commission" },
             { value: "Regular", label: "Regular", hint: "A distributor commission is part of the yearly cost" }],
           set: v => { filter.mfPlan = v; reset(); },
         }),
@@ -1439,7 +1497,7 @@ export function renderStocks(main) {
         if (picked == null || picked === p.value || cancelled) return;
         set(picked);
       }));
-      main.querySelector("[data-m2-back]")?.addEventListener("click", backToExplore);
+      main.querySelector("[data-m2-back]")?.addEventListener("click", goal ? backToGoals : backToExplore);
       const x = main.querySelector("#m2-explore");
       if (x) {
         // One listener for Explore. Cards and rows are plain links.
@@ -1501,25 +1559,27 @@ export function renderStocks(main) {
         toast({ kind: "info", message: "Type a few words — e.g. 'IT stocks with low debt' — then hit Ask Saathi." });
         return;
       }
-      runAiSearch(q, render);
+      runAiSearch(q, render, showGoals);
     });
     // Dropdown under the box (stockSearchUi.js). Enter opens the stock when
     // the match is certain ("tcs", "hdfc bank"), asks Saathi when nothing
     // matched a real question, and otherwise shows the results below.
     const suggest = mountSearchSuggest(searchEl, {
       universe: () => getAllInstruments(),
-      keep: it => it.kind !== KIND_MF || !_isMfTerminated(it),
+      keep: inFundSearch,
       priceOf: sym => livePrice(sym, quoteCache),
       changeOf: sym => liveChangePct(sym, quoteCache),
       onPick: (it) => go("/stocks/" + encodeURIComponent(it.symbol)),
       onQuery: (q) => { suggest.hide(); searchEl.blur(); setQuery(q); },
-      onAsk: (q) => { suggest.hide(); searchEl.blur(); runAiSearch(q, render); },
+      onAsk: (q) => { suggest.hide(); searchEl.blur(); runAiSearch(q, render, showGoals); },
+      onFunds: () => { suggest.hide(); searchEl.blur(); showGoals(); },
       listCount: (q) => applyFilters(source(), { ...filter, q }, getState(), quoteCache).length,
       listName: () => (filter.sector !== "all" && filter.kind === KIND_EQUITY ? filter.sector : TAB_NAME[filter.kind] || "results"),
       onSubmit: (q, r, showAll) => {
+        if (onlyMeansFunds(q)) { suggest.hide(); searchEl.blur(); showGoals(); return; }
         if (!showAll && r?.strong && r.results[0]) { go("/stocks/" + encodeURIComponent(r.results[0].symbol)); return; }
         const inTab = applyFilters(source(), { ...filter, q }, getState(), quoteCache);
-        if (!inTab.length && !r?.results?.length && q.split(/\s+/).length >= 2) { runAiSearch(q, render); return; }
+        if (!inTab.length && !r?.results?.length && q.split(/\s+/).length >= 2) { runAiSearch(q, render, showGoals); return; }
         suggest.hide();
         searchEl.blur();
         main.querySelector("#stocks-grid-host")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1550,6 +1610,14 @@ export function renderStocks(main) {
       const want = exploreOn(), have = !!main.querySelector("#m2-explore");
       if (want !== have) { render({ bodyOnly: true }); return; }
       if (want) { refreshExplore(); return; }
+      // The goals give way to search results and back; a goal opens and closes.
+      if (headSig() !== _headDrawn) { render({ bodyOnly: true }); return; }
+    } else if (headSig() !== _headDrawn && pageReady()) {
+      const head = main.querySelector("#fund-head");
+      if (!head) { render(); return; }
+      head.innerHTML = fundHeadHtml() || "";
+      main.querySelector("#fund-filters").hidden = fundsOn() && !!filter.fundGoal;
+      _headDrawn = headSig();
     }
     const mySeq = ++_renderListSeq;
     const state = getState();
@@ -1567,7 +1635,7 @@ export function renderStocks(main) {
     host.dataset.q = aiSearch ? "" : filter.q.trim();
     const summaryHtml = filter.q.trim() && !aiSearch ? searchSummaryHtml(_lastSearch, fullList.length) : "";
     if (list.length === 0) {
-      host.innerHTML = summaryHtml + searchEmptyHtml(aiSearch ? "" : filter.q, filter.kind);
+      host.innerHTML = summaryHtml + emptyHtml();
       attachGridDelegation(host);
       attachCardObserver(host);
       return;
@@ -1579,11 +1647,12 @@ export function renderStocks(main) {
           <button class="btn btn-ghost" id="stocks-show-more">Show ${Math.min(PAGE_SIZE, fullList.length - list.length)} more (${fullList.length - list.length} remaining)</button>
           <button class="btn btn-ghost" id="stocks-show-all">Show all ${fullList.length}</button>
         </div>`;
+    const footerHtml = pagerHtml + footHtml();
 
-    const headerHtml = viewMode === "tiles" ? _tileHeaderHtml() : viewMode === "rows" ? listHead2() : "";
+    const headerHtml = viewMode === "tiles" ? _tileHeaderHtml() : viewMode === "rows" ? listHead2(filter.kind) : "";
     if (list.length <= CHUNK_THRESHOLD) {
       // Synchronous path — small lists render in one shot.
-      host.innerHTML = `${summaryHtml}${headerHtml}<div class="stocks-grid stocks-grid--${viewMode}">${list.map(inst => renderStubRow(inst, viewMode)).join("")}</div>${pagerHtml}`;
+      host.innerHTML = `${summaryHtml}${headerHtml}<div class="stocks-grid stocks-grid--${viewMode}">${list.map(inst => renderStubRow(inst, viewMode)).join("")}</div>${footerHtml}`;
       attachGridDelegation(host);
       attachCardObserver(host);
     } else {
@@ -1637,7 +1706,7 @@ export function renderStocks(main) {
       }
       // Remove the loading indicator and append the pager footer.
       host.querySelector("#stocks-loading-indicator")?.remove();
-      if (pagerHtml) host.insertAdjacentHTML("beforeend", pagerHtml);
+      if (footerHtml) host.insertAdjacentHTML("beforeend", footerHtml);
     }
     host.querySelector("#stocks-show-more")?.addEventListener("click", () => { visibleCount += PAGE_SIZE; renderList(); });
     host.querySelector("#stocks-show-all")?.addEventListener("click", () => { visibleCount = fullList.length; renderList(); });
@@ -1860,7 +1929,7 @@ export function renderStocks(main) {
               <div class="stock-head">
                 <div class="stock-avatar">${escapeHtml(inst.logo || inst.symbol.slice(0, 3))}</div>
                 <div class="stock-title">
-                  <div class="name">${escapeHtml(inst.name)}</div>
+                  <div class="name">${escapeHtml(rowName(inst))}</div>
                   <div class="sym">${_stubSubLine(inst)}</div>
                 </div>
               </div>
@@ -1897,6 +1966,7 @@ export function renderStocks(main) {
     host.onclick = (e) => {
       const ssEl = e.target.closest("[data-ss-chip], [data-ss-q], [data-ss-kind], [data-ss-ask]");
       if (ssEl) { handleSearchAction(ssEl); return; }
+      if (!isUi2() && e.target.closest("[data-fund-retry]")) { onFundTap(e); return; }
       // Watchlist toggle wins over card-click — handle it first and stop.
       const wlBtn = e.target.closest(".watchlist-toggle");
       if (wlBtn) {
@@ -2002,8 +2072,14 @@ function detectScreenerQuery(query) {
   return { metric, order, kind: kindMatch };
 }
 
-async function runAiSearch(query, render) {
+async function runAiSearch(query, render, showGoals) {
   if (aiSearchLoading) return;
+  // Funds, and not by their price: the goals are the answer.
+  if (onlyMeansFunds(query) || (detectScreenerQuery(query)?.kind === KIND_MF && !/\b(nav|price\w*|expensive|costliest|cheapest)\b/i.test(query))) {
+    filter.q = "";
+    showGoals();
+    return;
+  }
   // Abort any prior in-flight AI call so stale responses can't overwrite the
   // current one.
   if (aiSearchAbort) { try { aiSearchAbort.abort(); } catch {} }
@@ -2045,11 +2121,8 @@ async function runAiSearch(query, render) {
         clearTimeout(timeoutId);
         await ensureMfUniverseLoaded();
         if (signal.aborted) return;
-        const all = getAllInstruments();
-        // Hotfix46c: also skip terminated/wound-up funds so 'highest NAV
-        // mutual fund' doesn't return zombie schemes whose final pre-
-        // maturity NAV happened to be high.
-        const mfs = all.filter(i => i.kind === "MF" && typeof i.nav === "number" && i.nav > 0 && !_isMfTerminated(i));
+        // Running funds only, each once.
+        const mfs = getFundFamilies().all.map(f => opensOn(f).inst).filter(i => i.nav > 0);
         mfs.sort((a, b) => screen.order === "desc" ? b.nav - a.nav : a.nav - b.nav);
         const top = mfs.slice(0, 12);
         const direction = screen.order === "desc" ? "highest" : "lowest";
@@ -2061,13 +2134,13 @@ async function runAiSearch(query, render) {
         // (e.g. 'MF_148398' is meaningless to the user). Truncate
         // long names to keep the rationale readable.
         const sample = top.slice(0, 3).map(m => {
-          const nm = (m.name || m.symbol).replace(/ - (Direct|Regular) Plan.*$/i, "").slice(0, 40);
+          const nm = fundRowName(m).slice(0, 40);
           return `${nm} (${RUPEE}${m.nav.toFixed(2)})`;
         }).join("; ");
         d = {
           matches: top.map(m => m.symbol),
           rationale: top.length
-            ? `Top ${top.length} mutual funds by ${direction} NAV: ${sample}`
+            ? `The ${top.length} mutual funds with the ${direction} price of one unit (NAV): ${sample}. A high or low NAV does not make a fund better.`
             : "No mutual funds with NAV data loaded yet.",
           source: "client_mf",
         };
@@ -2380,12 +2453,12 @@ function livePrice(sym, qc) { const p = qc?.[sym]?.pricePaise; return p != null 
 function liveChangePct(sym, qc) { const c = qc?.[sym]?.changePct; return Number.isFinite(c) ? c * 100 : null; }
 function runSearchFor(q, list, f, qc) {
   const all = getAllInstruments();
-  const key = [q, f.kind, f.sector, f.mfBucket, f.mfPlan, list.length, all.length, searchSnapshotReady()].join("|");
+  const key = [q, f.kind, f.sector, f.mfBucket, f.mfPlan, list.length, all.length, searchSnapshotReady(), fundFamiliesReady()].join("|");
   if (_searchMemo.key === key) return _searchMemo.r;
   const allowed = new Set(list);
   const r = searchStocks(q, all, {
     filter: it => allowed.has(it),
-    elsewhereFilter: it => it.kind !== KIND_MF || !_isMfTerminated(it),
+    elsewhereFilter: it => inFundSearch(it, q),
     priceOf: sym => livePrice(sym, qc),
     changeOf: sym => liveChangePct(sym, qc),
   });
@@ -2491,25 +2564,15 @@ function applyFilters(all, f, state, quoteCache) {
   else if (f.kind === KIND_ETF) {
     // "index fund" also means the index mutual funds: listed here beside the ETFs.
     const indexToo = !!f.q && queryKind(f.q) === "INDEX";
-    list = list.filter(i => i.kind === KIND_ETF || (indexToo && i.kind === KIND_MF && !_isMfTerminated(i)));
+    list = list.filter(i => i.kind === KIND_ETF || (indexToo && i.kind === KIND_MF && !fundHasEnded(i)));
   }
   else if (f.kind === KIND_MF) {
-    list = list.filter(i => i.kind === KIND_MF);
-    // Hotfix46c: filter out wound-up / zombie schemes by default. ~5,000
-    // of the ~14,000 MFs in mfFull.json have nav_date >3 years old (e.g.
-    // Kotak Monthly Interval Plan Series 4 last published 2019-04-22)
-    // â€” showing them in the default screener clutters the user's view
-    // with un-investable funds. Same isTerminatedFund logic as the
-    // detail-page banner: nav < 0.01 OR nav_date > 365 days old.
-    list = list.filter(i => !_isMfTerminated(i));
-    // MF-specific facets: category bucket (Equity/Debt/Hybrid/Index/etc.)
-    // and plan type (Direct/Regular). Both default to "all".
-    if (f.mfBucket && f.mfBucket !== "all") {
-      list = list.filter(i => i.category_bucket === f.mfBucket);
-    }
-    if (f.mfPlan && f.mfPlan !== "all") {
-      list = list.filter(i => i.plan_type === f.mfPlan);
-    }
+    _lastSearch = null;
+    if (!isMfUniverseLoaded()) return [];   // the page says it is loading
+    if (!f.q.trim() || onlyMeansFunds(f.q)) return fundRows(f);
+    list = list.filter(i => i.kind === KIND_MF && !fundHasEnded(i) && (f.mfBucket === "all" || fundCategory(i) === f.mfBucket));
+    _lastSearch = runSearchFor(f.q, list, f, quoteCache);
+    return oncePerFund(_lastSearch.results, getFundFamilies(), f.mfPlan);
   }
   else if (f.kind === "watchlist") {
     const wl = new Set(state.watchlist);
@@ -2524,6 +2587,8 @@ function applyFilters(all, f, state, quoteCache) {
     const r = runSearchFor(f.q, list, f, quoteCache);
     _lastSearch = r;
     list = r.results.slice();
+    // The index funds among the ETFs: each fund once here too.
+    if (f.kind === KIND_ETF && isMfUniverseLoaded() && list.some(i => i.kind === KIND_MF)) list = oncePerFund(list, getFundFamilies());
     // The search decides the order (best match, or what the words asked for
     // such as "top gainers") unless the student picked a sort in the dropdown.
     const wordsSorted = r.sortLabel && r.sortLabel !== "Best match first" && r.sortLabel !== "Biggest first";
@@ -2595,16 +2660,11 @@ function applyFilters(all, f, state, quoteCache) {
 // Format the symbol-line subtitle so MF cards show "AMC · Category" instead
 // of "MF_118718 · Equity" (technical AMFI code looks like garbage to users).
 // Equities/ETFs keep their existing "SYMBOL · Sector" layout.
+const rowName = (inst) => (inst.kind === KIND_MF ? fundRowName(inst) : inst.name);
 function _stubSubLine(inst) {
   if (inst.kind === KIND_MF) {
-    // AMC short name (first 2 words) is more recognisable than MF_<code>.
-    // category_bucket is set to inst.sector by universeLoader, but use
-    // category_bucket explicitly here in case sector ever ships differently.
-    const amcShort = inst.amc
-      ? escapeHtml(inst.amc.split(/\s+/).slice(0, 2).join(" "))
-      : escapeHtml(inst.symbol);
-    const cat = inst.category_bucket || inst.sector;
-    return cat && cat !== "Unknown" ? `${amcShort} · ${escapeHtml(cat)}` : amcShort;
+    // "Flexi cap, Direct": its kind and plan. The house stands in its name.
+    return escapeHtml([fundRowLine(inst), fundRowPlan(inst)].filter(Boolean).join(", ") || inst.amc || inst.symbol);
   }
   const sectorBit = inst.sector && inst.sector !== "Unknown" ? ` · ${escapeHtml(inst.sector)}` : "";
   return `${escapeHtml(inst.symbol)}${sectorBit}`;
@@ -2615,7 +2675,7 @@ function renderStubCard(inst) {
     <div class="stock-head">
       <div class="stock-avatar">${escapeHtml(inst.logo || inst.symbol.slice(0, 3))}</div>
       <div class="stock-title">
-        <div class="name">${escapeHtml(inst.name)}</div>
+        <div class="name">${escapeHtml(rowName(inst))}</div>
         <div class="sym">${_stubSubLine(inst)}</div>
       </div>
     </div>
@@ -2760,7 +2820,7 @@ function renderStockCardBody(inst, state, wlSet, opts = null) {
     <div class="stock-head">
       <div class="stock-avatar">${escapeHtml(inst.logo || inst.symbol.slice(0, 3))}</div>
       <div class="stock-title">
-        <div class="name">${escapeHtml(inst.name)}</div>
+        <div class="name">${escapeHtml(rowName(inst))}</div>
         <div class="sym">${_stubSubLine(inst)}</div>
       </div>
       <button class="watchlist-toggle" data-sym="${inst.symbol}" title="${isWatched ? "Remove from watchlist" : "Add to watchlist"}" aria-label="${isWatched ? "Remove" : "Add"}" style="background: transparent; padding: 4px; font-size: 16px;">${isWatched ? "★" : "☆"}</button>
@@ -2873,7 +2933,7 @@ function renderStubTile(inst) {
     <div class="tile-head">
       <div class="stock-avatar tile-avatar">${escapeHtml(inst.logo || inst.symbol.slice(0, 3))}</div>
       <div class="tile-title">
-        <div class="tile-name">${escapeHtml(inst.name)}</div>
+        <div class="tile-name">${escapeHtml(rowName(inst))}</div>
         <div class="tile-sym">${_stubSubLine(inst)}</div>
       </div>
     </div>
@@ -2973,7 +3033,7 @@ function renderStockTileBody(inst, state, wlSet, opts = null) {
     <div class="tile-head">
       <div class="stock-avatar tile-avatar">${escapeHtml(inst.logo || inst.symbol.slice(0, 3))}</div>
       <div class="tile-title">
-        <div class="tile-name">${escapeHtml(inst.name)}</div>
+        <div class="tile-name">${escapeHtml(rowName(inst))}</div>
         <div class="tile-sym">${_stubSubLine(inst)}</div>
       </div>
     </div>

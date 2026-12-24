@@ -18,6 +18,7 @@ import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
 import { escapeHtml, escapeAttr } from "./html.js";
 import { valueHolding } from "../../data/valuation.js";
 import { logoSrc, logoShown } from "../../features/logos.js";
+import { fundRowLine, fundRowName } from "../../data/funds.js";
 
 // One of six pin colours per stock, always the same one for the same stock.
 export function pinClass(symbol) {
@@ -263,9 +264,9 @@ function dock(c) {
 export function stockView2(c) {
   const { inst, symbol, ui } = c;
   const fund = inst.kind === "MF";
-  const name = escapeHtml(fund ? inst.name || symbol : shortName(inst, symbol));
+  const name = escapeHtml(fund ? fundRowName(inst) : shortName(inst, symbol));
   const sub = fund
-    ? ["Mutual fund", inst.category_bucket || inst.category || ""].filter(Boolean).map(escapeHtml).join(", ")
+    ? ["Mutual fund", fundRowLine(inst)].filter(Boolean).map(escapeHtml).join(", ")
     : [`${escapeHtml(symbol)} on ${exchangeOf(inst)}`, inst.sector && inst.sector !== "Unknown" && inst.sector !== "Other" ? escapeHtml(inst.sector) : ""].filter(Boolean).join(", ");
   const pct = c.priceLoading ? "" : formatPct(fund ? c.mfChange : c.change, { sign: true });
   const sheetOpen = !!ui.sheet && !c.blockReason;
@@ -286,6 +287,7 @@ export function stockView2(c) {
             ${pin(inst, symbol, { eager: true })}
             <div><h1>${name}</h1><p>${sub}</p></div>
           </div>
+          ${c.fundVersion ? `<div class="s2-version"><button type="button" class="u-chip pick" data-fund-version aria-haspopup="dialog" data-track="s2_version"><span>${escapeHtml(c.fundVersion)}</span>${icon("next", { size: 16 })}</button></div>` : ""}
           ${priceBlock(c)}
           ${chartBlock(c)}
           ${askRow(c)}

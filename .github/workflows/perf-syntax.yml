@@ -150,6 +150,11 @@ jobs:
       - name: Money — formatPrice
         run: node scripts/test-money.mjs
 
+      # One row per mutual fund, sorted by goal; "mutual funds" in a search
+      # leads to the goals, a named fund to that fund.
+      - name: Funds by goal
+        run: node scripts/test-funds.mjs
+
       # Every /api/ai op is marked public, session or locked; locked ones refuse
       # a stranger, and no op answers one with a personal field.
       - name: API ops are marked and locked
