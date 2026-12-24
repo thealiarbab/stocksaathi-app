@@ -248,6 +248,14 @@ const SB_ANON = (process.env.SUPABASE_ANON_KEY || "").trim();
 const configMeta = SB_URL && SB_ANON
   ? `<meta name="ss-config" data-url="${attr(SB_URL)}" data-key="${attr(SB_ANON)}" data-support="${attr((process.env.SUPPORT_EMAIL || "accounts@stocksaathi.co.in").trim())}" />`
   : "";
+// The new look (js/features/ui2.js) for every browser that has not chosen a
+// look. true: the deployed pages switch it on unless the student went back to
+// the old one ("0"). false: only browsers that asked for it ("1") get it.
+// To undo a release, set this to false and push: nothing else changes.
+const NEW_LOOK_FOR_ALL = true;
+const LOOK_TEST = 'if(u==="1")d.setAttribute("data-ui","2")';
+const LOOK_TEST_ALL = 'if(u!=="0")d.setAttribute("data-ui","2")';
+let looks = 0;
 let pages = 0;
 for (const file of htmlFiles(ROOT)) {
   const before = readFileSync(file, "utf8");
@@ -268,11 +276,17 @@ for (const file of htmlFiles(ROOT)) {
   if (configMeta && !html.includes('name="ss-config"')) {
     html = html.replace(/(<meta name="viewport"[^>]*>)/, `$1\n  ${configMeta}`);
   }
+  if (html.includes(LOOK_TEST)) {
+    looks++;
+    if (NEW_LOOK_FOR_ALL) html = html.replace(LOOK_TEST, LOOK_TEST_ALL);
+  }
   const leftover = html.match(/"\/(?:js\/(?:app|va|ga)\.js|css\/(?:main|components|coach|ui)\.css)"/);
   if (leftover) throw new Error(`${urlOf(file)} still references ${leftover[0]}`);
   writeFileSync(file, html);
   pages++;
 }
+// A page without the switch would show the old look in the middle of a visit.
+if (NEW_LOOK_FOR_ALL && looks !== pages) throw new Error(`new look: only ${looks} of ${pages} pages have its switch`);
 
 // ── 5. Service worker ───────────────────────────────────────────────────────
 const assets = readdirSync(OUT).map((n) => "/assets/" + n).sort();

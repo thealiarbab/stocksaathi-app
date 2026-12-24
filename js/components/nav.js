@@ -9,7 +9,7 @@ import { marketStatus } from "../data/prices.js";
 import { onQuotesUpdated, getQuoteBatch } from "../data/marketData.js";
 import { navigate, currentRoute } from "../router.js";
 import { switchUser } from "../state.js";
-import { isUi2 } from "../features/ui2.js";
+import { isUi2, chooseLook } from "../features/ui2.js";
 import { icon as lineIcon } from "./icons.js";
 
 // A line icon (js/components/icons.js). Both looks use them; the emoji that
@@ -236,6 +236,7 @@ export function mountNav() {
           <span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 64 64" width="22" height="22" style="display:block;"><path d="M16 40 L26 28 L34 36 L48 20" stroke="white" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="48" cy="20" r="3.5" fill="white"/></svg></span>
           <span>StockSaathi</span>
         </a>
+        ${u2 ? `<button type="button" class="nav-beta" data-look-info aria-label="New look, Beta. About it, and the way back to the old look" data-track="nav_beta">Beta</button>` : ""}
         ${u2 && state.isAuthed ? `<span class="nav-title" data-nav-title>${escapeHtml(pageTitle(seg))}</span>` : ""}
 
         <nav class="nav-links" aria-label="Main navigation">
@@ -292,6 +293,7 @@ export function mountNav() {
                 ${state.user.id ? `<a class="dropdown-item" href="/report-card#achievements"><svg class="nav-pin" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" style="vertical-align:-3px;margin-right:2px"><circle cx="8" cy="8.6" r="6.6" fill="#8A6110"/><circle cx="8" cy="7.6" r="6.6" fill="#E8B62E"/><circle cx="8" cy="7.6" r="4.9" fill="#1FD1A1"/><path d="M5.2 7.8 7.2 9.8 10.9 5.6" fill="none" stroke="#FFF4DC" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg> Achievements</a>` : ""}
                 <a class="dropdown-item" href="/settings">${mark("tune", 18)} Settings</a>
                 <button class="dropdown-item" type="button" data-theme-item>${resolvedTheme(state.settings) === "dark" ? `${mark("sun", 18)} Light mode` : `${mark("moon", 18)} Dark mode`}</button>
+                <button class="dropdown-item" type="button" data-look-switch data-track="look_switch_menu">${mark("replay", 18)} ${u2 ? "Back to the old look" : "Try the new look (Beta)"}</button>
                 <div class="dropdown-divider"></div>
                 <button class="dropdown-item danger" id="logout-btn">Log out</button>
               </div>
@@ -361,6 +363,8 @@ export function mountNav() {
     mobileRoot.querySelector("[data-mobile-theme]")?.addEventListener("click", toggleTheme);
     root.querySelector("#theme-toggle-btn")?.addEventListener("click", toggleTheme);
     root.querySelector("[data-theme-item]")?.addEventListener("click", toggleTheme);
+    root.querySelector("[data-look-switch]")?.addEventListener("click", () => chooseLook(!isUi2()));
+    root.querySelector("[data-look-info]")?.addEventListener("click", aboutNewLook);
     root.querySelector("#cmdk-open-btn")?.addEventListener("click", () => {
       import("./commandPalette.js").then(m => m.openCommandPalette());
     });
@@ -396,6 +400,22 @@ export function mountNav() {
 function toggleTheme() {
   const next = resolvedTheme(getState().settings) === "dark" ? "light" : "dark";
   setSettings({ theme: next, themeChosen: true });
+}
+
+// The Beta tag beside the logo: what it is, and the way back.
+async function aboutNewLook() {
+  const { openSheet } = await import("./pickSheet.js");
+  openSheet({
+    title: "New look, Beta",
+    className: "nav-beta-sheet",
+    html: `<p>This is the new StockSaathi. We are still finishing some pages. Your portfolio, trades and chats are the same in both looks.</p>
+      <button type="button" class="u-pb" data-look-stay>Keep the new look</button>
+      <button type="button" class="nav-beta-back" data-look-back data-track="look_switch_beta">Back to the old look</button>`,
+    onMount: (card, close) => {
+      card.querySelector("[data-look-stay]").addEventListener("click", () => close(null));
+      card.querySelector("[data-look-back]").addEventListener("click", () => chooseLook(false));
+    },
+  });
 }
 
 function themeToggleHtml(theme) {
@@ -489,6 +509,9 @@ function renderDrawer(state, allLinks, active, pfValue, ms) {
       <span>${resolvedTheme(state.settings) === "dark" ? `${mark("sun")} Light mode` : `${mark("moon")} Dark mode`}</span>
       <span class="muted">${isUi2() ? "" : "↔"}</span>
     </button>
+    <button class="drawer-link" data-look-switch data-track="look_switch_drawer" type="button">
+      <span>${mark("replay")} ${isUi2() ? "Back to the old look" : "Try the new look (Beta)"}</span>
+    </button>
 
     ${state.isAuthed ? `
       <div class="drawer-divider"></div>
@@ -522,6 +545,7 @@ function renderDrawer(state, allLinks, active, pfValue, ms) {
   );
   panel.querySelector("[data-close-drawer]")?.addEventListener("click", closeDrawer);
   panel.querySelector("#drawer-theme-toggle")?.addEventListener("click", toggleTheme);
+  panel.querySelector("[data-look-switch]")?.addEventListener("click", () => chooseLook(!isUi2()));
   panel.querySelector("#drawer-logout")?.addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     if (btn.dataset.busy === "1") return;

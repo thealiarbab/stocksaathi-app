@@ -1333,6 +1333,23 @@ html[data-ui="2"] .nav-title {
   flex: 1; min-width: 0; font-size: var(--fs-20); font-weight: 700; letter-spacing: -0.01em;
   color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* The Beta tag: opens what the new look is and the way back to the old one. */
+html[data-ui="2"] .nav-beta {
+  position: relative; flex-shrink: 0; height: 22px; padding: 0 8px; border: 0; border-radius: var(--rad-full);
+  background: var(--saathi-tint); color: var(--saathi);
+  font-family: inherit; font-size: var(--fs-11); font-weight: 600; cursor: pointer;
+}
+html[data-ui="2"] .nav-beta::after { content: ""; position: absolute; inset: -11px -4px; }
+html[data-ui="2"] .nav-u2-in .nav-title { flex: 0 1 auto; order: 1; }
+html[data-ui="2"] .nav-u2-in .nav-beta { order: 2; }
+html[data-ui="2"] .nav-u2-in .nav-links { order: 3; }
+html[data-ui="2"] .nav-u2-in .nav-right { order: 4; margin-left: auto; }
+html[data-ui="2"] .nav-beta-sheet p { margin: 0 0 16px; font-size: var(--fs-15); line-height: 1.5; color: var(--muted); }
+html[data-ui="2"] .nav-beta-sheet .u-pb { width: 100%; }
+html[data-ui="2"] .nav-beta-back {
+  display: block; width: 100%; min-height: var(--tap); margin-top: 8px; border: 0; background: none;
+  color: var(--muted); font-family: inherit; font-size: var(--fs-15); font-weight: 600; cursor: pointer;
+}
 /* Signed in, on a phone: the mark and the page's name. The word StockSaathi,
    Ask, the theme button and the menu button are in the tabs and the account menu. */
 html[data-ui="2"] .nav-u2-in .brand-logo > span:last-child,

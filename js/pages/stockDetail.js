@@ -339,8 +339,19 @@ function computeChartWidth() {
   if (typeof window === "undefined") return 800;
   const iw = window.innerWidth;
   if (_chartFs) return _chartFsDims?.w ?? Math.max(280, iw - 40);
+  if (isUi2()) {
+    if (iw < 900) return Math.max(280, iw);   // new look: the chart runs edge to edge
+    // Beside the 360 px order box: as wide as its column really is. At a fixed
+    // 800 the picture was stretched to 1032 px on a full HD screen, grew taller
+    // than .s2-host and ran over the range buttons.
+    const host = document.getElementById("stock-chart-host")?.clientWidth;
+    if (host) return host;
+    const m = document.querySelector(".main");
+    const pad = m ? getComputedStyle(m) : null;
+    const col = m ? m.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight) - 392 : 0;
+    return col > 400 ? Math.round(col) : 740;
+  }
   if (iw >= 640) return 800;
-  if (isUi2()) return Math.max(280, iw);   // new look: the chart runs edge to edge
   // 48 px accounts for card padding + page gutters (≈ 2 × var(--sp-3)).
   return Math.max(280, Math.min(440, iw - 48));
 }

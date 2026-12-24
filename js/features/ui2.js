@@ -7,12 +7,22 @@
 //   ?ui2=1   turn it on in this browser
 //   ?ui2=0   turn it off, and keep it off for an owner account too
 //
-// Owner accounts get it on by default (adoptOwner). Everyone else stays on
-// the current look until the owner approves a rollout.
+// Without a choice in this browser, the page's inline script decides: off in
+// the source files, on in the deployed pages when NEW_LOOK_FOR_ALL in
+// build/bundle.mjs is true. A choice made here or with ?ui2= always wins.
 export const UI2_KEY = "ss.ui2";
 
 export function isUi2() {
   try { return document.documentElement.getAttribute("data-ui") === "2"; } catch { return false; }
+}
+
+/** The student's own choice, kept in this browser. Loads the page again. */
+export function chooseLook(on) {
+  try { localStorage.setItem(UI2_KEY, on ? "1" : "0"); } catch {}
+  const u = new URL(location.href);
+  u.searchParams.delete("ui2");
+  if (u.href === location.href) location.reload();
+  else location.replace(u.href);
 }
 
 let adopted = false;
