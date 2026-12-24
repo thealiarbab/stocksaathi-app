@@ -28,10 +28,16 @@
 // alone, and the return is that over the money actually put in: starting
 // cash plus anything that arrived outside a trade.
 //
+// A split or a bonus between a buy and a sale: the trade before it is counted
+// in the new share size (1 Bosch bought before 23 Dec 2026 is 20 after it), so
+// the sale is not booked as a loss of the old price. What is reported about a
+// sale stays in the size it was sold in.
+//
 // Pure: takes transactions ({ts, symbol, side, qty, pricePaise, valuePaise,
-// id}), returns numbers. No imports, so scripts/test-coach-guards.mjs can load
-// it in Node.
+// id}), returns numbers. scripts/test-coach-guards.mjs loads it in Node.
 // =============================================================================
+
+import { sharesSince } from "./shareEvents.js";
 
 const DAY_MS = 86_400_000;
 const EPS = 1e-9;
@@ -45,8 +51,9 @@ export function computeTradeStats(transactions = []) {
 
   const oldestFirst = transactions.slice().sort((a, b) => a.ts - b.ts);
   for (const t of oldestFirst) {
-    const qty = Number(t.qty) || 0;
-    const px = Number(t.pricePaise) || 0;
+    const f = sharesSince(t.symbol, t.ts);
+    const qty = (Number(t.qty) || 0) * f;
+    const px = (Number(t.pricePaise) || 0) / f;
     if (!t.symbol || qty <= 0) continue;
     const value = Number.isFinite(Number(t.valuePaise)) ? Number(t.valuePaise) : Math.round(qty * px);
     if (t.side === "BUY") buyPaise += value; else if (t.side === "SELL") sellPaise += value;
@@ -62,7 +69,7 @@ export function computeTradeStats(transactions = []) {
       const closing = Math.min(qty, b.qty);
       const pl = Math.round((px - b.avg) * closing);
       realisedPaise += pl;
-      sells.push({ id: t.id, ts: t.ts, symbol: t.symbol, qty: closing, pricePaise: px, avgCostPaise: b.avg, plPaise: pl, winner: pl > 0 });
+      sells.push({ id: t.id, ts: t.ts, symbol: t.symbol, qty: closing / f, pricePaise: px * f, avgCostPaise: f === 1 ? b.avg : Math.round(b.avg * f), plPaise: pl, winner: pl > 0 });
       if (b.open) b.open.plPaise += pl;
       b.qty = b.qty - closing;
       if (b.qty <= EPS) {

@@ -31,6 +31,10 @@ With "kind": "market_extras" the body carries "fii_dii" (daily institutional
 flows) and "ipos" (the IPO list) from scripts/market_extras.py, stored by
 admin_ingest_market_extras() (migration 2026-11-24j).
 
+With "share_events": [[symbol, ex_date, factor, subject], ...] (splits and
+bonus issues, scripts/sync_share_events.py): stored and applied by
+admin_ingest_share_events() (migration 2026-12-24b).
+
 Auth: Authorization: Bearer <CRON_SECRET> (or ADMIN_TOKEN). Stdlib only.
 """
 
@@ -187,6 +191,13 @@ class handler(BaseHTTPRequestHandler):
             try:
                 return self._respond(200, _post("rpc/admin_ingest_market_extras", {
                     "p": {"fii_dii": data.get("fii_dii") or [], "ipos": data.get("ipos") or []}}, timeout=30))
+            except Exception as e:
+                return self._respond(500, {"ok": False, "error": str(e)[:300]})
+        if data.get("share_events") is not None:
+            # Splits and bonus issues (scripts/sync_share_events.py). Stores
+            # them and applies the ones whose day has come.
+            try:
+                return self._respond(200, _post("rpc/admin_ingest_share_events", {"p": data["share_events"]}, timeout=55))
             except Exception as e:
                 return self._respond(500, {"ok": False, "error": str(e)[:300]})
         if data.get("kind") == "status":

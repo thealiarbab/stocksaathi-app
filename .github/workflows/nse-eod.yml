@@ -120,6 +120,45 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: python3 scripts/market_extras.py
 
+  # Splits and bonus issues -> js/data/shareEvents.js and public.share_events.
+  #
+  # WHY: on 24 Dec 2026, 46 students were found holding the old number of
+  # shares at the new price after a split (Tech Mahindra 1:1, Bosch 1 to 20),
+  # and two charts showed a crash that never happened. The database applies an
+  # event at 09:14 on its day (cron job share-events), so it has to be on file
+  # before then: the reader looks 45 days ahead.
+  share-events:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read NSE's list
+        id: sync
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: python3 scripts/sync_share_events.py
+
+      - name: Tests on the new list
+        run: node scripts/test-share-events.mjs
+
+      - name: Commit if changed
+        env:
+          SUMMARY: ${{ steps.sync.outputs.summary }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add js/data/shareEvents.js
+          if git diff --cached --quiet; then
+            echo "no new split or bonus"
+            exit 0
+          fi
+          git commit -m "chore(data): share splits and bonus issues from NSE (${SUMMARY})" \
+                     -m "Written by scripts/sync_share_events.py in .github/workflows/nse-eod.yml."
+          git pull --rebase --autostash
+          git push
+
   # NSE's official holiday list -> js/data/nseCalendar.js.
   #
   # WHY: the calendar was typed in by hand once a year. The order matcher, the

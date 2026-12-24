@@ -1,15 +1,82 @@
-// Share splits and bonus issues the price source has not worked into its
-// history yet. Yahoo adjusts most of them by itself within a day; it misses a
-// split and a bonus on one date (Bosch, 23 Dec 2026: 5 for the split, not the
+// Share splits and bonus issues, for the charts and for the profit on past
+// trades. Yahoo works most of them into its history by itself within a day; it
+// misses a split and a bonus on one date (Bosch, 23 Dec 2026: 5 for the split, not the
 // 4 for the bonus) and it is late on small companies. Without this the chart
 // draws a crash that never happened.
 //
 // [ex-date, shares after for each share before], from NSE corporate actions.
-// The holdings side is public.share_events in the database.
+// The holdings side is public.share_events in the database. The list is
+// written every day by a script; it only grows.
+// <events> written by scripts/sync_share_events.py
 export const SHARE_EVENTS = {
-  BOSCHLTD: [["2026-12-23", 20]],
-  SBCL: [["2026-12-24", 3]],
+  "AASTHA": [["2026-09-28", 2]],
+  "AHCL": [["2026-04-24", 10]],
+  "AILIMITED": [["2026-08-24", 2]],
+  "AISL": [["2026-10-09", 2]],
+  "ANANDRATHI": [["2026-06-03", 2]],
+  "ANLON": [["2026-11-02", 1.4]],
+  "ARIHANTACA": [["2026-10-01", 2]],
+  "AVROIND": [["2026-05-05", 10]],
+  "AZADIND": [["2026-10-23", 5]],
+  "BANSALWIRE": [["2026-10-16", 5]],
+  "BLSE": [["2026-10-06", 2]],
+  "BNAGROCHEM": [["2026-11-16", 10]],
+  "BOSCHLTD": [["2026-12-23", 20]],
+  "BRIGADE": [["2026-06-17", 1.333333]],
+  "BUILDPRO": [["2026-10-08", 5]],
+  "CHAVDA": [["2026-09-24", 2]],
+  "CHOICEIN": [["2026-12-18", 2]],
+  "CKKRETAIL": [["2026-12-08", 6]],
+  "CONCORDBIO": [["2026-11-04", 2]],
+  "CORDELIA": [["2026-08-25", 10]],
+  "CUB": [["2026-06-12", 1.333333]],
+  "DBEIL": [["2026-06-19", 10]],
+  "DIVINEHIRA": [["2026-07-02", 3]],
+  "E2E": [["2026-06-05", 10]],
+  "GNRL": [["2026-11-05", 10]],
+  "GOLDIAM": [["2026-07-10", 1.333333]],
+  "GOODLUCK": [["2026-08-21", 3]],
+  "HARDWYN": [["2026-07-28", 1.4]],
+  "IDEALTECHO": [["2026-09-11", 2]],
+  "INTERARCH": [["2026-11-30", 5]],
+  "JLHL": [["2026-07-24", 5]],
+  "JSWDULUX": [["2026-10-22", 10]],
+  "KAPSTON": [["2026-12-10", 5]],
+  "KIRLPNU": [["2026-08-18", 2]],
+  "KMEW": [["2026-11-06", 5]],
+  "KOTYARK": [["2026-06-24", 11]],
+  "KRISHANA": [["2026-07-03", 5]],
+  "LEMERITE": [["2026-05-29", 5]],
+  "LICI": [["2026-05-29", 2]],
+  "MBAPL": [["2026-07-03", 5]],
+  "MOLDTECH": [["2026-10-09", 2]],
+  "MOLDTKPAC": [["2026-10-09", 2]],
+  "MWL": [["2026-07-10", 10]],
+  "NARMADA": [["2026-07-31", 2]],
+  "OLIL": [["2026-10-15", 1.5]],
+  "ORIANA": [["2026-09-18", 5]],
+  "PASHUPATI": [["2026-11-13", 2.5]],
+  "PGIL": [["2026-09-11", 2]],
+  "POCL": [["2026-07-21", 2.5]],
+  "PSRAJ": [["2026-07-24", 5]],
+  "SAHANA": [["2026-07-31", 1.2]],
+  "SBCL": [["2026-12-24", 3]],
+  "SHETHJI": [["2026-12-14", 2]],
+  "SPAL": [["2026-12-10", 5]],
+  "STYLAMIND": [["2027-01-08", 5]],
+  "TAALTECH": [["2026-09-22", 5]],
+  "TCC": [["2026-09-04", 5]],
+  "TDPOWERSYS": [["2026-08-24", 2]],
+  "TECHM": [["2026-11-30", 2]],
+  "TEMBO": [["2026-08-05", 10]],
+  "TRENT": [["2026-06-04", 1.5]],
+  "USHAFIN": [["2026-12-11", 2]],
+  "UTSSAV": [["2026-12-16", 2]],
+  "VGL": [["2026-11-27", 2.5]],
+  "VMARCIND": [["2026-07-07", 6]],
+  "ZFCVINDIA": [["2026-06-24", 6]],
 };
+// </events>
 
 const DAY = 86400000;
 const istDay = (ms) => new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10);
@@ -52,6 +119,17 @@ export function adjustBars(symbol, bars, events = SHARE_EVENTS) {
       : { ...k, o: cut(k.o), h: cut(k.h), l: cut(k.l), c: cut(k.c), v: typeof k.v === "number" ? k.v * p : k.v });
   }
   return out;
+}
+
+/** How many shares one share of a moment (ms) has become since. An event counts
+ *  from the market open of its day. */
+export function sharesSince(symbol, ts, now = Date.now(), events = SHARE_EVENTS) {
+  let f = 1;
+  for (const [day, factor] of events[symbol] || []) {
+    const ex = Date.parse(day + "T09:15:00+05:30");
+    if (ts < ex && ex <= now) f *= factor;
+  }
+  return f;
 }
 
 /** Yesterday's close at today's share size, on the day of the event only. */

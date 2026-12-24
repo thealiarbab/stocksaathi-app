@@ -1,0 +1,171 @@
+"""Share splits and bonus issues from NSE -> js/data/shareEvents.js,
+and the database through /api/admin-ingest-eod.
+
+Run daily by .github/workflows/nse-eod.yml. The site file corrects the charts
+and the profit on past trades; the database side (public.share_events,
+admin_apply_share_events) gives students their new share count just before the
+market opens on the day.
+
+Ratios and dates come from the exchange only, never from a price move. An
+entry whose wording gives no clear ratio is printed as a warning and left out.
+BSE answers scripts with 403, so a share listed only there is not covered:
+admin_share_event_gaps() lists held shares whose close fell like a split with
+no event on file, and the database side warns the owner.
+
+  python scripts/sync_share_events.py            update the file, POST when CRON_SECRET is set
+  python scripts/sync_share_events.py --print    fetch and print, change nothing
+  python scripts/sync_share_events.py --since 2026-03-01
+
+Stdlib only.
+"""
+import datetime as dt
+import json
+import os
+import re
+import sys
+import urllib.request
+from fractions import Fraction
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FILE = ROOT / "js" / "data" / "shareEvents.js"
+START, END = "// <events> written by scripts/sync_share_events.py", "// </events>"
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+AHEAD, BACK = 45, 10          # days
+WORDS = re.compile(r"bonus|split|sub-?\s*division|consolidat", re.I)
+NOT_SHARES = re.compile(r"debenture|preference|ncrps|warrant", re.I)
+BONUS = re.compile(r"bonus[^0-9]*(\d+)\s*:\s*(\d+)", re.I)
+FACE = re.compile(r"from\s*r[se]\.?\s*(\d+(?:\.\d+)?).*?to\s*r[se]\.?\s*(\d+(?:\.\d+)?)", re.I)
+
+
+def ratio(subject):
+    """Shares held after the event for each one held before, or None."""
+    if NOT_SHARES.search(subject):
+        return None
+    f, found = Fraction(1), False
+    bonus, face = BONUS.search(subject), FACE.search(subject)
+    if bonus and int(bonus[2]):
+        f *= Fraction(int(bonus[1]) + int(bonus[2]), int(bonus[2]))
+        found = True
+    elif re.search("bonus", subject, re.I):
+        return None           # a bonus with no ratio beside a split: do not guess half of it
+    if face and Fraction(face[1]) > 0 and Fraction(face[2]) > 0:
+        f *= Fraction(face[1]) / Fraction(face[2])
+        found = True
+    elif re.search(r"split|sub-?\s*division|consolidat", subject, re.I):
+        return None
+    return f if found and f != 1 and Fraction(1, 100) <= f <= 100 else None
+
+
+def get(url, referer):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json", "Referer": referer})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def nse(a, b):
+    out = []
+    for index in ("equities", "sme"):
+        rows = get("https://www.nseindia.com/api/corporates-corporateActions?index=%s&from_date=%s&to_date=%s"
+                   % (index, a.strftime("%d-%m-%Y"), b.strftime("%d-%m-%Y")),
+                   "https://www.nseindia.com/companies-listing/corporate-filings-actions")
+        for x in rows:
+            out.append((x["symbol"], dt.datetime.strptime(x["exDate"], "%d-%b-%Y").date(), " ".join(x["subject"].split())))
+    return out
+
+
+def combine(rows, warn):
+    """One row per share and day. A split and a bonus on one day multiply."""
+    days = {}
+    for sym, day, subject in rows:
+        if WORDS.search(subject):
+            days.setdefault((sym, day), {})[subject] = ratio(subject)
+    out = {}
+    for (sym, day), parts in days.items():
+        if any(f is None for f in parts.values()):
+            warn("%s %s: no clear ratio in %s" % (sym, day, "; ".join(parts)))
+            continue
+        f = Fraction(1)
+        for p in parts.values():
+            f *= p
+        out[(sym, day)] = (f, ", and ".join(parts))
+    return out
+
+
+def fetch(a, b, warn):
+    try:
+        rows = nse(a, b)
+    except Exception as e:
+        print("::error::NSE's list not read: %s" % e)
+        return None
+    print("NSE: %d corporate actions" % len(rows))
+    return combine(rows, warn)
+
+
+def num(f):
+    return int(f) if f.denominator == 1 else round(float(f), 6)
+
+
+def read_file():
+    text = FILE.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    i, j = text.index(START), text.index(END)
+    have = {}
+    for sym, body in re.findall(r'^  "([^"]+)": \[(.*)\],$', text[i:j], re.M):
+        for day, f in re.findall(r'\["(\d{4}-\d\d-\d\d)", ([\d.]+)\]', body):
+            have[(sym, day)] = float(f)
+    return text, i, j, have
+
+
+def write_file(events):
+    """Adds and corrects; an entry is never dropped, old charts still need it."""
+    text, i, j, have = read_file()
+    new = dict(have)
+    new.update({(s, d.isoformat()): float(num(f)) for (s, d), (f, _) in events.items()})
+    if new == have:
+        return []
+    by = {}
+    for (s, d), f in sorted(new.items()):
+        by.setdefault(s, []).append('["%s", %s]' % (d, int(f) if f == int(f) else repr(f)))
+    lines = ["export const SHARE_EVENTS = {"] + ['  "%s": [%s],' % (s, ", ".join(v)) for s, v in by.items()] + ["};"]
+    FILE.write_bytes((text[:i] + START + "\n" + "\n".join(lines) + "\n" + text[j:]).encode("utf-8"))
+    return sorted(k for k in new if new[k] != have.get(k))
+
+
+def main():
+    def warn(m):
+        print("::warning::" + m)
+    today = dt.datetime.now(IST).date()
+    since = today - dt.timedelta(days=BACK)
+    if "--since" in sys.argv:
+        since = dt.date.fromisoformat(sys.argv[sys.argv.index("--since") + 1])
+    events = fetch(since, today + dt.timedelta(days=AHEAD), warn)
+    if events is None:
+        return 1
+    if "--print" in sys.argv:
+        for (s, d), (f, why) in sorted(events.items(), key=lambda x: x[0][1]):
+            print(s, d, num(f), why, sep="|")
+        return 0
+    added = write_file(events)
+    summary = ", ".join("%s %s" % k for k in added)
+    print("site file: %s" % (summary or "unchanged"))
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+            fh.write("summary=%s\n" % summary[:180])
+    secret = os.environ.get("CRON_SECRET")
+    if secret and events:
+        body = {"share_events": [[s, d.isoformat(), num(f), why[:300]] for (s, d), (f, why) in events.items()]}
+        req = urllib.request.Request("https://stocksaathi.co.in/api/admin-ingest-eod", data=json.dumps(body).encode(),
+                                     headers={"Authorization": "Bearer " + secret, "Content-Type": "application/json"},
+                                     method="POST")
+        with urllib.request.urlopen(req, timeout=60) as r:
+            res = json.loads(r.read())
+        print(json.dumps(res)[:600])
+        if not res.get("ok"):
+            print("::error::the database did not take the events")
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
