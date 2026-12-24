@@ -258,6 +258,14 @@ function hasPersistedSession() {
 // recover. Also handles the needsOnboarded flicker the same way.
 let _pendingRouteCheck = null;
 
+// A stored sign-in that can still be renewed (its own expiry does not matter).
+export function storedSessionUsable() {
+  try {
+    const p = JSON.parse(localStorage.getItem("ss.sb.session.v1") || "null");
+    return !!(p?.currentSession || p)?.refresh_token;
+  } catch { return false; }
+}
+
 export function mountRouter() {
   const main = document.getElementById("main");
 
@@ -302,7 +310,11 @@ export function mountRouter() {
         const timer = setTimeout(() => {
           cleanup();
           if (!currentUser()) {
-            try { localStorage.removeItem("ss.sb.session.v1"); } catch {}
+            // A refused session has been deleted by auth-js already. One that
+            // is still here only waits for a slow network: keep it. The login
+            // page moves on by itself once it is read. Only a stored value
+            // nobody can use goes.
+            if (!storedSessionUsable()) { try { localStorage.removeItem("ss.sb.session.v1"); } catch {} }
             navigate("/login");
           } else {
             route();

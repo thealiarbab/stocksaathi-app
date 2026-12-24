@@ -109,7 +109,9 @@ export async function markRead(ids = null) {
 /** Forget the signed-out user's inbox. */
 export function resetInbox() {
   _items = []; _loadedFor = null; emit();
-  if (_channel) { sb().then((c) => c?.removeChannel(_channel)).catch(() => {}); _channel = null; }
+  const ch = _channel;   // kept: _channel is empty by the time sb() answers
+  _channel = null;
+  if (ch) sb().then((c) => c?.removeChannel(ch)).catch(() => {});
 }
 
 // ---- Web push ------------------------------------------------------------------

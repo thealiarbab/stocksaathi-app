@@ -192,7 +192,7 @@ function presentOne(client, notice, index = 0, total = 1) {
           <span>back in your cash</span>
         </div>` : "";
     // Only in-app paths: a notice must never send anyone off-site.
-    const cta = notice.payload?.cta && /^\/[\w\-/]*$/.test(notice.payload.cta.href || "")
+    const cta = notice.payload?.cta && /^\/(?!\/)[\w\-/]*$/.test(notice.payload.cta.href || "")
       ? notice.payload.cta : null;
     const dots = total > 1
       ? `<div class="notice-steps" aria-label="Message ${index + 1} of ${total}">${

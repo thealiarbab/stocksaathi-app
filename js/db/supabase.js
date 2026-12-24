@@ -147,6 +147,16 @@ async function inTabLock(name, acquireTimeout, fn) {
 // retries, it does not sign the user out. Storage uploads and realtime are
 // left alone.
 const SB_FETCH_TIMEOUT_MS = 20_000;
+// Renewing the sign-in: auth-js deletes the session on every refusal except
+// 502, 503 and 504. A busy service (429, 500) or a web page in place of an
+// answer says nothing about the student's sign-in, so it is passed on as 503:
+// auth-js keeps the session and tries again.
+function keepSessionWhenBusy(url, res) {
+  if (!/\/auth\/v1\/token\?.*grant_type=refresh_token/.test(url)) return res;
+  const json = /json/i.test(res.headers.get("content-type") || "");
+  if (json && res.status < 500 && res.status !== 429) return res;
+  return new Response("", { status: 503, statusText: "Sign-in service busy" });
+}
 function sbFetch(input, init = {}) {
   const url = typeof input === "string" ? input : (input?.url || "");
   if (!/\/(auth|rest)\/v1\//.test(url)) return fetch(input, init);
@@ -157,7 +167,7 @@ function sbFetch(input, init = {}) {
     else outer.addEventListener("abort", () => ctrl.abort(outer.reason), { once: true });
   }
   const timer = setTimeout(() => ctrl.abort(), SB_FETCH_TIMEOUT_MS);
-  const go = (u) => fetch(u === url ? input : u, { ...init, signal: ctrl.signal });
+  const go = (u) => fetch(u === url ? input : u, { ...init, signal: ctrl.signal }).then((r) => keepSessionWhenBusy(url, r));
   const proxied = viaOwnDomain(url);
   if (proxied && useProxy()) return go(proxied).finally(() => clearTimeout(timer));
   return go(url).catch((err) => {

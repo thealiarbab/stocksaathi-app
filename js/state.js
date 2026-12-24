@@ -601,6 +601,7 @@ export function resetCurrentPortfolio() {
       ...s,
       portfolio: { ...s.portfolio, cashPaise: start, startingCashPaise: start, reservedCashPaise: 0 },
       holdings: {}, transactions: [],
+      watchlist: [],          // reset_my_portfolio clears it on the server too
       coachMessages: [],
       demo: { crashReplayCompleted: [], firstTradeDone: false },
     };

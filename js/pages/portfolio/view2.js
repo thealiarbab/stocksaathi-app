@@ -160,7 +160,7 @@ function newsBlock(c) {
         <a href="/news" class="news-item p2-news" data-nid="${escapeAttr(n.id)}">
           <span class="meta">${escapeHtml(n.source)}, ${escapeHtml(n.when)}<i class="sentiment ${escapeAttr(n.sentiment)}">${escapeHtml(n.sentimentLabel)}</i></span>
           <span class="headline">${escapeHtml(n.headline)}</span>
-        </a>`).join("")}</div>` : `<p class="p2-note">Loading market news…</p>`}
+        </a>`).join("")}</div>` : `<p class="p2-note">${c.newsAsked ? "No stories right now." : "Loading market news…"}</p>`}
     </section>`;
 }
 

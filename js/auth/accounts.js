@@ -203,10 +203,23 @@ export async function verifySignupOtp({ email, code }) {
     }
     lastErr = r.error;
     if (r.error?.status === 429) throw new Error("Too many tries from this connection. Wait a few minutes, then try again.");
+    // No answer is not a wrong code: it must not use up one of the 10 tries.
+    // The code may have worked with only the answer lost.
+    if (gotNoAnswer(r.error)) throw new Error("No answer came back, so this try was not counted. Check your internet and enter the code again. If it no longer works, log in with your password.");
   }
   const after = await codeAttempt(emailN, "fail");
   if (after?.locked) throw triesError("Too many wrong codes.", { error_code: "locked", ...after });
   throw triesError(prettifySbError(lastErr?.message || "Invalid or expired code."), { error_code: "invalid_code", ...(after || {}) });
+}
+
+// True when an auth call got no usable answer: no internet, a timeout, or a
+// busy or broken sign-in service. Nothing the student typed was judged then.
+const NO_ANSWER = "No connection to StockSaathi. Check your internet and try again.";
+export function gotNoAnswer(error) {
+  if (!error) return false;
+  return error.name === "AuthRetryableFetchError" || error.name === "AuthUnknownError"
+    || error.status === 429 || error.status >= 500
+    || /failed to fetch|networkerror|load failed|aborted|timed? ?out/i.test(error.message || "");
 }
 
 // Wrong-code counter on our server; null when it can't be reached (the
@@ -318,6 +331,11 @@ export async function verifyEmailLink({ tokenHash, type }) {
   if (!client) throw new Error("Couldn't reach StockSaathi's servers. Check your connection and try again.");
   const { data, error } = await client.auth.verifyOtp({ token_hash: tokenHash, type });
   if (error) {
+    if (gotNoAnswer(error)) {
+      const e = new Error(error.status === 429 ? "Too many attempts. Wait a minute and try again." : NO_ANSWER);
+      e.code = "no_answer";
+      throw e;
+    }
     if (/expired|invalid|not found/i.test(error.message || "")) {
       throw new Error("This link has expired or was already used. Links work once and last an hour.");
     }
@@ -371,8 +389,9 @@ export async function setNewPassword(newPassword) {
   if (!client) throw new Error("Backend not configured.");
   const perr = validatePassword(newPassword);
   if (perr) throw new Error(perr);
-  const { data: s } = await client.auth.getSession();
+  const { data: s, error: sErr } = await client.auth.getSession();
   if (!s?.session?.access_token) {
+    if (gotNoAnswer(sErr)) throw new Error(NO_ANSWER);
     throw new Error("Reset link has expired. Request a new one from the login page.");
   }
   const { error } = await client.auth.updateUser({ password: newPassword });
@@ -440,7 +459,9 @@ export async function loginAccount({ emailOrUsername, password }) {
       }
       if (body.error_code === "locked") throw triesError("Too many wrong passwords.", body);
       if (body.error_code === "rate_limited") throw new Error("Too many login attempts from this connection. Wait a few minutes and try again.");
-      throw triesError(prettifySbError("Invalid login credentials"), body);
+      if (body.error_code === "invalid_credentials") throw triesError(prettifySbError("Invalid login credentials"), body);
+      // Anything else (a page of a school network, for example) says nothing
+      // about the password: go on as if our server could not be reached.
     }
     // Our server is unreachable: email logins still work straight against
     // Supabase (no try counter then); username logins need the server.
@@ -507,7 +528,8 @@ export async function logoutAccount() {
     await Promise.race([Promise.allSettled(last), new Promise((resolve) => setTimeout(resolve, 2500))]);
     try {
       await Promise.race([
-        client.auth.signOut(),
+        // This device only. The default signs out every phone and computer.
+        client.auth.signOut({ scope: "local" }),
         new Promise((resolve) => setTimeout(resolve, 3000)),
       ]);
     } catch {
@@ -677,15 +699,17 @@ export async function refreshCurrentUser() {
       const getUserP = client.auth.getUser();
       const timeoutP = new Promise((_, rej) =>
         setTimeout(() => rej(new Error("refreshCurrentUser_timeout")), 5000));
-      const { data: userData } = await Promise.race([getUserP, timeoutP]);
+      const { data: userData, error: userErr } = await Promise.race([getUserP, timeoutP]);
       u = userData?.user;
+      // auth-js returns a failed request instead of throwing it.
+      if (!u && gotNoAnswer(userErr)) return _cachedUser;
     } catch (e) {
       console.warn("[accounts] refreshCurrentUser getUser failed:", e?.message || e);
       return _cachedUser;   // return cached if any; never null on timeout
     }
     if (signOuts !== _signOuts) return _cachedUser;
     if (!u) { _cachedUser = null; return null; }
-    const [{ data: profile }, adminRes] = await Promise.all([
+    const [{ data: profile, error: profileErr }, adminRes] = await Promise.all([
       client.from("profiles").select("*").eq("id", u.id).maybeSingle(),
       // Owner previews (admin_users + is_admin(), 2026-10-19). New features
       // ship to these accounts first; the database checks the same function.
@@ -693,6 +717,13 @@ export async function refreshCurrentUser() {
     ]);
     if (signOuts !== _signOuts) return _cachedUser;
     const isAdmin = adminRes?.data === true;
+    // The profile could not be read, which is not "there is none": without
+    // this a student was sent back to the first questions.
+    if (profileErr && !profile) {
+      if (_cachedUser?.id !== u.id) _cachedUser = null;
+      // An account made within the last hour goes on to the first questions, as before.
+      if (_cachedUser || !(Date.now() - Date.parse(u.created_at) < 3600_000)) return _cachedUser;
+    }
     if (!profile) {
       _cachedUser = {
         id: u.id, email: u.email, username: u.email?.split("@")[0] || "user",
@@ -779,9 +810,12 @@ export async function changePassword({ currentPassword, newPassword }) {
     // an unlocked, signed-in school computer could change it. Check it first
     // (Google-only accounts have none and set their first one).
     const me = _cachedUser || await refreshCurrentUser();
-    if (me?.hasPassword !== false) {
+    if (!me) throw new Error(NO_ANSWER);
+    if (me.hasPassword !== false) {
       if (!currentPassword) throw new Error("Enter your current password.");
       const { error: authErr } = await client.auth.signInWithPassword({ email: me.email, password: currentPassword });
+      if (authErr?.status === 429) throw new Error("Too many attempts. Wait a minute and try again.");
+      if (gotNoAnswer(authErr)) throw new Error("No connection, so your password was not changed. Check your internet and try again.");
       if (authErr) throw new Error("Current password is incorrect.");
     }
     const { error } = await client.auth.updateUser({ password: newPassword });
@@ -891,15 +925,18 @@ function prettifySbError(msg) {
     // and on mobile the most common silent culprit is auto-capitalised
     // first letter (autocorrect) or autofill capitalisation. Explicitly
     // cue the user toward the things that are usually wrong.
-    return "Incorrect email or password. Passwords are case-sensitive — if you're on mobile, check that your keyboard didn't auto-capitalise the first letter. Tap the eye icon to verify what you typed.";
+    return "Incorrect email or password. Passwords are case-sensitive. If you're on mobile, check that your keyboard didn't auto-capitalise the first letter. Tap the eye icon to verify what you typed.";
   }
   if (/invalid email/i.test(msg)) return "That email doesn't look valid.";
-  if (/password should be/i.test(msg)) return "Password must be at least 6 characters.";
+  if (/password should be/i.test(msg)) return "Password must be at least 8 characters.";
   // Leaked-password check (Supabase "Prevent use of leaked passwords", on since
   // 13 Dec 2026): the password is on a public list of breached passwords.
   if (/weak and easy to guess|pwned|weak_password/i.test(msg)) return "This password has shown up in data leaks from other sites, so it is easy to guess. Pick a different one, or continue with Google.";
   if (/rate limit/i.test(msg) || /too many requests/i.test(msg)) return "Too many attempts. Wait a minute and try again.";
   if (/email.*disabled/i.test(msg)) return "Email sign-up is paused right now. Try again later.";
+  // Also when a web page came back in place of an answer (school or cafe wifi),
+  // and "{}", which is all auth-js says when the sign-in service is down.
+  if (/failed to fetch|networkerror|load failed|aborted|unexpected (token|character|end)|json|^\{\}$/i.test(msg)) return NO_ANSWER;
   return msg;
 }
 

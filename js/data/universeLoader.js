@@ -188,6 +188,9 @@ export function ensureUniverseLoaded() {
       return false;
     }
   })();
+  // A list that did not load may be asked for again: keeping the failed
+  // answer left the page on grey rows until it was reloaded.
+  _loadPromise.then((ok) => { if (!ok) _loadPromise = null; });
   return _loadPromise;
 }
 
@@ -242,6 +245,7 @@ export function ensureMfUniverseLoaded() {
       return false;
     }
   })();
+  _mfLoadPromise.then((ok) => { if (!ok) _mfLoadPromise = null; });
   return _mfLoadPromise;
 }
 

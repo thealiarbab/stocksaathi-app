@@ -178,7 +178,7 @@ export function renderLogin(main) {
       if (err.code === "locked") {
         errBox.innerHTML = `<div class="error-msg">
           <strong>Too many wrong passwords.</strong> To keep your account safe, password login is paused for this account.
-          ${triesBarHtml(err, "wrong passwords")}
+          ${triesBarHtml(err, "passwords")}
           <a class="btn btn-ghost btn-sm" style="margin-top:8px;" href="/reset-password-request${handle.includes("@") ? "?email=" + encodeURIComponent(handle) : ""}">Forgot it? Reset by email →</a>
         </div>`;
         btn.textContent = "Log in";

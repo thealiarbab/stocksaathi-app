@@ -561,7 +561,7 @@ export function renderRegister(main) {
           : err.message;
         main.querySelector("#otp-input")?.select();
         if (err.code === "locked") {
-          errBox.innerHTML = `<div class="error-msg"><strong>Too many wrong codes.</strong> Code entry is paused for this email. When the timer ends, press <strong>Resend email</strong> for a fresh code.${triesBarHtml(err, "wrong codes")}</div>`;
+          errBox.innerHTML = `<div class="error-msg"><strong>Too many wrong codes.</strong> Code entry is paused for this email. When the timer ends, press <strong>Resend email</strong> for a fresh code.${triesBarHtml(err, "codes")}</div>`;
           btn.textContent = "Verify and continue";
           runLockCountdown(errBox, btn, () => { errBox.innerHTML = `<div class="dim text-sm">You can try again now. Press Resend email for a fresh code.</div>`; });
           return;

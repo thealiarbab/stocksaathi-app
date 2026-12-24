@@ -41,6 +41,7 @@ import { rmOwnerSwitch, rmLookOn, rmEnterPending } from "../features/realityLook
 import { icon as lineIcon } from "../components/icons.js";
 
 let newsItems = [];
+let newsAsked = false;   // the news has answered, with or without stories
 let quoteCache = {};
 let pendingOrders = [];
 // Queued orders being cancelled right now. The template draws the busy
@@ -444,6 +445,7 @@ export function renderPortfolio(main) {
       } catch {}
     }
     if (cancelled) return;
+    newsAsked = true;
     render();
     // Fire the AI digest once quotes + news have landed. Cached hits return
     // instantly; uncached generation runs ~2 s on Gemini Pro and patches in.
@@ -722,6 +724,7 @@ export function renderPortfolio(main) {
       },
       digestHtml: renderDigestCard(),
       activity: activityModel(state),
+      newsAsked,
       news: newsItems.slice(0, 5).map(n => ({
         id: n.id, source: n.source, when: fmtRelativeTime(n.ts),
         sentiment: n.sentiment, sentimentLabel: labelSentiment(n.sentiment), headline: n.headline,
@@ -893,7 +896,7 @@ export function renderPortfolio(main) {
                     </div>
                     <div class="headline" style="font-size: var(--text-sm);">${escapeHtml(n.headline)}</div>
                   </a>`).join("")}</div>`
-              : `<p class="muted text-sm">Loading market news…</p>`
+              : `<p class="muted text-sm">${newsAsked ? "No stories right now." : "Loading market news…"}</p>`
             }
           </div>
 

@@ -232,7 +232,7 @@ export function renderSettings(main) {
     const btn = e.currentTarget;
     const ok = await confirmDialog({
       title: "Reset your portfolio?", icon: "warn",
-      body: "<p>Your cash goes back to the starting amount. Your holdings, trades, open orders and coach chats are cleared.</p><p>Your account, username and settings stay.</p>",
+      body: "<p>Your cash goes back to the starting amount. Your holdings, trades, open orders, watchlist and coach chats are cleared.</p><p>Your account, username and settings stay.</p>",
       confirm: "Reset portfolio", danger: true,
     });
     if (!ok) return;
@@ -245,11 +245,14 @@ export function renderSettings(main) {
       const { sb } = await import("../db/supabase.js");
       const client = await sb();
       if (client) {
+        // No session here means the sign-in could not be read. Clearing only
+        // this device would bring everything back at the next load.
         const { data: s } = await client.auth.getSession();
-        if (s?.session?.access_token) {
-          const { error } = await client.rpc("reset_my_portfolio");
-          if (error) throw new Error(error.message);
-        }
+        if (!s?.session?.access_token) throw new Error("no connection or you are signed out. Nothing was changed.");
+        const { error } = await client.rpc("reset_my_portfolio");
+        if (error) throw Object.assign(new Error(error.message), { unclear: !error.code });
+      } else if (currentUser()?._supabase || currentUser()?._pendingRefresh) {   // an account on the server, whose code did not load
+        throw new Error("no connection. Nothing was changed.");
       }
       resetCurrentPortfolio();
       // Also nuke persisted quote cache so the page paints fresh from Yahoo,
@@ -263,7 +266,10 @@ export function renderSettings(main) {
       } catch {}
       toast({ kind: "success", message: "Portfolio reset. Fresh start!" });
     } catch (err) {
-      toast({ kind: "error", message: "Reset failed: " + (err.message || err) });
+      // No answer is not a refusal: the server may have done it.
+      toast({ kind: "error", message: err.unclear
+        ? "We could not confirm the reset. Check your internet, then reload the page to see."
+        : "Reset failed: " + (err.message || err) });
     } finally {
       btn.disabled = false;
       btn.textContent = "Reset portfolio";
@@ -301,7 +307,7 @@ function profileCard(user, state) {
   const risk = user.riskProfile || state.user.riskProfile || "";
   return `<section class="card st-card" id="profile">
     <h2 class="st-title">Profile</h2>
-    <p class="st-sub">How you show up on leaderboards and to friends. School and class put you on your class board.</p>
+    <p class="st-sub">Your name, picture colour, school and class.</p>
     <form id="profile-form" novalidate>
       <div class="st-id">
         <div id="profile-avatar" class="friend-avatar st-avatar ${color}">${escapeHtml(initials(user.displayName || user.username))}</div>
@@ -350,7 +356,7 @@ function accountCard(user) {
       <div class="label-wrap"><div class="title">Email</div><div class="desc">${escapeHtml(user.email || "")}</div></div>
     </div>
     <div class="settings-row">
-      <div class="label-wrap"><div class="title">Username</div><div class="desc">@${escapeHtml(user.username)} · friends find you by this</div></div>
+      <div class="label-wrap"><div class="title">Username</div><div class="desc">@${escapeHtml(user.username)}</div></div>
     </div>
     ${user.createdAt ? `<div class="settings-row"><div class="label-wrap"><div class="title">Member since</div><div class="desc">${new Date(user.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}</div></div></div>` : ""}
 
@@ -413,7 +419,7 @@ function dangerCard() {
   return `<section class="card st-card st-danger" id="danger">
     <h2 class="st-title">Danger zone</h2>
     <div class="settings-row">
-      <div class="label-wrap"><div class="title">Reset portfolio</div><div class="desc">Start again with fresh virtual cash. Clears trades, holdings, orders and coach chats; keeps your account.</div></div>
+      <div class="label-wrap"><div class="title">Reset portfolio</div><div class="desc">Start again with fresh virtual cash. Clears trades, holdings, orders, watchlist and coach chats; keeps your account.</div></div>
       <button class="btn btn-outline st-warn-btn" id="reset-pf-btn">Reset portfolio</button>
     </div>
     <div class="settings-row">
@@ -494,13 +500,20 @@ function confirmDialog({ title, body, confirm, danger = false, icon = "warn", ty
 // ---- Download my data ------------------------------------------------------------
 // Every query filters on the caller's id as well as relying on RLS, so a table
 // that is readable more widely (leaderboards) still only exports this user.
+// The third entry is each table's own key: without a fixed order the pages of
+// 1,000 rows can skip or repeat some.
 const EXPORT_TABLES = [
-  ["portfolios", "user_id"], ["holdings", "user_id"], ["transactions", "user_id"],
-  ["limit_orders", "user_id"], ["watchlist", "user_id"], ["portfolio_history", "user_id"],
-  ["chat_threads", "user_id"], ["chat_projects", "user_id"], ["coach_messages", "user_id"],
-  ["chat_feedback", "user_id"], ["chat_shares", "user_id"], ["notifications", "user_id"],
-  ["user_notices", "user_id"],
+  ["portfolios", "user_id", "user_id"], ["holdings", "user_id", "id"], ["transactions", "user_id", "id"],
+  ["limit_orders", "user_id", "id"], ["watchlist", "user_id", "symbol"], ["portfolio_history", "user_id", "id"],
+  ["chat_threads", "user_id", "id"], ["chat_projects", "user_id", "id"], ["coach_messages", "user_id", "id"],
+  ["chat_feedback", "user_id", "id"], ["chat_shares", "user_id", "id"], ["notifications", "user_id", "id"],
+  ["user_notices", "user_id", "id"],
 ];
+const EXPORT_NAMES = {
+  portfolios: "cash", limit_orders: "orders", portfolio_history: "portfolio history", chat_threads: "chats",
+  chat_projects: "chat projects", coach_messages: "coach messages", chat_feedback: "chat feedback",
+  chat_shares: "shared chats", user_notices: "notices",
+};
 async function exportMyData(btn) {
   btn.disabled = true; btn.textContent = "Preparing…";
   try {
@@ -509,13 +522,15 @@ async function exportMyData(btn) {
     const uid = (await client?.auth.getSession())?.data?.session?.user?.id;
     if (!uid) throw new Error("Sign in again first.");
     const out = { exported_at: new Date().toISOString(), app: "StockSaathi", note: "Virtual money only. All amounts in paise unless a column says otherwise." };
-    const { data: profile } = await client.from("profiles").select("*").eq("id", uid).maybeSingle();
+    const missing = [];
+    const { data: profile, error: profileErr } = await client.from("profiles").select("*").eq("id", uid).maybeSingle();
+    if (profileErr) missing.push("profile");
     out.profile = profile;
-    const results = await Promise.all(EXPORT_TABLES.map(async ([t, col]) => {
+    const results = await Promise.all(EXPORT_TABLES.map(async ([t, col, key]) => {
       const rows = [];
       for (let from = 0; ; from += 1000) {
-        const { data, error } = await client.from(t).select("*").eq(col, uid).range(from, from + 999);
-        if (error) return [t, { error: error.message }];
+        const { data, error } = await client.from(t).select("*").eq(col, uid).order(key).range(from, from + 999);
+        if (error) { missing.push(EXPORT_NAMES[t] || t); return [t, { error: error.message }]; }
         rows.push(...(data || []));
         if (!data || data.length < 1000) break;
       }
@@ -525,10 +540,11 @@ async function exportMyData(btn) {
     const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `stocksaathi-${profile?.username || "my-data"}-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `stocksaathi-${profile?.username || "my-data"}-${new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}.json`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    toast({ kind: "success", message: "Your data is downloading." });
+    if (missing.length) toast({ kind: "error", message: `Your file is downloading, but these parts are missing: ${missing.join(", ")}. Try again later.`, duration: 10000 });
+    else toast({ kind: "success", message: "Your data is downloading." });
   } catch (err) {
     toast({ kind: "error", message: `Couldn't export: ${err?.message || err}` });
   }
@@ -589,13 +605,24 @@ const EMAIL_ROWS = [
   { col: "recap_emails", title: "Weekly report by email", desc: "Sunday morning: your week, your best and worst stock, and your report card.", name: "Weekly emails" },
 ];
 async function drawEmailRows(box) {
-  let client, prof = {};
+  let client, prof = null;
   try {
     client = await (await import("../db/supabase.js")).sb();
-    const { data } = await client.from("profiles").select(EMAIL_ROWS.map((r) => r.col).join(",")).maybeSingle();
-    prof = data || {};
+    const { data, error } = await client.from("profiles").select(EMAIL_ROWS.map((r) => r.col).join(",")).maybeSingle();
+    if (!error) prof = data;
   } catch {}
-  if (!box.isConnected || !client) return;
+  if (!box.isConnected) return;
+  // Switches that were not read must not stand there as "on".
+  if (!prof) {
+    const row = document.createElement("div");
+    row.className = "settings-row";
+    row.innerHTML = `
+      <div class="label-wrap"><div class="title">Emails</div><div class="desc">Your email choices did not load.</div></div>
+      <button type="button" class="btn btn-ghost btn-sm">Try again</button>`;
+    row.querySelector("button").addEventListener("click", () => { row.remove(); drawEmailRows(box); });
+    box.after(row);
+    return;
+  }
   let prev = box;
   for (const r of EMAIL_ROWS) {
     const row = document.createElement("div");

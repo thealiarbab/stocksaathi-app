@@ -75,8 +75,8 @@ function norm(s) {
     .normalize("NFKD").replace(/[̀-ͯ]/g, "")
     .replace(/&/g, " and ")
     .replace(/[₹]/g, " rs ")
+    .replace(/(\d),(?=\d)/g, "$1")   // "1,000" is 1000: before the next line turns commas into spaces
     .replace(/[^a-z0-9.%<>\s-]/g, " ")
-    .replace(/(\d),(\d)/g, "$1$2")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -200,6 +200,26 @@ function inr(n) {
   return "₹" + Number(n).toLocaleString("en-IN", { maximumFractionDigits: n < 10 ? 2 : 0 });
 }
 
+const FUND_WORDS = /\b(etfs?|exchange traded funds?|mfs?|sips?|elss|funds?)\b/;
+
+// "Nifty 50 etf": funds whose name says they follow that index. "Nifty 500",
+// "Nifty Next 50" and "Nifty 50 Equal Weight" are other indices; the last kind
+// is shown too when the student types such a word.
+const OFFSHOOT = "equal|value|next|shariah";
+const followRe = (index, offshoots) => new RegExp(index + "(?![0-9]" + (offshoots ? "" : "|" + OFFSHOOT) + ")");
+const joinedName = (it) => String(it.name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+// "Index fund" means the index mutual funds and the ETFs that follow an index.
+// The list has no field for that. An ETF is named after what it follows.
+const NO_INDEX = ["gold", "silver", "liq", "commodity", "overnight", "1d rate"];
+export function followsAnIndex(it) {
+  if (it.kind === "ETF") {
+    const t = `${it.symbol} ${it.name || ""}`.toLowerCase();
+    return !NO_INDEX.some(w => t.includes(w));
+  }
+  return it.kind === "MF" && (it.category === "Index" || /index fund/i.test(it.category || ""));
+}
+
 function understand(qn) {
   let rest = " " + qn + " ";
   const chips = [];
@@ -294,7 +314,14 @@ function understand(qn) {
 
   // Size / quality / income
   if ((m = take(/\bnifty ?50\b|\bsensex\b/))) {
-    f.tierMin = 5; chips.push({ id: "size", label: "Nifty 50 companies", phrase: m[0].trim() });
+    if (FUND_WORDS.test(rest)) {
+      // Funds are in no index, so the size filter hid them all.
+      f.follows = m[0] === "sensex" ? "sensex" : "nifty50";
+      f.offshoots = new RegExp("\\b(" + OFFSHOOT + ")\\b").test(rest);
+      chips.push({ id: "index", label: f.follows === "sensex" ? "Sensex funds" : "Nifty 50 funds", phrase: m[0].trim() });
+    } else {
+      f.tierMin = 5; chips.push({ id: "size", label: "Nifty 50 companies", phrase: m[0].trim() });
+    }
   } else if ((m = take(/\b(blue ?chips?|large ?caps?|big|biggest|largest|giants?|top companies|well known|famous|established|safe|safest|stable|reliable|trusted|for beginners?|beginner friendly|nifty ?100)\b/))) {
     f.tierMin = 4; chips.push({ id: "size", label: "Big, established companies", phrase: m[0].trim() });
   } else if ((m = take(/\bmid ?caps?\b/))) {
@@ -323,7 +350,10 @@ function understand(qn) {
 
   // Kind
   if ((m = take(/\b(mutual funds?|mfs?|sips?|elss)\b/))) { kind = "MF"; chips.push({ id: "kind", label: "Mutual funds", phrase: m[0].trim() }); }
-  else if ((m = take(/\b(etfs?|exchange traded funds?|index funds?)\b/))) { kind = "ETF"; chips.push({ id: "kind", label: "ETFs", phrase: m[0].trim() }); }
+  else if ((m = take(/\b(etfs?|exchange traded funds?|index funds?)\b/) || (f.follows && take(/\bfunds?\b/)))) {
+    kind = m[0].startsWith("e") ? "ETF" : "INDEX";
+    chips.push({ id: "kind", label: kind === "INDEX" ? "Index funds" : "ETFs", phrase: m[0].trim() });
+  }
   // "stocks"/"shares" stay in the text (they are filler words) but mean
   // companies only: no funds in "low budget stocks".
   const sharesOnly = !kind && /\b(stocks?|shares?|equit(y|ies)|compan(y|ies))\b/.test(rest);
@@ -577,13 +607,15 @@ export function search(query, list, opts = {}) {
 
   // Filters
   const f = u.f;
+  const follows = f.follows ? followRe(f.follows, f.offshoots) : null;
   const needsSnap = f.pMax != null || f.pMin != null || f.dyMin != null || f.deMax != null || f.roeMin != null || f.peMax != null || f.betaMax != null || f.betaMin != null || (u.sort && u.sort.key !== "d");
   if (needsSnap && !_snap) { res.needsSnapshot = true; loadSearchSnapshot().catch(() => {}); }
   const metricFilter = f.dyMin != null || f.deMax != null || f.roeMin != null || f.peMax != null || f.betaMax != null || f.betaMin != null
     || (u.sort && u.sort.key !== "d" && u.sort.key !== "p");
   const pass = (it) => {
     if (keep && !keep(it)) return false;
-    if (u.kind && it.kind !== u.kind) return false;
+    if (u.kind === "INDEX" ? !followsAnIndex(it) : u.kind && it.kind !== u.kind) return false;
+    if (follows && (it.kind === "EQUITY" || !follows.test(joinedName(it)))) return false;
     // Funds have a unit value (NAV), not a share price: price words never mean them.
     if (it.kind === "MF" && !u.kind && (u.sharesOnly || f.pMax != null || f.pMin != null || u.sort)) return false;
     if (u.sharesOnly && it.kind === "ETF") return false;
@@ -696,7 +728,7 @@ export function rememberSearch(q) {
 }
 export function forgetSearches() { try { localStorage.removeItem(RECENT_KEY); } catch {} }
 
-/** "ETF" / "MF" when the words ask for that kind of instrument, else null. */
+/** "ETF" / "MF" / "INDEX" when the words ask for that kind of instrument, else null. */
 export function queryKind(query) {
   const qn = norm(query);
   return qn ? understand(qn).kind : null;

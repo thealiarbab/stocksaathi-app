@@ -222,18 +222,27 @@ def _query_static(metric, order, limit, kind=None):
     return rows, None
 
 
+def _indian(n):
+    """163600 -> 1,63,600"""
+    s = f"{abs(n):.0f}"
+    head, tail = s[:-3], s[-3:]
+    while head:
+        head, tail = head[:-2], head[-2:] + "," + tail
+    return ("-" if n < 0 else "") + tail
+
+
 def _format_value(metric, val):
     """Human-readable rendering of a metric value for the rationale string."""
     if val is None:
         return ""
     if metric in ("fifty_two_week_high", "fifty_two_week_low"):
-        return f"â‚¹{val:,.0f}"
+        return f"₹{_indian(val)}"
     if metric in ("market_cap", "aum"):
         # Both rendered as crores. AUM is fund-side market cap for ETFs.
         crore = val / 1e7
         if crore >= 100000:
-            return f"â‚¹{crore/100000:.1f}L cr"
-        return f"â‚¹{crore:,.0f} cr"
+            return f"₹{crore/100000:.1f}L cr"
+        return f"₹{_indian(crore)} cr"
     if metric == "dividend_yield":
         return f"{val*100:.2f}%"
     if metric == "expense_ratio":
@@ -255,10 +264,7 @@ def _build_rationale(metric, order, rows, source=None):
         # fundamentals_cache migration + admin-sync-fundamentals cron,
         # debt populates and this branch goes quiet.
         if metric == "debt_to_equity" and source in ("static_top200", "static_full"):
-            return ("Debt-to-equity data isn't in the static fallback "
-                    "(Tickertape's ratios endpoint doesn't ship it). Will "
-                    "populate once the Supabase fundamentals_cache table is "
-                    "populated by the daily Yahoo-v10 cron.")
+            return "We have no debt numbers for these companies right now."
         return f"No stocks with {METRIC_LABELS.get(metric, metric)} data in the universe yet."
     label = METRIC_LABELS.get(metric, metric)
     direction = "highest" if order == "desc" else "lowest"

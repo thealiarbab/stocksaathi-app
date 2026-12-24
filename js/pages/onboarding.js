@@ -189,7 +189,8 @@ function attachStepListeners(main) {
       form.age = parseInt(age.value, 10);
       form.school = (main.querySelector("#f-school")?.value || "").trim();
       form.classCode = (main.querySelector("#f-class")?.value || "").trim();
-      if (!form.age || form.age < 13) { alert("Please enter a valid age (13+)."); return; }
+      // The database takes 13 to 120. Above that the save failed later, unseen.
+      if (!form.age || form.age < 13 || form.age > 120) { alert("Please enter your age, from 13 to 120."); return; }
 
       // One-tap card: required, saves through save_heard_from() and logs its
       // own events. Asked once; coming back to this step doesn't ask again.

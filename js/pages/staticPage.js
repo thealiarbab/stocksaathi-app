@@ -70,8 +70,18 @@ export function renderStaticPage(main) {
       if (currentPath() === path) main.innerHTML = html;   // user may have moved on
     })
     .catch(() => {
-      // Hard navigation is always correct: the server has the page.
-      if (currentPath() === path) location.reload();
+      if (currentPath() !== path) return;
+      // The server has every real page, so load it from there, but once: for
+      // an unknown address or without internet this reloaded without end.
+      const key = "ss.static.reloaded";
+      let again = false;
+      try { again = sessionStorage.getItem(key) === path; sessionStorage.setItem(key, path); } catch { again = true; }
+      if (!again) { location.reload(); return; }
+      try { sessionStorage.removeItem(key); } catch {}
+      main.innerHTML = `<div class="empty-state">
+        <h3>${navigator.onLine === false ? "No internet" : "This page did not load"}</h3>
+        <p>${navigator.onLine === false ? "Check your connection and try again." : "The address may be wrong, or the connection dropped."}</p>
+        <a class="btn btn-primary" href="/learn">All guides</a></div>`;
     });
 }
 

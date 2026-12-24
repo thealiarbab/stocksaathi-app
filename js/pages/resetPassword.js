@@ -49,6 +49,13 @@ export function renderResetPassword(main) {
           <a href="/reset-password-request" class="btn btn-primary btn-block">Request a new link</a>
         </div>
 
+        <div id="rp-offline" hidden>
+          <div class="error-msg">
+            We could not check your reset link. Check your internet and try again. Your link may still work.
+          </div><br>
+          <button type="button" class="btn btn-primary btn-block" id="rp-retry">Try again</button>
+        </div>
+
         <div class="auth-switch">
           Back to <a href="/login">log in</a>
         </div>
@@ -69,18 +76,19 @@ export function renderResetPassword(main) {
   // Links from our reset email: /reset-password?token_hash=…&type=recovery.
   // Read and cleared from the address bar before anything else runs.
   const emailLink = readEmailLinkParams();
-  (async () => {
+  const checkLink = async () => {
     const { sb } = await import("../db/supabase.js");
     const client = await sb();
-    if (!client) { showExpired(); return; }
+    if (!client) { showOffline(); return; }
 
     if (emailLink) {
       try {
         await verifyEmailLink(emailLink);
         gotRecovery = true;
         showForm();
-      } catch {
-        showExpired();
+      } catch (err) {
+        if (err?.code === "no_answer") showOffline();
+        else showExpired();
       }
       return;
     }
@@ -101,7 +109,8 @@ export function renderResetPassword(main) {
     authUnsub = () => sub?.data?.subscription?.unsubscribe?.();
 
     setTimeout(() => { if (!gotRecovery) showExpired(); }, RECOVERY_WAIT_MS);
-  })();
+  };
+  const startCheck = () => checkLink().catch(showOffline);   // the script itself did not load
 
   // The form is drawn at once with its inputs and button disabled while the
   // link is checked, so a good link only flips the button text instead of
@@ -127,6 +136,18 @@ export function renderResetPassword(main) {
     form.style.display = "none";
     expired.style.display = "";
   }
+  const offline = main.querySelector("#rp-offline");
+  function showOffline() {
+    if (formShown) return;
+    form.style.display = "none";
+    offline.hidden = false;
+  }
+  main.querySelector("#rp-retry").addEventListener("click", () => {
+    offline.hidden = true;
+    form.style.display = "";
+    startCheck();
+  });
+  startCheck();
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();

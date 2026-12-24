@@ -522,9 +522,14 @@ function renderSelector(main) {
     };
 
     const triggerStartedAt = performance.now();
+    const genStage = main.querySelector("#gen-stage");
+    const stillHere = () => !!genStage?.isConnected && /^\/crash-replay\/?$/.test(location.pathname);
     try {
       const scenario = await generateCustomCrash(q, { onProgress, onChartReady });
       registerCustomCrash(scenario);
+      // The student went to another page meanwhile: the replay is saved, but
+      // must not pull them out of what they are doing.
+      if (!stillHere()) return;
       advanceGeneratingStage(main, "phaseC", "done");
       // FAST-SNAP: if the whole generation resolved in under 600ms (a
       // cross-user cache hit, basically), the user barely had time to
@@ -542,7 +547,7 @@ function renderSelector(main) {
         if (stage) stage.classList.add("gen-fading-out");
       }
       setTimeout(() => {
-        navigate("/crash-replay/" + scenario.id);
+        if (stillHere()) navigate("/crash-replay/" + scenario.id);
       }, FADE_MS);
     } catch (e) {
       const msg = String(e?.message || "unknown error");

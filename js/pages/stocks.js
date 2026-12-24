@@ -87,6 +87,7 @@ let quoteCache = {};
 const realQuotes = (quotes) => Object.fromEntries(Object.entries(quotes || {}).filter(([, q]) => q && q.source !== "synthetic"));
 let marketMood = null;       // { narrative, temperature } | null
 let _moodFetched = false; // true after first /api/market-mood resolves
+let _moodFailed = false;  // it answered nothing: no grey placeholder on later redraws
 let aiSearch = null;          // { matches: ["TCS", ...], rationale: "..." } | null — when present, overrides the normal filter pipeline
 let aiSearchLoading = false;
 let aiSearchQuery = "";
@@ -390,7 +391,12 @@ export function renderStocks(main) {
       // a full render â€” a brief grid blink is better than stale text.
       console.warn("[onMfLoaded surgical update]", e);
       render();
+      return;
     }
+    // A list that shows funds was drawn without them, and nothing else drew it
+    // again: the Mutual Funds tab, saved funds, and "index fund" under ETFs.
+    if (filter.kind === KIND_MF || (filter.q && queryKind(filter.q) === "INDEX")
+      || (filter.kind === "watchlist" && getState().watchlist.some(s => s.startsWith("MF_")))) renderList();
   };
   window.addEventListener("ss:mf-universe-loaded", onMfLoaded);
 
@@ -703,6 +709,7 @@ export function renderStocks(main) {
         // collapse the slot to empty so the layout shifts back closed.
         const slot = main.querySelector("#market-mood-slot");
         if (!m || !m.narrative) {
+          _moodFailed = true;
           if (slot) slot.innerHTML = "";
           return;
         }
@@ -717,6 +724,7 @@ export function renderStocks(main) {
         if (slot) slot.innerHTML = renderMoodHtml(m);
       }).catch(() => {
         // Same fallback as above — drop the skeleton on network error.
+        _moodFailed = true;
         const slot = main.querySelector("#market-mood-slot");
         if (slot) slot.innerHTML = "";
       });
@@ -1061,7 +1069,8 @@ export function renderStocks(main) {
   // Search helpers used by the box, the dropdown and the summary line.
   function applyQueryKind(q) {
     const k = queryKind(q);
-    const target = k === "MF" ? KIND_MF : k === "ETF" ? KIND_ETF : null;
+    if (k === "INDEX") ensureMfUniverseLoaded();   // the ETFs tab then lists the index mutual funds too
+    const target = k === "MF" ? KIND_MF : k === "ETF" || k === "INDEX" ? KIND_ETF : null;
     if (target && filter.kind !== target && filter.kind !== "watchlist") {
       filter.kind = target;
       filter.sector = "all";
@@ -1332,6 +1341,10 @@ export function renderStocks(main) {
       if (newQ === "" && aiSearch) {
         aiSearch = null;
         aiSearchQuery = "";
+        // Saathi's line and the Ask button stand outside the grid, so the
+        // whole page is drawn once; it keeps the cursor in the box.
+        render();
+        return;
       }
       // Hotfix43e: was render() which wipes main.innerHTML (header,
       // filter pills, sort dropdown, sector pills, AND grid) on every
@@ -2005,8 +2018,11 @@ async function runAiSearch(query, render) {
   // search button goes like this' (screenshot of stuck loading state).
   // 12 s gives the slow LLM path a fair shot while still recovering
   // a stuck UI within a sensible window.
+  let timedOut = false;   // stopped by the clock, not by leaving the page
+  const ctrl = aiSearchAbort;
   const timeoutId = setTimeout(() => {
-    try { aiSearchAbort?.abort(); } catch {}
+    timedOut = true;
+    try { ctrl.abort(); } catch {}
   }, 12_000);
 
   aiSearchLoading = true;
@@ -2024,6 +2040,9 @@ async function runAiSearch(query, render) {
       // ensureMfUniverseLoaded). Avoids a wasted API round-trip and
       // keeps MF universe (~14k rows) off the server.
       if (screen.kind === "MF" && screen.metric === "nav") {
+        // The 12 s are for Saathi and the server. A slow fund list still gets
+        // its answer; only leaving the page ends it here.
+        clearTimeout(timeoutId);
         await ensureMfUniverseLoaded();
         if (signal.aborted) return;
         const all = getAllInstruments();
@@ -2081,9 +2100,9 @@ async function runAiSearch(query, render) {
       // 'No matches' in the grid. Implicit-tab-switch fixes this:
       // typing 'highest NAV mutual fund' implies the user wants the
       // MF tab, even if they were on Stocks.
-      if (screen?.kind && filter.kind !== screen.kind) {
-        filter.kind = screen.kind;
-      }
+      // The server calls it STOCK, the tab is called EQUITY.
+      const tabFor = screen?.kind === "STOCK" ? KIND_EQUITY : screen?.kind;
+      if (tabFor && filter.kind !== tabFor) filter.kind = tabFor;
     } else {
       // Heuristic detection of "asked about a metric we don't have" so the
       // user gets a useful explanation rather than a generic 'try again'.
@@ -2106,8 +2125,8 @@ async function runAiSearch(query, render) {
       // If the abort came from our 12 s timeout, surface a clear
       // rationale so the user knows to try again rather than seeing
       // a silent empty state.
-      if (signal.aborted && !aiSearch) {
-        aiSearch = { matches: [], rationale: "Saathi took too long — try again with a shorter query." };
+      if (timedOut && !aiSearch) {
+        aiSearch = { matches: [], rationale: "Saathi took too long. Try again with a shorter query." };
       }
       return;
     }
@@ -2115,8 +2134,9 @@ async function runAiSearch(query, render) {
   } finally {
     clearTimeout(timeoutId);
     if (aiSearchAbort && aiSearchAbort.signal === signal) aiSearchAbort = null;
-    aiSearchLoading = false;
-    render();
+    if (!aiSearchAbort) aiSearchLoading = false;   // else a newer question is running
+    // The student left Markets: the next page must not be drawn over.
+    if (!signal.aborted || timedOut) render();
   }
 }
 
@@ -2205,7 +2225,7 @@ function buildAiSearchCandidates(query) {
   }
 
   // 2) Prefilter
-  let pool = full;
+  let pool = full.slice();   // sorted below; the list itself is shared by every page
   if (sectorHints.size) pool = pool.filter(i => sectorHints.has(i.sector));
   if (capHints.size) pool = pool.filter(i => capHints.has(byCap.get(i.symbol)));
   if (riskHints.size) pool = pool.filter(i => riskHints.has(i.risk || "med"));
@@ -2468,7 +2488,11 @@ function applyFilters(all, f, state, quoteCache) {
   }
   let list = all.slice();
   if (f.kind === KIND_EQUITY) list = list.filter(i => i.kind === KIND_EQUITY);
-  else if (f.kind === KIND_ETF) list = list.filter(i => i.kind === KIND_ETF);
+  else if (f.kind === KIND_ETF) {
+    // "index fund" also means the index mutual funds: listed here beside the ETFs.
+    const indexToo = !!f.q && queryKind(f.q) === "INDEX";
+    list = list.filter(i => i.kind === KIND_ETF || (indexToo && i.kind === KIND_MF && !_isMfTerminated(i)));
+  }
   else if (f.kind === KIND_MF) {
     list = list.filter(i => i.kind === KIND_MF);
     // Hotfix46c: filter out wound-up / zombie schemes by default. ~5,000
@@ -3017,7 +3041,7 @@ function renderMoodSkeletonHtml() {
 }
 
 function renderMoodHtml(mood) {
-  if (!mood) return renderMoodSkeletonHtml();
+  if (!mood) return _moodFailed ? "" : renderMoodSkeletonHtml();
   // Hotfix59a: append the user's pinch-of-personalization line. Shared
   // narrative comes from the cached server-side mood (per-IST-day +
   // sector-signature, so all users with the same broad market view get

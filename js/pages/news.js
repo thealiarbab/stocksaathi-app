@@ -260,7 +260,12 @@ function render(main) {
         if (t) { clearTimeout(t); debounceTimers.delete(hk); }
         // Splice from the queue if it's still waiting.
         const qIdx = aiQueue.findIndex(j => j.hk === hk);
-        if (qIdx >= 0) aiQueue.splice(qIdx, 1);
+        if (qIdx >= 0) {
+          aiQueue.splice(qIdx, 1);
+          // Forget it was asked for, or the card says "Analysing…" for good.
+          aiTags.delete(hk);
+          aborters.delete(hk);
+        }
         // A take already being written is left to finish (1 Dec 2026): the
         // server keeps generating after a browser abort and bills it, and
         // scrolling back re-queued the same article, so one card could pay

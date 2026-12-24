@@ -260,7 +260,7 @@ async function fetchServerNews(lang, force, small) {
 
 /**
  * Return a list of news items, most-recent first, deduplicated by headline.
- * Falls back to a minimal curated set if all feeds fail.
+ * An empty list when no feed answers: the pages say so. Never made-up stories.
  *   lang:  "hi" to get Hinglish Saathi takes attached (News page only).
  *   force: skip the in-memory and browser caches (Refresh button).
  */
@@ -275,7 +275,6 @@ export async function getNews({ limit = 40, filterSymbols = null, lang = "", for
   }
   let items = await fetchServerNews(lang, force, small);
   if (!items.length) items = (await Promise.all(FEEDS.map(fetchOneFeed))).flat();
-  if (!items.length) items = FALLBACK_ITEMS();
   // Dedupe by headline
   const seen = new Set();
   const out = [];
@@ -296,12 +295,4 @@ function applyFilter(items, filterSymbols, limit) {
     items = items.filter(it => it.symbols?.some(s => syms.has(s)));
   }
   return items.slice(0, limit);
-}
-
-function FALLBACK_ITEMS() {
-  const now = Date.now();
-  return [
-    { id: "f1", headline: "Indian markets trade range-bound as IT and banking swing", summary: "Nifty and Sensex moved in a narrow band through the session.", source: "Offline cache", url: "#", ts: now - 3600_000, hoursAgo: 1, symbols: [], sentiment: "neutral", body: "" },
-    { id: "f2", headline: "FII flows turn positive for the week", summary: "Foreign investors were net buyers across sectors.", source: "Offline cache", url: "#", ts: now - 7200_000, hoursAgo: 2, symbols: [], sentiment: "bull", body: "" },
-  ];
 }
