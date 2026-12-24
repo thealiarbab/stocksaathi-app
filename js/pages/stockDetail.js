@@ -71,6 +71,7 @@ const TF_ORDER = ["1D", "1W", "1M", "3M", "6M", "YTD", "1Y", "5Y", "MAX", "CUSTO
 const TF_ORDER_2 = ["1D", "1W", "1M", "3M", "6M", "1Y", "5Y", "MAX", "YTD", "CUSTOM"];
 
 let liveQuote = null;
+let _noPrice = false;   // asked, and no source had a price
 let liveHistory = null;
 let liveFundamentals = null;
 // What the order button and the Refresh button are doing right now. The page
@@ -469,7 +470,8 @@ export function renderStockDetail(main, params) {
   // prices. No fresh cache → render() falls through to the price-block
   // skeleton and waits for the poll.
   const preQuote = inst.kind !== "MF" ? getFreshCachedQuote(symbol) : null;
-  if (preQuote) liveQuote = preQuote;
+  if (preQuote && preQuote.source !== "synthetic") liveQuote = preQuote;
+  _noPrice = false;
 
   // Hotfix53b: mutable instance reference. The subscribe/poll callbacks
   // below close over this variable by reference, so when Hotfix52a's
@@ -492,7 +494,9 @@ export function renderStockDetail(main, params) {
   const pollUnsub = subscribeToQuotes([symbol], (quotes) => {
     if (myToken.cancelled) return;
     if (quotes[symbol]) {
-      liveQuote = quotes[symbol];
+      // "synthetic" is a drawn walk: no source has a price for this share now.
+      if (quotes[symbol].source !== "synthetic") liveQuote = quotes[symbol];
+      _noPrice = !liveQuote;
       if (_gestureActive) return;    // defer render until gesture ends
       render(activeInst, symbol);
     }
@@ -848,7 +852,9 @@ function render(inst, symbol) {
   // flashing the seeded universe price for 5-15 seconds while the poll
   // ticks over.
   const priceLoading = inst.kind !== "MF" && !liveQuote;
-  const curPrice = liveQuote?.pricePaise ?? getPriceAt(symbol, 0);
+  // A share without a real price has none here: the order box waits, and the
+  // price reads as loading or "No price right now". Funds: the NAV.
+  const curPrice = liveQuote?.pricePaise ?? (inst.kind === "MF" ? getPriceAt(symbol, 0) : null);
   const change = liveQuote?.changePct ?? getTodayChange(symbol);
   const dayChangeVal = dayMovePaise(curPrice, change, liveQuote?.changePct != null ? liveQuote.prevClosePaise : null);
   // The before-trade line, drawn with the panel so a quote-tick redraw keeps
@@ -1092,7 +1098,7 @@ function render(inst, symbol) {
     inst, symbol, ui, ms, holding,
     isAuthed: !!state.isAuthed,
     cashPaise: state.portfolio?.cashPaise ?? 0,
-    priceLoading, curPrice, change, dayChangeVal, mfChange, mfDelta,
+    priceLoading, noPrice: priceLoading && _noPrice, curPrice, change, dayChangeVal, mfChange, mfDelta,
     navDate: inst.kind === "MF" ? fmtNavDate(inst.nav_date || (history.length ? navDayKey(history[history.length - 1].t) : null)) : "",
     quote: liveQuote, refresh: _refresh, openWhen: openWhen(ms), isWatched,
     week52: Number.isFinite(liveFundamentals?.fifty_two_week_low) && Number.isFinite(liveFundamentals?.fifty_two_week_high)
@@ -1167,7 +1173,7 @@ function render(inst, symbol) {
         </div>
 
         <div class="price-block" style="margin-top: var(--sp-4);">
-          ${priceLoading ? `
+          ${priceLoading && _noPrice ? `<div class="price">—</div><div class="change dim">No price right now</div>` : priceLoading ? `
             <div class="skeleton" style="width: 180px; height: 40px;" aria-label="Loading price"></div>
             <div class="skeleton" style="width: 200px; height: 18px;" aria-label="Loading change"></div>
           ` : `
@@ -1345,8 +1351,8 @@ function render(inst, symbol) {
             <div style="margin-bottom: var(--sp-3);">
               <label class="label" for="limit-price-input">${!ms.open ? "AMO price (₹)" : "Limit price (₹)"}</label>
               <input class="input" id="limit-price-input" type="number" min="0.01" step="0.05"
-                placeholder="${(curPrice/100).toFixed(2)}"
-                value="${ui._limitDirty ? ui.limitPrice : ui.limitPrice || (curPrice/100).toFixed(2)}" inputmode="decimal" />
+                placeholder="${curPrice > 0 ? (curPrice/100).toFixed(2) : ""}"
+                value="${ui._limitDirty ? ui.limitPrice : ui.limitPrice || (curPrice > 0 ? (curPrice/100).toFixed(2) : "")}" inputmode="decimal" />
               <div class="dim text-xs" style="margin-top: 4px;">
                 ${!ms.open
                   ? `Fills from the open once the price is ${ui.side === "BUY" ? "at or below" : "at or above"} this. Must be within 20% of the last price.`
@@ -1370,9 +1376,9 @@ function render(inst, symbol) {
           <div class="order-summary">
             <div class="row"><span>Price</span><span class="num">${formatRupees(curPrice)}</span></div>
             <div class="row"><span>Qty</span><span class="num" id="os-qty">${formatQty(ui.qty, inst.kind)}</span></div>
-            <div class="row total"><span>Estimated ${ui.side === "BUY" ? "cost" : "proceeds"}</span><span class="num" id="os-total">${formatRupees(Math.round(ui.qty * curPrice))}</span></div>
+            <div class="row total"><span>Estimated ${ui.side === "BUY" ? "cost" : "proceeds"}</span><span class="num" id="os-total">${formatRupees(curPrice > 0 ? Math.round(ui.qty * curPrice) : null)}</span></div>
             ${!ms.open && ui.orderType === "MARKET" && ui.side === "BUY" ? `
-              <div class="row"><span class="dim">Held until the fill (+20%)</span><span class="num dim" id="os-hold">${formatRupees(Math.round(ui.qty * curPrice * 1.2))}</span></div>` : ""}
+              <div class="row"><span class="dim">Held until the fill (+20%)</span><span class="num dim" id="os-hold">${formatRupees(curPrice > 0 ? Math.round(ui.qty * curPrice * 1.2) : null)}</span></div>` : ""}
           </div>
           ${huHtml}
 
@@ -1457,9 +1463,9 @@ function render(inst, symbol) {
           const totalEl = main.querySelector("#os-total");
           if (qtyEl) qtyEl.textContent = formatQty(qty, inst.kind);
           const money = u2 ? formatPrice : formatRupees;
-          if (totalEl) totalEl.textContent = money(Math.round(qty * curPrice));
+          if (totalEl) totalEl.textContent = money(curPrice > 0 ? Math.round(qty * curPrice) : null);
           const holdEl = main.querySelector("#os-hold");
-          if (holdEl) holdEl.textContent = money(Math.round(qty * curPrice * 1.2));
+          if (holdEl) holdEl.textContent = money(curPrice > 0 ? Math.round(qty * curPrice * 1.2) : null);
           paintHeadsUp(main, inst, symbol, curPrice);
         },
       };

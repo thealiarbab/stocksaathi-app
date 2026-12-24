@@ -220,7 +220,8 @@ export function getDataSource() {
 }
 
 function normalizeFromApi(payload, symbol) {
-  if (!payload?.ok) return null;
+  if (!payload?.ok || !(payload.price > 0)) return null;   // an answer without a price is no quote
+  const paise = (v) => (v > 0 ? Math.round(v * 100) : undefined);
   const ts = payload.ts_ms || Date.now();
   // Staleness detection. Yahoo's free NSE feed is officially 15 min delayed
   // but in practice can fall hours behind during busy sessions. If the
@@ -242,10 +243,10 @@ function normalizeFromApi(payload, symbol) {
   return {
     symbol,
     pricePaise,
-    prevClosePaise: Math.round(prevClose * 100),
+    prevClosePaise: paise(prevClose),
     changePct: prevClose === payload.prev_close ? (payload.change_pct ?? 0) : payload.price / prevClose - 1,
-    high: Math.round(payload.day_high * 100),
-    low: Math.round(payload.day_low * 100),
+    high: paise(payload.day_high),
+    low: paise(payload.day_low),
     volume: payload.volume || 0,
     currency: payload.currency || "INR",
     ts,

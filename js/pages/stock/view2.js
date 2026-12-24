@@ -85,6 +85,7 @@ function freshLine(c) {
 }
 
 function priceBlock(c) {
+  if (c.noPrice) return `<div class="s2-price"><div class="big u-num">—</div><div class="chg">No price right now</div></div>`;
   if (c.priceLoading) {
     return `<div class="s2-price"><div class="skeleton s2-sk-price" aria-label="Loading price"></div><div class="skeleton s2-sk-chg" aria-label="Loading change"></div></div>`;
   }

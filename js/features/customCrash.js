@@ -143,6 +143,7 @@ Rules:
 - Every cited price is a CLOSING price. Phrase as "closes at ₹X" / "closed at ₹X". NEVER "opens at" / "opening price" — you do NOT have intraday opens. After-hours news (RBI moratorium, results) day-0 wording is "closes at ₹X" — the figure is the last clean close BEFORE the news.`;
 
 const MAX_DAYS = 140;
+const MIN_DAYS = 5;
 
 // -----------------------------------------------------------------------------
 // Phase A deterministic router (PERF_AUDIT item #2)
@@ -673,7 +674,7 @@ export async function generateCustomCrash(description, opts = {}) {
 
   // 3. Cache miss → continue with Phase A bracket (router OR LLM).
   let lastErr = null;
-  const bracket = bracketResult && !bracketResult._err ? bracketResult : null;
+  let bracket = bracketResult && !bracketResult._err ? bracketResult : null;
   _perfMark("cc:phaseA-end");
   _perfMeasure("cc:phaseA", "cc:phaseA-start", "cc:phaseA-end");
   if (!bracket) {
@@ -728,6 +729,15 @@ export async function generateCustomCrash(description, opts = {}) {
     }
   }
   if (!history?.points?.length || history.points.length < 5) {
+    throw new Error("Not enough historical data for that range. Try a different event or check your date phrasing.");
+  }
+
+  // Only days with a real close, at most MAX_DAYS of them, and the window that
+  // holds the low. Every number below is counted from the days that are drawn.
+  const cut = replayWindow(history.points, bracket);
+  history = { ...history, points: cut.points };
+  bracket = cut.bracket;
+  if (history.points.length < MIN_DAYS) {
     throw new Error("Not enough historical data for that range. Try a different event or check your date phrasing.");
   }
 
@@ -812,8 +822,8 @@ export async function generateCustomCrash(description, opts = {}) {
         meta.troughDay = troughDayIdx;
         meta.totalDays = history.points.length;
         meta.indexDrop = Math.round(realDropPct * 10) / 10;
-        meta.startLabel = meta.startLabel || formatIsoToLabel(bracket.startIso);
-        meta.endLabel = meta.endLabel || formatIsoToLabel(bracket.endIso);
+        meta.startLabel = (!bracket.cut && meta.startLabel) || formatIsoToLabel(bracket.startIso);
+        meta.endLabel = (!bracket.cut && meta.endLabel) || formatIsoToLabel(bracket.endIso);
       }
       reshape(meta);
       const valid = validate(meta);
@@ -932,23 +942,27 @@ async function fetchHistory(symbol, fromIso, toIso) {
   return await res.json();
 }
 
-// Mutate the raw LLM output into something the validator/builder can
-// accept. LLMs tend to describe long-arc events with key moments that
-// overflow the day window they pick — rather than reject, grow the
-// window to fit the story (within our 140-day cap).
-function reshape(m) {
+// The days a replay draws: real closes only, at most MAX_DAYS. A longer range
+// is cut to the part that holds the low, with some days after it when there
+// are any, and the dates follow the cut.
+export function replayWindow(points, bracket) {
+  const real = (points || []).filter(p => Number.isFinite(p?.c) && p.c > 0);
+  if (real.length <= MAX_DAYS) return { points: real, bracket };
+  let low = 0;
+  real.forEach((p, i) => { if (p.c < real[low].c) low = i; });
+  const from = low < MAX_DAYS ? 0 : Math.min(low - Math.floor(MAX_DAYS * 0.75), real.length - MAX_DAYS);
+  const kept = real.slice(from, from + MAX_DAYS);
+  return { points: kept, bracket: { ...bracket, startIso: kept[0].d || bracket.startIso, endIso: kept[kept.length - 1].d || bracket.endIso, cut: true } };
+}
+
+// Fit the coach's story to the real days. The number of days is the number of
+// real closes and never grows: a moment put after the last close moves to it.
+export function reshape(m) {
   if (!m || typeof m !== "object") return;
-  if (Array.isArray(m.keyMoments)) {
-    let maxDay = 0;
+  if (Array.isArray(m.keyMoments) && typeof m.totalDays === "number") {
     for (const km of m.keyMoments) {
-      if (km && typeof km.day === "number" && km.day > maxDay) maxDay = km.day;
+      if (km && typeof km.day === "number") km.day = Math.max(0, Math.min(m.totalDays - 1, Math.floor(km.day)));
     }
-    if (maxDay >= (m.totalDays ?? 0)) {
-      m.totalDays = Math.min(MAX_DAYS, Math.max(m.totalDays || 0, maxDay + 3));
-    }
-  }
-  if (typeof m.totalDays === "number") {
-    m.totalDays = Math.max(10, Math.min(MAX_DAYS, Math.floor(m.totalDays)));
   }
   if (typeof m.troughDay === "number" && typeof m.totalDays === "number") {
     m.troughDay = Math.max(1, Math.min(m.totalDays - 1, Math.floor(m.troughDay)));
@@ -1176,8 +1190,8 @@ function validate(m) {
                 "recoveryDays", "panicDay", "keyMoments"];
   for (const k of must) if (m[k] == null) return { ok: false, error: `missing ${k}` };
   const n = (v) => typeof v === "number" && Number.isFinite(v);
-  if (!n(m.totalDays) || m.totalDays < 10 || m.totalDays > MAX_DAYS)
-    return { ok: false, error: "totalDays out of [10,140]" };
+  if (!n(m.totalDays) || m.totalDays < MIN_DAYS || m.totalDays > MAX_DAYS)
+    return { ok: false, error: "totalDays out of range" };
   if (!n(m.startIndex) || m.startIndex <= 0) return { ok: false, error: "bad startIndex" };
   if (!n(m.troughIndex) || m.troughIndex <= 0) return { ok: false, error: "bad troughIndex" };
   if (!n(m.endIndex) || m.endIndex <= 0) return { ok: false, error: "bad endIndex" };
@@ -1202,19 +1216,12 @@ function buildScenario(m, hash) {
   const panicDay = Math.max(1, Math.min(Math.floor(m.panicDay ?? 3), m.totalDays - 1));
   const frames = [];
   const narrations = {};
-  // If Phase B produced a real close-price array, use it verbatim. Every
-  // frame's Nifty value is a real Yahoo close, not an interpolated curve.
-  // Falls back to interpIndex only if real data isn't available (never
-  // happens in the new flow but kept for defensive backcompat).
-  const realCloses = Array.isArray(m._realCloses) ? m._realCloses : null;
+  // Every frame is a real close; a day without one is never filled in.
+  const realCloses = m._realCloses;
 
   for (let i = 0; i < m.totalDays; i++) {
-    const niftyLevel = realCloses && realCloses[i] != null
-      ? realCloses[i]
-      : interpIndex(i, m);
-    const panicNiftyLevel = realCloses && realCloses[panicDay] != null
-      ? realCloses[panicDay]
-      : interpIndex(panicDay, m);
+    const niftyLevel = realCloses[i];
+    const panicNiftyLevel = realCloses[panicDay];
     const heldPortfolio = Math.round(100000 * (niftyLevel / m.startIndex));
     const panicPortfolio = i < panicDay
       ? heldPortfolio
@@ -1274,24 +1281,6 @@ function buildScenario(m, hash) {
     dates: Array.isArray(m._realDates) && m._realDates.length === frames.length ? m._realDates : undefined,
     isCustom: true,
   };
-}
-
-// Piecewise curve from day 0 → trough → end. Decline is slightly convex
-// (panic accelerates), recovery is concave (slows down near the top).
-// No randomness — output is deterministic for a given metadata set, which
-// matters for reproducibility in the replay.
-function interpIndex(day, m) {
-  if (day <= 0) return m.startIndex;
-  if (day >= m.totalDays - 1) return m.endIndex;
-  if (day <= m.troughDay) {
-    const t = day / m.troughDay;
-    const frac = Math.pow(t, 1.4);
-    return m.startIndex + (m.troughIndex - m.startIndex) * frac;
-  } else {
-    const t = (day - m.troughDay) / (m.totalDays - 1 - m.troughDay);
-    const frac = Math.sqrt(t);
-    return m.troughIndex + (m.endIndex - m.troughIndex) * frac;
-  }
 }
 
 function slugify(s) {

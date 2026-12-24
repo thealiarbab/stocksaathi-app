@@ -167,6 +167,8 @@ jobs:
         run: node scripts/test-share-events.mjs
       - name: The 1D value chart is worked out from real prices
         run: node scripts/test-day-value.mjs
+      - name: A crash replay draws real days only
+        run: node scripts/test-replay-window.mjs
 
       # AGENTS.md stays small (some tools stop reading at 32 KB) and every
       # file path it or docs/agents/ names still exists.

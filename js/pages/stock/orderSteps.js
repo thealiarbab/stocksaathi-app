@@ -151,7 +151,7 @@ export function mountOrderSteps(el, first) {
     el.querySelector('[data-o2-type="MARKET"]').textContent = open() ? "Market price" : "At the open";
     limitBox.hidden = !limit;
     if (limit) {
-      limitBox.querySelector("small").textContent = `Now ${formatPrice(c.curPrice)}`;
+      limitBox.querySelector("small").textContent = c.curPrice > 0 ? `Now ${formatPrice(c.curPrice)}` : "";
       if (document.activeElement !== limitInput) limitInput.value = ui.limitPrice ? Number(ui.limitPrice).toFixed(2) : "";
       limitBox.querySelector("p").textContent = !open()
         ? `Fills from the open once the price is ${b ? "at or below" : "at or above"} this. It must be within 20% of the last price.`
@@ -176,7 +176,9 @@ export function mountOrderSteps(el, first) {
 
     let text, warn = false, can = q > 0;
     if (!c.isAuthed) text = "A free account starts with ₹1,00,000 of virtual money.";
-    else if (b && max < 1) {
+    else if (b && !(unit() > 0)) {
+      text = "Waiting for a price."; can = false;
+    } else if (b && max < 1) {
       text = `One share is ${formatPrice(unit())} and you have ${formatPrice(c.cashPaise)} in cash. Shares are bought whole.`;
       warn = true; can = false;
     } else if (b) {
@@ -264,7 +266,7 @@ export function mountOrderSteps(el, first) {
     if (!p) return;
     const b = p.side === "BUY";
     const n = `${formatQty(p.qty, c.inst.kind)} ${plural(p.qty, "share", "shares")}`;
-    const price = p.path === "market" ? c.curPrice : p.pricePaise;
+    const price = p.path === "market" ? c.curPrice || p.pricePaise : p.pricePaise;
     const rows = [row(b ? "You are buying" : "You are selling", n, shortName(c.inst, c.symbol))];
     let fine = "";
     if (p.path === "market") {
@@ -274,7 +276,7 @@ export function mountOrderSteps(el, first) {
       rows.push(row(b ? "Cash left" : "Cash after", formatPrice(b ? c.cashPaise - total : c.cashPaise + total)));
       fine = "Fills at the market price the moment you slide. Virtual money.";
     } else if (p.path === "limit") {
-      rows.push(row("Your price", formatPrice(p.limitPaise), `Now ${formatPrice(c.curPrice)}`));
+      rows.push(row("Your price", formatPrice(p.limitPaise), c.curPrice > 0 ? `Now ${formatPrice(c.curPrice)}` : ""));
       rows.push(row(b ? "Cost at your price" : "You get at your price", formatPrice(p.qty * p.limitPaise)));
       fine = b ? `Waits until the price is ${formatPrice(p.limitPaise)} or lower. Cash for it is set aside now.` : `Waits until the price is ${formatPrice(p.limitPaise)} or higher.`;
     } else {
@@ -293,7 +295,7 @@ export function mountOrderSteps(el, first) {
   // does to the student's money.
   function paintSay() {
     const p = st.plan;
-    const price = p.path === "market" ? c.curPrice : (p.limitPaise || p.pricePaise);
+    const price = p.path === "market" ? c.curPrice || p.pricePaise : (p.limitPaise || p.pricePaise);
     const hu = headsUpFor(c.inst, c.symbol, { side: p.side, qty: p.qty, pricePaise: price, holdPaise: p.atOpen && p.side === "BUY" ? p.holdPaise : null });
     noteHeadsUp(c.symbol, p.side, hu, "steps");
     // fact_buy and fact_sell are the old look's one-line stat strips (joined

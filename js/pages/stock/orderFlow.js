@@ -248,6 +248,8 @@ function openWhen(ms) {
   return (ms?.nextOpenLabel || "").replace(/^Opens\s+/i, "") || "the next open";
 }
 
+const noPriceMsg = (symbol) => `There is no price for ${symbol} right now. Try again in a moment.`;
+
 // The widest NSE price band. place_limit_order refuses limits outside it.
 const LIMIT_BAND = 0.2;
 function limitBandError(limitPaise, refPaise) {
@@ -420,6 +422,7 @@ async function checkOrder(inst, symbol, curPrice, holding, {
       say({ kind: "error", message: "Enter a valid limit price." });
       return null;
     }
+    if (atOpen && !(curPrice > 0)) { say({ kind: "error", message: noPriceMsg(symbol) }); return null; }
     const limitPaise = Math.round(limitRupees * 100);
     if (!Number.isFinite(limitPaise) || limitPaise <= 0) {
       say({ kind: "error", message: "Couldn't read the AMO price. Edit the limit price field and try again." });
@@ -450,9 +453,9 @@ async function checkOrder(inst, symbol, curPrice, holding, {
     console.info("[limit] click fired", { symbol, side, qty, limitRupees, limitPaise, curPrice });
     // Basic UX sanity: BUY limit above current price or SELL limit below
     // current price would fire immediately — still valid, but warn once.
-    const wouldFireNow =
+    const wouldFireNow = curPrice > 0 && (
       (side === "BUY" && curPrice <= limitPaise) ||
-      (side === "SELL" && curPrice >= limitPaise);
+      (side === "SELL" && curPrice >= limitPaise));
     if (wouldFireNow) {
       const atMarket = curPrice === limitPaise;
       const mine = `Your ${side === "BUY" ? "buy" : "sell"} limit of ${formatPrice(limitPaise)} is already`;
@@ -491,6 +494,7 @@ async function checkOrder(inst, symbol, curPrice, holding, {
     return null;
   }
   if (fresh) curPrice = fresh.pricePaise;
+  if (!(curPrice > 0)) { say({ kind: "error", message: noPriceMsg(symbol) }); return null; }
   if (side === "BUY" && Math.round(qty * curPrice) > getState().portfolio.cashPaise) {
     say({ kind: "error", message: "Not enough cash." });
     return null;

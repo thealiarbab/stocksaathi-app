@@ -82,6 +82,9 @@ const EXPLORE_POOL = 60;
 const EXPLORE_SECTORS = ["Auto", "Banking", "IT", "Oil & Gas", "Healthcare", "Jewellery", "Aviation", "Cement"];
 const SPARK_ROW = { width: 64, height: 28, strokeWidth: 1.5 };
 let quoteCache = {};
+// When no source answers, the data layer hands out a drawn walk marked
+// "synthetic". It is not a price: such a row waits, or shows the last close.
+const realQuotes = (quotes) => Object.fromEntries(Object.entries(quotes || {}).filter(([, q]) => q && q.source !== "synthetic"));
 let marketMood = null;       // { narrative, temperature } | null
 let _moodFetched = false; // true after first /api/market-mood resolves
 let aiSearch = null;          // { matches: ["TCS", ...], rationale: "..." } | null — when present, overrides the normal filter pipeline
@@ -409,7 +412,7 @@ export function renderStocks(main) {
   // Anything that's missing or stale falls through to skeleton cards in
   // renderStockCard until the first getQuoteBatch() returns below.
   const allSyms = INSTRUMENTS.map(i => i.symbol);
-  quoteCache = { ...quoteCache, ...getFreshCachedQuotes(allSyms) };
+  quoteCache = { ...quoteCache, ...realQuotes(getFreshCachedQuotes(allSyms)) };
   // Pre-flag _initialQuotesLoaded true if the fresh-cache already covers
   // a meaningful slice of cold-start symbols. Without this, repeat visits
   // within 30 s of the last poll would gate on a fresh batch they don't
@@ -530,7 +533,7 @@ export function renderStocks(main) {
         render();
       }
     }, PREHEAT_FAIL_OPEN_MS);
-    getQuoteBatch(seed).then(q => {
+    getQuoteBatch(seed).then(realQuotes).then(q => {
       if (cancelled) return;
       quoteCache = { ...quoteCache, ...q };
       // Capture readiness BEFORE flipping _viewportPreheatDone — if the
@@ -641,7 +644,7 @@ export function renderStocks(main) {
       if (_universeLoaded) return;
       const seed = symbolsToPoll();
       if (!seed.length) return;
-      const q = await getQuoteBatch(seed);
+      const q = realQuotes(await getQuoteBatch(seed));
       if (cancelled) return;
       quoteCache = { ...quoteCache, ...q };
       // Mark first-batch ready BEFORE rehydrating — the skeleton-vs-real
@@ -673,8 +676,9 @@ export function renderStocks(main) {
     } catch {}
   })();
 
-  pollUnsub = subscribeToQuotes(symbolsToPoll, (quotes) => {
+  pollUnsub = subscribeToQuotes(symbolsToPoll, (all) => {
     if (cancelled) return;
+    const quotes = realQuotes(all);
     quoteCache = { ...quoteCache, ...quotes };
     // Quote-tick update — patch hydrated cards in place instead of doing a
     // full innerHTML rewrite. The full-rewrite path was wiping the grid
@@ -1775,7 +1779,7 @@ export function renderStocks(main) {
           return !quoteCache[s]?.pricePaise;
         }).slice(0, VIEWPORT_PREHEAT_SIZE);
         if (seed.length) {
-          getQuoteBatch(seed).then(q => {
+          getQuoteBatch(seed).then(realQuotes).then(q => {
             if (cancelled) return;
             quoteCache = { ...quoteCache, ...q };
             // patchHydratedCards is fingerprint-aware: cards whose price
@@ -3086,7 +3090,7 @@ function _renderPersonalCoda() {
     if (!syms.length) return "";
     // Pull the persisted (localStorage-backed) quote cache as a
     // fallback for any holding the live cache hasn't observed yet.
-    const persisted = getCachedQuotes(syms);
+    const persisted = realQuotes(getCachedQuotes(syms));
     const rows = [];
     for (const sym of syms) {
       const inst = getInstrument(sym);
