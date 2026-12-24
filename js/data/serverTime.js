@@ -43,7 +43,7 @@ async function doSync() {
     if (rtt > 1500) {
       if (slowRetries++ < 3) setTimeout(syncServerTime, 20000);
       if (synced) return;
-    }
+    } else slowRetries = 0;
     // Assume symmetric request/response latency: at the midpoint of
     // our local perf interval, the server's wall-clock was data.ms.
     anchorPerf = (beforePerf + afterPerf) / 2;

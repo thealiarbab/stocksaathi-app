@@ -45,7 +45,8 @@ export function buildOrderBook(symbol, currentPaise, levels = 5) {
     // Quantity decays mildly with depth, with random per-level variance
     const baseQty = Math.floor(1500 + r() * 4000);
     const decay = Math.pow(0.85, i);
-    bids.push({ price: bidPrice, qty: Math.round(baseQty * decay * (0.6 + r() * 0.8)) });
+    const bidQty = Math.round(baseQty * decay * (0.6 + r() * 0.8));
+    if (bidPrice > 0) bids.push({ price: bidPrice, qty: bidQty });   // a very cheap share has fewer levels
     asks.push({ price: askPrice, qty: Math.round(baseQty * decay * (0.6 + r() * 0.8)) });
   }
   return {

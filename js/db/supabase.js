@@ -244,6 +244,40 @@ export async function sbSignedIn() {
 }
 
 /**
+ * Whether an order can go out with this sign-in: "ok", "gone", or no clear
+ * answer ("offline", "busy"). Without a clear answer the library keeps the
+ * saved sign-in, so nobody may be logged out for it. `renew` asks the sign-in
+ * service itself: for a request the server refused because of its sign-in
+ * (a phone clock that is behind sends one that has run out).
+ */
+export async function signInState(client, { renew = false } = {}) {
+  let timer;
+  try {
+    const { data, error } = renew
+      ? await Promise.race([
+          client.auth.refreshSession(),
+          new Promise((_, no) => { timer = setTimeout(() => no(new Error("renew_timeout")), 10_000); }),
+        ])
+      : await client.auth.getSession();
+    if (data?.session?.access_token) return "ok";
+    if (error?.name === "AuthRetryableFetchError") return error.status ? "busy" : "offline";
+    return "gone";
+  } catch { return "busy"; }
+  finally { clearTimeout(timer); }
+}
+
+/**
+ * The words supabase.js passes on when no answer came: it gave up after 20 s,
+ * or the connection broke. What was asked may still have been done.
+ */
+export const NO_ANSWER = /^(AbortError|TypeError)\b|failed to fetch|networkerror|load failed/i;
+
+/** For an order that did nothing because its sign-in could not be checked. */
+export function notDone(state, done = "placed") {
+  return state === "offline" ? `No internet. Your order was not ${done}.` : `Your order was not ${done}. Try again.`;
+}
+
+/**
  * The client with Realtime carrying the signed-in user's token, else null.
  * A channel that joins before supabase-js hands Realtime the session token
  * joins as `anon`; Realtime then checks the filter column against anon's

@@ -5,7 +5,7 @@
 // watchlist all come from the server.
 // =============================================================================
 
-import { sb, isSupabaseEnabled } from "./supabase.js";
+import { sb, signInState, notDone, NO_ANSWER, isSupabaseEnabled } from "./supabase.js";
 import { getState, setState, subscribe as subscribeState } from "../state.js";
 import { refreshCurrentUser, currentUser } from "../auth/accounts.js";
 import { go } from "../navigation.js";
@@ -13,7 +13,8 @@ import { byTurn, repairTurnOrder } from "../features/chatOrder.js";
 import { normalizeLookupProvenance } from "../coach/lookupProvenance.js";
 
 let _booted = false;
-let _syncing = false;
+let _syncing = null;    // the load that is running
+let _again = false;     // an order was placed meanwhile: read once more
 
 // 5-second race around any supabase-js auth call. The internal GoTrue
 // `_acquireLock` mutex can deadlock in supabase-js 2.45.4 when
@@ -111,10 +112,17 @@ export async function bootSync() {
  * Pull portfolio / holdings / transactions / watchlist
  * from the DB into local state. Called on auth + periodically.
  */
-export async function loadAllFromDb() {
-  if (_syncing) return;
-  _syncing = true;
-  try {
+export function loadAllFromDb({ fresh = false } = {}) {
+  // One load at a time: whoever asks meanwhile waits for the running one. After
+  // an order (fresh) that one may have read too early, so another follows it.
+  if (_syncing) { if (fresh) _again = true; return _syncing; }
+  _syncing = (async () => {
+    do { _again = false; await loadOnce(); } while (_again);
+  })().finally(() => { _syncing = null; });
+  return _syncing;
+}
+
+async function loadOnce() {
     const client = await sb();
     if (!client) return;
     // Prefer the synchronous currentUser() cache — no auth call, no
@@ -161,7 +169,7 @@ export async function loadAllFromDb() {
       client.from("portfolio_history")
         .select("ts,total_value_paise")
         .eq("user_id", uid)
-        .order("ts", { ascending: true })
+        .order("ts", { ascending: false })   // the newest 2000, turned round below
         .limit(2000),
       // Cash held for pending BUY orders. Without it every page except
       // /portfolio (the only caller of setReservedCashPaise) showed the
@@ -171,6 +179,13 @@ export async function loadAllFromDb() {
         .eq("user_id", uid).eq("status", "pending").eq("side", "BUY"),
     ]);
 
+    // Every account has a portfolio row. None at all and nothing in the lists
+    // means the sign-in could not be renewed and the reads went out as a
+    // visitor's: that is no answer about this student either.
+    if (!pf.error && !pf.data && !holdings.data?.length && !txns.data?.length) return;
+
+    // A read that failed keeps what is on screen. Only an answer from the
+    // server may empty the holdings, the trades or the watchlist.
     const state = getState();
     const reservedCashPaise = held?.error
       ? (state.portfolio?.reservedCashPaise || 0)
@@ -185,7 +200,7 @@ export async function loadAllFromDb() {
         }
       : state.portfolio;
 
-    const nextHoldings = {};
+    const nextHoldings = holdings.error ? state.holdings : {};
     for (const h of (holdings.data || [])) {
       nextHoldings[h.symbol] = {
         qty: Number(h.qty),
@@ -194,7 +209,7 @@ export async function loadAllFromDb() {
       };
     }
 
-    const nextTxns = (txns.data || []).reverse().map(t => ({
+    const nextTxns = txns.error ? state.transactions : (txns.data || []).reverse().map(t => ({
       id: t.id, idempotencyKey: t.idempotency_key, ts: new Date(t.created_at).getTime(),
       symbol: t.symbol, side: t.side, qty: Number(t.qty),
       pricePaise: Number(t.price_paise), valuePaise: Number(t.value_paise),
@@ -202,9 +217,9 @@ export async function loadAllFromDb() {
     biasFlags: Array.isArray(t.bias_flags) ? t.bias_flags : [],
     }));
 
-    const nextWatchlist = (wl.data || []).map(w => w.symbol);
+    const nextWatchlist = wl.error ? state.watchlist : (wl.data || []).map(w => w.symbol);
 
-    const nextCoachMessages = (msgs.data || []).reverse().map(m => ({
+    const nextCoachMessages = msgs.error ? state.coachMessages : (msgs.data || []).reverse().map(m => ({
       id: m.id, ts: new Date(m.created_at).getTime(),
       eventType: m.event_type, triggerSymbol: m.trigger_symbol,
       payload: m.payload, model: m.model,
@@ -213,7 +228,7 @@ export async function loadAllFromDb() {
     // Hotfix66a: project portfolio_history rows to {ts, valuePaise}
     // tuples. portfolio.js maps these to a flat numeric series for
     // areaChart and gates "hasRealHistory" on length > 1.
-    const nextPortfolioHistory = (hist?.data || []).map(r => ({
+    const nextPortfolioHistory = hist.error ? state.portfolioHistory : (hist.data || []).reverse().map(r => ({
       ts: new Date(r.ts).getTime(),
       valuePaise: Number(r.total_value_paise),
     }));
@@ -236,9 +251,6 @@ export async function loadAllFromDb() {
     // every boot is fine.
     try { rebuildChatSessionsFromDb(msgs.data || [], uid || null); }
     catch (e) { console.warn("[sync] rebuild chat sessions failed:", e?.message || e); }
-  } finally {
-    _syncing = false;
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -305,11 +317,25 @@ async function fetchAllTransactions(client, uid) {
     const { data, error } = await client.from("transactions").select("*")
       .eq("user_id", uid).order("created_at", { ascending: false })
       .range(from, from + PAGE - 1);
-    if (error) return rows.length ? { data: rows, error: null } : { data: null, error };
+    if (error) return { data: null, error };   // half the trades would pass for all of them
     rows.push(...(data || []));
     if (!data || data.length < PAGE) break;
   }
   return { data: rows, error: null };
+}
+
+// The trade with this key, or null when it is not there or nobody answers.
+async function findBookedTrade(client, idempotencyKey) {
+  if (!idempotencyKey) return null;
+  for (const pause of [1_500, 4_000]) {
+    await new Promise((r) => setTimeout(r, pause));
+    const { data } = await Promise.race([
+      client.from("transactions").select("id,price_paise").eq("idempotency_key", idempotencyKey).limit(1),
+      new Promise((r) => setTimeout(() => r({ data: null }), 10_000)),
+    ]);
+    if (data?.length) return data[0];
+  }
+  return null;
 }
 
 /** Apply a trade via the apply_trade RPC (atomic) */
@@ -349,8 +375,21 @@ export async function dbApplyTrade({ symbol, side, qty, pricePaise, idempotencyK
       try { window.dispatchEvent(new CustomEvent("ss:trade-slow", { detail: { attempt: attempt + 1 } })); } catch {}
     }
   }
+  if (error && NO_ANSWER.test(error.message || "")) {
+    // The connection broke, so the trade may be booked. Look for it by its
+    // key instead of sending it again.
+    try { window.dispatchEvent(new CustomEvent("ss:trade-slow", { detail: { attempt: 1 } })); } catch {}
+    const seen = await findBookedTrade(client, idempotencyKey);
+    if (!seen) throw new Error("trade_timeout");
+    return { ok: true, txn_id: seen.id, price_paise: seen.price_paise, idempotent: true };
+  }
   if (error) {
-    if (/not logged in/i.test(error.message)) await handleSessionLost();
+    // Refused for its sign-in, so nothing was booked. state.js logs out only
+    // when the sign-in service says it is gone.
+    if (/not logged in|\bjwt\b|permission denied for function/i.test(error.message)) {
+      const state = await signInState(client, { renew: true });
+      throw new Error(state === "gone" ? "Your session expired. Please log in again." : notDone(state));
+    }
     throw new Error(prettifyErr(error.message));
   }
   return data;
@@ -708,11 +747,11 @@ function prettifyErr(msg) {
 // let users past needsAuth with no Supabase session at all. If that happens
 // now we clear the phantom cache, nudge them to /login, and surface a clean
 // error instead of the raw postgres "not logged in".
-async function ensureAuthedOrRedirect(client) {
-  try {
-    const { data } = await client.auth.getSession();
-    if (data?.session?.access_token) return;
-  } catch {}
+export async function ensureAuthedOrRedirect(client) {
+  const state = await signInState(client);
+  if (state === "ok") return;
+  // Busy or unreachable is not "gone": keep the sign-in, the order was not sent.
+  if (state !== "gone") throw new Error(notDone(state));
   await handleSessionLost();
   throw new Error("Your session expired. Please log in again.");
 }

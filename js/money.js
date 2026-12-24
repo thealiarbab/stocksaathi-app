@@ -32,6 +32,8 @@ export function paiseToRupees(paise) {
  *      both spacing and casing to clash on the same screen.
  *   2. Paise are never appended in compact mode — compact is the summary
  *      view, precision belongs in the full-rupee view.
+ *   (a value that would read "₹100.00L" is "₹1.00Cr", and one under a rupee
+ *   is "₹0" without a sign)
  *   3. sign:true no longer emits "+₹0" for exactly-zero values — "₹0"
  *      is correct, "+" is only for strictly positive values.
  */
@@ -56,7 +58,7 @@ export function formatRupees(paise, { showDecimals = "auto", sign = false, compa
 
   let body;
   if (compact) {
-    if (rupees >= 1_00_00_000) body = `${(rupees / 1_00_00_000).toFixed(2)}Cr`;
+    if (rupees >= 99_99_500) body = `${(rupees / 1_00_00_000).toFixed(2)}Cr`;
     else if (rupees >= 1_00_000) body = `${(rupees / 1_00_000).toFixed(2)}L`;
     else {
       body = formatIndianNumber(rupees);
@@ -70,7 +72,8 @@ export function formatRupees(paise, { showDecimals = "auto", sign = false, compa
   }
 
   let prefix;
-  if (isNegative) prefix = "-";
+  if (compact && body === "0") prefix = "";
+  else if (isNegative) prefix = "-";
   else if (sign && raw > 0) prefix = "+";
   else prefix = "";
   return `${prefix}₹${body}`;

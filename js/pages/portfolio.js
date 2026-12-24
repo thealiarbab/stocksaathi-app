@@ -34,6 +34,7 @@ import { fetchDigest, cachedDigest } from "../features/portfolioDigest.js";
 import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
 import { pickPricePaise, valueHolding } from "../data/valuation.js";
 import { dayValueLine } from "../data/dayValue.js";
+import { toast } from "../components/toast.js";
 import { openPickSheet } from "../components/pickSheet.js";
 import { morphHtml } from "../components/morph.js";
 import { rmOwnerSwitch, rmLookOn, rmEnterPending } from "../features/realityLook.js";
@@ -205,7 +206,8 @@ function pfDayWindow(state, holdings, pfValue, allPriced) {
 
 function pfRangeCutoff(key) {
   if (key === "ALL") return -Infinity;
-  if (key === "YTD") return new Date(new Date().getFullYear(), 0, 1).getTime();
+  // 1 January in India, wherever the phone is.
+  if (key === "YTD") return Date.parse(`${new Date(Date.now() + 19800000).getUTCFullYear()}-01-01T00:00:00+05:30`);
   const r = PF_RANGES.find(x => x.key === key);
   return Date.now() - (r && Number.isFinite(r.ms) ? r.ms : 30 * 86400000);
 }
@@ -334,14 +336,12 @@ export function renderPortfolio(main) {
   refreshData();
 
   // Poll live quotes for user's holdings every 15s
-  const holdingSyms = Object.keys(state0.holdings || {});
-  if (holdingSyms.length) {
-    pollUnsub = subscribeToQuotes(holdingSyms, (q) => {
-      if (cancelled) return;
-      quoteCache = { ...quoteCache, ...q };
-      render();
-    }, 15_000);
-  }
+  // (asked every time, so a stock bought while the page is open is included)
+  pollUnsub = subscribeToQuotes(() => Object.keys(getState().holdings || {}), (q) => {
+    if (cancelled) return;
+    quoteCache = { ...quoteCache, ...q };
+    render();
+  }, 15_000);
 
 
   // Mirror the reserved total into shared state so every OTHER consumer of
@@ -846,19 +846,17 @@ export function renderPortfolio(main) {
               <div class="flex-col gap-2">
                 ${pendingOrders.map(o => {
                   const inst = getInstrument(o.symbol) || { name: o.symbol };
-                  const limitRupees = Number(o.limit_price_paise) / 100;
-                  const reserveRupees = o.side === "BUY" ? (Number(o.reserved_cash || 0) / 100) : null;
                   const otype = o.order_type || (String(o.symbol).startsWith("MF_") ? "MF" : "LIMIT");
                   const typeLabel = otype === "MF" ? (o.side === "BUY" ? "INVEST" : "REDEEM")
                     : otype === "AMO_MARKET" ? `${o.side} AT OPEN` : `${o.side} LIMIT`;
                   const fmtDay = (d) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
                   const what = otype === "MF"
                     ? (o.side === "BUY"
-                        ? `₹${(reserveRupees || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })} · allotted at the ${o.nav_from_date ? `${fmtDay(`${o.nav_from_date}T12:00:00+05:30`)} NAV or later` : "next NAV"}`
+                        ? `${formatPrice(Number(o.reserved_cash || 0))} · allotted at the ${o.nav_from_date ? `${fmtDay(`${o.nav_from_date}T12:00:00+05:30`)} NAV or later` : "next NAV"}`
                         : `${o.qty} units · paid out at the ${o.nav_from_date ? `${fmtDay(`${o.nav_from_date}T12:00:00+05:30`)} NAV or later` : "next NAV"}`)
                     : otype === "AMO_MARKET"
-                      ? `${o.qty} at the first live price (last ₹${limitRupees.toFixed(2)})${reserveRupees != null ? ` · ₹${reserveRupees.toFixed(2)} held` : ""}`
-                      : `${o.qty} × ₹${limitRupees.toFixed(2)}${reserveRupees != null ? ` · ₹${reserveRupees.toFixed(2)} reserved` : ""}`;
+                      ? `${o.qty} at the first live price (last ${formatPrice(Number(o.limit_price_paise))})${o.side === "BUY" ? ` · ${formatPrice(Number(o.reserved_cash || 0))} held` : ""}`
+                      : `${o.qty} × ${formatPrice(Number(o.limit_price_paise))}${o.side === "BUY" ? ` · ${formatPrice(Number(o.reserved_cash || 0))} reserved` : ""}`;
                   const validTill = o.expires_at ? ` · valid till ${fmtDay(o.expires_at)}` : "";
                   return `
                     <div class="flex items-center justify-between" style="padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface);">
@@ -958,7 +956,7 @@ export function renderPortfolio(main) {
             headerRow,
             `<strong style="font-size:13px;">${formatRupees(Math.round(interpClose))}</strong>`,
             `<span style="color:${cls}">${formatRupees(Math.round(deltaPaise), { sign: true })} (${formatPct(pct, { sign: true })})</span>`,
-            `<span style="color:var(--text-dim)">since ${pfDayWin ? "the previous close" : new Date(first.t).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span>`,
+            `<span style="color:var(--text-dim)">since ${pfDayWin ? "the previous close" : new Date(first.t).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}</span>`,
           ];
         },
       });
@@ -1056,15 +1054,19 @@ export function renderPortfolio(main) {
         render();
         try {
           await cancelOrder(id);
+          // Gone, also when the next read of the list fails: its cash is back.
+          pendingOrders = pendingOrders.filter((o) => String(o.id) !== String(id));
           // Refresh the pending-orders list + portfolio cash (the cancelled
           // order's reserved cash should now be back in the wallet).
           try {
-            pendingOrders = await listPendingOrders();
+            await refreshPending();
             const { loadAllFromDb } = await import("../db/sync.js");
-            await loadAllFromDb();
+            await loadAllFromDb({ fresh: true });
           } catch {}
         } catch (e) {
           console.error("[portfolio] cancel order failed:", e);
+          if (!cancelled) toast({ kind: "error", message: e?.message || "Could not cancel this order.", duration: 6000 });
+          refreshPending();        // it may have filled, or be cancelled after all
         } finally {
           pfCancelling.delete(id);
           if (!cancelled) render();
@@ -1287,7 +1289,7 @@ function actRow(t, plById) {
     ac = ""; label = "invested"; cashLine = "";
   }
   const d = new Date(t.ts);
-  const when = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) + " · " + d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+  const when = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone: "Asia/Kolkata" }) + " · " + d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
   const name = inst ? escapeHtml(inst.name) : escapeHtml(t.symbol);
   return `
     <div class="pf-act-row">
@@ -1323,8 +1325,8 @@ function activityModel(state) {
       sym: t.symbol, side: t.side, name: inst?.name || t.symbol, kind: inst?.kind,
       fund: String(t.symbol).startsWith("MF_"), qty: Number(t.qty || 0),
       pricePaise: t.pricePaise, valuePaise: t.valuePaise,
-      when: `${d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}, ${d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`,
-      month: d.toLocaleDateString("en-IN", { month: "long", year: "numeric" }),
+      when: `${d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone: "Asia/Kolkata" })}, ${d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}`,
+      month: d.toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" }),
       plPaise: sell ? sell.plPaise : null, avgCostPaise: sell ? sell.avgCostPaise : null,
       nowPaise: q && t.pricePaise > 0 ? q.pricePaise : null, ago: fmtAgo(Date.now() - t.ts),
     };
@@ -1395,7 +1397,7 @@ function renderActivity(state) {
 
   let lastMonth = "";
   const rows = shown.map(t => {
-    const m = new Date(t.ts).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+    const m = new Date(t.ts).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
     const head = m !== lastMonth ? `<div class="pf-act-month">${m}</div>` : "";
     lastMonth = m;
     return head + actRow(t, plById);
@@ -1449,7 +1451,7 @@ function renderAmoBanner(pendingOrders) {
   ].filter(Boolean).join(" · ");
   const timingLine = ms.open
     ? "Fills when the market price crosses your limit."
-    : `Fills at ${escapeHtml(ms.nextOpenLabel || "the next market open")} at the opening tick.`;
+    : `Fills from the open${ms.nextOpenLabel ? `, ${escapeHtml(ms.nextOpenLabel.replace(/^Opens\s+/i, ""))}` : ""}.`;
   return `
     <div class="card" style="margin-bottom: var(--sp-4); padding: var(--sp-4); background: color-mix(in srgb, var(--brand) 8%, var(--bg-soft)); border: 1px solid color-mix(in srgb, var(--brand) 38%, var(--border));">
       <div class="flex items-center gap-3 wrap">

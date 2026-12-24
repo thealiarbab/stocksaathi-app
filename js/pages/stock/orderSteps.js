@@ -167,7 +167,7 @@ export function mountOrderSteps(el, first) {
     num.classList.toggle("zero", q === 0 || st.fresh);
     const lim = limitPaise();
     let cost = "";
-    if (q > 0 && c.curPrice > 0) {
+    if (q > 0 && c.curPrice > 0 && (lim || ui.orderType !== "LIMIT")) {
       if (lim) cost = `${formatPrice(q * lim)} at your price`;
       else if (!open() && b) cost = `${formatPrice(q * unit())} set aside (the price plus 20%)`;
       else cost = `${b ? "" : "About "}${formatPrice(q * c.curPrice)} for ${formatQty(q, c.inst.kind)} ${plural(q, "share", "shares")}`;
@@ -528,7 +528,9 @@ export function mountOrderSteps(el, first) {
   });
   limitInput.addEventListener("input", () => {
     const v = parseFloat(limitInput.value);
-    if (Number.isFinite(v) && v > 0) { ui.limitPrice = v; ui._limitDirty = true; }
+    // An emptied box is an empty price: the order check asks for one.
+    ui.limitPrice = Number.isFinite(v) && v > 0 ? v : "";
+    ui._limitDirty = true;
     paintQty();
   });
   // Typing numbers works too, on a computer, once focus is in the order box.

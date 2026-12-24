@@ -14,6 +14,7 @@ import { formatRupees, formatPrice, formatPct, deltaClass, formatQty, dayMovePai
 import { getState, subscribe, recordCoachMessage, addToWatchlist, removeFromWatchlist, setSetting } from "../state.js";
 import { coach } from "../coach/orchestrator.js";
 import { primeRealCloses } from "../data/realCloses.js";
+import { valueHolding } from "../data/valuation.js";
 import { mountQuantitySelector } from "../components/quantitySelector.js";
 import { termHtml } from "../features/aiExplainer.js";
 import { go } from "../navigation.js";
@@ -628,13 +629,15 @@ async function reloadHistory(inst, symbol) {
   render(inst, symbol);
   // Hotfix48b: CUSTOM range fetch path. Sends from/to dates to the
   // backend instead of a preset range. Picks an interval based on the
-  // span: <1y -> 1d, 1-5y -> 1wk, >5y -> 1mo. MFs don't support custom
-  // ranges yet (mfapi.in's API only takes preset tfs); MF + CUSTOM
-  // falls back to ALL.
+  // span: <1y -> 1d, 1-5y -> 1wk, >5y -> 1mo. mfapi.in only takes preset
+  // ranges, so a fund loads ALL and is cut to the dates here.
   let h;
   if (ui.timeframe === "CUSTOM" && ui.customFrom && ui.customTo) {
     if (inst.kind === "MF") {
       h = await getMfHistory(symbol, "ALL").catch(() => null);
+      const from = Date.parse(`${ui.customFrom}T00:00:00+05:30`), to = Date.parse(`${ui.customTo}T23:59:59+05:30`);
+      // lastTwo: the newest NAVs, for the day change, which is not about the range.
+      if (h) h = { ...h, lastTwo: h.ohlc.slice(-2), ohlc: h.ohlc.filter((k) => k.t >= from && k.t <= to) };
     } else {
       const dayMs = 86400000;
       const span = (new Date(ui.customTo) - new Date(ui.customFrom)) / dayMs;
@@ -871,9 +874,10 @@ function render(inst, symbol) {
   let mfPrev = null;
   // curPrice is null until the NAV loads; null minus the previous NAV read
   // as a 100% fall (and the coach card said so).
-  if (inst.kind === "MF" && history.length >= 2 && curPrice > 0) {
-    const lastBar = history[history.length - 1];
-    mfPrev = Math.abs(lastBar.c - curPrice) < 1 ? history[history.length - 2].c : lastBar.c;
+  const navs = liveHistory?.lastTwo || history;
+  if (inst.kind === "MF" && navs.length >= 2 && curPrice > 0) {
+    const lastBar = navs[navs.length - 1];
+    mfPrev = Math.abs(lastBar.c - curPrice) < 1 ? navs[navs.length - 2].c : lastBar.c;
   }
   const mfDelta = mfPrev ? curPrice - mfPrev : null;
   const mfChange = mfPrev ? mfDelta / mfPrev : null;
@@ -1047,6 +1051,7 @@ function render(inst, symbol) {
     ? { label: "Live", live: true }
     : { label: "Cached", live: false };
   const ms = marketStatus();
+  const shutToday = ms.isHoliday || ms.istDay === "sat" || ms.istDay === "sun";
 
   // ===================================================================
   // After-hours AMO mode — mirror Groww.
@@ -1099,6 +1104,7 @@ function render(inst, symbol) {
       svg: historyLoading || noChart || wound ? "" : chartSvg2(inst, chartView, chartXAxisRange, dayBase),
       eodDays: eodOnly && !noChart ? liveHistory.ohlc.length : 0,
       lastSession: liveHistory?._fallbackLabel && ui.timeframe === "1D" ? liveHistory._fallbackLabel : "",
+      shutToday,
       ranges: TF_ORDER_2.filter(tf => !(inst.kind === "MF" && tf === "1D")).map(tf => ({
         tf, on: ui.timeframe === tf,
         label: tf === "CUSTOM"
@@ -1264,7 +1270,7 @@ function render(inst, symbol) {
             <div class="dim text-xs" style="margin-top: 6px; padding: 4px 8px; background: var(--bg-soft); border-radius: var(--r-sm); display: inline-flex; align-items: center; gap: 6px;">
               <span aria-hidden="true">${lineIcon("calendar", { size: 16 })}</span>
               Showing last session: ${escapeHtml(liveHistory._fallbackLabel)}
-              <span class="dim">· NSE was closed today</span>
+              ${shutToday ? `<span class="dim">· NSE was closed today</span>` : ""}
             </div>
           ` : ""}
         </div>
@@ -1340,7 +1346,7 @@ function render(inst, symbol) {
               <label class="label" for="limit-price-input">${!ms.open ? "AMO price (₹)" : "Limit price (₹)"}</label>
               <input class="input" id="limit-price-input" type="number" min="0.01" step="0.05"
                 placeholder="${(curPrice/100).toFixed(2)}"
-                value="${ui.limitPrice || (curPrice/100).toFixed(2)}" inputmode="decimal" />
+                value="${ui._limitDirty ? ui.limitPrice : ui.limitPrice || (curPrice/100).toFixed(2)}" inputmode="decimal" />
               <div class="dim text-xs" style="margin-top: 4px;">
                 ${!ms.open
                   ? `Fills from the open once the price is ${ui.side === "BUY" ? "at or below" : "at or above"} this. Must be within 20% of the last price.`
@@ -1560,10 +1566,12 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
     // student is looking: the old answer was a toast at the bottom of the
     // screen, and the button was tapped again and again.
     const before = liveQuote?.pricePaise;
+    const beforeTs = liveQuote?.ts;
     let note = "";
     try {
       const fresh = await getQuote(symbol, { bustCache: true });
-      if (fresh && fresh.source !== "synthetic") {
+      // No source answered: getQuote gives the old price back, marked stale.
+      if (fresh && fresh.source !== "synthetic" && !(fresh.stale && fresh.ts === beforeTs)) {
         if (!page.cancelled) liveQuote = fresh;
         const price = formatRupees(fresh.pricePaise, { showDecimals: true });
         note = before != null && fresh.pricePaise !== before ? `Updated to ${price}` : `No change, still ${price}`;
@@ -1725,14 +1733,13 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
   if (limitInput) {
     on(limitInput, "input", (e) => {
       const v = parseFloat(e.target.value);
-      if (Number.isFinite(v) && v > 0) {
-        ui.limitPrice = v;
-        // Mark the input as user-edited so the live-quote auto-resync
-        // logic in render() stops overwriting it. Without this flag,
-        // every quote tick would reset the typed value back to the
-        // current close.
-        ui._limitDirty = true;
-      }
+      // An emptied box is an empty price: the order check asks for one.
+      ui.limitPrice = Number.isFinite(v) && v > 0 ? v : "";
+      // Mark the input as user-edited so the live-quote auto-resync
+      // logic in render() stops overwriting it. Without this flag,
+      // every quote tick would reset the typed value back to the
+      // current close.
+      ui._limitDirty = true;
       paintHeadsUp(main, inst, symbol, curPrice);
     });
   }
@@ -1776,13 +1783,13 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
   const mfAmt = main.querySelector("#mf-amount-input");
   if (mfAmt) {
     const updateEstimate = () => {
-      const amount = parseFloat(mfAmt.value || "0");
+      const amount = parseFloat(mfAmt.value) || 0;
       const navRupees = curPrice > 0 ? curPrice / 100 : 0;
       const units = navRupees > 0 ? (amount / navRupees).toFixed(4) : "—";
       const unitsEl = main.querySelector("#mf-units-estimate");
       const totalEl = main.querySelector("#mf-amount-display");
       if (unitsEl) unitsEl.textContent = units;
-      if (totalEl) totalEl.textContent = `₹${(amount || 0).toLocaleString("en-IN")}`;
+      if (totalEl) totalEl.textContent = formatPrice(Math.round(amount * 100));
       paintHeadsUp(main, inst, symbol, curPrice);
     };
     on(mfAmt, "input", updateEstimate);
@@ -2067,8 +2074,8 @@ function renderFundamentals(inst, live, hi52, lo52) {
 //
 // Indian MF mechanics that drive this UI:
 //   - Buy in RUPEES (not units). User says "invest ₹5,000".
-//   - Cutoff: 1:30 PM IST for equity/debt funds; 12:00 noon for liquid/overnight
-//     (SEBI 2021 + 2025 revisions). Pre-cutoff order = today's NAV
+//   - Cutoff: 3:00 PM IST; 1:30 PM for liquid, overnight and money market
+//     funds (the server's _mf_nav_from_date). Pre-cutoff order = today's NAV
 //     (declared ~9 PM IST). Post-cutoff = tomorrow's NAV.
 //   - Settlement: T+1 (liquid) to T+3 (equity). No intraday exit.
 //   - SIP: monthly auto-debit ₹100/₹500 min, fixed deduction date.
@@ -2250,9 +2257,10 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
       </div>
     `;
   }
-  // Cutoff: liquid/overnight → 12:00 IST; everything else → 13:30 IST.
   const cat = (inst.category_bucket || inst.category || "").toLowerCase();
-  const isLiquidLike = /liquid|overnight|money market/.test(cat);
+  // The group ("Debt") does not say it, the full category ("Debt Scheme -
+  // Liquid Fund") does. The server reads the full one.
+  const isLiquidLike = /liquid|overnight|money market/i.test(`${inst.category_bucket || ""} ${inst.category || ""}`);
   // Same cut-offs as the server's _mf_nav_from_date.
   const cutoffLabel = isLiquidLike ? "1:30 PM IST" : "3:00 PM IST";
   // Compute current IST hour:minute to pick same-day vs next-day NAV msg.
@@ -2274,7 +2282,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
   // and confused users seeing late updates.
   const istDow = new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata", weekday: "short" });
   const nonBusinessDay = istDow === "Sat" || istDow === "Sun" || !!marketStatus().isHoliday;
-  const navNote = nonBusinessDay && !isLiquidLike
+  const navNote = nonBusinessDay
     ? `Markets are shut today, so this order gets the <strong>next business day's NAV</strong> (declared by 11 PM IST per SEBI).`
     : beforeCutoff
       ? `Order before <strong>${cutoffLabel}</strong> today gets <strong>today's NAV</strong> (declared by 11 PM IST per SEBI).`
@@ -2300,9 +2308,10 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
     const units = holding.qty;
     const avgCost = holding.avgCostPaise;
     const navPaise = curNavPaise || 0;
-    const valueP = navPaise > 0 ? Math.round(units * navPaise) : null;
+    const v = valueHolding(holding, navPaise);      // the same sum as the portfolio page
+    const valueP = v.priced ? v.valuePaise : null;
     const cost = Math.round(units * avgCost);
-    const pl = valueP != null ? (valueP - cost) : null;
+    const pl = v.plPaise;
     const plPct = cost > 0 && pl != null ? pl / cost : null;
     return `
       <div style="margin-bottom: var(--sp-3); padding: var(--sp-3); background: var(--bg-soft); border-radius: var(--r-md); font-size: var(--text-xs);">
@@ -2349,7 +2358,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
       <div class="order-summary">
         <div class="row"><span>NAV</span><span class="num">${curNavPaise ? formatRupees(curNavPaise) : "—"}</span></div>
         <div class="row"><span>Approx units</span><span class="num dim" id="mf-units-estimate">${approxUnits}</span></div>
-        <div class="row total"><span>Investment</span><span class="num" id="mf-amount-display">₹${defaultAmount.toLocaleString("en-IN")}</span></div>
+        <div class="row total"><span>Investment</span><span class="num" id="mf-amount-display">${formatPrice(defaultAmount * 100)}</span></div>
       </div>
       ${huHtml}
       <button class="btn btn-block btn-buy" id="mf-invest-btn">${holding ? "Invest More" : "Invest"}</button>

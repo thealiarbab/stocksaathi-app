@@ -14,6 +14,7 @@
 
 import { getSeries as synthSeries, getPriceAt as synthPriceAt } from "./prices.js";
 import { getInstrument } from "./universe.js";
+import { nseHolidayName } from "./nseCalendar.js";
 import { adjustBars, adjustPrevClose } from "./shareEvents.js";
 
 // Hotfix68a: BSE-only stocks need ".BO" suffix when forwarded to Yahoo via
@@ -38,6 +39,10 @@ function _wireSym(symbol) {
 
 const QUOTE_TTL_MS = 8_000;
 const HISTORY_TTL_MS = 10 * 60_000;
+// A chart that did not load is asked for again after a minute, not after the
+// full time a good one is kept.
+const EMPTY_TTL_MS = 60_000;
+const cachedAt = (h, ttl) => (h?.ohlc?.length ? Date.now() : Date.now() - ttl + EMPTY_TTL_MS);
 // 7s, not 10s: the live-quote poll fires every 10s, so a 10s timeout would
 // allow a stuck request to still be in flight when its successor launches —
 // they pile up and share connections. 7s leaves a 3s gap so each tick is
@@ -300,6 +305,7 @@ function _isNseOpen(nowMs) {
     const mins = parseInt(parts.hour, 10) * 60 + parseInt(parts.minute, 10);
     const weekday = (parts.weekday || "").toLowerCase();
     if (["sat", "sun"].includes(weekday)) return false;
+    if (nseHolidayName(new Date(nowMs + 19800000).toISOString().slice(0, 10))) return false;
     return mins >= 9 * 60 + 15 && mins < 15 * 60 + 30;
   } catch { return false; }
 }
@@ -629,7 +635,7 @@ export async function getHistory(symbol, range = "1y", interval = "1d", opts = {
   if (!h) h = await eodHistory(symbol);
   if (h?.source === "yahoo" && h.ohlc?.length) h = { ...h, ohlc: dropNoTradeBars(h.ohlc) };
   if (h?.ohlc?.length) h = { ...h, ohlc: adjustBars(symbol, h.ohlc) };
-  _historyCache.set(key, { data: h, ts: Date.now() });
+  _historyCache.set(key, { data: h, ts: cachedAt(h, HISTORY_TTL_MS) });
   return h;
 }
 
@@ -661,9 +667,9 @@ async function eodHistory(symbol) {
     if (!client) return { ohlc: [], source: "none" };
     const { data, error } = await client.from("nse_eod_prices")
       .select("trade_date,open_paise,high_paise,low_paise,close_paise,volume")
-      .eq("symbol", symbol).order("trade_date", { ascending: true }).limit(60);
+      .eq("symbol", symbol).order("trade_date", { ascending: false }).limit(60);
     if (error || !data?.length) return { ohlc: [], source: "none" };
-    const ohlc = data.filter(r => r.close_paise > 0).map(r => ({
+    const ohlc = data.reverse().filter(r => r.close_paise > 0).map(r => ({
       t: new Date(`${r.trade_date}T15:30:00+05:30`).getTime(),
       o: r.open_paise || r.close_paise, h: r.high_paise || r.close_paise,
       l: r.low_paise || r.close_paise, c: r.close_paise, v: r.volume || 0,
@@ -715,7 +721,7 @@ function _sliceLastDays(ohlc, days) {
 
 function _sliceYtd(ohlc) {
   if (!Array.isArray(ohlc) || ohlc.length === 0) return ohlc;
-  const yearStart = new Date(new Date().getFullYear(), 0, 1).getTime();
+  const yearStart = Date.parse(`${new Date(Date.now() + 19800000).getUTCFullYear()}-01-01T00:00:00+05:30`);
   return ohlc.filter(k => k && typeof k.t === "number" && k.t >= yearStart);
 }
 
@@ -763,7 +769,7 @@ export async function getMfHistory(symbol, tf = "1Y") {
   } else if ((tf === "1W" || tf === "1D") && result.ohlc?.length) {
     result = { ...result, ohlc: _sliceLastDays(result.ohlc, 7) };
   }
-  _mfHistoryCache.set(key, { data: result, ts: Date.now() });
+  _mfHistoryCache.set(key, { data: result, ts: cachedAt(result, MF_HISTORY_TTL_MS) });
   return result;
 }
 
@@ -975,7 +981,10 @@ function synthMFQuote(symbol, inst) {
     if (!key.startsWith(symbol + "|")) continue;
     const ohlc = entry?.data?.ohlc;
     if (Array.isArray(ohlc) && ohlc.length >= 2) {
-      const prev = ohlc[ohlc.length - 2];
+      // The history can end a day before the NAV. Then its last point is the
+      // previous NAV; the one before it would make the move span two days.
+      const last = ohlc[ohlc.length - 1];
+      const prev = Math.abs(last.c - basePaise) < 1 ? ohlc[ohlc.length - 2] : last;
       if (prev && typeof prev.c === "number" && prev.c > 0) {
         prevPaise = prev.c;
         changePct = (basePaise - prevPaise) / prevPaise;

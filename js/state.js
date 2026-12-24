@@ -10,7 +10,7 @@
 // =============================================================================
 
 import { currentUser } from "./auth/accounts.js";
-import { dbApplyTrade, dbAddWatchlist, dbRemoveWatchlist, dbAddCoachMessage, handleSessionLost } from "./db/sync.js";
+import { dbApplyTrade, dbAddWatchlist, dbRemoveWatchlist, dbAddCoachMessage, ensureAuthedOrRedirect, handleSessionLost } from "./db/sync.js";
 import { sb } from "./db/supabase.js";
 import { setCompactKeepsPaise } from "./money.js";
 
@@ -380,19 +380,10 @@ export async function applyTrade({ symbol, side, qty, pricePaise, biasFlags = []
     // is the real origin of the "my data disappeared after a deploy"
     // reports. An offline-trading affordance is not worth a ledger that
     // disagrees with the server.
-    let hasSession = false;
-    try {
-      const { data } = await client.auth.getSession();
-      hasSession = !!data?.session?.access_token;
-    } catch { hasSession = false; }
-
     // No real session but isAuthed said otherwise — the ghost-session bug
     // described in db/sync.js. Clear the phantom cache and send them to
     // /login rather than booking a trade nobody will honour.
-    if (!hasSession) {
-      await handleSessionLost();
-      throw new Error("Your session expired. Please log in again.");
-    }
+    await ensureAuthedOrRedirect(client);
 
     try {
       const res = await dbApplyTrade({ symbol, side, qty, pricePaise, idempotencyKey, biasFlags });
@@ -412,10 +403,10 @@ export async function applyTrade({ symbol, side, qty, pricePaise, biasFlags = []
         // Do not invite a second order: the first one has often been booked.
         throw new Error("Your connection is very slow, so we couldn't confirm this trade. It may still have gone through: check your portfolio in a minute before placing it again.");
       }
-      if (/not logged in|jwt|auth|permission/i.test(msg)) {
-        await handleSessionLost();
-        throw new Error("Your session expired. Please log in again.");
-      }
+      // Only dbApplyTrade's own sentence for a sign-in that is gone. "auth" or
+      // "permission" inside a refusal used to log the student out and hide the
+      // reason.
+      if (/^Your session expired/.test(msg)) await handleSessionLost();
       // Real business errors (insufficient cash / holding) bubble up as-is.
       throw e;
     }
@@ -455,20 +446,17 @@ function applyLocalTradeEffect(txn) {
     let nextHoldings;
     if (side === "BUY") {
       const newQty = (cur?.qty || 0) + qty;
-      // Compute avg cost without cumulative rounding: carry avgCostRaw (float)
-      // so 20 DCA buys don't drift the average by whole paise. Display still
-      // rounds, but the stored basis stays precise.
-      const prevAvgRaw = cur?.avgCostRaw ?? cur?.avgCostPaise ?? 0;
+      // Rounded to whole paise after every buy, as apply_trade does
+      // (2026-10-13b_order_safety.sql), so the page and the server agree.
       const prevQty = cur?.qty || 0;
-      const rawAvg = newQty > 0
-        ? (prevAvgRaw * prevQty + qty * pricePaise) / newQty
+      const avgCostPaise = newQty > 0
+        ? Math.round(((cur?.avgCostPaise || 0) * prevQty + qty * pricePaise) / newQty)
         : pricePaise;
       nextHoldings = {
         ...state.holdings,
         [symbol]: {
           qty: newQty,
-          avgCostPaise: Math.round(rawAvg),
-          avgCostRaw: rawAvg,
+          avgCostPaise,
           firstBoughtAt: cur?.firstBoughtAt || Date.now(),
         },
       };
@@ -478,7 +466,7 @@ function applyLocalTradeEffect(txn) {
         const { [symbol]: _, ...rest } = state.holdings;
         nextHoldings = rest;
       } else {
-        // Keep avgCostPaise + avgCostRaw on partial sells — cost basis per
+        // Keep avgCostPaise on partial sells — cost basis per
         // share is unchanged by selling any amount.
         nextHoldings = { ...state.holdings, [symbol]: { ...cur, qty: remainingQty } };
       }

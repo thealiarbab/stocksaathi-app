@@ -20,7 +20,7 @@ import { getInstrument } from "../../data/universe.js";
 import { placeLimitOrder, listPendingOrders } from "../../features/limitOrders.js";
 import { logEvent } from "../../features/telemetry.js";
 import { track } from "../../features/track.js";
-import { formatRupees, formatQty } from "../../money.js";
+import { formatRupees, formatPrice, formatQty } from "../../money.js";
 import { go } from "../../navigation.js";
 import { getState, applyTrade, recordCoachMessage, genId } from "../../state.js";
 import { headsUpFor, noteHeadsUp, headsUpSlotHtml, headsUpPlaced } from "./headsUp.js";
@@ -61,6 +61,14 @@ async function orderLandedAfterTimeout(symbol, side, qty) {
       && new Date(o.created_at).getTime() >= since);
   } catch { return false; }
 }
+// Cash and holdings changed on the server: read them again. Waits at most 3 s,
+// so a slow connection does not hold the student on the page; the read goes on
+// and the portfolio page draws itself again when it lands.
+async function reloadAfterOrder() {
+  const load = import("../../db/sync.js").then((m) => m.loadAllFromDb({ fresh: true }))
+    .catch((e) => console.warn("[order] reload after the order failed:", e?.message || e));
+  await Promise.race([load, new Promise((r) => setTimeout(r, 3000))]);
+}
 const ORDER_TIMEOUT_MS = 30_000;
 const ORDER_TIMEOUT_MSG = "The server didn't answer in time, so we couldn't confirm this order. Check pending orders on your Portfolio before placing it again.";
 
@@ -78,8 +86,11 @@ async function placeMfOrder(inst, side, units, navPaise, amountPaise) {
   try {
     const res = await withRequestTimeout(
       () => placeLimitOrder({ symbol: inst.symbol, side, qty: units, limitPricePaise: navPaise, orderType: "MF" }),
-      { timeoutMs: 25_000, timeoutMessage: "The order timed out. Check your connection and try again." },
-    );
+      { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
+    ).catch(async (e) => {
+      if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(inst.symbol, side, units)) return { recovered: true };
+      throw e;
+    });
     const navDay = res?.nav_from_date
       ? new Date(`${res.nav_from_date}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })
       : null;
@@ -87,14 +98,11 @@ async function placeMfOrder(inst, side, units, navPaise, amountPaise) {
     toast({
       kind: "success",
       message: side === "BUY"
-        ? `Order placed: ${formatRupees(amountPaise)} into ${inst.name}. Units are allotted at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`
+        ? `Order placed: ${formatPrice(amountPaise)} into ${inst.name}. Units are allotted at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`
         : `Redemption placed: ${formatQty(units, "MF")} units. Paid out at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`,
       duration: 7000,
     });
-    try {
-      const { loadAllFromDb } = await import("../../db/sync.js");
-      await loadAllFromDb();
-    } catch {}
+    await reloadAfterOrder();
     go("/portfolio");
     offerPushLater({ symbol: inst.symbol, path: "mf" });
   } catch (e) {
@@ -247,7 +255,7 @@ function limitBandError(limitPaise, refPaise) {
   const lo = Math.round(refPaise * (1 - LIMIT_BAND));
   const hi = Math.round(refPaise * (1 + LIMIT_BAND));
   if (limitPaise >= lo && limitPaise <= hi) return null;
-  return `Limit must be within 20% of the last price (${formatRupees(lo)} – ${formatRupees(hi)}).`;
+  return `Limit must be within 20% of the last price (${formatPrice(lo)} – ${formatPrice(hi)}).`;
 }
 
 // Shares already promised to queued SELL orders. null = couldn't load them;
@@ -406,10 +414,12 @@ async function checkOrder(inst, symbol, curPrice, holding, {
     // Market tab = fill at the first live price after the open; Limit tab =
     // an AMO at the user's price.
     const atOpen = ui.orderType !== "LIMIT";
-    const fallbackRupees = curPrice / 100;
-    const limitRupees = !atOpen && Number.isFinite(parseFloat(ui.limitPrice)) && parseFloat(ui.limitPrice) > 0
-      ? parseFloat(ui.limitPrice)
-      : fallbackRupees;
+    // An empty limit box asks for a price. It never takes the one on screen.
+    const limitRupees = atOpen ? curPrice / 100 : parseFloat(ui.limitPrice);
+    if (!atOpen && !(limitRupees > 0)) {
+      say({ kind: "error", message: "Enter a valid limit price." });
+      return null;
+    }
     const limitPaise = Math.round(limitRupees * 100);
     if (!Number.isFinite(limitPaise) || limitPaise <= 0) {
       say({ kind: "error", message: "Couldn't read the AMO price. Edit the limit price field and try again." });
@@ -420,7 +430,7 @@ async function checkOrder(inst, symbol, curPrice, holding, {
     const holdPaise = Math.round(qty * limitPaise * (atOpen ? 1.2 : 1));
     if (side === "BUY" && holdPaise > (getState().portfolio?.cashPaise || 0)) {
       say({ kind: "error", message: atOpen
-        ? `Not enough cash. The price can open higher tomorrow, so this order needs ${formatRupees(holdPaise, { showDecimals: true })} (20% more than now) set aside until it fills; you get the rest back. Buy fewer shares, or choose Limit and set your own price.`
+        ? `Not enough cash. The price can open higher when the market opens, so this order needs ${formatRupees(holdPaise, { showDecimals: true })} (20% more than now) set aside until it fills; you get the rest back. Buy fewer shares, or choose Limit and set your own price.`
         : "Not enough cash to reserve for this AMO.", duration: 6000 });
       return null;
     }
@@ -444,11 +454,15 @@ async function checkOrder(inst, symbol, curPrice, holding, {
       (side === "BUY" && curPrice <= limitPaise) ||
       (side === "SELL" && curPrice >= limitPaise);
     if (wouldFireNow) {
+      const atMarket = curPrice === limitPaise;
+      const mine = `Your ${side === "BUY" ? "buy" : "sell"} limit of ${formatPrice(limitPaise)} is already`;
       // An in-app box, not the native confirm() (O14): a mobile WebView can
       // dismiss confirm() with no input at all, which read as a dead button.
       const ok = "ok" === await askChoice({
-        title: "Limit is past the market price",
-        body: `Your ${side === "BUY" ? "buy" : "sell"} limit of ₹${limitRupees.toFixed(2)} is already ${side === "BUY" ? "above" : "below"} the market (${formatRupees(curPrice)}), so it will fill straight away at about the market price.`,
+        title: atMarket ? "Limit is at the market price" : "Limit is past the market price",
+        body: atMarket
+          ? `${mine} at the market price, so it will fill straight away.`
+          : `${mine} ${side === "BUY" ? "above" : "below"} the market (${formatPrice(curPrice)}), so it will fill straight away at about the market price.`,
         okLabel: "Place anyway",
         cancelLabel: "Edit price",
       });
@@ -473,7 +487,7 @@ async function checkOrder(inst, symbol, curPrice, holding, {
     ui.orderType = "LIMIT";
     ui.limitPrice = (fresh.pricePaise / 100).toFixed(2);
     render(inst, symbol);
-    say({ kind: "info", message: `${symbol} hasn't traded yet today, so there's no live price for a market order. Switched to Limit at the last price (₹${ui.limitPrice}). Check the price, then place it.`, duration: 7000 });
+    say({ kind: "info", message: `${symbol} hasn't traded yet today, so there's no live price for a market order. Switched to Limit at the last price (${formatPrice(fresh.pricePaise)}). Check the price, then place it.`, duration: 7000 });
     return null;
   }
   if (fresh) curPrice = fresh.pricePaise;
@@ -497,7 +511,7 @@ async function sendOrder(inst, symbol, plan, o = {}) {
   };
 
   if (plan.path === "amo") {
-    const { atOpen, limitPaise, limitRupees } = plan;
+    const { atOpen, limitPaise } = plan;
     // The button says what is happening while the order is sent. reviewTrade
     // clears it when this returns, whichever way it ends.
     if (!o.quiet) setTradeBusy("Queuing your order…");
@@ -519,7 +533,7 @@ async function sendOrder(inst, symbol, plan, o = {}) {
       headsUpPlaced(symbol, side);
       const message = atOpen
         ? `Queued: ${side} ${formatQty(qty, inst.kind)} ${symbol} at the open (${plan.when}).`
-        : `AMO queued: ${side} ${formatQty(qty, inst.kind)} ${symbol} @ ₹${limitRupees.toFixed(2)}. Fills from the open (${plan.when}) once the price gets there.`;
+        : `AMO queued: ${side} ${formatQty(qty, inst.kind)} ${symbol} @ ${formatPrice(limitPaise)}. Fills from the open (${plan.when}) once the price gets there.`;
       // The steps play their "queued" moment before the page changes.
       if (o.quiet) await o.onBooked?.(message, { pricePaise: atOpen ? plan.pricePaise : limitPaise });
       else toast({ kind: "success", message, duration: 5000 });
@@ -527,12 +541,7 @@ async function sendOrder(inst, symbol, plan, o = {}) {
       // reflected in the UI (portfolio cashPaise drops by the reserve
       // amount). Without this, the page still shows full cash and the
       // user thinks nothing happened. Best-effort — don't block the nav.
-      try {
-        const { loadAllFromDb } = await import("../../db/sync.js");
-        await loadAllFromDb();
-      } catch (syncErr) {
-        console.warn("[AMO] post-queue sync failed (non-critical):", syncErr);
-      }
+      await reloadAfterOrder();
       // Navigate to portfolio so the queued order is visible in the
       // "Pending limit orders" card — gives the user concrete evidence
       // the AMO landed, not just a toast.
@@ -555,7 +564,7 @@ async function sendOrder(inst, symbol, plan, o = {}) {
   // catch runs — button permanently stuck at "Processing…".
   // The 25-s race guarantees one of three toasts: success, explicit
   // error, or timeout-error.
-  const { limitPaise, limitRupees } = plan;
+  const { limitPaise } = plan;
   if (!o.quiet) setTradeBusy("Placing your limit order…");
   try {
     await withRequestTimeout(
@@ -566,9 +575,10 @@ async function sendOrder(inst, symbol, plan, o = {}) {
       throw e;
     });
     headsUpPlaced(symbol, side);
-    const message = `${side} limit placed: ${formatQty(qty, inst.kind)} ${symbol} @ ₹${limitRupees.toFixed(2)}. Fills automatically when market crosses.`;
+    const message = `${side} limit placed: ${formatQty(qty, inst.kind)} ${symbol} @ ${formatPrice(limitPaise)}. Fills automatically when market crosses.`;
     if (o.quiet) o.onBooked?.(message, { pricePaise: limitPaise });
     else toast({ kind: "success", message });
+    reloadAfterOrder();           // the page stays: show the cash that is held
     if (!await noteAfterOrder({ symbol, side, qty, pricePaise: limitPaise }))
       offerPushLater({ symbol, path: "limit" });
   } catch (e) {
@@ -648,20 +658,20 @@ function showConfirm(inst, symbol, curPrice, qty) {
               </div>
               <div class="right">
                 <div class="dim text-xs uppercase">Qty × Price</div>
-                <div class="font-mono font-bold" style="color: var(--text-strong);">${formatQty(qty, inst.kind)} × ${formatRupees(curPrice)}</div>
+                <div class="font-mono font-bold" style="color: var(--text-strong);">${formatQty(qty, inst.kind)} × ${formatPrice(curPrice)}</div>
               </div>
             </div>
             <div style="margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--border);">
               <div class="flex items-center justify-between">
                 <span class="dim text-xs uppercase">${side === "BUY" ? "Total cost" : "Total proceeds"}</span>
                 <span class="font-mono font-bold" style="font-size: var(--text-xl); color: ${side === "BUY" ? "var(--negative)" : "var(--positive)"};">
-                  ≈ ${side === "BUY" ? "−" : "+"}${formatRupees(total)}
+                  ≈ ${side === "BUY" ? "−" : "+"}${formatPrice(total)}
                 </span>
               </div>
             </div>
           </div>
           ${hu ? headsUpSlotHtml(hu, "trade-nudge-slot") : ""}
-          <p class="text-xs dim" style="text-align: center;">Virtual money. Executes at the live price when you confirm (about ${formatRupees(curPrice)}). Coach reflection follows.</p>
+          <p class="text-xs dim" style="text-align: center;">Virtual money. Executes at the live price when you confirm (about ${formatPrice(curPrice)}). Coach reflection follows.</p>
         </div>
         <div class="modal-foot">
           <button class="btn btn-outline" id="cancel-btn">Cancel</button>
@@ -759,9 +769,9 @@ async function executeTrade(inst, side, qty, pricePaise, o = {}) {
     const flagsSaved = !!biases;   // checked before the order, so the trade carries them
     const bookedPaise = Number(txn?.pricePaise) > 0 ? txn.pricePaise : fillPrice;
     const movedText = txn?.priceAdjusted
-      ? ` (price moved from ${formatRupees(txn.shownPaise)})`
+      ? ` (price moved from ${formatPrice(txn.shownPaise)})`
       : "";
-    const filled = `Filled: ${side === "BUY" ? "Bought" : "Sold"} ${formatQty(qty, inst.kind)} ${inst.symbol} @ ${formatRupees(bookedPaise)}${movedText}`;
+    const filled = `${side === "BUY" ? "Bought" : "Sold"} ${formatQty(qty, inst.kind)} ${inst.symbol} at ${formatPrice(bookedPaise)}${movedText}`;
     if (o.quiet) o.onBooked?.(filled, { pricePaise: bookedPaise, moved: !!txn?.priceAdjusted });
     else toast({ kind: "success", message: filled, duration: 4500 });
 

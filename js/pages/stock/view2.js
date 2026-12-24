@@ -16,6 +16,7 @@
 import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
 import { escapeHtml, escapeAttr } from "./html.js";
+import { valueHolding } from "../../data/valuation.js";
 import { logoSrc, logoShown } from "../../features/logos.js";
 
 // One of six pin colours per stock, always the same one for the same stock.
@@ -121,7 +122,7 @@ function chartBlock(c) {
         </div>` : "";
   const notes = [
     k.eodDays ? `Last ${k.eodDays} trading days, NSE closing prices. There is no fuller history for this stock.` : "",
-    k.lastSession ? `Showing the last session, ${escapeHtml(k.lastSession)}. NSE was closed today.` : "",
+    k.lastSession ? `Showing the last session, ${escapeHtml(k.lastSession)}.${k.shutToday ? " NSE was closed today." : ""}` : "",
   ].filter(Boolean).map((t) => `<p class="s2-chart-note">${t}</p>`).join("");
   return `
     <div class="chart-block s2-chart${k.fs ? " chart-fullscreen" : ""}${k.fs && k.fsAnimate ? " chart-fs-enter" : ""}"${k.fs ? ` role="dialog" aria-modal="true" aria-label="${name} chart, full screen"` : ""}>
@@ -148,9 +149,10 @@ function positionBlock(c) {
   if (!h) return "";
   const { inst } = c;
   const fund = inst.kind === "MF";
-  const worth = c.priceLoading || !(c.curPrice > 0) ? null : Math.round(h.qty * c.curPrice);
+  const v = valueHolding(h, c.priceLoading ? null : c.curPrice);   // the same sum as the portfolio page
+  const worth = v.priced ? v.valuePaise : null;
   const cost = Math.round(h.qty * h.avgCostPaise);
-  const pl = worth == null ? null : worth - cost;
+  const pl = v.plPaise;
   const plPct = pl != null && cost > 0 ? pl / cost : null;
   return `
     <section class="s2-sec" aria-label="Your position">

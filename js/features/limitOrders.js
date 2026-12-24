@@ -26,9 +26,10 @@
 // trading kaise karu". Never make execution depend on a client again.
 // =============================================================================
 
-import { sb, sbRealtime } from "../db/supabase.js";
+import { sb, sbRealtime, signInState, notDone, NO_ANSWER } from "../db/supabase.js";
 import { currentUser } from "../auth/accounts.js";
 import { toast } from "../components/toast.js";
+import { formatPrice } from "../money.js";
 
 async function withRpcTimeout(promiseFactory, timeoutMs, label) {
   let timer = null;
@@ -127,6 +128,21 @@ export async function listAllOrders(limit = 50) {
   return data || [];
 }
 
+// The server gave no answer: our own 25 s ran out, supabase.js gave up after
+// 20 s, or the connection broke. The order may be in, so never call it failed.
+const CANCEL_UNCLEAR = "The server did not answer, so the cancel could not be confirmed. Try again.";
+// Only a request without a sign-in is denied the function itself.
+const NO_SIGN_IN = /\bjwt\b|not logged in|permission denied for function/i;
+async function signInError(client, done) {
+  const state = await signInState(client, { renew: true });
+  return new Error(state === "gone" ? "Your session expired. Please log in again." : notDone(state, done));
+}
+function orderUnclear() {
+  const err = new Error("The server didn't answer in time, so we couldn't confirm this order. Check pending orders on your Portfolio before placing it again.");
+  err.isTimeout = true;
+  return err;
+}
+
 // orderType: "LIMIT" (fill at this price or better), "AMO_MARKET" (after
 // hours: fill at the first live price after the open; limitPricePaise is
 // only the reference shown) or "MF" (fund: allot at the next NAV). The
@@ -168,10 +184,7 @@ export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orde
     25_000,
     "place_limit_order"
   ).catch((e) => {
-    const err = new Error("The server didn't answer in time, so we couldn't confirm this order. Check pending orders on your Portfolio before placing it again.");
-    err.isTimeout = /timed out/.test(String(e?.message));
-    if (!err.isTimeout) throw e;
-    throw err;
+    throw /timed out/.test(String(e?.message)) ? orderUnclear() : e;
   });
   console.info(`[limit] RPC done in ${Date.now() - t0}ms`, { ok: !error, hasData: !!data });
   if (error) {
@@ -180,10 +193,12 @@ export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orde
     // PostgREST error codes: PGRST301 = "JWT expired", PGRST302 = "JWT
     // invalid", and the RPC itself can raise "not logged in" when
     // auth.uid() is null. All three route the user to refresh + relog.
-    const msg = error.message || String(error);
-    if (/jwt|not logged in|401/i.test(msg) || error.code === "PGRST301" || error.code === "PGRST302") {
-      throw new Error("Your session expired — please refresh the page and sign in again.");
+    // The code or the exact words, never a bare "401": an amount can hold it.
+    const msg = error.message || "";
+    if (NO_SIGN_IN.test(msg) || error.code === "PGRST301" || error.code === "PGRST302") {
+      throw await signInError(client);
     }
+    if (NO_ANSWER.test(msg)) throw orderUnclear();
     throw new Error(prettifyErr(msg));
   }
   listPendingOrders();          // connect the fill listener if this is the first one
@@ -193,8 +208,11 @@ export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orde
 export async function cancelOrder(orderId) {
   const client = await sb();
   if (!client) throw new Error("Backend not configured.");
-  const { data, error } = await client.rpc("cancel_limit_order", { p_order_id: orderId });
-  if (error) throw new Error(prettifyErr(error.message));
+  const { data, error } = await withRpcTimeout(
+    () => client.rpc("cancel_limit_order", { p_order_id: orderId }), 25_000, "cancel_limit_order"
+  ).catch((e) => { throw /timed out/.test(String(e?.message)) ? new Error(CANCEL_UNCLEAR) : e; });
+  if (error && NO_SIGN_IN.test(error.message || "")) throw await signInError(client, "cancelled");
+  if (error) throw new Error(NO_ANSWER.test(error.message || "") ? CANCEL_UNCLEAR : prettifyErr(error.message));
   listPendingOrders();          // may close the fill listener
   return data;
 }
@@ -264,7 +282,7 @@ async function _syncChannelNow() {
     .subscribe();
 }
 
-const _rupees = (paise) => "₹" + (Number(paise || 0) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const _rupees = (paise) => formatPrice(Number(paise || 0));
 const _qty = (q) => Number(q || 0).toLocaleString("en-IN", { maximumFractionDigits: 4 });
 
 async function _onOrderChange(row) {
@@ -275,15 +293,15 @@ async function _onOrderChange(row) {
     toast({
       kind: "success",
       message: fund
-        ? `Fund order done: ${verb.toLowerCase()} ${_qty(row.qty)} units at ${_rupees(row.filled_price_paise)}`
-        : `Order filled: ${verb} ${_qty(row.qty)} ${row.symbol} at ${_rupees(row.filled_price_paise)}`,
+        ? `${verb} ${_qty(row.qty)} units at ${_rupees(row.filled_price_paise)}`
+        : `${verb} ${_qty(row.qty)} ${row.symbol} at ${_rupees(row.filled_price_paise)}`,
       duration: 6000,
     });
   }
   // Cash and holdings changed on the server; pull them once.
   try {
     const { loadAllFromDb } = await import("../db/sync.js");
-    await loadAllFromDb();
+    await loadAllFromDb({ fresh: true });
   } catch (e) { console.warn("[orders] reload after order change failed:", e?.message || e); }
   _emitOrders(row);
   listPendingOrders();          // may close the channel if nothing is left
@@ -294,12 +312,12 @@ async function _onVisible() {
   if (!_hasPending) return;      // nothing pending: nothing can have filled
   const before = _pendingIds;
   const now = await listPendingOrders();
-  if (!Array.isArray(now)) return;
+  if (!Array.isArray(now)) { _syncChannel(); return; }   // not read: listen again all the same
   const stillThere = new Set(now.map((o) => o.id));
   if ([...before].some((id) => !stillThere.has(id))) {
     try {
       const { loadAllFromDb } = await import("../db/sync.js");
-      await loadAllFromDb();
+      await loadAllFromDb({ fresh: true });
     } catch {}
     _emitOrders(null);
   }
