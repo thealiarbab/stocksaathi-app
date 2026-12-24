@@ -8,6 +8,7 @@
 // =============================================================================
 
 import { go } from "../navigation.js";
+import { isUi2 } from "../features/ui2.js";
 import { toast } from "./toast.js";
 import {
   onInbox, loadInbox, markRead, unreadCount, inboxItems, inboxState,
@@ -43,7 +44,7 @@ export function mountBell(slot) {
     const n = unreadCount();
     slot.innerHTML = `<button type="button" class="nav-bell ${n ? "has-unread" : ""}" id="nav-bell" aria-label="Notifications${n ? `, ${n} unread` : ""}" aria-haspopup="dialog" aria-expanded="${!!_panel}">
       ${ICON_BELL}${n ? `<span class="nav-bell-n">${n > 9 ? "9+" : n}</span>` : ""}</button>`;
-    slot.querySelector("#nav-bell").addEventListener("click", (e) => { e.stopPropagation(); _panel ? closePanel() : openPanel(); });
+    slot.querySelector("#nav-bell").addEventListener("click", (e) => { e.stopPropagation(); if (isUi2() && window.innerWidth < 900) { go("/portfolio?view=inbox"); return; } _panel ? closePanel() : openPanel(); });
   };
   draw();
   slot._unsub?.();

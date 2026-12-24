@@ -18,6 +18,12 @@ export function isUi2() {
   try { return document.documentElement.getAttribute("data-ui") === "2"; } catch { return false; }
 }
 
+// New look: the pages that live under /portfolio?view= ("trades", "more",
+// "inbox"); "" on Home and on every other address.
+export function u2View() {
+  return isUi2() && /^\/portfolio\/?$/.test(location.pathname) ? new URLSearchParams(location.search).get("view") || "" : "";
+}
+
 /** Offer the switch? In the new look always; in the old one only to a browser
  *  that came back from the new one, so nobody hears of it before a release. */
 export function canSwitchLook() {

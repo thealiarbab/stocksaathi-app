@@ -67,7 +67,7 @@ export async function loadInbox({ force = false } = {}) {
   } catch (e) { error = e; }
   if (error) { console.warn("[inbox] load failed:", error.message || error); _failed = true; emit(); return; }
   _failed = false;
-  _items = data || [];
+  _items = (data || []).map((n) => (_heldBack.has(n.id) && !n.read_at ? { ...n, read_at: new Date().toISOString() } : n));
   _loadedFor = me;
   emit();
   listen(client, me);
@@ -100,6 +100,25 @@ function listen(client, me) {
     _focusHooked = true;
     window.addEventListener("focus", () => loadInbox({ force: true }));
   }
+}
+
+// Marked on this screen, not on the server yet: a refetch must not undo it.
+const _heldBack = new Set();
+/**
+ * Mark some (or, with no ids, all) as read here, and leave the server for
+ * later: send() tells it, undo() makes them new again. n = how many changed.
+ */
+export function holdRead(ids = null) {
+  const mine = _items.filter((n) => !n.read_at && (!ids || ids.includes(n.id))).map((n) => n.id);
+  const now = new Date().toISOString();
+  const put = (at) => { _items = _items.map((n) => (mine.includes(n.id) ? { ...n, read_at: at } : n)); emit(); };
+  mine.forEach((id) => _heldBack.add(id));
+  put(now);
+  return {
+    n: mine.length,
+    undo() { mine.forEach((id) => _heldBack.delete(id)); put(null); },
+    send() { return markRead(ids ? mine : null).finally(() => mine.forEach((id) => _heldBack.delete(id))); },
+  };
 }
 
 /** Mark some (or, with no ids, all) as read. */

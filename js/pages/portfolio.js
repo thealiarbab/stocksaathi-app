@@ -11,7 +11,7 @@
 // table displays, so the two views AGREE.
 import { getState, subscribe, setReservedCashPaise, getReservedCashPaise, getReturnSummary } from "../state.js";
 import { formatRupees, formatPrice, formatPct, deltaClass, formatQty } from "../money.js";
-import { isUi2 } from "../features/ui2.js";
+import { isUi2, u2View } from "../features/ui2.js";
 import { portfolioView2, readLine } from "./portfolio/view2.js";
 import { openValueSheet } from "./portfolio/valueSheet.js";
 import { isTradesUrl, openTrades, renderTrades } from "./portfolio/trades.js";
@@ -289,6 +289,15 @@ function pfYBounds(values) {
 export function renderPortfolio(main) {
   // New look: the trade history has its own page, /portfolio?view=trades.
   if (isUi2() && isTradesUrl()) { renderTrades(main); return; }
+  // ... and so do More and the Inbox (phones; loaded when they are opened).
+  const view = u2View();
+  if (view === "more" || view === "inbox") {
+    main.innerHTML = `<div class="y2-wait" role="status" aria-label="Loading"></div>`;
+    const here = location.href;
+    import(view === "more" ? "./more.js" : "./inbox.js").then((m) => { if (location.href === here) (m.renderMore || m.renderInbox)(main); })
+      .catch(() => { if (location.href === here) main.innerHTML = `<div class="i2-mid" role="alert"><b>This page did not load</b><p>Check your connection, then try again.</p><a class="u-pb line" href="${here}">Try again</a></div>`; });
+    return;
+  }
   let cancelled = false;
   let pollUnsub = null;
 

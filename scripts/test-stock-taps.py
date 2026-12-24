@@ -1281,6 +1281,67 @@ def new_look_report(browser):
     ctx.close()
 
 
+def new_look_more(browser):
+    print("\n-- new look: More and the Inbox")
+    now = time.time()
+    stamp = lambda hours: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - hours * 3600))
+    note = lambda i, hours, kind, cat, title, url, seen=False: {"id": "n%d" % i, "kind": kind, "category": cat, "title": title, "body": "Its text.", "url": url,
+                                                               "created_at": stamp(hours), "read_at": stamp(hours) if seen else None}
+    notes = [note(1, 0.3, "order_filled", "orders", "Buy 3 RELIANCE filled", "/stocks/RELIANCE"), note(2, 1, "achievement", "achievements", "Achievement unlocked: Curious Mind", "/report-card#achievements"),
+             note(3, 30, "weekly_report", "recap", "Your week: +1.2%", "/report-card"), note(4, 60, "something_new", "account", "A kind this page has never heard of", None, True)]
+    sent, alive = [], {"v": False}
+    def rpc(name, route):
+        if name == "mark_notifications_read":
+            sent.append(route.request.post_data)
+        return False
+    ctx = ui_stub.new_context(browser, BASE, 360, 668, on_rpc=rpc)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    ctx.route(lambda u: "/rest/v1/notifications" in u, lambda r: r.fulfill(status=200 if alive["v"] else 500, content_type="application/json", body=json.dumps(notes) if alive["v"] else '{"message":"no"}'))
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+    page.wait_for_selector("[data-mobile-menu]", timeout=25000)
+    page.wait_for_timeout(2500)
+    page.locator("[data-mobile-menu]").click()
+    page.wait_for_selector(".y2-tile", timeout=10000)
+    page.wait_for_timeout(1500)
+    check("the fourth tab opens the page More, not the drawer", page.url.endswith("view=more") and page.locator("#nav-drawer.open").count() == 0, page.url)
+    links = page.evaluate("[...document.querySelectorAll('.y2 a')].map(a => a.getAttribute('href'))")
+    want = ["/settings", "/portfolio", "/report-card", "/report-card#achievements", "/news", "/crash-replay", "/learn", "/stocks", "/contact"]
+    check("every page of the old menu can be reached", all(w in links for w in want), [w for w in want if w not in links])
+    check("the tab More is lit, Home is not", page.evaluate("[...document.querySelectorAll('.mbn-link.active')].map(e => e.innerText.trim()).join()") == "More")
+    page.locator('[data-do="out"]').click()
+    check("logging out asks first", page.locator("#choice-title").inner_text() == "Log out?")
+    page.locator("#choice-cancel").click()
+    page.locator('[data-track="more_inbox"]').click()
+    page.wait_for_selector("[data-again]", timeout=10000)
+    check("a list that did not load never says all caught up", "caught up" not in page.locator(".i2").inner_text())
+    alive["v"] = True
+    page.locator("[data-again]").click()
+    page.wait_for_selector(".i2-n", timeout=10000)
+    page.wait_for_timeout(500)
+    check("an unknown kind is shown like any other", page.locator(".i2-n").count() == 4, page.locator(".i2-n").count())
+    page.locator("[data-tick]").first.click()
+    page.wait_for_timeout(200)
+    check("a tick marks one, and the server waits for Undo", page.locator(".i2-n.new").count() == 2 and not sent, sent)
+    page.locator("[data-undo]").click()
+    page.wait_for_timeout(200)
+    check("Undo makes it new again and sends nothing", page.locator(".i2-n.new").count() == 3 and not sent, sent)
+    page.locator('[data-chip="new"]').click()
+    page.locator("[data-tick]").first.click()
+    page.wait_for_timeout(200)
+    check("under New a read notice stays under the finger", page.locator(".i2-n").count() == 3, page.locator(".i2-n").count())
+    page.locator("[data-back]").click()
+    page.wait_for_selector(".y2-tile", timeout=10000)
+    page.wait_for_timeout(600)
+    check("leaving the page sends the mark, once, with its id", len(sent) == 1 and "n1" in sent[0], sent)
+    check("Back lands on More", page.url.endswith("view=more"), page.url)
+    check("the page is no wider than the phone", page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+    check("no script errors", not errs, errs[:3])
+    ctx.close()
+
+
 def new_look_trades(browser):
     print("\n-- new look: the trade history page")
     t = ui_stub.trade
@@ -1351,7 +1412,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report):
+                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

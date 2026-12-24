@@ -9,7 +9,8 @@ import { marketStatus } from "../data/prices.js";
 import { onQuotesUpdated, getQuoteBatch } from "../data/marketData.js";
 import { navigate, currentRoute } from "../router.js";
 import { switchUser } from "../state.js";
-import { isUi2, chooseLook, canSwitchLook, watchLogoTaps } from "../features/ui2.js";
+import { go } from "../navigation.js";
+import { isUi2, chooseLook, canSwitchLook, watchLogoTaps, u2View } from "../features/ui2.js";
 import { icon as lineIcon } from "./icons.js";
 
 // A line icon (js/components/icons.js). Both looks use them; the emoji that
@@ -22,7 +23,8 @@ const PAGE_TITLES = {
   portfolio: "Home", stocks: "Markets", chat: "Coach", news: "News", "crash-replay": "Time Travel",
   "report-card": "Report card", settings: "Settings", learn: "Guides", "learn-stock-market": "Guides",
 };
-const pageTitle = (seg) => ((isUi2() && U2_LABELS[seg]) || PAGE_TITLES[seg] || "StockSaathi");
+const onMore = () => ["more", "inbox"].includes(u2View());
+const pageTitle = (seg) => ((onMore() && "More") || (isUi2() && U2_LABELS[seg]) || PAGE_TITLES[seg] || "StockSaathi");
 // New look: the coach is called Saathi everywhere, and the first page is Home.
 const U2_LABELS = { portfolio: "Home", chat: "Saathi", "crash-replay": "Crash replay" };
 
@@ -214,9 +216,9 @@ export function mountNav() {
     const mobileNavHtml = `
       <nav class="mobile-bottom-nav" aria-label="Primary">
         ${mobileNavItems.map(item => {
-          const isActive = item.route === seg;
+          const isActive = item.route === seg && !onMore();
           if (item.route === "__menu") {
-            return `<button type="button" class="mbn-link" data-mobile-menu aria-label="Open menu">
+            return `<button type="button" class="mbn-link ${onMore() ? "active" : ""}" data-mobile-menu aria-label="${isUi2() && getState().isAuthed ? "More" : "Open menu"}">
               <span class="mbn-link-icon" aria-hidden="true">${item.icon}</span>
               <span class="mbn-link-label">${item.label}</span>
             </button>`;
@@ -378,7 +380,7 @@ export function mountNav() {
     root.querySelector("#nav-burger-btn")?.addEventListener("click", openDrawer);
     // Mobile bottom nav "More" button opens the same drawer as the top-bar
     // burger — keeps the full nav menu reachable in one tap from anywhere.
-    mobileRoot.querySelector("[data-mobile-menu]")?.addEventListener("click", openDrawer);
+    mobileRoot.querySelector("[data-mobile-menu]")?.addEventListener("click", openMenu);
     mobileRoot.querySelector("[data-mobile-theme]")?.addEventListener("click", toggleTheme);
     root.querySelector("#theme-toggle-btn")?.addEventListener("click", toggleTheme);
     root.querySelector("[data-theme-item]")?.addEventListener("click", toggleTheme);
@@ -407,8 +409,9 @@ export function mountNav() {
     const mobileRoot = document.getElementById("mobile-nav-root");
     for (const link of mobileRoot?.querySelectorAll(".mbn-link[href]") || []) {
       const linkSeg = new URL(link.href, location.origin).pathname.replace(/^\/+/, "").split("/")[0];
-      link.classList.toggle("active", linkSeg === seg);
+      link.classList.toggle("active", linkSeg === seg && !onMore());
     }
+    mobileRoot?.querySelector("[data-mobile-menu]")?.classList.toggle("active", onMore());
   }
 }
 
@@ -580,6 +583,21 @@ function renderDrawer(state, allLinks, active, pfValue, ms) {
       try { btn.textContent = orig; btn.dataset.busy = "0"; } catch {}
     }
   });
+}
+
+/** The fourth tab. New look, signed in: the page More. Else the drawer. */
+function openMenu() {
+  if (!isUi2() || !getState().isAuthed) { openDrawer(); return; }
+  if (u2View() !== "more") { go("/portfolio?view=more"); return; }
+  window.scrollTo({ top: 0 });
+}
+/** Log out from a page (More). */
+export async function logOut() {
+  try { await logoutAccount(); } finally {
+    import("../features/notifications.js").then((m) => m.resetInbox()).catch(() => {});
+    switchUser();
+    navigate("/");
+  }
 }
 
 function openDrawer() {

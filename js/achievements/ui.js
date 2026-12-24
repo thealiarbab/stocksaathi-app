@@ -771,6 +771,23 @@ export async function pinCount() {
   return { have: earned.length, of: defs.size };
 }
 
+/** The newest pins, one per family, for More: { have, of, pins: [{ name, why, at, svg }] } or null. */
+export async function newestPins(n = 3) {
+  const d = await loadAchievements();
+  if (!d) return null;
+  ensureStyle();
+  const hi = hinglish(), { defs, earned } = view(d);
+  const seen = new Set(), pins = [];
+  for (const e of [...earned].sort((a, b) => (a.earned_at < b.earned_at ? 1 : -1))) {
+    const def = defs.get(e.code);
+    if (seen.has(def.family) || pins.length === n) continue;
+    seen.add(def.family);
+    const c = copyOf(def, e.evidence, hi);
+    pins.push({ name: c.name, why: c.why, at: e.earned_at, svg: medal(def, { size: "md" }) });
+  }
+  return { have: earned.length, of: defs.size, pins };
+}
+
 /** Wire the card after the report card renders; refreshes it in place. */
 export function mountAchievementsCard(root) {
   const host = root?.querySelector?.(".ach-rc");
