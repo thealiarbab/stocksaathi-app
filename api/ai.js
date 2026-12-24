@@ -4474,7 +4474,9 @@ async function opEv(req, origin) {
     if (!Array.isArray(e)) continue;
     const [t, kind, path, target, props, sid] = e;
     if (!EV_KINDS.has(kind)) continue;
-    const ts = Number.isFinite(t) ? Math.min(now, Math.max(now - 2 * 86400_000, t)) : now;
+    // A minute inside the two days: the database keeps only `ts > now() - 2 days`,
+    // so a record moved to exactly two days was thrown away.
+    const ts = Number.isFinite(t) ? Math.min(now, Math.max(now - 2 * 86400_000 + 60_000, t)) : now;
     const pr = evProps(props);
     if (kind === "session_start" && cc) pr.cc = cc;
     if (kind === "session_start") { if (gnet) pr.gnet = gnet; else delete pr.gnet; }

@@ -110,7 +110,7 @@ function isHardBlocked(text) {
 // list are load-bearing (the validator rejects malformed output) so
 // they stay verbatim. The narrative-quality guidance was example-heavy
 // and the model has internalized it across thousands of generations.
-const SYSTEM_PROMPT = `You are a financial-history reconstructor for Indian markets. You are given REAL daily closing-price data from Yahoo Finance. Use the real numbers — do NOT hallucinate.
+export const SYSTEM_PROMPT = `You are a financial-history reconstructor for Indian markets. You are given REAL daily closing-price data from Yahoo Finance. Use the real numbers — do NOT hallucinate.
 
 DEFAULT IS TO BUILD. If the real data shows the index WENT UP (not a crash), return: { "error": "not_a_crash", "message": "<one sentence>" }. Only refuse for clearly non-market queries.
 
@@ -140,7 +140,7 @@ Rules:
 - indexDrop = ((troughIndex - startIndex) / startIndex) * 100, 1 decimal, negative.
 - totalDays == data.length.
 - 4 to 7 keyMoments whose "day" maps to actual data indices.
-- Every cited price is a CLOSING price. Phrase as "closes at ₹X" / "closed at ₹X". NEVER "opens at" / "opening price" — you do NOT have intraday opens. After-hours news (RBI moratorium, results) day-0 wording is "closes at ₹X" — the figure is the last clean close BEFORE the news.`;
+- Every cited figure is a CLOSING figure. SYMBOL says what it is. Share (symbol ends in .NS or .BO): "closes at ₹X" / "closed at ₹X". Index (symbol starts with ^): "closes at X" / "closed at X", never with ₹, because an index is a number of points. NEVER "opens at" / "opening price": you do NOT have intraday opens. After-hours news (RBI moratorium, results) uses the same wording on day 0: the figure is the last clean close BEFORE the news.`;
 
 const MAX_DAYS = 140;
 const MIN_DAYS = 5;
@@ -487,7 +487,7 @@ export function existingScenarioForQuery(description) {
 // Hindenburg" vs "Hindenburg Adani" same. What they hash DIFFERENTLY from:
 // queries that contain genuinely distinct words ("Adani IPO 2023" vs
 // "Adani Hindenburg 2023") — which is correct, those are different events.
-async function queryHash(desc) {
+export async function queryHash(desc) {
   const tokens = String(desc || "")
     .replace(/([a-zA-Z])(\d)/g, "$1 $2")
     .replace(/(\d)([a-zA-Z])/g, "$1 $2")
@@ -1212,8 +1212,10 @@ function validate(m) {
 
 // Convert validated metadata into a scenario that matches the shape the
 // replay UI already expects (same as entries in data/crashes.js).
-function buildScenario(m, hash) {
-  const panicDay = Math.max(1, Math.min(Math.floor(m.panicDay ?? 3), m.totalDays - 1));
+export function buildScenario(m, hash) {
+  // Always day 3: the page says "day 3" in every sentence. The coach's own
+  // panicDay is not used.
+  const panicDay = Math.max(1, Math.min(3, m.totalDays - 1));
   const frames = [];
   const narrations = {};
   // Every frame is a real close; a day without one is never filled in.

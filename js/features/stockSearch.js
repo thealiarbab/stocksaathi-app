@@ -270,10 +270,10 @@ function understand(qn) {
   }
 
   // Performance / movement
-  if ((m = take(/\b(top )?(gainers?|gaining|up today|green today|rising today|winners today|best today|today'?s? (top|best|winners|gainers))\b/))) {
+  if ((m = take(/\b(?:today ?s? )?(top )?(gainers?|gaining|up today|green today|rising today|winners today|best today|today'?s? (top(?!\s+losers?)|best|winners|gainers))(?:\s+(?:of\s+)?today)?\b/))) {
     sort = { key: "d", dir: -1, label: "Up the most today" };
     chips.push({ id: "sort", label: sort.label, phrase: m[0].trim() });
-  } else if ((m = take(/\b(top )?(losers?|losing|falling|fell|down today|red today|crash(ing|ed)?|worst today|today'?s? (worst|losers))\b/))) {
+  } else if ((m = take(/\b(?:today ?s? )?(top )?(losers?|losing|falling|fell|down today|red today|crash(ing|ed)?|worst today|today'?s? (worst|losers))(?:\s+(?:of\s+)?today)?\b/))) {
     sort = { key: "d", dir: 1, label: "Down the most today" };
     chips.push({ id: "sort", label: sort.label, phrase: m[0].trim() });
   } else if ((m = take(/\b(high|best|top|strong|good|great)[\s-]*(perform\w*|returns?|growth|growing|gain\w*)\b|\b(perform(ing|ers?)|outperform\w*|momentum|trending|hot|rising|going up|uptrend|bullish|multibaggers?|winners|growing fast|fast growing|high growth|rocket(ing)?)\b/))) {

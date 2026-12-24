@@ -8,6 +8,7 @@ import { getState, subscribe } from "../state.js";
 import { aiLang } from "../features/aiLang.js";
 import { ensureUniverseLoaded, getAllInstruments } from "../data/universeLoader.js";
 import { icon as lineIcon } from "../components/icons.js";
+import { toast } from "../components/toast.js";
 
 // Tickers the AI names are only linked when they are real listed symbols.
 let knownSymbols = null;
@@ -63,10 +64,10 @@ try { localStorage.removeItem("ss_news_takes_v1"); } catch {}
 function loadStoredTakes() {
   try { return JSON.parse(localStorage.getItem(TAKES_LS) || "{}") || {}; } catch { return {}; }
 }
-function storeTake(hk, sentiment, tldr, impacts) {
+function storeTake(tag, hk, sentiment, tldr, impacts) {
   try {
     const all = loadStoredTakes();
-    all[langTag() + hk] = { s: sentiment, t: tldr, i: impacts || [], at: Date.now() };
+    all[tag + hk] = { s: sentiment, t: tldr, i: impacts || [], at: Date.now() };
     const keys = Object.keys(all);
     if (keys.length > TAKES_MAX) {
       keys.sort((a, b) => (all[a].at || 0) - (all[b].at || 0));
@@ -126,12 +127,13 @@ async function loadNews(main, token, force = false) {
     // headline; drop what's held if the language changed since last load.
     if (aiTagsLang !== langTag()) { aiTags.clear(); aiTagsLang = langTag(); }
     seedTakes(items);
-    newsCache = items;
-    shownCount = PAGE_SIZE;
+    // Nothing came back: keep the stories that are there and say so.
+    if (items.length || !newsCache.length) { newsCache = items; shownCount = PAGE_SIZE; }
+    else toast({ kind: "error", message: "Couldn't load news. Try again in a minute." });
   } catch (e) {
     if (token.cancelled) return;
     console.warn("news load failed:", e);
-    newsCache = [];
+    if (newsCache.length) toast({ kind: "error", message: "Couldn't load news. Try again in a minute." });
   }
   if (token.cancelled) return;
   loading = false;
@@ -180,7 +182,7 @@ function render(main) {
       </div>
     </div>
 
-    ${loading
+    ${loading && !newsCache.length
       ? `<div class="news-grid compact">${[1,2,3,4].map(() => `<div class="news-item"><div class="skeleton" style="height: 18px; width: 80%;"></div><div class="skeleton" style="height: 14px; width: 100%; margin-top: 12px;"></div><div class="skeleton" style="height: 14px; width: 60%; margin-top: 8px;"></div></div>`).join("")}</div>`
       : (visible.length === 0
         ? `<div class="empty-state"><span class="emoji">${lineIcon("news", { size: 48 })}</span><h3>${filter === "all" ? "Couldn't load news" : filter === "holdings" ? "No news about your holdings" : "No news about your watchlist"}</h3><p>${filter === "all" ? "Market news feeds are temporarily unreachable. Try refreshing in a minute." : filter === "holdings" ? (holdings.length ? "None of your holdings are in the latest news cycle." : "Buy some stocks first — news will filter here automatically.") : (wl.length ? "None of your watchlist stocks are in the latest news cycle." : "Add stocks to your watchlist (★ icon) — news will filter here automatically.")}</p></div>`
@@ -346,6 +348,11 @@ async function pumpAiQueue() {
 }
 
 async function fetchAiTag({ main, n, hk, ctrl }) {
+  // The student can switch the language before the take is here. It is kept
+  // under the one it was asked in, and shown only while `asked` still waits:
+  // a list loaded in the other language has thrown that out.
+  const tag = langTag();
+  const asked = aiTags.get(hk);
   // The AbortController was created in enqueueAiTag and stored in the
   // aborters Map so the IntersectionObserver can find and abort it the
   // moment the card scrolls out of view. We layer on a 25 s timeout so
@@ -373,13 +380,15 @@ async function fetchAiTag({ main, n, hk, ctrl }) {
     if (!r.ok) throw new Error("http_" + r.status);
     const j = await r.json();
     if (!j?.tldr) throw new Error("no_tldr");
+    storeTake(tag, hk, j.sentiment || "neutral", j.tldr, j.impacts || []);
+    if (aiTags.get(hk) !== asked) return;
     aiTags.set(hk, { sentiment: j.sentiment || "neutral", tldr: j.tldr, impacts: j.impacts || [], loading: false });
-    storeTake(hk, j.sentiment || "neutral", j.tldr, j.impacts || []);
     patchNewsItem(main, hk);
   } catch (e) {
     clearTimeout(timer);
     const isAbort = e?.name === "AbortError";
     if (!isAbort) console.warn("[news-tldr] failed for", n.headline?.slice(0, 40), "·", e?.name || e?.message || e);
+    if (aiTags.get(hk) !== asked) return;
     // For abort: just clear loading, leave the skeleton in place — if the
     // user scrolls back the observer will re-queue. For real errors:
     // remove the skeleton so the card falls back to headline-only.

@@ -49,7 +49,7 @@ export function getActiveEvents() {
   if (holiday) {
     events.push({
       kind: "holiday",
-      text: `NSE & BSE closed today — ${holiday}. No equity / ETF trading. MF NAVs publish as usual.`,
+      text: `NSE and BSE closed today: ${holiday}. No stock or ETF trading.`,
       severity: "info",
     });
   }

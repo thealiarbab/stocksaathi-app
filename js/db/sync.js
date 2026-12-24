@@ -272,7 +272,8 @@ export async function dbAddWatchlist(symbol) {
   if (!client) return;
   const uid = await sessionUserId(client);
   if (!uid) return;
-  await client.from("watchlist").upsert({ user_id: uid, symbol }).select();
+  const { error } = await client.from("watchlist").upsert({ user_id: uid, symbol }).select();
+  if (error) throw new Error(error.message);
 }
 
 export async function dbRemoveWatchlist(symbol) {
@@ -280,7 +281,8 @@ export async function dbRemoveWatchlist(symbol) {
   if (!client) return;
   const uid = await sessionUserId(client);
   if (!uid) return;
-  await client.from("watchlist").delete().eq("user_id", uid).eq("symbol", symbol);
+  const { error } = await client.from("watchlist").delete().eq("user_id", uid).eq("symbol", symbol);
+  if (error) throw new Error(error.message);
 }
 
 export async function dbAddCoachMessage(msg) {

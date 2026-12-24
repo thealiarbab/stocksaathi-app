@@ -418,14 +418,19 @@ async function execGetStockPrice(input) {
     if (q.source === "synthetic") {
       return { ok: false, error: `No real price for "${raw}". Do not quote any price. ${noListing(raw, sym)}` };
     }
+    // A fund has one price a day, for a day that is over: its move carries
+    // that day, and without the price before it there is no move to tell.
+    const nav = q.source === "mf-static";
+    const noMove = nav && !q.changeOn;
     return {
       ok: true,
       symbol: sym,
       name: inst.name,
       sector: inst.sector,
       price_inr: +(q.pricePaise / 100).toFixed(2),
-      prev_close_inr: +(q.prevClosePaise / 100).toFixed(2),
-      day_change_pct: +(q.changePct * 100).toFixed(2),
+      prev_close_inr: noMove ? null : +(q.prevClosePaise / 100).toFixed(2),
+      day_change_pct: noMove ? null : +(q.changePct * 100).toFixed(2),
+      change_on: nav && q.changeOn ? dayLabel(q.changeOn) : undefined,
       day_high_inr: +(q.high / 100).toFixed(2),
       day_low_inr: +(q.low / 100).toFixed(2),
       pe_ratio: fund?.pe_ratio != null ? +Number(fund.pe_ratio).toFixed(1) : null,
@@ -433,7 +438,7 @@ async function execGetStockPrice(input) {
       market_cap_crore_inr: fund?.market_cap ? Math.round(fund.market_cap / 1e7) : null,
       risk_tier: inst.risk,
       data_source: q.source,
-      is_live: !q.stale,
+      is_live: !q.stale && !nav,
     };
   } catch (e) {
     return { ok: false, error: String(e?.message || e) };
@@ -794,11 +799,13 @@ async function execGetWatchlist() {
       // A synthetic quote is a drawn chart walk, not a price.
       const q = quotes[sym]?.source === "synthetic" ? undefined : quotes[sym];
       const hasPrice = q && Number.isFinite(q.pricePaise);
+      const nav = q?.source === "mf-static";   // a fund: its move carries its day, as in execGetStockPrice
       return {
         symbol: sym,
         name: inst?.name || sym,
         price_inr: hasPrice ? +(q.pricePaise / 100).toFixed(2) : null,
-        day_change_pct: q && Number.isFinite(q.changePct) ? +(q.changePct * 100).toFixed(2) : null,
+        day_change_pct: q && Number.isFinite(q.changePct) && !(nav && !q.changeOn) ? +(q.changePct * 100).toFixed(2) : null,
+        change_on: nav && q.changeOn ? dayLabel(q.changeOn) : undefined,
         price_unavailable: hasPrice ? undefined : true,
       };
     }),

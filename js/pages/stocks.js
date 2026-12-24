@@ -2040,16 +2040,11 @@ function detectScreenerQuery(query) {
     [/\bassets[\s-]?under[\s-]?management\b|\baum\b/,                                                          "aum"],
     [/\bexpense[\s-]?ratio\b|\bfees?\b|\bcheap(est)?[\s-]?etf/,                                                 "expense_ratio"],
     [/\btracking[\s-]?error\b/,                                                                                  "tracking_error"],
-    // Hotfix43b: 'highest price', 'priciest', 'most expensive stock' etc.
-    // Maps to fifty_two_week_high as a proxy for current per-share price
-    // (fundamentals_full.json doesn't yet ship last_price; the 52w high
-    // tracks current price closely for stocks near their peak â€” MRF,
-    // Page Industries, etc. all show â‚¹50k+ regardless of which we use).
-    // Will switch to last_price after the next fundamentals refresh
-    // includes that field. Keep this AFTER the pe/pb/yield patterns so
-    // 'price-to-earnings' / 'price-to-book' don't accidentally match
-    // here. The negative lookahead guards 'price-to-' compounds.
-    [/\b(price|priciest|costliest|most[\s-]?expensive|stock[\s-]?price|share[\s-]?price)\b(?![\s-]?(?:to|tag))/, "fifty_two_week_high"],
+    // 'highest price', 'priciest', 'most expensive stock': the last price of
+    // one share, worked out in runAiSearch below (/api/screener has no price).
+    // Keep this AFTER the pe/pb/yield patterns so 'price-to-earnings' /
+    // 'price-to-book' don't match here; the lookahead guards 'price-to-'.
+    [/\b(price|priciest|costliest|most[\s-]?expensive|stock[\s-]?price|share[\s-]?price)\b(?![\s-]?(?:to|tag))/, "price"],
   ];
   // Optional kind filter â€” query mentions 'etf' or 'mutual fund' or
   // 'stock' to restrict the universe.
@@ -2153,6 +2148,27 @@ async function runAiSearch(query, render, showGoals) {
             ? `The ${top.length} mutual funds with the ${direction} price of one unit (NAV): ${sample}. A high or low NAV does not make a fund better.`
             : "No mutual funds with NAV data loaded yet.",
           source: "client_mf",
+        };
+      } else if (screen.metric === "price") {
+        // The same price the rows show: live, or the last exchange close. Both
+        // lists have to be there: a few live prices alone give a wrong order.
+        const ready = await Promise.race([
+          Promise.all([loadSearchSnapshot(), ensureUniverseLoaded()]).then((x) => x[1] !== false, () => false),
+          new Promise((r) => signal.addEventListener("abort", () => r(false), { once: true })),
+        ]);
+        if (signal.aborted) throw new DOMException("stopped", "AbortError");
+        const kind = screen.kind === "ETF" ? KIND_ETF : KIND_EQUITY;
+        screen.kind = kind === KIND_ETF ? "ETF" : "STOCK";
+        const paise = (i) => quoteCache[i.symbol]?.pricePaise ?? eodQuote(i.symbol)?.pricePaise ?? 0;
+        const top = !ready ? [] : getAllInstruments().filter(i => i.kind === kind && paise(i) > 0)
+          .sort((a, b) => (screen.order === "desc" ? paise(b) - paise(a) : paise(a) - paise(b))).slice(0, 12);
+        const what = kind === KIND_ETF ? "ETF" : "share";
+        d = {
+          matches: top.map(i => i.symbol),
+          rationale: top.length
+            ? `The ${top.length} ${kind === KIND_ETF ? "ETFs" : "companies"} with the ${screen.order === "desc" ? "highest" : "lowest"} last price of one ${kind === KIND_ETF ? "unit" : "share"}: ${top.slice(0, 3).map(i => `${i.name || i.symbol} (${formatPrice(paise(i))})`).join("; ")}. A high or low price does not make ${kind === KIND_ETF ? "an" : "a"} ${what} better.`
+            : "No prices right now. Try again in a moment.",
+          source: "client_price",
         };
       } else {
         const kindParam = screen.kind ? `&kind=${encodeURIComponent(screen.kind)}` : "";
@@ -2451,6 +2467,9 @@ function fillDailyCharts(root) {
 function changeFor(sym, quoteCache) {
   const q = quoteCache?.[sym];
   if (q && Number.isFinite(q.changePct)) return q.changePct;
+  // No live quote yet: the move its row shows (eodQuote), from the last close.
+  const s = snapOf(sym);
+  if (s && s.p > 0 && s.d != null) return s.d / 100;
   return getTodayChange(sym) ?? 0;   // unknown sorts as flat
 }
 

@@ -925,6 +925,7 @@ export function renderChat(main, opts = {}) {
       m_turn++;   // the stopped turn may still finish; it must not free the box of the next one
     };
     const newChat = (folder = null) => {
+      wantId = null;   // his own choice counts more than the link the page still waits for
       stopStream();
       // Reuse an empty chat instead of piling up blank ones.
       const blank = sessionsData.sessions.find(x => !(x.messages || []).length);
@@ -1083,7 +1084,8 @@ export function renderChat(main, opts = {}) {
       if (openBtn) {
         const id = openBtn.dataset.open;
         drawerOpen = false;
-        if (id === sessionsData.activeId) { setDrawer(false); return; }
+        wantId = null;   // as in newChat
+        if (id === sessionsData.activeId) { setDrawer(false); syncChatUrl(); return; }
         stopStream();
         setActiveSession(sessionsData, id);
         rebindActiveChatLog();
@@ -1584,7 +1586,8 @@ function chatMarkdown(sess) {
   const lines = [`# ${sess.title || "StockSaathi chat"}`, "", `_Exported from StockSaathi on ${new Date().toLocaleString("en-IN")}_`, ""];
   for (const m of sess.messages || []) {
     if (!m?.text || m.status) continue;
-    lines.push(m.role === "user" ? `**You:** ${m.text}` : `**Saathi:** ${m.text}`, "");
+    const text = m.role === "user" ? m.text : hideChartMarkers(m.text);
+    if (text) lines.push(m.role === "user" ? `**You:** ${text}` : `**Saathi:** ${text}`, "");
   }
   lines.push("---", "Practice only, not investment advice.");
   return lines.join("\n");
@@ -1599,8 +1602,8 @@ function downloadText(name, text, type = "text/markdown") {
 function printChat(sess) {
   const w = window.open("", "_blank", "noopener=no");
   if (!w) { toast({ kind: "info", message: "Allow pop-ups to save as PDF." }); return; }
-  const body = (sess.messages || []).filter((m) => m?.text && !m.status).map((m) =>
-    `<div class="m ${m.role}"><b>${m.role === "user" ? "You" : "Saathi"}</b>${m.role === "user" ? `<p>${escapeHtml(m.text)}</p>` : renderMarkdown(m.text)}</div>`).join("");
+  const body = (sess.messages || []).filter((m) => m?.text && !m.status && (m.role === "user" || hideChartMarkers(m.text))).map((m) =>
+    `<div class="m ${m.role}"><b>${m.role === "user" ? "You" : "Saathi"}</b>${m.role === "user" ? `<p>${escapeHtml(m.text)}</p>` : renderMarkdown(hideChartMarkers(m.text))}</div>`).join("");
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(sess.title || "StockSaathi chat")}</title>
     <style>body{font:15px/1.6 system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 20px;color:#141414}h1{font-size:22px}
     .m{margin:0 0 18px}.m b{display:block;font-size:12px;color:#5B6170;margin-bottom:2px}.m.user p{background:#E6F7F1;border-radius:12px;padding:8px 12px;margin:0}
@@ -1863,10 +1866,15 @@ async function autoTitle(session, question, answer, done) {
     });
     if (!res.ok) return;
     const { title } = await res.json();
-    if (!title || session.titleEdited) return;
-    session.title = title;
-    session.aiTitle = true;
+    // Look the chat up again: a sync may have replaced it, or it was deleted.
+    const chat = sessionsData.sessions.find((x) => x.id === session.id);
+    if (!title || !chat || chat.titleEdited) return;
+    chat.title = title;
+    chat.aiTitle = true;
     saveSessions(sessionsData);
+    // The answer was saved with the old title, and the server's copy wins at
+    // the next sync. If the next answer is being written, its save takes this along.
+    if (isPreview() && !chat.messages.some((m) => m.streaming)) pushThread(chat, { now: true });
     done?.();
   } catch (e) { console.warn("[chat] title:", e?.message || e); }
 }

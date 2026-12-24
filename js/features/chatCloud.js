@@ -89,7 +89,7 @@ export async function pullThreads() {
 
 // ---- Share links -------------------------------------------------------------
 
-const AMOUNT_RE = /₹\s?[\d,]+(?:\.\d+)?(?:\s?(?:L|Cr|lakh|crore|k))?/gi;
+const AMOUNT_RE = /₹\s?[\d,]+(?:\.\d+)?(?:\s?(?:lakhs?|crores?|L|Cr|k)\b)*/gi;
 
 /** The on-screen branch as a public snapshot. hideAmounts masks every ₹ figure. */
 export function shareSnapshot(messages, { hideAmounts = false } = {}) {

@@ -5,7 +5,7 @@
 // =============================================================================
 
 import { fetchShared } from "../features/chatCloud.js";
-import { cardHtml, hydrateCards } from "../features/chatCards.js";
+import { cardHtml, hydrateCards, hideChartMarkers } from "../features/chatCards.js";
 import { renderMarkdown, chartCard } from "./chat.js";
 import { getState } from "../state.js";
 
@@ -29,9 +29,11 @@ export async function renderSharedChat(main, params) {
   }
   document.title = `${data.title} | StockSaathi`;
   const when = new Date(data.updated_at || data.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
-  const msgs = (data.messages || []).map((m) => m.role === "user"
+  // An answer can be nothing but a marker ([[chart TCS 3m]]): no words then, only its card.
+  const words = (m) => hideChartMarkers(m.text).trim();
+  const msgs = (data.messages || []).filter((m) => m.role === "user" || m.card || m.unfinished || words(m)).map((m) => m.role === "user"
     ? `<div class="cc-row cc-row-user"><div class="cc-user-col">${m.chart ? chartCard(m.chart) : ""}<div class="cc-bubble cc-user"><span class="msg-body">${esc(m.text)}</span></div></div></div>`
-    : `<div class="cc-row cc-row-bot"><div class="cc-bot-col">${m.cardWithText ? "" : m.card ? cardHtml(m.card) : ""}<div class="cc-bubble cc-bot"><span class="msg-body">${renderMarkdown(m.text)}</span></div>${m.unfinished ? `<div class="cc-cut"><span>Not finished</span></div>` : ""}${m.cardWithText && m.card ? cardHtml(m.card) : ""}</div></div>`).join("");
+    : `<div class="cc-row cc-row-bot"><div class="cc-bot-col">${m.cardWithText ? "" : m.card ? cardHtml(m.card) : ""}${words(m) ? `<div class="cc-bubble cc-bot"><span class="msg-body">${renderMarkdown(words(m))}</span></div>` : ""}${m.unfinished ? `<div class="cc-cut"><span>Not finished</span></div>` : ""}${m.cardWithText && m.card ? cardHtml(m.card) : ""}</div></div>`).join("");
   const authed = !!getState()?.isAuthed;
   main.innerHTML = `
     <div class="share-page">

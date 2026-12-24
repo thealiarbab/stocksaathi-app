@@ -23,8 +23,8 @@ function pick(arr, seed = Date.now()) {
 // ---- SAFE SMALLTALK / FIRST MOVES ----------------------------------------
 const FIRST_TRADE = [
   {
-    reflection: "Your first trade is in. Everyone remembers theirs — mine was a panic-buy of a stock I'd never heard of, on a WhatsApp forward. You're already ahead.",
-    suggested_q: "What drew you to this choice — story, price, name, or numbers?",
+    reflection: "Your first trade is in.",
+    suggested_q: "What drew you to this choice: story, price, name, or numbers?",
   },
   {
     reflection: "First trade, locked in. This is a simulator — the best mistakes you'll ever make will happen here, not with real money.",

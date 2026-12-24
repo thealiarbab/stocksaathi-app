@@ -202,9 +202,11 @@ export function getState() {
       isAdmin: !!user?.isAdmin,
       email: user?.email || null,
       avatarColor: user?.avatarColor || "green",
-      age: user?.age ?? us.profile.age,
-      school: user?.school ?? us.profile.school,
-      classCode: user?.classCode ?? us.profile.classCode,
+      // null = the student emptied it. Only undefined (the profile is not read
+      // yet) falls back to what this device kept.
+      age: user?.age === undefined ? us.profile.age : user.age,
+      school: user?.school === undefined ? us.profile.school : user.school,
+      classCode: user?.classCode === undefined ? us.profile.classCode : user.classCode,
       riskProfile: user?.riskProfile ?? us.profile.riskProfile,
       heardFrom: user?.heardFrom ?? us.profile.heardFrom,
       // Hotfix41: was `user?.onboarded ?? us.profile.onboarded`. The `??`
@@ -271,9 +273,9 @@ function applyFullPatch(full, prev) {
       portfolioHistory: full.portfolioHistory ?? _userState.portfolioHistory ?? [],
       profile: {
         riskProfile: full.user?.riskProfile ?? _userState.profile.riskProfile,
-        school: full.user?.school ?? _userState.profile.school,
-        classCode: full.user?.classCode ?? _userState.profile.classCode,
-        age: full.user?.age ?? _userState.profile.age,
+        school: full.user?.school === undefined ? _userState.profile.school : full.user.school,
+        classCode: full.user?.classCode === undefined ? _userState.profile.classCode : full.user.classCode,
+        age: full.user?.age === undefined ? _userState.profile.age : full.user.age,
         heardFrom: full.user?.heardFrom ?? _userState.profile.heardFrom,
         onboarded: full.user?.onboarded ?? _userState.profile.onboarded,
       },
@@ -345,14 +347,38 @@ export function recordCoachMessage(msg) {
   dbAddCoachMessage(enriched).catch(() => {});
 }
 
-export function addToWatchlist(symbol) {
-  setState(s => ({ ...s, watchlist: s.watchlist.includes(symbol) ? s.watchlist : [...s.watchlist, symbol] }));
-  dbAddWatchlist(symbol).catch(() => {});
+const showWatch = (symbol, on) => setState(s => ({ ...s, watchlist: on
+  ? (s.watchlist.includes(symbol) ? s.watchlist : [...s.watchlist, symbol])
+  : s.watchlist.filter(x => x !== symbol) }));
+
+// The star changes at once. Once the server has answered every tap on it and
+// did not take the last one, the star goes back to what the server has, and a
+// line says so. Nothing happens if the student signed out in between.
+const _watchTaps = new Map();   // symbol -> taps the server has not answered yet
+async function setWatch(symbol, on, write) {
+  const had = getState().watchlist.includes(symbol);
+  let w = _watchTaps.get(symbol);
+  if (!w || w.uid !== _activeUserId) {
+    w = { uid: _activeUserId, saved: had, tap: 0, open: 0, lost: false };
+    _watchTaps.set(symbol, w);
+  }
+  const tap = ++w.tap;
+  w.open++;
+  showWatch(symbol, on);
+  let ok = true;
+  try { await write(symbol); }
+  catch (e) { ok = false; console.warn("[watchlist] not saved:", e?.message || e); }
+  if (ok) w.saved = on;
+  if (tap === w.tap) w.lost = !ok;
+  if (--w.open) return;
+  if (_watchTaps.get(symbol) === w) _watchTaps.delete(symbol);
+  if (!w.lost || w.uid !== _activeUserId || getState().watchlist.includes(symbol) === w.saved) return;
+  showWatch(symbol, w.saved);
+  const { toast } = await import("./components/toast.js");
+  toast({ kind: "error", message: "Your watchlist was not saved. Try again." });
 }
-export function removeFromWatchlist(symbol) {
-  setState(s => ({ ...s, watchlist: s.watchlist.filter(x => x !== symbol) }));
-  dbRemoveWatchlist(symbol).catch(() => {});
-}
+export function addToWatchlist(symbol) { setWatch(symbol, true, dbAddWatchlist); }
+export function removeFromWatchlist(symbol) { setWatch(symbol, false, dbRemoveWatchlist); }
 
 export function genId() {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;

@@ -22,14 +22,9 @@
  *   - Service-role-safe: hits the live /api/ai?op=cache-put which uses
  *     SUPABASE_SERVICE_ROLE_KEY server-side, bypassing RLS.
  *
- * Why the prompts are duplicated below (not imported):
- *   customCrash.js is a browser ES module (no package.json type:module
- *   in app/), so importing its top-level prompt strings from a Node
- *   .mjs script doesn't work cleanly. The prompts and queryHash are
- *   inlined here with a "MUST stay in sync" comment. On every prompt
- *   bump in customCrash.js, mirror the change here AND bump
- *   CURRENT_PROMPT_VERSION in both files. The version gate in
- *   cacheReplayGet then evicts old pre-gen rows naturally.
+ * The instructions, the version, the key and the shape of a replay come from
+ * js/features/customCrash.js, so a replay made here is the one a student's
+ * own browser would make.
  *
  * Run:
  *   node scripts/pregen-crashes.mjs                    # against prod
@@ -37,60 +32,10 @@
  *   node scripts/pregen-crashes.mjs --only "covid"      # one event
  *   node scripts/pregen-crashes.mjs --dry-run           # don't cache-put
  *
- * No external deps — Node 18+ built-in fetch + crypto.subtle.
+ * No external deps. Node 22 (customCrash.js is an ES module without a type).
  */
 
-import crypto from "node:crypto";
-
-// MUST stay in sync with js/features/customCrash.js CURRENT_PROMPT_VERSION.
-// See the constant's comment in customCrash.js for bump rules.
-const CURRENT_PROMPT_VERSION = "v2.2026-05-03";
-
-// MUST stay in sync with js/features/customCrash.js PHASE1_PROMPT.
-const PHASE1_PROMPT = `You are Saathi's historical-event-date picker for Indian markets. Given a free-form description of any Indian market event — even COLLOQUIAL, MIS-SPELT, or HINDI-INFLECTED references — identify the real event and return ONLY JSON:
-{
-  "startIso": "<YYYY-MM-DD — first trading day of the event>",
-  "endIso":   "<YYYY-MM-DD — last day of the recovery/stabilisation window to plot, max 140 trading days after startIso>",
-  "symbol":   "^NSEI" | "^BSESN" | "<any NSE ticker>.NS",
-  "hint":     "<one-sentence identification of which actual event this refers to, INCLUDING the colloquial-to-formal mapping if relevant>",
-  "offTopic": <true only if the query is adult content, vulgar, or has absolutely zero connection to Indian markets/business/policy>
-}
-
-Rules:
-- startIso MUST be before endIso. Window 10-140 trading days.
-- If the event affected a specific stock more than the index, set symbol to that ticker. Otherwise default to ^NSEI.
-- Return ONLY the JSON. No prose, no code fences.`;
-
-// MUST stay in sync with js/features/customCrash.js SYSTEM_PROMPT.
-const SYSTEM_PROMPT = `You are a financial-history reconstructor for Indian markets. You are given REAL daily closing-price data from Yahoo Finance for the event's date range. Use the real numbers — do NOT hallucinate alternatives.
-
-YOUR DEFAULT IS TO BUILD, NOT REFUSE. If the real data shows the index WENT UP, return: { "error": "not_a_crash", "message": "<one sentence>" }
-
-Otherwise return a JSON object with this EXACT shape:
-
-{
-  "title": "<short event name, ≤ 50 chars>",
-  "startLabel": "<human-readable start date>",
-  "endLabel": "<human-readable end date>",
-  "description": "<rich 120-220 word explanation in 2-3 paragraphs>",
-  "totalDays": <integer 20..120>,
-  "startIndex": <number, day 0 close>,
-  "troughIndex": <number, lowest close>,
-  "troughDay": <integer, day offset of trough>,
-  "endIndex": <number, last close>,
-  "indexDrop": <negative number, % drop from start to trough>,
-  "recoveryDays": <integer, trading days from trough to a new ATH within window>,
-  "panicDay": <integer, typically 3>,
-  "keyMoments": [
-    { "day": <integer>, "label": "<≤ 24 char>", "narration": "<1-2 sentence>" }
-  ]
-}
-
-Rules:
-- Return ONLY the JSON. No prose, no code fences.
-- All numbers come from the REAL data — no fabrication.
-- 4 to 7 keyMoments whose "day" maps to actual indices in the data array.
-- Every cited price is a CLOSING price; phrase as "closes at ₹X" / "closed at ₹X". NEVER write "opens at" / "opening price".`;
+import { CURRENT_PROMPT_VERSION, SYSTEM_PROMPT, buildScenario, queryHash, replayWindow, reshape } from "../js/features/customCrash.js";
 
 // Top 10 — canonical phrasings + their date brackets. The script trusts
 // these brackets directly and skips the Phase A LLM call (the audit's
@@ -109,82 +54,11 @@ const EVENTS = [
   { phrase: "Adani Hindenburg Jan 2023",     startIso: "2023-01-24", endIso: "2023-06-30", symbol: "ADANIENT.NS" },
 ];
 
-// Hash + scenario shape. MUST stay in sync with customCrash.js queryHash
-// and buildScenario, otherwise the cache-key collision and cache-payload
-// shape both break.
-async function queryHash(desc) {
-  const tokens = String(desc || "")
-    .replace(/([a-zA-Z])(\d)/g, "$1 $2")
-    .replace(/(\d)([a-zA-Z])/g, "$1 $2")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  const canonical = Array.from(new Set(tokens)).sort().join(" ").slice(0, 400);
-  const bytes = new TextEncoder().encode(canonical);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, "0")).join("");
-}
-
-function slugify(s) {
-  return String(s).toUpperCase().replace(/[^A-Z0-9]+/g, "_").slice(0, 24).replace(/^_+|_+$/g, "") || "X";
-}
-
 function formatIsoToLabel(iso) {
   try {
     const d = new Date(iso);
     return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
   } catch { return iso; }
-}
-
-// Reconstruct buildScenario — same shape customCrash.js writes so
-// renderReplay can consume the cached payload directly.
-function buildScenario(meta, hash, realCloses, startIso) {
-  const panicDay = Math.max(1, Math.min(Math.floor(meta.panicDay ?? 3), meta.totalDays - 1));
-  const frames = [];
-  const narrations = {};
-  for (let i = 0; i < meta.totalDays; i++) {
-    const niftyLevel = realCloses[i] != null ? realCloses[i] : meta.startIndex;
-    const panicNiftyLevel = realCloses[panicDay] != null ? realCloses[panicDay] : meta.startIndex;
-    const heldPortfolio = Math.round(100000 * (niftyLevel / meta.startIndex));
-    const panicPortfolio = i < panicDay
-      ? heldPortfolio
-      : Math.round(100000 * (panicNiftyLevel / meta.startIndex));
-    frames.push({ day: i, nifty: Math.round(niftyLevel), held: heldPortfolio, panic: panicPortfolio });
-  }
-  const seenDays = new Set();
-  const cleanMoments = (meta.keyMoments || [])
-    .map(km => ({ ...km, day: Math.max(0, Math.min(meta.totalDays - 1, Math.floor(km.day))) }))
-    .filter(km => { if (seenDays.has(km.day)) return false; seenDays.add(km.day); return true; })
-    .sort((a, b) => a.day - b.day);
-  for (const km of cleanMoments) {
-    const key = "n_custom_" + km.day;
-    narrations[key] = km.narration;
-    if (frames[km.day]) frames[km.day].n = key;
-  }
-  const startHeld = frames[0].held;
-  const endHeld = frames[frames.length - 1].held;
-  const endPanic = frames[frames.length - 1].panic;
-  const finalDelta = ((endHeld - endPanic) / endPanic) * 100;
-  const idSuffix = hash ? hash.slice(0, 12) : Date.now().toString(36);
-  return {
-    id: "CUSTOM_" + slugify(meta.title) + "_" + idSuffix,
-    title: String(meta.title).slice(0, 80),
-    subtitle: `${meta.startLabel} – ${meta.endLabel}`,
-    description: String(meta.description).slice(0, 2000),
-    startLabel: meta.startLabel,
-    endLabel: meta.endLabel,
-    finalDelta: Math.round(finalDelta * 10) / 10,
-    heldEnd: endHeld,
-    panicEnd: endPanic,
-    indexDrop: Math.round(meta.indexDrop * 10) / 10,
-    recoveryDays: Math.max(0, Math.floor(meta.recoveryDays ?? 0)),
-    frames,
-    narrations,
-    isCustom: true,
-    _promptVersion: CURRENT_PROMPT_VERSION,
-  };
 }
 
 function parseJsonLoose(text) {
@@ -255,7 +129,11 @@ for (const ev of EVENTS) {
       history = await hr2.json();
       ev.symbol = "^NSEI";
     }
-    if (!history?.points?.length) throw new Error("no_history");
+    // Real closes only, at most 140 days: the same window the website draws.
+    const cut = replayWindow(history?.points, ev);
+    if (cut.points.length < 5) throw new Error("no_history");
+    history.points = cut.points;
+    Object.assign(ev, cut.bracket);   // the dates follow the cut
   } catch (e) {
     console.log(`HISTORY-FAIL (${e.message})`);
     errCount++;
@@ -331,10 +209,15 @@ for (const ev of EVENTS) {
   meta.troughDay = troughDayIdx;
   meta.totalDays = history.points.length;
   meta.indexDrop = Math.round(realDropPct * 10) / 10;
-  meta.startLabel = meta.startLabel || formatIsoToLabel(ev.startIso);
-  meta.endLabel = meta.endLabel || formatIsoToLabel(ev.endIso);
+  meta.startLabel = (!ev.cut && meta.startLabel) || formatIsoToLabel(ev.startIso);
+  meta.endLabel = (!ev.cut && meta.endLabel) || formatIsoToLabel(ev.endIso);
 
-  const scenario = buildScenario(meta, hash, closes, ev.startIso);
+  meta.keyMoments = Array.isArray(meta.keyMoments) ? meta.keyMoments : [];
+  reshape(meta);
+  meta._realCloses = closes;
+  meta._realDates = dates;
+  const scenario = buildScenario(meta, hash);
+  scenario._promptVersion = CURRENT_PROMPT_VERSION;
 
   if (DRY) {
     console.log(`DRY-OK (id=${scenario.id}, ${scenario.frames.length} frames)`);

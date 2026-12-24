@@ -274,13 +274,13 @@ function profileCard(user, state) {
         <div class="field st-wide"><label class="label" for="profile-name">Display name</label>
           <input class="input" id="profile-name" maxlength="40" value="${escapeAttr(user.displayName || "")}" /></div>
         <div class="field"><label class="label" for="profile-school">School <span class="dim">(optional)</span></label>
-          <input class="input" id="profile-school" maxlength="80" value="${escapeAttr(user.school ?? state.user.school ?? "")}" /></div>
+          <input class="input" id="profile-school" maxlength="80" value="${escapeAttr(state.user.school ?? "")}" /></div>
         <div class="field"><label class="label" for="profile-class">Class code <span class="dim">(optional)</span></label>
-          <input class="input" id="profile-class" maxlength="20" placeholder="From your teacher" value="${escapeAttr(user.classCode ?? state.user.classCode ?? "")}" /></div>
+          <input class="input" id="profile-class" maxlength="20" placeholder="From your teacher" value="${escapeAttr(state.user.classCode ?? "")}" /></div>
         <div class="field"><label class="label" for="profile-city">City <span class="dim">(optional)</span></label>
           <input class="input" id="profile-city" maxlength="60" value="${escapeAttr(user.city || "")}" /></div>
         <div class="field"><label class="label" for="profile-age">Age</label>
-          <input class="input" id="profile-age" type="number" inputmode="numeric" min="13" max="120" value="${escapeAttr(user.age ?? state.user.age ?? "")}" /></div>
+          <input class="input" id="profile-age" type="number" inputmode="numeric" min="13" max="120" value="${escapeAttr(state.user.age ?? "")}" /></div>
       </div>
       <fieldset class="st-risk">
         <legend class="label">Risk style <span class="dim">· Saathi tunes its coaching to this</span></legend>
@@ -356,7 +356,7 @@ function dataCard() {
   return `<section class="card st-card" id="data">
     <h2 class="st-title">Data &amp; privacy</h2>
     <div class="settings-row">
-      <div class="label-wrap"><div class="title">Download my data</div><div class="desc">Your profile, trades, holdings, orders, watchlist, coach chats and notifications in one JSON file.</div></div>
+      <div class="label-wrap"><div class="title">Download my data</div><div class="desc">Your profile, trades, holdings, orders, watchlist, coach chats, notifications, activity, word meanings you opened and achievements in one JSON file.</div></div>
       <button class="btn btn-outline btn-sm" id="export-btn">Download</button>
     </div>
     <div class="settings-row">
@@ -455,11 +455,13 @@ const EXPORT_TABLES = [
   ["chat_threads", "user_id", "id"], ["chat_projects", "user_id", "id"], ["coach_messages", "user_id", "id"],
   ["chat_feedback", "user_id", "id"], ["chat_shares", "user_id", "id"], ["notifications", "user_id", "id"],
   ["user_notices", "user_id", "id"],
+  ["user_events", "user_id", "id"], ["learn_events", "user_id", "id"], ["user_achievements", "user_id", "code"],
 ];
 const EXPORT_NAMES = {
   portfolios: "cash", limit_orders: "orders", portfolio_history: "portfolio history", chat_threads: "chats",
   chat_projects: "chat projects", coach_messages: "coach messages", chat_feedback: "chat feedback",
-  chat_shares: "shared chats", user_notices: "notices",
+  chat_shares: "shared chats", user_notices: "notices", user_events: "activity", learn_events: "word meanings",
+  user_achievements: "achievements",
 };
 async function exportMyData(btn) {
   btn.disabled = true; btn.textContent = "Preparing…";

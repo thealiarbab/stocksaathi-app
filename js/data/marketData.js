@@ -978,6 +978,7 @@ function synthMFQuote(symbol, inst) {
   // pick up the real change% via the cache hit.
   let prevPaise = basePaise;
   let changePct = 0;
+  let changeOn = null;   // the day that move belongs to; null: not known, and 0 is not a fact
   for (const [key, entry] of _mfHistoryCache) {
     if (!key.startsWith(symbol + "|")) continue;
     const ohlc = entry?.data?.ohlc;
@@ -989,6 +990,10 @@ function synthMFQuote(symbol, inst) {
       if (prev && typeof prev.c === "number" && prev.c > 0) {
         prevPaise = prev.c;
         changePct = (basePaise - prevPaise) / prevPaise;
+        // Only if that price is the last one before the NAV's day: the history
+        // can be a day ahead of the list, and the move is then the wrong way round.
+        const navDay = Date.parse(inst.nav_date);
+        if (ohlc.filter((k) => k.t < navDay).pop() === prev) changeOn = inst.nav_date;
         break;
       }
     }
@@ -998,6 +1003,7 @@ function synthMFQuote(symbol, inst) {
     pricePaise: basePaise,
     prevClosePaise: prevPaise,
     changePct,
+    changeOn,
     high: basePaise,
     low: basePaise,
     volume: 0,

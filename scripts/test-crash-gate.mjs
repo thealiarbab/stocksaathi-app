@@ -77,8 +77,9 @@ await bad("key is not the query's hash", () => {}, "Reliance crash 2025");
 await bad("blocked query", () => {}, "porn 1992", key);
 await bad("wrong version format", (p) => { p._promptVersion = "anything"; });
 await bad("a version not in use", (p) => { p._promptVersion = "v9.2099-01-01"; });
-for (const f of ["../js/features/customCrash.js", "./pregen-crashes.mjs"])
-  ok(readFileSync(new URL(f, import.meta.url), "utf8").includes(`CURRENT_PROMPT_VERSION = "${CRASH_VERSION}"`), `the gate and ${f} name the same version`);
+const text = (f) => readFileSync(new URL(f, import.meta.url), "utf8");
+ok(text("../js/features/customCrash.js").includes(`CURRENT_PROMPT_VERSION = "${CRASH_VERSION}"`), "the gate and customCrash.js name the same version");
+ok(/import \{[^}]*CURRENT_PROMPT_VERSION[^}]*SYSTEM_PROMPT[^}]*\} from "\.\.\/js\/features\/customCrash\.js"/.test(text("./pregen-crashes.mjs")), "pregen-crashes.mjs takes version and instructions from customCrash.js");
 
 ok(textLooksSafe("India's markets fell 12.5% on 4 Jun 2024; the Nifty recovered by 2.1%.", 200), "ordinary text passes");
 ok(textLooksSafe("YES Bank's deposits were protected; the moratorium ran to 18 Mar 2020.", 200), "bank text passes");

@@ -19,7 +19,7 @@ function safeFacts(tool, facts) {
     const value = facts[key];
     if (value === null || (typeof value === "number" && Number.isFinite(value))) picked[key] = value;
   }
-  for (const key of ["symbol", "name", "data_source"]) {
+  for (const key of ["symbol", "name", "data_source", "change_on"]) {
     if (typeof facts[key] === "string") picked[key] = facts[key].slice(0, 64);
   }
   if (typeof facts.is_live === "boolean") picked.is_live = facts.is_live;

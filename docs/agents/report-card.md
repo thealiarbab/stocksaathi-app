@@ -114,7 +114,7 @@ Read before touching: `js/coach/reportCard*.js`, `js/pages/reportCard*.js`, `rep
     needs 20 trades for platinum (41% sit on 100). Fixed numbers, like the
     grade cut points.
   - The letter holds (`stickyGrade`): it goes up at the cut point and comes
-    down only 2 marks under it, against the letter on the last saved card.
+    down only 3 marks under it, against the letter on the last saved card.
     Measured: 34% of students saw more than one letter inside 5 days.
   - Results is scored on the middle of the last five days' profit
     (`smoothedPl`, passed as `profit.scorePlPaise`; the sentence still

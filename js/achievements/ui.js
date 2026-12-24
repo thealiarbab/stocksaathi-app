@@ -535,7 +535,9 @@ export async function openAchievements({ focus = null } = {}) {
         const nu = NOW_UNIT[md.metric];
         if (!nu || !(v > 0)) return "";
         if (f.best && !(v > Number(evOf.get(f.best.code)?.evidence?.value ?? f.best.threshold))) return "";
-        return `<p class="ach-live">${esc(f.best ? T("Now", "Abhi") : T("So far", "Ab tak"))}: ${esc(num(Math.floor(v * 10) / 10) + T(nu[0], nu[1]))}</p>`;
+        const shown = Math.floor(v * 10) / 10;
+        const unit = shown === 1 ? T(nu[0].replace(/s$/, ""), nu[1].replace(/hafte$/, "hafta")) : T(nu[0], nu[1]);
+        return `<p class="ach-live">${esc(f.best ? T("Now", "Abhi") : T("So far", "Ab tak"))}: ${esc(num(shown) + unit)}</p>`;
       })();
       const tiers = f.list.length > 1 ? `<ul class="ach-tiers" aria-label="${T("Tiers", "Tiers")}">${f.list.map((t) => {
         const on = f.got.includes(t);
