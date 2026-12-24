@@ -414,7 +414,6 @@ html[data-ui="2"] .s2-ask:focus-visible { outline: 2px solid var(--saathi); outl
 html[data-ui="2"] .s2-ask span { flex: 1; min-width: 0; line-height: 1.35; }
 html[data-ui="2"] .s2-ask b { font-weight: 600; color: var(--text); }
 html[data-ui="2"] .s2-ask .ic { flex: none; color: var(--dim); }
-html[data-ui="2"] .s2-ask .ic:first-child { color: var(--saathi); }
 html[data-ui="2"] .s2 .fundamentals .risk-pill { font-size: var(--fs-11); letter-spacing: 0; border-radius: var(--rad-s); background: var(--surface); color: var(--muted); }
 html[data-ui="2"] .s2-book { padding: 0; }
 html[data-ui="2"] .s2-book > .card {

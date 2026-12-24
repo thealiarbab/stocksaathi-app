@@ -9,7 +9,9 @@ Started 3 Dec 2026 (the UI revamp; the owner's bar is Groww on a phone). The pla
 - `?ui2=1` turns it on in that browser. `?ui2=0` turns it off and keeps it off.
 - Owner accounts get it on by default from their next page load (`adoptOwner` in `js/features/ui2.js`, called from `js/app.js`).
 - In code, ask `isUi2()` from `js/features/ui2.js`. It reads the attribute, so the stylesheet and the code agree inside one page load.
-- Rolling the new look out to visitors who are not owners is the owner's call. Ask first.
+- Rolling the new look out to visitors who are not owners is the owner's call. Ask first. The release is one line: `NEW_LOOK_FOR_ALL` in `build/bundle.mjs`. True: the deploy rewrites the inline script in every page so the new look is on unless the browser chose the old one (`"0"`). Undo: set it to false and push. No page is regenerated either way.
+- The way back: the Beta tag beside the logo (`aboutNewLook` in `js/components/nav.js`), the account menu and the drawer call `chooseLook()`. The old look shows "Try the new look" only in a browser that came back from the new one (`canSwitchLook`).
+- Saathi's empty page has drawn posters (`js/pages/chat/posters2.js`, the owner's pick of 24 Dec 2026). Not built yet: the kite poster and the "Your holdings today" card, which need a real price line on that page.
 - Test: `python scripts/test-boot.py <repo_root>` (30 checks in a real browser with the app script blocked: the theme on three kinds of page, the switch on and off, owner accounts).
 - The script is part of the template, so every ready-made page carries a copy. After changing it, run `python scripts/prerender.py` and commit the pages with the change.
 

@@ -198,7 +198,7 @@ function todayBlock(c) {
 function askRow(c) {
   if (!c.isAuthed) return "";
   return `<button type="button" class="s2-ask" data-s2-saathi data-track="s2_saathi">
-      ${icon("saathi", { size: 20 })}<span><b>Ask Saathi</b> about ${escapeHtml(shortName(c.inst, c.symbol))}</span>${icon("next", { size: 20 })}
+      <span><b>Ask Saathi</b> about ${escapeHtml(shortName(c.inst, c.symbol))}</span>${icon("next", { size: 20 })}
     </button>`;
 }
 
