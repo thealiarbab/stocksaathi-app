@@ -591,23 +591,6 @@ export function getHoldingPLPct(symbol, state = getState()) {
   return Math.max(-1, Math.min(9.99, pct));
 }
 
-export function resetCurrentPortfolio() {
-  setState(s => {
-    // Back to what THIS account started with (reset_my_portfolio does the
-    // same on the server), not to the default.
-    const own = Number(s.portfolio?.startingCashPaise);
-    const start = own > 0 ? own : STARTING_CASH_PAISE;
-    return {
-      ...s,
-      portfolio: { ...s.portfolio, cashPaise: start, startingCashPaise: start, reservedCashPaise: 0 },
-      holdings: {}, transactions: [],
-      watchlist: [],          // reset_my_portfolio clears it on the server too
-      coachMessages: [],
-      demo: { crashReplayCompleted: [], firstTradeDone: false },
-    };
-  });
-}
-
 // Multi-tab safety: only adopt another tab's state if it was persisted LATER
 // than ours. Prevents Tab A clobbering Tab B's in-flight trade after a rapid
 // A→B→A ping-pong. Ties favour the incoming value (slight bias toward the

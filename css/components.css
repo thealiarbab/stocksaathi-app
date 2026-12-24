@@ -5996,7 +5996,6 @@ button.ss-pill-x:hover { border-color: var(--brand); }
 .st-art-system { background: linear-gradient(135deg, #F7F7F4 50%, #121318 50%); } .st-art-system i { background: #8A8C94; }
 .st-danger { border-color: color-mix(in srgb, var(--negative) 35%, var(--border)); }
 .st-danger .st-title { color: var(--down-ink); }
-.st-warn-btn { color: var(--warning); border-color: var(--warning); }
 .st-about { background: var(--bg-soft); }
 @media (max-width: 899px) {
   .st-layout { grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }

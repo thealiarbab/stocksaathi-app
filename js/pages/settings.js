@@ -3,7 +3,7 @@
 // data export, reset / delete. Sections with a sticky jump list.
 // =============================================================================
 
-import { getState, subscribe, setSetting, setSettings, resetCurrentPortfolio, switchUser } from "../state.js";
+import { getState, subscribe, setSetting, setSettings, switchUser } from "../state.js";
 import { logoutAccount, deleteCurrentAccount, updateProfile, changePassword, currentUser } from "../auth/accounts.js";
 import { navigate } from "../router.js";
 import { toast } from "../components/toast.js";
@@ -88,7 +88,6 @@ export function renderSettings(main) {
     wireProfile(user);
     wireAccount(user);
     main.querySelector("#export-btn").addEventListener("click", (e) => exportMyData(e.currentTarget));
-    main.querySelector("#reset-pf-btn").addEventListener("click", onReset);
     main.querySelector("#delete-account-btn").addEventListener("click", onDelete);
   }
 
@@ -228,54 +227,6 @@ export function renderSettings(main) {
   }
 
   // ---- Danger zone -------------------------------------------------------------
-  async function onReset(e) {
-    const btn = e.currentTarget;
-    const ok = await confirmDialog({
-      title: "Reset your portfolio?", icon: "warn",
-      body: "<p>Your cash goes back to the starting amount. Your holdings, trades, open orders, watchlist and coach chats are cleared.</p><p>Your account, username and settings stay.</p>",
-      confirm: "Reset portfolio", danger: true,
-    });
-    if (!ok) return;
-    btn.disabled = true;
-    btn.textContent = "Resetting…";
-    try {
-      // Supabase-mode: hit the server RPC so the DB is the source of truth.
-      // Without this, a user in server-mode would reset locally but the next
-      // loadAllFromDb would restore their stale ₹3,130 Reliance position.
-      const { sb } = await import("../db/supabase.js");
-      const client = await sb();
-      if (client) {
-        // No session here means the sign-in could not be read. Clearing only
-        // this device would bring everything back at the next load.
-        const { data: s } = await client.auth.getSession();
-        if (!s?.session?.access_token) throw new Error("no connection or you are signed out. Nothing was changed.");
-        const { error } = await client.rpc("reset_my_portfolio");
-        if (error) throw Object.assign(new Error(error.message), { unclear: !error.code });
-      } else if (currentUser()?._supabase || currentUser()?._pendingRefresh) {   // an account on the server, whose code did not load
-        throw new Error("no connection. Nothing was changed.");
-      }
-      resetCurrentPortfolio();
-      // Also nuke persisted quote cache so the page paints fresh from Yahoo,
-      // not from some ancient localStorage entry.
-      try {
-        localStorage.removeItem("ss.quotes.v3");
-        localStorage.removeItem("ss.quotes.v2");
-        localStorage.removeItem("ss.quotes.v1");
-        localStorage.removeItem("ss.coachchat.v1");
-        localStorage.removeItem("ss.chatlog.v1");
-      } catch {}
-      toast({ kind: "success", message: "Portfolio reset. Fresh start!" });
-    } catch (err) {
-      // No answer is not a refusal: the server may have done it.
-      toast({ kind: "error", message: err.unclear
-        ? "We could not confirm the reset. Check your internet, then reload the page to see."
-        : "Reset failed: " + (err.message || err) });
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Reset portfolio";
-    }
-  }
-
   async function onDelete(e) {
     const btn = e.currentTarget;
     const ok = await confirmDialog({
@@ -418,10 +369,6 @@ function dataCard() {
 function dangerCard() {
   return `<section class="card st-card st-danger" id="danger">
     <h2 class="st-title">Danger zone</h2>
-    <div class="settings-row">
-      <div class="label-wrap"><div class="title">Reset portfolio</div><div class="desc">Start again with fresh virtual cash. Clears trades, holdings, orders, watchlist and coach chats; keeps your account.</div></div>
-      <button class="btn btn-outline st-warn-btn" id="reset-pf-btn">Reset portfolio</button>
-    </div>
     <div class="settings-row">
       <div class="label-wrap"><div class="title">Delete account</div><div class="desc">Permanently delete your account and everything in it. Cannot be undone.</div></div>
       <button class="btn btn-danger" id="delete-account-btn">Delete account</button>
