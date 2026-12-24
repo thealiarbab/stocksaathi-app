@@ -745,6 +745,10 @@ def order_paths(browser):
         fund = False
     check("fund page: the Invest box is there", fund)
     if fund:
+        # The fund's price comes with the 5.7 MB fund list, which takes longer
+        # than any fixed wait on a busy PC. Wait for the price itself.
+        page.wait_for_function("""async () => { const m = await import('/js/data/prices.js');
+          return m.getPriceAt('MF_122639', 0) > 0; }""", timeout=40000)
         page.wait_for_timeout(1500)
         btn = page.locator("#mf-invest-btn")
         btn.scroll_into_view_if_needed()
