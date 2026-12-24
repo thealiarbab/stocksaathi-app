@@ -19,7 +19,7 @@ export function triesBarHtml(err, noun = "tries") {
       <div class="tries-text">Locked for <strong class="tries-clock">${fmtLeft(err.lockedUntil - Date.now())}</strong> after ${max} wrong ${noun} in a row.</div>
     </div>`;
   }
-  if (typeof err.left !== "number") return "";
+  if (!(err.left > 0)) return "";   // not known, or 0: that is a lock, and the message says so
   const pct = Math.max(0, Math.min(100, (err.left / max) * 100));
   const level = err.left <= 2 ? "tries-low" : err.left <= 5 ? "tries-mid" : "";
   return `<div class="tries ${level}" role="status">
@@ -32,7 +32,10 @@ export function triesBarHtml(err, noun = "tries") {
 // Returns a stop function.
 export function runLockCountdown(root, btn, onEnd) {
   const box = root?.querySelector?.(".tries-locked");
-  if (!box) return () => {};
+  // No clock to run: the lock ended while the answer was on its way, or this
+  // device's clock is fast. The button must not stay off for good. onEnd says
+  // the lock is over, which is not sure here, so the message stays.
+  if (!box) { if (btn) btn.disabled = false; return () => {}; }
   const until = Number(box.dataset.lockedUntil) || 0;
   const clock = box.querySelector(".tries-clock");
   const label = btn ? btn.textContent : "";

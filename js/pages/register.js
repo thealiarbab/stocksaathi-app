@@ -29,6 +29,9 @@ export function renderRegister(main) {
   // button spinning.
   let sendState = "idle";
   let sendPromise = null;
+  // Goes up with every sign-up and every "Change email": a late answer to an
+  // earlier one must not bring its address back or touch the page.
+  let sendRound = 0;
   // An error from a sign-up that failed after the code screen was shown;
   // the form shows it when it re-renders.
   let pendingFormError = null;
@@ -53,8 +56,8 @@ export function renderRegister(main) {
       stage = "otp";
       sendState = "sending";
       sendPromise = resendSignupOtp(email)
-        .then(() => { sentAt.push(new Date()); sendState = "sent"; savePending(); updateOtpStatus(); })
-        .catch(() => { sendState = "unknown"; updateOtpStatus(); });
+        .then(() => { if (sendRound) return; sentAt.push(new Date()); sendState = "sent"; savePending(); updateOtpStatus(); })
+        .catch(() => { if (sendRound) return; sendState = "unknown"; updateOtpStatus(); });
       savePending();
       startResendTimer();
     }
@@ -76,7 +79,7 @@ export function renderRegister(main) {
         stage = "otp";
         sendState = sentAt.length ? "sent" : "unknown";
         const last = sentAt.length ? sentAt[sentAt.length - 1].getTime() : 0;
-        startResendTimer(Math.max(0, 60 - Math.floor((Date.now() - last) / 1000)));
+        startResendTimer(Math.min(60, Math.max(0, 60 - Math.floor((Date.now() - last) / 1000))));
         logEvent("recovered", "otp-screen", { sent: sentAt.length });
       } else {
         sessionStorage.removeItem(PENDING_KEY);
@@ -351,8 +354,10 @@ export function renderRegister(main) {
       // Show the code screen now; the account is created and the email
       // sent in the background (the email alone is ~3 s on Supabase's side).
       clearTimeout(slowTimer);
+      if (email !== pendingEmail) sentAt.length = 0;   // codes of another address do not count here
       pendingEmail = email;
       pendingName = name;
+      const round = ++sendRound;
       sendState = "sending";
       stage = "otp";
       savePending();
@@ -367,12 +372,13 @@ export function renderRegister(main) {
       // Slow is not failed: past 15 s the email usually still arrives, so
       // say so on the code screen instead of throwing the user back.
       const slowNote = setTimeout(() => {
-        if (sendState === "sending") { sendState = "slow"; updateOtpStatus(); }
+        if (round === sendRound && sendState === "sending") { sendState = "slow"; updateOtpStatus(); }
       }, 15000);
       try {
         const res = await signupPromise;
         clearTimeout(slowNote);
         if (res && res.needsConfirmation) {
+          if (round !== sendRound) return;
           sentAt.push(new Date());
           sendState = "sent";
           savePending();
@@ -385,6 +391,7 @@ export function renderRegister(main) {
         await finishSignIn();
       } catch (err) {
         clearTimeout(slowNote);
+        if (round !== sendRound) return;
         sendState = "idle";
         clearPending();
         if (stage === "otp") {
@@ -558,8 +565,9 @@ export function renderRegister(main) {
       btn.textContent = "Verifying…";
       try {
         // A code can't be checked before the account exists.
+        const round = sendRound;
         if (sendState === "sending" || sendState === "slow") await sendPromise;
-        if (stage !== "otp") return;
+        if (stage !== "otp" || round !== sendRound) return;
         await verifySignupOtp({ email: pendingEmail, code });
         await onSignedIn();
       } catch (err) {
@@ -590,10 +598,12 @@ export function renderRegister(main) {
       errBox.innerHTML = "";
       const input = main.querySelector("#otp-input");
       if (input) input.value = "";
+      const round = sendRound;
       sendState = "sending";
       updateOtpStatus();
       try {
         await resendSignupOtp(pendingEmail);
+        if (round !== sendRound) return;
         sentAt.push(new Date());
         sendState = "sent";
         savePending();
@@ -601,6 +611,7 @@ export function renderRegister(main) {
         updateOtpStatus(true);
         input?.focus();
       } catch (err) {
+        if (round !== sendRound) return;
         sendState = sentAt.length ? "sent" : "unknown";
         updateOtpStatus();
         errBox.innerHTML = `<div class="error-msg">${escapeHtml(err.message)}</div>`;
@@ -611,6 +622,7 @@ export function renderRegister(main) {
     main.querySelector("#back-to-form").addEventListener("click", (e) => {
       e.preventDefault();
       stage = "form";
+      sendRound++;
       clearPending();
       if (resendTimer) clearInterval(resendTimer);
       authUnsub?.();
