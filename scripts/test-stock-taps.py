@@ -274,9 +274,18 @@ def cancel_button(browser, look2=False):
     btn = page.locator("[data-cancel-order]").first
     btn.scroll_into_view_if_needed()
     btn.tap()
+    page.wait_for_selector("#choice-overlay", timeout=5000)
+    box = page.locator("#choice-overlay").inner_text()
+    check("Cancel asks first", "Cancel this order?" in box and "Keep it" in box and "Cancel order" in box, box)
+    page.locator("#choice-cancel").tap()
     page.wait_for_timeout(250)
     s = page.evaluate(look)
-    check("busy within a quarter second of the tap", bool(s) and s["disabled"] and s["busy"] and "Cancelling" in s["text"], s)
+    check("Keep it sends nothing", log["rpc"].count("cancel_limit_order") == 0 and bool(s) and not s["busy"], s)
+    btn.tap()
+    page.locator("#choice-ok").tap()
+    page.wait_for_timeout(250)
+    s = page.evaluate(look)
+    check("busy within a quarter second of the answer", bool(s) and s["disabled"] and s["busy"] and "Cancelling" in s["text"], s)
     for _ in range(2):
         page.evaluate("() => document.querySelector('[data-cancel-order]').click()")
     # Make the page redraw while the cancel is in flight, the way a price tick

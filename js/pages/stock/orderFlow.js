@@ -10,6 +10,7 @@
 import { biasCopy } from "../../coach/biasCopy.js";
 import { evaluateDecision, biasFlag } from "../../coach/biasDetectors.js";
 import { coach } from "../../coach/orchestrator.js";
+import { askChoice } from "../../components/askChoice.js";
 import { onBackdropClick } from "../../components/backdrop.js";
 import { toast as showToast } from "../../components/toast.js";
 import { pickNote, showTradeNote } from "../../components/tradeNote.js";
@@ -184,42 +185,6 @@ async function noteAfterOrder({ symbol, side, qty, pricePaise }) {
 // (features/pushAsk.js decides whether to ask at all).
 function offerPushLater(o) {
   setTimeout(() => { import("../../features/pushAsk.js").then((m) => m.offerPushAfterOrder(o)).catch(() => {}); }, 700);
-}
-
-// In-app choice box (O14). The native confirm() it replaces can be
-// dismissed by a mobile WebView with no input at all. Resolves "ok" for the
-// primary button, "cancel" for the other, "dismiss" for a tap outside / Esc.
-function askChoice({ title, body, okLabel, cancelLabel }) {
-  return new Promise((resolve) => {
-    const modalRoot = document.getElementById("modal-root");
-    if (!modalRoot) { resolve("dismiss"); return; }
-    modalRoot.innerHTML = `
-      <div class="modal-overlay" id="choice-overlay" role="dialog" aria-modal="true" aria-labelledby="choice-title">
-        <div class="modal" style="max-width: 420px;">
-          <div class="modal-head">
-            <div class="modal-icon warn" aria-hidden="true">!</div>
-            <div><h2 id="choice-title">${escapeHtml(title)}</h2></div>
-          </div>
-          <div class="modal-body"><p style="margin:0;">${escapeHtml(body)}</p></div>
-          <div class="modal-foot">
-            <button class="btn btn-outline" id="choice-cancel">${escapeHtml(cancelLabel)}</button>
-            <button class="btn btn-primary" id="choice-ok">${escapeHtml(okLabel)}</button>
-          </div>
-        </div>
-      </div>`;
-    const overlay = modalRoot.querySelector("#choice-overlay");
-    const done = (v) => {
-      document.removeEventListener("keydown", onKey);
-      modalRoot.innerHTML = "";
-      resolve(v);
-    };
-    const onKey = (e) => { if (e.key === "Escape") done("dismiss"); };
-    document.addEventListener("keydown", onKey);
-    onBackdropClick(overlay, () => done("dismiss"));
-    modalRoot.querySelector("#choice-cancel").addEventListener("click", () => done("cancel"));
-    modalRoot.querySelector("#choice-ok").addEventListener("click", () => done("ok"));
-    setTimeout(() => modalRoot.querySelector("#choice-ok")?.focus(), 50);
-  });
 }
 
 // A visitor who is not signed in used to get "Your session expired, please

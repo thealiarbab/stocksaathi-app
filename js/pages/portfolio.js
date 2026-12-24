@@ -34,6 +34,7 @@ import { fetchDigest, cachedDigest } from "../features/portfolioDigest.js";
 import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
 import { pickPricePaise, valueHolding } from "../data/valuation.js";
 import { dayValueLine } from "../data/dayValue.js";
+import { askChoice } from "../components/askChoice.js";
 import { toast } from "../components/toast.js";
 import { openPickSheet } from "../components/pickSheet.js";
 import { morphHtml } from "../components/morph.js";
@@ -678,23 +679,12 @@ export function renderPortfolio(main) {
 
     const u2 = isUi2();
     // New look: each queued order as plain facts; portfolio/view2.js draws them.
-    const day2 = (d) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
     const orders2 = !u2 ? [] : pendingOrders.map((o) => {
-      const inst = getInstrument(o.symbol) || { name: o.symbol };
-      const reserve = o.side === "BUY" ? Number(o.reserved_cash || 0) : null;
-      const otype = o.order_type || (String(o.symbol).startsWith("MF_") ? "MF" : "LIMIT");
-      const nav = o.nav_from_date ? `the ${day2(`${o.nav_from_date}T12:00:00+05:30`)} NAV or later` : "the next NAV";
-      const aside = reserve != null ? `, ${formatPrice(reserve)} set aside` : "";
-      const what = otype === "MF"
-        ? (o.side === "BUY" ? `${formatPrice(reserve || 0)}, allotted at ${nav}` : `${o.qty} units, paid out at ${nav}`)
-        : otype === "AMO_MARKET"
-          ? `${o.qty} at the first price after the open${aside}`
-          : `${o.qty} at ${formatPrice(Number(o.limit_price_paise))}${aside}`;
-      const verb = o.side === "BUY" ? "Buy" : "Sell";
+      const w = orderWords(o);
+      const aside = w.aside && w.type !== "MF" ? `, ${w.aside} set aside` : "";
       return {
-        id: String(o.id), side: o.side, name: inst.name,
-        label: otype === "MF" ? (o.side === "BUY" ? "Invest" : "Redeem") : otype === "AMO_MARKET" ? `${verb} at open` : `${verb} limit`,
-        what: `${what}. Queued ${timeSince(new Date(o.created_at))} ago${o.expires_at ? `, valid till ${day2(o.expires_at)}` : ""}.`,
+        id: String(o.id), side: o.side, name: w.name, label: w.label,
+        what: `${w.what}${aside}. Queued ${timeSince(new Date(o.created_at))} ago${o.expires_at ? `, valid till ${orderDay(o.expires_at)}` : ""}.`,
         busy: pfCancelling.has(String(o.id)),
       };
     });
@@ -1052,7 +1042,17 @@ export function renderPortfolio(main) {
     main.querySelectorAll("[data-cancel-order]").forEach(btn => {
       on(btn, "click", async () => {
         const id = btn.dataset.cancelOrder;
-        if (!id || pfCancelling.has(id)) return;
+        if (!id || pfCancelling.has(id) || document.getElementById("choice-overlay")) return;
+        // Ask first, in both looks. The box is outside the page, so a price
+        // redraw does not close it; leaving the page does.
+        const o = pendingOrders.find((x) => String(x.id) === String(id));
+        const w = o ? orderWords(o) : null;
+        const pick = await askChoice({
+          title: "Cancel this order?",
+          body: w ? `${w.label} ${w.name}: ${w.what}.${w.aside ? ` The ${w.aside} set aside goes back to your cash.` : ""}` : "",
+          okLabel: "Cancel order", cancelLabel: "Keep it", danger: true,
+        });
+        if (pick !== "ok" || cancelled || pfCancelling.has(id)) return;
         pfCancelling.add(id);
         render();
         try {
@@ -1427,6 +1427,29 @@ function escapeHtml(s) { const d = document.createElement("div"); d.textContent 
 function escapeAttr(s) { return String(s ?? "").replace(/"/g, "&quot;").replace(/</g, "&lt;"); }
 
 // Human-readable "X ago" for Pending-orders queued timestamps.
+function orderDay(d) {
+  return new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+}
+// A queued order in words: the new look's row and the box that asks before
+// cancelling, in both looks.
+function orderWords(o) {
+  const inst = getInstrument(o.symbol) || { name: o.symbol };
+  const buy = o.side === "BUY";
+  const reserve = buy ? Number(o.reserved_cash || 0) : 0;
+  const type = o.order_type || (String(o.symbol).startsWith("MF_") ? "MF" : "LIMIT");
+  const nav = o.nav_from_date ? `the ${orderDay(`${o.nav_from_date}T12:00:00+05:30`)} NAV or later` : "the next NAV";
+  const verb = buy ? "Buy" : "Sell";
+  return {
+    type, name: inst.name,
+    label: type === "MF" ? (buy ? "Invest" : "Redeem") : type === "AMO_MARKET" ? `${verb} at open` : `${verb} limit`,
+    what: type === "MF"
+      ? (buy ? `${formatPrice(reserve)}, allotted at ${nav}` : `${o.qty} units, paid out at ${nav}`)
+      : type === "AMO_MARKET"
+        ? `${o.qty} at the first price after the open`
+        : `${o.qty} at ${formatPrice(Number(o.limit_price_paise))}`,
+    aside: reserve > 0 ? formatPrice(reserve) : "",
+  };
+}
 function timeSince(d) {
   const ms = Date.now() - d.getTime();
   const s = Math.max(1, Math.floor(ms / 1000));
