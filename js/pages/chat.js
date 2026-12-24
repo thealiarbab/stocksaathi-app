@@ -4,6 +4,7 @@
 // as fallback.
 // =============================================================================
 
+import { askChoice } from "../components/askChoice.js";
 import { getState, setSetting } from "../state.js";
 import { getInstrument, STOCKS } from "../data/universe.js";
 import { SYSTEM_PROMPT, SYSTEM_PROMPT_LEAN, matchTemplate, isOffTopic, offTopicRedirect, STARTER_QUESTIONS, runtimeFacts, NO_TOOLS_NOTE } from "../coach/persona.js";
@@ -460,9 +461,9 @@ export function renderChat(main, opts = {}) {
             <span class="cc-side-name">${isUi2() ? "Past chats" : "Saathi"}</span>
             <button class="cc-side-close" id="cc-side-close" type="button" aria-label="Close chat list">${isUi2() ? icon("back", { size: 22 }) : "&times;"}</button>
           </div>
-          <button id="chat-new-btn" class="cc-side-new" type="button">
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-            New chat
+          <button id="chat-new-btn" class="cc-side-new" type="button"${isUi2() ? ' aria-label="New chat"' : ""}>
+            ${isUi2() ? `${icon("plus", { size: 24 })}<span>New chat</span>` : `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            New chat`}
           </button>
           <label class="cc-search">
             <span class="sr-only">Search chats</span>
@@ -470,8 +471,8 @@ export function renderChat(main, opts = {}) {
             <input id="cc-search" type="search" placeholder="Search chats" autocomplete="off" value="${escapeAttr(sideQuery)}" />
           </label>
           ${isPreview() ? `<button type="button" class="cc-side-guide" data-open-guide>
-            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 8-4 4 4 4"/><path d="m17 8 4 4-4 4"/><path d="m14 4-4 16"/></svg>
-            ${isUi2() ? "<span>Commands guide<small>What /chart, /compare and the others do</small></span>" : "Commands guide"}</button>` : ""}
+            ${isUi2() ? icon("slash", { size: 22 }) : `<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 8-4 4 4 4"/><path d="m17 8 4 4-4 4"/><path d="m14 4-4 16"/></svg>`}
+            ${isUi2() ? "<span>Tools guide<small>What /chart, /compare and the others do</small></span>" : "Commands guide"}</button>` : ""}
           <nav class="cc-list" id="cc-list">${renderChatList()}</nav>
         </aside>
         <button class="cc-scrim" id="cc-scrim" type="button" aria-label="Close chat list" tabindex="-1"></button>
@@ -502,6 +503,7 @@ export function renderChat(main, opts = {}) {
 
             <div class="cc-slash" id="cc-slash" role="listbox" aria-label="Commands" hidden></div>
             <form id="chat-form" class="composer cc-composer">
+              ${isUi2() ? `<div class="cc-ready" role="group" aria-label="Ask next" hidden></div>` : ""}
               ${quoteChipHtml()}
               <div class="composer-shell ${m_pending ? "is-busy" : ""}">
                 <textarea
@@ -532,6 +534,13 @@ export function renderChat(main, opts = {}) {
     `;
     wireSideGrip(main);
     wireSelectionQuote(main);
+    paintReady();
+    main.querySelector(".cc-ready")?.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-ready]");
+      if (!b || m_pending) return;
+      input.value = b.dataset.ready;
+      form.requestSubmit();
+    });
 
     const input = main.querySelector("#chat-input");
     const form = main.querySelector("#chat-form");
@@ -645,6 +654,14 @@ export function renderChat(main, opts = {}) {
     messagesEl.addEventListener("click", async (e) => {
       const foldBtn = e.target.closest("[data-trace]");
       if (foldBtn) { openTraceSheet(_traces.get(foldBtn.dataset.trace)); return; }
+      const tog = e.target.closest("[data-box-tog]");
+      if (tog) {
+        const box = tog.closest(".ts-box"), open = !box.classList.contains("is-open");
+        _boxOpen.set(tog.dataset.boxTog, open);
+        box.classList.toggle("is-open", open);
+        box.querySelector(".ts-btog").setAttribute("aria-expanded", String(open));
+        return;
+      }
       const nextQ = e.target.closest("[data-next-q]");
       if (nextQ) {
         if (m_pending) return;
@@ -1029,10 +1046,11 @@ export function renderChat(main, opts = {}) {
           if (pj.dataset.projAct === "rename") askProjectName("Rename project", p.name, (name) => { renameProject(id, name); refreshSide(); });
           else if (pj.dataset.projAct === "instr") openInstructions(p);
           else if (pj.dataset.projAct === "remove") {
-            if (!confirm(`Delete the project "${p.name}"? Its chats stay, back in your chat list.`)) return;
-            for (const x of sessionsData.sessions) if (x.folder === id) { setFolder(sessionsData, x.id, null); pushThread(x); }
-            removeProject(id);
-            refreshSide();
+            askDelete(`Delete the project "${p.name}"?`, "Its chats stay, back in your chat list.", () => {
+              for (const x of sessionsData.sessions) if (x.folder === id) { setFolder(sessionsData, x.id, null); pushThread(x); }
+              removeProject(id);
+              refreshSide();
+            });
           }
           return;
         }
@@ -1074,12 +1092,13 @@ export function renderChat(main, opts = {}) {
           row?.querySelector(".cc-item-menu button")?.focus();
         }
         else if (act.dataset.act === "delete") {
-          if (!confirm(`Delete "${sess.title || "this chat"}"? This can't be undone.`)) return;
-          if (sessionsData.activeId === id) stopStream();
-          if (isPreview()) pushThread({ ...sess, trashed: true }, { now: true });
-          deleteSessionById(sessionsData, id);
-          rebindActiveChatLog();
-          render();
+          askDelete(`Delete "${sess.title || "this chat"}"?`, "This can't be undone.", () => {
+            if (sessionsData.activeId === id) stopStream();
+            if (isPreview()) pushThread({ ...sess, trashed: true }, { now: true });
+            deleteSessionById(sessionsData, id);
+            rebindActiveChatLog();
+            render();
+          });
         }
         return;
       }
@@ -1221,7 +1240,7 @@ export function renderChat(main, opts = {}) {
     }
     const projHtml = !isPreview() ? "" : `
       <div class="cc-group cc-projects">
-        <div class="cc-group-row"><h2 class="cc-group-name">Projects</h2><button type="button" class="cc-proj-add" data-proj-new aria-label="New project">+ New</button></div>
+        <div class="cc-group-row"><h2 class="cc-group-name">Projects</h2><button type="button" class="cc-proj-add" data-proj-new aria-label="New project">${isUi2() ? "New" : "+ New"}</button></div>
         ${projects.length ? projects.map(p => {
           const chats = all.filter(x => x.folder === p.id);
           const open = openProjects.has(p.id) || (!collapsed.has(p.id) && getActiveSession(sessionsData)?.folder === p.id);
@@ -1229,9 +1248,9 @@ export function renderChat(main, opts = {}) {
             <div class="cc-proj-head">
               <button type="button" class="cc-proj-toggle" data-proj-toggle="${escapeAttr(p.id)}" aria-expanded="${open}">
                 <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-                <span class="cc-proj-name">${escapeHtml(p.name)}</span><span class="cc-proj-n">${chats.length}</span>
+                <span class="cc-proj-name">${escapeHtml(p.name)}</span><span class="cc-proj-n">${isUi2() ? `${chats.length} chat${chats.length === 1 ? "" : "s"}${p.instructions ? ", follows your instructions" : ""}` : chats.length}</span>
               </button>
-              <button type="button" class="cc-item-more" data-proj-more="${escapeAttr(p.id)}" aria-label="Options for ${escapeAttr(p.name)}" aria-haspopup="menu">&middot;&middot;&middot;</button>
+              <button type="button" class="cc-item-more" data-proj-more="${escapeAttr(p.id)}" aria-label="Options for ${escapeAttr(p.name)}" aria-haspopup="menu">${isUi2() ? icon("dots", { size: 20 }) : "&middot;&middot;&middot;"}</button>
             </div>
             ${open ? `<div class="cc-proj-body">
               <button type="button" class="cc-proj-newchat" data-proj-chat="${escapeAttr(p.id)}">+ New chat in ${escapeHtml(p.name)}</button>
@@ -1273,13 +1292,14 @@ export function renderChat(main, opts = {}) {
           <span class="cc-item-title">${escapeHtml(title)}</span>${look2 && (x.messages || []).length ? `<span class="cc-item-when">${escapeHtml(when2(x.updatedAt || x.createdAt))}</span>` : ""}
           ${snip ? `<span class="cc-item-snip">${escapeHtml(snip)}</span>` : ""}
         </button>
-        <button type="button" class="cc-item-more" data-more aria-label="Options for ${escapeAttr(title)}" aria-haspopup="menu">&middot;&middot;&middot;</button>
+        <button type="button" class="cc-item-more" data-more aria-label="Options for ${escapeAttr(title)}" aria-haspopup="menu">${isUi2() ? icon("dots", { size: 20 }) : "&middot;&middot;&middot;"}</button>
       </div>`;
   }
 
   function rerender() {
     const messagesEl = main.querySelector("#chat-messages");
     if (messagesEl) paintList(messagesEl, renderMessages());
+    paintReady();
   }
 
   function renderMessages() {
@@ -1295,7 +1315,7 @@ export function renderChat(main, opts = {}) {
         </div>
       `;
     }
-    return bubbleOrder(chatLog).map(m => renderBubble(m)).join("") +
+    return dayLine() + bubbleOrder(chatLog).map(m => renderBubble(m)).join("") +
       (m_pending ? renderTyping() : "");
   }
 }
@@ -1361,6 +1381,11 @@ function previewLine2(x) {
   return hideChartMarkers(String(m.text)).replace(/[*_`#>|]+/g, "").replace(/\s+/g, " ").trim().slice(0, 90);
 }
 // A chat that has no name of its own yet.
+/** Ask before something is deleted. The old look keeps the browser's own question. */
+function askDelete(title, body, yes) {
+  if (!isUi2()) { if (confirm(`${title} ${body}`)) yes(); return; }
+  askChoice({ title, body, okLabel: "Delete", cancelLabel: "Keep it", danger: true }).then((a) => { if (a === "ok") yes(); });
+}
 function noTitle() { return isUi2() ? "New chat" : "Saathi"; }
 // The first question is on its way: the header stops being the empty page's.
 function nameNewChat() {
@@ -1374,13 +1399,29 @@ function when2(ms) {
   return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", ...(d.getFullYear() === n.getFullYear() ? {} : { year: "numeric" }) });
 }
 
+const clock2 = (ms) => new Date(ms).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
+/** "Today", "Yesterday" or the date, above the first message (new look). */
+function dayLine() {
+  const ts = chatLog.find((m) => m.ts)?.ts;
+  if (!isUi2() || !ts) return "";
+  const d = new Date(ts), back = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ts).setHours(0, 0, 0, 0)) / 86400000);
+  return `<p class="cc-dayline">${back === 0 ? "Today" : back === 1 ? "Yesterday" : d.toLocaleDateString("en-IN", { day: "numeric", month: "short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) })}</p>`;
+}
+
 const STOPPED = "I stopped that reply.";
 function renderBubble(m) {
   const streamAttr = m.streaming ? ` data-streaming="1"` : "";
   const preview = isPreview();
   const i = preview ? chatLog.indexOf(m) : -1;
   if (m.role === "user") {
-    const acts = preview && i >= 0 && !m.streaming ? `
+    // New look: only the newest question can be changed from here; every one shows its time.
+    const newest = isUi2() && !chatLog.slice(i + 1).some((x) => x.role === "user");
+    const acts = preview && i >= 0 && !m.streaming && isUi2() ? `
+      <div class="cc-actions-row cc-actions-user">
+        ${verNav(i)}
+        ${newest ? `<button type="button" class="cc-act" data-edit="${i}" aria-label="Edit message">${I.edit}</button>` : ""}
+        ${m.ts ? `<time class="cc-when">${clock2(m.ts)}</time>` : ""}
+      </div>` : preview && i >= 0 && !m.streaming ? `
       <div class="cc-actions-row cc-actions-user">
         ${verNav(i)}
         <button type="button" class="cc-act" data-copy aria-label="Copy message">${I.copy}</button>
@@ -1391,8 +1432,9 @@ function renderBubble(m) {
     return `<div class="cc-row cc-row-user${rise}"${streamAttr} data-i="${i}"><div class="cc-user-col">${m.chart ? chartCard(m.chart) : ""}${m.quote ? `<div class="cc-quoted" title="You quoted this"><span class="cc-quoted-bar" aria-hidden="true"></span><span class="cc-quoted-t">${escapeHtml(m.quote)}</span></div>` : ""}<div class="cc-bubble cc-user"><span class="msg-body">${escapeHtml(m.text)}</span></div>${acts}</div></div>`;
   }
   const done = !(m.streaming || m.status || !m.text);
-  const actions = !done ? "" : preview && i >= 0 && isUi2() && m.text === STOPPED ? `
-    <div class="cc-actions-row"><button type="button" class="cc-btn cc-again" data-regen="${i}">${I.regen}Ask again</button></div>` : preview && i >= 0 ? `
+  // No answer: a box with one button, without thumbs and Copy.
+  const noAnswer = isUi2() && done && preview && i >= 0 && (m.failed || m.text === STOPPED);
+  const actions = !done || noAnswer ? "" : preview && i >= 0 ? `
     ${m.unfinished ? `<div class="cc-cut"><span>Not finished</span><button type="button" class="cc-btn cc-again" data-regen="${i}">${I.regen}Ask again</button></div>` : ""}
     <div class="cc-actions-row">
       ${verNav(i)}
@@ -1419,12 +1461,32 @@ function renderBubble(m) {
   let textHtml = m.text ? `<div class="${textCls}"><span class="msg-body">${body}</span></div>`
     : m.streaming ? `<div class="cc-bubble cc-bot"><span class="msg-body">${statusHtml("Thinking…")}</span></div>` : "";
   if (m.streaming && m.trace) textHtml = `<div class="cc-bubble cc-bot"><span class="msg-body">${liveBotBody(m)}</span></div>`;
-  const fold = !m.streaming && m.trace ? foldedTraceHtml(m.trace, rememberTrace(m.trace)) : "";
+  const fold = !m.streaming && m.trace ? traceBox(m) : "";
   // Tap-to-ask follow-ups, under the newest reply only: an older reply's
   // suggestions are about a conversation that has moved on.
-  const next = done && Array.isArray(m.next) && m.next.length && chatLog[chatLog.length - 1] === m
+  // The new look puts them above the box instead (readyHtml).
+  const next = !isUi2() && done && Array.isArray(m.next) && m.next.length && chatLog[chatLog.length - 1] === m
     ? `<div class="cc-next${m === _freshReply && Date.now() - _freshAt < 1600 ? " is-fresh" : ""}" role="group" aria-label="Ask next">${m.next.map((q) => `<button type="button" class="cc-next-q" data-next-q="${escapeAttr(q)}">${escapeHtml(q)}</button>`).join("")}</div>` : "";
+  if (noAnswer) return `<div class="cc-row cc-row-bot" data-i="${i}"><div class="cc-bot-col"><div class="cc-noans"><div>${body}</div><button type="button" data-regen="${i}">${m.text === STOPPED ? "Ask again" : "Try again"}</button></div></div></div>`;
   return `<div class="cc-row cc-row-bot"${streamAttr} data-i="${i}"><div class="cc-bot-col">${fold}${m.cardWithText ? textHtml + card : card + textHtml}${actions}${next}</div></div>`;
+}
+
+/** New look: at most three ready questions in one line above the box, only those that fit whole. */
+function readyHtml() {
+  const m = chatLog[chatLog.length - 1];
+  if (!isUi2() || m_pending || m?.role !== "assistant" || m.streaming || !Array.isArray(m.next)) return "";
+  return m.next.slice(0, 3).map((q) => `<button type="button" class="cc-ready-q" data-ready="${escapeAttr(q)}">${escapeHtml(q.replace(/^What(?:'s| is) an? (.{3,28})\?$/i, (_, w) => w[0].toUpperCase() + w.slice(1)))}</button>`).join("");
+}
+function paintReady() {
+  const box = chatHost()?.querySelector(".cc-ready");
+  if (!box) return;
+  const html = readyHtml();
+  if (box._html === html) return;
+  box._html = html;
+  box.innerHTML = html;
+  box.hidden = !html;
+  const end = box.getBoundingClientRect().right;
+  [...box.children].forEach((b, i) => { b.hidden = i > 0 && b.getBoundingClientRect().right > end; });
 }
 
 // ---- Scrolling -------------------------------------------------------------------
@@ -1864,10 +1926,16 @@ function liveBotBody(m) {
   const hinglish = !!getState()?.settings?.hinglish;
   if (!m.trace) return m.status ? statusHtml(m.text) : renderMarkdown(hideChartMarkers(m.text));
   if (m.status || !m.text) return liveTraceHtml(m.trace, { hinglish });
-  return foldedTraceHtml(m.trace, rememberTrace(m.trace)) + renderMarkdown(hideChartMarkers(m.text));
+  return traceBox(m) + renderMarkdown(hideChartMarkers(m.text));
 }
 // Fold rows find their trace by a small id (traces live on the messages).
 const _traces = new Map();
+const _boxOpen = new Map();   // "Looked up" boxes the reader opened or closed by hand
+/** The lookups of one reply. The box is open for the newest reply, unless the reader said otherwise. */
+function traceBox(m) {
+  const id = rememberTrace(m.trace);
+  return foldedTraceHtml(m.trace, id, _boxOpen.get(id) ?? chatLog[chatLog.length - 1] === m);
+}
 let _traceSeq = 0;
 function rememberTrace(t) {
   if (!t.__id) Object.defineProperty(t, "__id", { value: String(++_traceSeq), enumerable: false });
@@ -2394,6 +2462,7 @@ async function answerTurn(userText, turn) {
       // Questions to tap next (the [[ask: ...]] marker); shown under the latest reply only.
       ...(ex.next && ex.next.length ? { next: ex.next } : {}),
       ...(unfinished && cleanedReply?.trim() ? { unfinished: true } : {}),
+      ...(!cleanedReply?.trim() && finalText !== STOPPED ? { failed: true } : {}),
     };
     // Stamp the reply just after ITS question, not when it finished: chats
     // are re-sorted by ts on sync, so a slow answer used to land below a

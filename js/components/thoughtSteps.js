@@ -17,6 +17,8 @@
 // Display only. Nothing here is saved into the text the model reads back.
 // =============================================================================
 
+import { icon } from "./icons.js";
+import { isUi2 } from "../features/ui2.js";
 import { openSheet } from "./pickSheet.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -446,9 +448,29 @@ export function paintLiveTrace(host, trace, { hinglish = false } = {}) {
 }
 
 // The folded row above a finished answer. `idx` lets the page find the trace.
-export function foldedTraceHtml(trace, idx) {
+// New look (the Android app's drawing): under the question stands the box
+// "Looked up", one row for each lookup, open for the newest reply and one line
+// for the older ones. More than BOX_ROWS: the rest is in the sheet.
+const BOX_ROWS = 4;
+const TOOL_ICON = {
+  get_user_portfolio: "bag", get_trade_history: "bag", get_limit_orders: "clock", get_watchlist: "save", get_market_news: "news",
+  search_stocks: "search", screen_stocks: "tune", estimate_charges_and_tax: "card", get_fundamentals: "book", get_ipo_calendar: "calendar",
+  get_corporate_actions: "calendar", get_profit_and_loss: "bag", get_market_status: "clock", get_current_time: "clock",
+};
+function boxHtml(trace, idx, open) {
+  const steps = trace.groups.flatMap((g) => g.steps).filter((s) => s.name !== "check");
+  const shown = steps.length > BOX_ROWS ? steps.slice(0, BOX_ROWS - 1) : steps;
+  const line = steps.length === 1 ? steps[0].label : `Checked ${steps.length} things`;
+  return `<div class="ts-box${open ? " is-open" : ""}">
+    <div class="ts-bhead"><button type="button" class="ts-btog" data-box-tog="${idx}" aria-expanded="${open}"><span class="ts-btick">${tick}</span><b class="ts-bopen">Looked up</b><b class="ts-bshut">${esc(line)}</b><small>${secs(trace)}s</small></button><button type="button" class="ts-binfo" data-trace="${idx}" aria-haspopup="dialog" aria-label="How Saathi got this">${icon("info", { size: 18 })}</button><button type="button" class="ts-barrow" data-box-tog="${idx}" tabindex="-1" aria-hidden="true">${icon("next", { size: 18 })}</button></div>
+    <div class="ts-bbody"><ul>${shown.map((s) => `<li class="is-${s.state}"><span class="ts-bico">${icon(TOOL_ICON[s.name] || "rise", { size: 18 })}<i>${s.state === "fail" ? "!" : tick}</i></span><span class="ts-btext"><b>${esc(s.label)}</b><small>${esc(s.state === "fail" ? "Couldn't get it this time" : s.r?.extra && !s.r.dir ? s.r.extra : "")}${s.ms ? `${s.state === "fail" || (s.r?.extra && !s.r.dir) ? ", " : ""}${(s.ms / 1000).toFixed(1)}s` : ""}</small></span>${s.state !== "fail" && s.r ? `<span class="ts-bres">${esc(s.r.text)}${s.r.dir && s.r.extra ? `<small class="${s.r.dir}">${esc(s.r.extra)}</small>` : ""}</span>` : ""}</li>`).join("")}</ul>${steps.length > BOX_ROWS ? `<button type="button" class="ts-ball" data-trace="${idx}" aria-haspopup="dialog">Show all ${steps.length}</button>` : ""}</div>
+  </div>`;
+}
+
+export function foldedTraceHtml(trace, idx, open = false) {
   if (!trace || (!trace.groups?.length && !trace.thoughts?.length)) return "";
   const n = lookups(trace);
+  if (isUi2() && trace.groups.some((g) => g.steps.some((s) => s.name !== "check"))) return boxHtml(trace, idx, open);
   const label = n ? `Checked ${n} thing${n === 1 ? "" : "s"} · thought ${secs(trace)}s` : `Thought for ${secs(trace)}s`;
   return `<button type="button" class="ts-fold" data-trace="${idx}" aria-haspopup="dialog">${n ? tick : `<span class="ts-dot" aria-hidden="true"></span>`}<span>${esc(label)}</span><span class="ts-chev" aria-hidden="true">›</span></button>`;
 }
