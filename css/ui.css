@@ -1609,7 +1609,7 @@ html[data-ui="2"] .cc-check input {
   appearance: none; flex: none; position: relative; width: 48px; height: 28px; margin: 0; cursor: pointer;
   border: 1px solid var(--muted); border-radius: var(--rad-full); background: transparent;
 }
-html[data-ui="2"] .cc-check input::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: var(--rad-full); background: var(--muted); transition: transform 140ms ease-out; }
+html[data-ui="2"] .cc-check input::after { content: ""; border: 0; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: var(--rad-full); background: var(--muted); transition: transform 140ms ease-out; }
 html[data-ui="2"] .cc-check input:checked { border-color: var(--saathi); background: var(--saathi); }
 html[data-ui="2"] .cc-check input:checked::after { background: var(--on-face); transform: translateX(20px); }
 html[data-ui="2"] .cc-link-row { align-items: center; padding: 6px; border: 1px solid var(--border); border-radius: var(--rad-m); background: var(--bg); }
