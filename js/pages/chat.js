@@ -266,7 +266,7 @@ function wireSelectionQuote(root) {
     _selBar = document.createElement("div");
     _selBar.className = "cc-selbar";
     _selBar.setAttribute("role", "toolbar");
-    _selBar.innerHTML = `<button type="button" data-sel="quote">${QUOTE_ICON}<span>Quote</span></button><span class="cc-selbar-sep" aria-hidden="true"></span><button type="button" data-sel="explain"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.6 4.6L18 9l-4.4 1.4L12 15l-1.6-4.6L6 9l4.4-1.4z"/><path d="M18 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg><span>Explain</span></button>`;
+    _selBar.innerHTML = `<button type="button" data-sel="quote">${QUOTE_ICON}<span>Quote</span></button><span class="cc-selbar-sep" aria-hidden="true"></span><button type="button" data-sel="explain"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/></svg><span>Explain</span></button>`;
     document.body.appendChild(_selBar);
     const bw = _selBar.offsetWidth, bh = _selBar.offsetHeight;
     const above = r.top - bh - 10 > 8;
@@ -678,7 +678,12 @@ export function renderChat(main, opts = {}) {
     messagesEl.addEventListener("scroll", () => {
       const gap = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight;
       // Scrolled up to read: stop following new text until back at the end.
-      messagesEl._follow = gap < 80;
+      // Only a move upwards counts. A chart that arrives between a scroll and
+      // this event also leaves a gap, and the list stayed above the new chart.
+      const top = messagesEl.scrollTop;
+      if (gap < 80) messagesEl._follow = true;
+      else if (top < messagesEl._lastTop - 1) messagesEl._follow = false;
+      messagesEl._lastTop = top;
       pane?.classList.toggle("is-scrolled", messagesEl.scrollTop > 6);
       jump.hidden = gap < 160;
     }, { passive: true });
@@ -1337,6 +1342,7 @@ function when2(ms) {
   return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", ...(d.getFullYear() === n.getFullYear() ? {} : { year: "numeric" }) });
 }
 
+const STOPPED = "I stopped that reply.";
 function renderBubble(m) {
   const streamAttr = m.streaming ? ` data-streaming="1"` : "";
   const preview = isPreview();
@@ -1353,7 +1359,8 @@ function renderBubble(m) {
     return `<div class="cc-row cc-row-user${rise}"${streamAttr} data-i="${i}"><div class="cc-user-col">${m.chart ? chartCard(m.chart) : ""}${m.quote ? `<div class="cc-quoted" title="You quoted this"><span class="cc-quoted-bar" aria-hidden="true"></span><span class="cc-quoted-t">${escapeHtml(m.quote)}</span></div>` : ""}<div class="cc-bubble cc-user"><span class="msg-body">${escapeHtml(m.text)}</span></div>${acts}</div></div>`;
   }
   const done = !(m.streaming || m.status || !m.text);
-  const actions = !done ? "" : preview && i >= 0 ? `
+  const actions = !done ? "" : preview && i >= 0 && isUi2() && m.text === STOPPED ? `
+    <div class="cc-actions-row"><button type="button" class="cc-btn cc-again" data-regen="${i}">${I.regen}Ask again</button></div>` : preview && i >= 0 ? `
     <div class="cc-actions-row">
       ${verNav(i)}
       <button type="button" class="cc-act" data-copy aria-label="Copy reply">${I.copy}<span>Copy</span></button>
@@ -1442,7 +1449,7 @@ function afterPaint(el) {
 // The full command guide in a dialog (sidebar "Commands guide", and "What
 // each does" on the empty chat's compact row).
 function openGuide() {
-  openModal(`<div class="cc-modal-head"><h2>Commands</h2><button type="button" class="cc-x" data-close aria-label="Close">&times;</button></div>${guideHtml()}`, (box, close) => {
+  openModal(`<div class="cc-modal-head"><h2>${isUi2() ? "Tools" : "Commands"}</h2><button type="button" class="cc-x" data-close aria-label="Close">&times;</button></div>${guideHtml()}`, (box, close) => {
     box.classList.add("cc-modal-guide");
     hydrateCards(box, {
       onRun: (q) => { close(); askFromCard(q); },
@@ -2297,10 +2304,10 @@ async function sendAndReply(userText) {
     } catch (e) {
       if (!signal.aborted) console.warn("coach chat tool path error:", e);
       errorText = signal.aborted
-        ? "No worries — I stopped that reply."
+        ? STOPPED
         : "Couldn't reach Saathi right now. Try again in a moment.";
     }
-    if (signal.aborted) errorText = "No worries — I stopped that reply.";
+    if (signal.aborted) errorText = STOPPED;
     // Flush the last scheduled live-text paint before replacing it with the
     // final reply. The timeout also releases the send button in background tabs.
     if (liveRaf) await new Promise((done) => {
@@ -2519,10 +2526,10 @@ Answer only the latest message. Do not restate prices or facts from earlier turn
     if (result?.aborted) {
       // User clicked Stop — keep whatever streamed so far and add a warm
       // sign-off rather than the clinical "[stopped]".
-      const suffix = "\n\n— ok, I'll stop there. Ping me again if you want me to keep going.";
+      const suffix = "\n\nI stopped there. Ask me to go on if you want the rest.";
       entry.text = entry.text.trim()
         ? entry.text.trim() + suffix
-        : "No worries — tap send again whenever you're ready.";
+        : STOPPED;
     } else if (result?.error && !entry.text.trim()) {
       entry.text = "Hmm, I'm having trouble reaching my brain right now. Give it a sec and try again?";
     } else if (!entry.text.trim() && result?.text) {

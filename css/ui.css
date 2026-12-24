@@ -42,6 +42,7 @@ html[data-ui="2"] {
   /* Text on a coloured face (a Buy button, a pin), and the dimmer behind a sheet */
   --on-face: #0A0B0F;
   --veil: #050608;
+  --veil-72: rgba(5, 6, 8, 0.72);
 
   /* Charts: five series */
   --c1: var(--saathi);
@@ -1589,4 +1590,94 @@ html[data-ui="2"] .cc-item-snip { grid-area: s; }
   html[data-ui="2"] .cc-item-open { display: grid; grid-template: "t w" auto "s s" auto / minmax(0, 1fr) auto; column-gap: 12px; row-gap: 3px; align-items: baseline; padding: 13px 4px 13px 0; }
   html[data-ui="2"] .cc-item .cc-item-title { font-size: var(--fs-15); font-weight: 600; color: var(--text); }
   html[data-ui="2"] .cc-item-snip { font-size: var(--fs-13); color: var(--muted); }
+}
+
+/* Saathi's pop-ups: share, shared links, tools, project name and instructions.
+   A sheet from the bottom on a phone, a centred box from 600 px. */
+html[data-ui="2"] .cc-modal-wrap { z-index: var(--z-dialog); padding: 0; place-items: end stretch; background: var(--veil-72); }
+html[data-ui="2"] .cc-modal {
+  box-sizing: border-box; width: 100%; max-height: calc(100dvh - 44px); gap: 16px; overscroll-behavior: contain;
+  padding: 10px 16px calc(16px + env(safe-area-inset-bottom));
+  border: 0; border-radius: var(--rad-l) var(--rad-l) 0 0; box-shadow: none;
+}
+html[data-ui="2"] .cc-modal::before { content: ""; flex: none; align-self: center; width: 40px; height: 4px; border-radius: var(--rad-full); background: var(--border); }
+html[data-ui="2"] .cc-modal-head h2 { font-size: var(--fs-20); font-weight: 700; }
+html[data-ui="2"] .cc-x { width: 44px; height: 44px; margin-right: -10px; color: var(--text); font-size: var(--fs-24); }
+html[data-ui="2"] .cc-modal-sub { font-size: var(--fs-15); color: var(--muted); }
+html[data-ui="2"] .cc-check { flex-direction: row-reverse; justify-content: space-between; gap: 16px; min-height: 48px; font-size: var(--fs-15); font-weight: 600; cursor: pointer; }
+html[data-ui="2"] .cc-check input {
+  appearance: none; flex: none; position: relative; width: 48px; height: 28px; margin: 0; cursor: pointer;
+  border: 1px solid var(--muted); border-radius: var(--rad-full); background: transparent;
+}
+html[data-ui="2"] .cc-check input::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: var(--rad-full); background: var(--muted); transition: transform 140ms ease-out; }
+html[data-ui="2"] .cc-check input:checked { border-color: var(--saathi); background: var(--saathi); }
+html[data-ui="2"] .cc-check input:checked::after { background: var(--on-face); transform: translateX(20px); }
+html[data-ui="2"] .cc-link-row { align-items: center; padding: 6px; border: 1px solid var(--border); border-radius: var(--rad-m); background: var(--bg); }
+html[data-ui="2"] .cc-link-row input { height: 40px; padding: 0 8px; border: 0; background: transparent; font-size: var(--fs-13); }
+html[data-ui="2"] .cc-modal .cc-btn { min-height: 40px; border-radius: var(--rad-m); }
+html[data-ui="2"] .cc-modal-actions { gap: 10px; }
+html[data-ui="2"] .cc-modal-actions .cc-btn { flex: 1; min-height: 52px; font-size: var(--fs-15); font-weight: 700; }
+html[data-ui="2"] .cc-modal .cc-btn-primary { border-color: var(--saathi); background: var(--saathi); color: var(--on-face); }
+html[data-ui="2"] .cc-share-list { gap: 0; }
+html[data-ui="2"] .cc-share-list li { padding: 12px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
+html[data-ui="2"] .cc-share-list li:last-child { border-bottom: 0; }
+html[data-ui="2"] .cc-share-list a { font-size: var(--fs-15); }
+html[data-ui="2"] .cc-share-list span { font-size: var(--fs-13); color: var(--muted); }
+html[data-ui="2"] .cc-modal-input { margin: 0; border-radius: var(--rad-m); background: var(--bg); font-size: var(--fs-17); }
+html[data-ui="2"] .cc-modal-input:focus { border-color: var(--saathi); box-shadow: none; }
+
+/* The tools list */
+html[data-ui="2"] .cc-modal-guide .ss-card { padding: 0; border: 0; background: transparent; }
+html[data-ui="2"] .cc-modal-guide .ss-card-kicker { display: none; }
+html[data-ui="2"] .ss-card-guide .ss-guide-sub { font-size: var(--fs-15); color: var(--muted); }
+html[data-ui="2"] .ss-guide-row { padding: 14px 0; }
+html[data-ui="2"] .ss-guide-main code { font-size: var(--fs-15); font-weight: 700; color: var(--saathi); }
+html[data-ui="2"] .ss-guide-main code small { font-size: var(--fs-12); font-weight: 500; color: var(--muted); }
+html[data-ui="2"] .ss-guide-main span { font-size: var(--fs-15); color: var(--muted); }
+html[data-ui="2"] .ss-card-btn { min-height: 40px; border-radius: var(--rad-m); background: transparent; font-size: var(--fs-13); font-weight: 600; }
+html[data-ui="2"] .ss-card-btn.is-primary { border-color: var(--border); background: transparent; color: var(--text); font-family: inherit; }
+html[data-ui="2"] .ss-card-btn:hover { border-color: var(--saathi); color: var(--text); }
+
+/* A chart in the chat */
+html[data-ui="2"] .ss-ch-head { font-family: inherit; font-variant-numeric: tabular-nums; }
+html[data-ui="2"] .ss-ch-tools .ss-ch-seg { width: 100%; gap: 8px; padding: 0; border: 0; border-radius: 0; background: transparent; }
+html[data-ui="2"] .ss-ch-seg button { flex: 1; height: 40px; padding: 0 4px; border: 1px solid transparent; font-size: var(--fs-13); font-weight: 600; }
+html[data-ui="2"] .ss-ch-seg button[aria-pressed="true"] { border-color: var(--border); background: var(--raised); box-shadow: none; }
+html[data-ui="2"] .ss-ch-seg button[data-ch-toggle] { border-color: var(--border); }
+html[data-ui="2"] .ss-ch-seg button[data-ch-toggle][aria-pressed="true"] { border-color: var(--saathi); }
+html[data-ui="2"] .ss-ch-axis { font-family: inherit; }
+html[data-ui="2"] .cc-quoted-bar, html[data-ui="2"] .cc-quote-chip::before { background: var(--saathi); }
+html[data-ui="2"] .cc-x:focus-visible { outline-color: var(--saathi); }
+
+/* Under a message: icons only, each has its name for screen readers. */
+html[data-ui="2"] .cc-act > span { display: none; }
+html[data-ui="2"] .cc-act { min-width: 40px; min-height: 40px; justify-content: center; }
+html[data-ui="2"] .cc-act.is-on, html[data-ui="2"] .cc-act.is-done { color: var(--saathi); }
+html[data-ui="2"] .cc-again { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; margin-left: 10px; border-radius: var(--rad-m); background: transparent; }
+html[data-ui="2"] .cc-again svg { width: 16px; height: 16px; }
+
+/* A shared chat */
+html[data-ui="2"] .share-page { padding-top: 16px; }
+html[data-ui="2"] .share-kicker { font-size: var(--fs-13); color: var(--muted); }
+html[data-ui="2"] .share-head h1 { margin: 4px 0 20px; font-size: var(--fs-24); letter-spacing: 0; }
+html[data-ui="2"] .share-foot { align-items: stretch; }
+html[data-ui="2"] .share-foot p { font-size: var(--fs-13); color: var(--muted); }
+html[data-ui="2"] .share-foot .btn-primary { min-height: 52px; background: var(--saathi); color: var(--on-face); box-shadow: 0 4px 0 var(--saathi-wall); }
+
+/* Marked text on a phone: two buttons at the bottom, clear of the phone's own copy menu. */
+@media not all and (min-width: 900px) {
+  html[data-ui="2"] .cc-selbar {
+    left: 0 !important; right: 0; top: auto !important; bottom: 0; gap: 10px;
+    padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); border-radius: 0; border-top: 1px solid var(--border);
+    background: var(--bg); color: var(--text); box-shadow: none; animation: none; z-index: var(--z-dialog);
+  }
+  html[data-ui="2"] .cc-selbar::after, html[data-ui="2"] .cc-selbar-sep { display: none; }
+  html[data-ui="2"] .cc-selbar button { flex: 1; justify-content: center; height: 48px; border: 1px solid var(--border); border-radius: var(--rad-full); font-size: var(--fs-15); }
+  html[data-ui="2"] .cc-selbar svg { color: var(--saathi); }
+}
+@media (min-width: 600px) {
+  html[data-ui="2"] .cc-modal-wrap { place-items: center; padding: 16px; }
+  html[data-ui="2"] .cc-modal { width: min(480px, 100%); padding: 20px; border-radius: var(--rad-l); }
+  html[data-ui="2"] .cc-modal::before { display: none; }
+  html[data-ui="2"] .share-foot { align-items: flex-start; }
 }

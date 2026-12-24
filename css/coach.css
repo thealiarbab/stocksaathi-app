@@ -837,6 +837,7 @@ body.chat-app { overflow: hidden; }
 .ss-card-chart.is-down .ss-ch-area { fill: color-mix(in srgb, var(--negative) 10%, transparent); }
 .ss-ch-cross { stroke: var(--text-dim); stroke-width: 1; stroke-dasharray: 3 3; }
 .ss-ch-tip { position: absolute; top: 4px; min-width: 120px; padding: 8px 10px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--sh-md); font-size: var(--text-xs); display: flex; flex-direction: column; gap: 2px; pointer-events: none; font-family: var(--font-mono); }
+.ss-ch-tip[hidden] { display: none; }
 .ss-ch-tip b { font-family: var(--font-sans); color: var(--text-strong); }
 .ss-ch-tip .k0 { color: var(--brand); } .ss-ch-tip .k1 { color: #6C7BFF; }
 

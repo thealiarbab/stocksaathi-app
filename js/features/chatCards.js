@@ -13,6 +13,7 @@
 // exchange data is drawn; getHistory's synthetic fallback is never shown.
 // =============================================================================
 
+import { isUi2 } from "./ui2.js";
 import { getHistory, getQuoteBatch } from "../data/marketData.js";
 import { getInstrument, STOCKS } from "../data/universe.js";
 import { getState, getRealPricePaise, getPortfolioValue, getReservedCashPaise } from "../state.js";
@@ -322,10 +323,14 @@ export function guideCompactHtml() {
   </div>`;
 }
 
+// "SYMBOL [1m|3m|6m|1y|5y]" reads as "SYMBOL 6m": the example's own range.
+function argsShort(c) {
+  return c.args.replace(/\[[^\]]*\]|PERIOD/, String(c.example || "").split(" ").pop());
+}
 export function guideHtml(card = {}) {
   const rows = COMMANDS.filter((c) => c.cmd !== "/help").map((c) => `
     <div class="ss-guide-row">
-      <div class="ss-guide-main"><code>${esc(c.cmd)}</code><span>${esc(hi() ? c.whatHi : c.what)}</span></div>
+      <div class="ss-guide-main"><code>${esc(c.cmd)}${isUi2() && c.args ? ` <small>${esc(argsShort(c))}</small>` : ""}</code><span>${esc(hi() ? c.whatHi : c.what)}</span></div>
       <div class="ss-guide-acts">
         <button type="button" class="ss-card-btn is-primary" data-card-run="${esc(c.example)}">${esc(c.example)}</button>
         ${c.args ? `<button type="button" class="ss-card-btn" data-card-fill="${esc(c.cmd + " ")}">${L("Type my own", "Khud likho")}</button>` : ""}
@@ -333,8 +338,8 @@ export function guideHtml(card = {}) {
     </div>`).join("");
   return `<div class="ss-card ss-card-guide">
     <div class="ss-card-kicker">${card.unknown ? esc(L(`${card.unknown} isn't a command`, `${card.unknown} command nahi hai`)) : L("Saathi's tools", "Saathi ke tools")}</div>
-    <div class="ss-card-title">${L("Type / for real market data, instantly", "/ likho aur asli market data turant pao")}</div>
-    <p class="ss-guide-sub">${L("No AI guesswork: these answer from exchange prices and your own portfolio. Or just ask in your own words.", "Koi AI andaaza nahi: yeh exchange ke prices aur tumhare portfolio se jawab dete hain. Ya seedha apne shabdon mein pucho.")}</p>
+    ${isUi2() ? `<p class="ss-guide-sub">${L("These tools read exchange prices and your own portfolio. You can also ask in your own words.", "Yeh tools exchange ke prices aur tumhara portfolio padhte hain. Apne shabdon mein bhi puch sakte ho.")}</p>` : `<div class="ss-card-title">${L("Type / for real market data, instantly", "/ likho aur asli market data turant pao")}</div>
+    <p class="ss-guide-sub">${L("No AI guesswork: these answer from exchange prices and your own portfolio. Or just ask in your own words.", "Koi AI andaaza nahi: yeh exchange ke prices aur tumhare portfolio se jawab dete hain. Ya seedha apne shabdon mein pucho.")}</p>`}
     ${rows}
   </div>`;
 }
@@ -376,7 +381,7 @@ function portfolioHtml(c) {
 
 // ---- Interactive chart --------------------------------------------------------
 
-const W = 640, H = 220, PAD = { l: 8, r: 56, t: 12, b: 22 };
+const PAD = { l: 8, r: 56, t: 12, b: 22 };
 
 function sma(vals, n) {
   return vals.map((_, i) => (i + 1 >= n ? vals.slice(i + 1 - n, i + 1).reduce((a, b) => a + b, 0) / n : null));
@@ -417,6 +422,10 @@ async function drawChart(el) {
   const all = [...vals.flat(), ...extra.flatMap((e) => e.v.filter((x) => x != null))];
   let lo = Math.min(...all), hi = Math.max(...all);
   const padv = (hi - lo) * 0.08 || 1; lo -= padv; hi += padv;
+  // Drawn at the card's own width. At a fixed 640 a phone shrank it to half
+  // size, and the prices beside the line came out 5 px tall.
+  const box = el.clientWidth ? el.clientWidth - 32 : 640;
+  const W = Math.max(260, Math.min(640, box)), H = W < 480 ? 180 : 220;
   const x = (i) => PAD.l + i / Math.max(1, n - 1) * (W - PAD.l - PAD.r);
   const y = (v) => PAD.t + (1 - (v - lo) / (hi - lo)) * (H - PAD.t - PAD.b);
   const chg = isCompare ? null : (vals[0].at(-1) - vals[0][0]) / vals[0][0] * 100;
