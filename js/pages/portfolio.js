@@ -30,6 +30,7 @@ import { getQuoteBatch, getHistory, getDataSource, subscribeToQuotes, getCachedQ
 import { listPendingOrders, cancelOrder, onOrdersChanged } from "../features/limitOrders.js";
 import { go } from "../navigation.js";
 import { getNews, fmtRelativeTime, labelSentiment } from "../data/news.js";
+import { rollDigits, clock24 } from "../components/figures.js";
 import { mountValueChart } from "../components/valueChart.js";
 import { dailyPoints } from "../data/valueLine.js";
 import { stockChart, attachStockChartHover } from "../components/charts.js";
@@ -216,7 +217,6 @@ function pfDayWindow(state, holdings, pfValue, allPriced) {
 const IST = { timeZone: "Asia/Kolkata" };
 const pfDate = (ms) => new Date(ms).toLocaleDateString("en-IN", { ...IST, day: "numeric", month: "short", year: "numeric" });
 const pfClock = (ms) => new Date(ms).toLocaleTimeString("en-GB", { ...IST, hour: "2-digit", minute: "2-digit" });
-const clock24 = (s) => String(s || "").replace(/(\d{1,2}):(\d\d) (AM|PM)/g, (_, h, m, x) => `${String((h % 12) + (x === "PM" ? 12 : 0)).padStart(2, "0")}:${m}`);
 
 /** New look: a window of the saved totals as the line to draw, and the words for it. */
 function pfLineModel(win, key, day) {
@@ -231,16 +231,6 @@ function pfLineModel(win, key, day) {
   };
 }
 let pfSheetModel = null;
-
-/** Only the digits of the total that changed roll in: up when it grew. */
-function rollTotal(el, was) {
-  const now = el?.textContent;
-  if (!was || !now || now === was || now.length !== was.length || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const from = Number(now.replace(/[^\d.]/g, "")) > Number(was.replace(/[^\d.]/g, "")) ? "0.4em" : "-0.4em";
-  [...el.children].forEach((d, i) => {
-    if (now[i] !== was[i]) d.animate([{ transform: `translateY(${from})`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
-  });
-}
 
 /** Draws the line, or lets the drawn one move. The page's HTML only holds its empty box. */
 function syncPfLine(l) {
@@ -981,7 +971,7 @@ export function renderPortfolio(main) {
     if (drawn && drawn.__drawnHtml != null) morphHtml(main, html, { syncInputs: true });
     else main.innerHTML = html;
     if (main.firstElementChild) main.firstElementChild.__drawnHtml = html;
-    if (u2) rollTotal(main.querySelector(".p2-total .big"), total2);
+    if (u2) rollDigits(main.querySelector(".p2-total .big"), total2);
 
     // Chart: crosshair + tooltip, and the range selector. Both have to be
     // re-wired on every render because render() replaces main.innerHTML

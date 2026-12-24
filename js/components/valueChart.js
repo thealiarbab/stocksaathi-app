@@ -1,6 +1,7 @@
 // =============================================================================
-// VALUE CHART: the line of the student's own total (new look). Used on Home
-// and in "Value over time" (pages/portfolio/valueSheet.js).
+// VALUE CHART: the line of the student's own total (new look), on Home and in
+// "Value over time" (pages/portfolio/valueSheet.js), and the line or candles of
+// a share or a fund on its page (pages/stockDetail.js).
 //
 //   const c = mountValueChart(host, { pts, span, start, label, stamp, format, onScrub, zoom, onZoom })
 //   c.set({ pts, ... , still: true })   the line glides to the new points
@@ -10,6 +11,10 @@
 //   span     { fromMs, toMs } for a chart by the clock (1D), else null
 //   start    the value the dashed line and the colour compare with
 //   onScrub  (point or null): what the finger is on
+//   candles  true: pts carry o, h, l as well    even: bars side by side
+//   band     (values) => { lo, hi }             more: (point) => extra lines of the box
+//   rebase   zoomed in, compare with the first point in view
+//   foot     free room under the line, note: false leaves the words out
 //
 // The host carries data-keep in the page's HTML, so the 15 s redraw of the page
 // never touches it (components/morph.js). Colours come from css/ui.css.
@@ -20,12 +25,12 @@ const easeOut = (k) => 1 - Math.pow(1 - k, 3);
 const calm = () => document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function mountValueChart(host, first) {
-  let o = { label: "Your total", format: String, stamp: String, tip: true, ...first };
+  let o = { label: "Your total", format: String, stamp: String, tip: true, foot: 24, band: valueBand, ...first };
   let W = 0, H = 0, X = [], G = null, at = null, raf = 0, held = false, view = { a: 0, b: 1 };
   host.classList.add("vc");
   host.tabIndex = 0;
   host.setAttribute("role", "img");
-  host.innerHTML = `<canvas></canvas><canvas></canvas><div class="vc-tip u-num" aria-hidden="true"></div><span class="vc-note">Paper trading, virtual money</span>`;
+  host.innerHTML = `<canvas></canvas><canvas></canvas><div class="vc-tip u-num" aria-hidden="true"></div>${o.note === false ? "" : `<span class="vc-note">Paper trading, virtual money</span>`}`;
   const [c1, c2] = host.querySelectorAll("canvas"), g = c1.getContext("2d"), h = c2.getContext("2d"), tip = host.querySelector(".vc-tip");
   const ink = (name) => getComputedStyle(host).getPropertyValue(name).trim();
   const side = () => Math.max(6, parseFloat(ink("--vc-side")) || 0);
@@ -33,20 +38,39 @@ export function mountValueChart(host, first) {
 
   /** Sizes and scales. y is fitted to the points in view. */
   function measure() {
-    X = placePoints(o.pts, o.span);
-    const L = side(), R = W - side(), T = 12, B = H - 24, w = view.b - view.a;
-    const seen = o.pts.filter((_, i) => X[i] >= view.a - 1e-9 && X[i] <= view.b + 1e-9).map((p) => p.v);
-    const start = zoomed() ? null : o.start;
-    const band = valueBand([...(Number.isFinite(start) ? [start] : []), ...(seen.length > 1 ? seen : o.pts.map((p) => p.v))], { day: !!o.span });
+    X = placePoints(o.pts, o.span, o.even);
+    let L = side(), R = W - side();
+    const T = 12, B = H - o.foot, w = view.b - view.a;
+    // Candles have a width: half of one stays free at both ends.
+    let gap = 1;
+    if (o.candles) {
+      for (let i = 1; i < X.length; i++) if (X[i] > X[i - 1]) gap = Math.min(gap, X[i] - X[i - 1]);
+      const half = Math.min(12, ((R - L) * gap) / w / 2); L += half; R -= half;
+    }
+    const inView = o.pts.filter((_, i) => X[i] >= view.a - 1e-9 && X[i] <= view.b + 1e-9), seen = inView.length > 1 ? inView : o.pts;
+    const start = o.candles ? null : zoomed() ? (o.rebase ? seen[0].v : null) : o.start;
+    const band = o.band([...(Number.isFinite(start) ? [start] : []), ...(o.candles ? seen.flatMap((p) => [p.l, p.h]) : seen.map((p) => p.v))], { day: !!o.span });
     G = {
-      L, R, T, B, start,
+      L, R, T, B, start, slot: ((R - L) * gap) / w,
+      up: seen[seen.length - 1].v >= (Number.isFinite(start) ? start : o.candles || !Number.isFinite(o.start) ? seen[0].v : o.start),
       x: (i) => (o.pts.length === 1 ? R : L + ((X[i] - view.a) / w) * (R - L)),
       y: (v) => B - ((v - band.lo) / (band.hi - band.lo)) * (B - T),
       ys: null,
     };
     G.ys = o.pts.map((p) => G.y(p.v));
   }
-  const tone = () => (o.pts[o.pts.length - 1].v >= (Number.isFinite(o.start) ? o.start : o.pts[0].v) ? "--up-ink" : "--down-ink");
+  const tone = (p) => ((p && o.candles ? p.v >= p.o : G.up) ? "--up-ink" : "--down-ink");
+  function candles(k) {
+    const body = Math.max(1.5, G.slot * 0.6), inks = { up: ink("--up-ink"), down: ink("--down-ink") };
+    for (let i = 0; i < o.pts.length; i++) {
+      const p = o.pts[i], x = G.x(i);
+      if (x < G.L - G.slot || x > G.R + G.slot || x > G.L + (G.R - G.L) * k + G.slot) continue;
+      g.fillStyle = p.v >= p.o ? inks.up : inks.down;
+      const a = G.y(Math.max(p.o, p.v)), b = G.y(Math.min(p.o, p.v));
+      g.fillRect(x - 0.5, G.y(p.h), 1, Math.max(1, G.y(p.l) - G.y(p.h)));
+      g.fillRect(x - body / 2, a, body, Math.max(1, b - a));
+    }
+  }
 
   function paint(k = 1, ys = G.ys) {
     g.clearRect(0, 0, W, H);
@@ -55,6 +79,7 @@ export function mountValueChart(host, first) {
       g.save(); g.strokeStyle = ink("--dim"); g.globalAlpha = 0.55; g.setLineDash([3, 4]); g.lineWidth = 1;
       g.beginPath(); g.moveTo(G.L, y); g.lineTo(G.R, y); g.stroke(); g.restore();
     }
+    if (o.candles) return candles(k);
     const n = o.pts.length, color = ink(tone()), pad = zoomed() ? 0 : 3;
     g.save();
     g.beginPath(); g.rect(G.L - pad, 0, (G.R - G.L) * k + 2 * pad, H); g.clip();
@@ -89,7 +114,7 @@ export function mountValueChart(host, first) {
     if (i === at) return;
     at = i; h.clearRect(0, 0, W, H);
     if (i == null) { tip.classList.remove("on"); o.onScrub?.(null); return; }
-    const p = o.pts[i], x = G.x(i), y = G.ys[i], color = ink(tone());
+    const p = o.pts[i], x = G.x(i), y = G.ys[i], color = ink(tone(p));
     h.strokeStyle = ink("--text"); h.globalAlpha = 0.7; h.lineWidth = 1.5;
     h.beginPath(); h.moveTo(x, G.T - 6); h.lineTo(x, G.B + 4); h.stroke();
     const dot = (r, fill, a = 1) => { h.globalAlpha = a; h.fillStyle = fill; h.beginPath(); h.arc(x, y, r, 0, 7); h.fill(); };
@@ -97,6 +122,7 @@ export function mountValueChart(host, first) {
     if (o.tip) {
       tip.innerHTML = "<b></b><small></small>";
       tip.firstChild.textContent = o.format(p.v); tip.lastChild.textContent = o.stamp(p.t);
+      for (const line of o.more?.(p) || []) tip.appendChild(document.createElement("small")).textContent = line;
       tip.classList.add("on");
       const w = tip.offsetWidth, left = x + 12 + w <= W - 4 ? x + 12 : Math.max(4, x - 12 - w);
       tip.style.transform = `translate(${Math.round(left)}px, 2px)`;
@@ -136,7 +162,7 @@ export function mountValueChart(host, first) {
       }
       if (tap && e.timeStamp - tap.t < 300 && Math.abs(px(e) - tap.x) < 20 && zoomed()) { tap = null; unzoom(); return; }
       tap = { t: e.timeStamp, x: px(e) };
-      if (zoomed()) { grab = { x: px(e), a: view.a, w: view.b - view.a }; return; }
+      if (zoomed()) grab = { x: px(e), a: view.a, w: view.b - view.a };   // a touch reads, a drag moves the chart
     }
     held = true; mark(nearest(px(e)));
   };
@@ -148,7 +174,7 @@ export function mountValueChart(host, first) {
       const [a, b] = [...fingers.values()], w = (grab.w * grab.d) / Math.max(24, Math.abs(a - b));
       return zoomTo(grab.a + grab.w * grab.r - w * grab.r, w);
     }
-    if (grab) { if (Math.abs(px(e) - grab.x) > 3) zoomTo(grab.a - ((px(e) - grab.x) / Math.max(1, G.R - G.L)) * grab.w, grab.w); return; }
+    if (grab) { if (grab.on || Math.abs(px(e) - grab.x) > 4) grab.on = true, zoomTo(grab.a - ((px(e) - grab.x) / Math.max(1, G.R - G.L)) * grab.w, grab.w); return; }
     if (held || e.pointerType === "mouse") mark(nearest(px(e)));
   };
   const up = (e) => {
@@ -196,14 +222,14 @@ export function mountValueChart(host, first) {
     set(more) {
       const old = G && !zoomed() ? { x: o.pts.map((_, i) => G.x(i)), y: G.ys } : null;
       const finger = at != null ? o.pts[at].t : null;
-      const still = more.still;
-      if (!still) { view = { a: 0, b: 1 }; o.onZoom?.(1); }
+      const still = more.still, was = o.candles;
+      if (!still) { if (zoomed()) o.onZoom?.(1); view = { a: 0, b: 1 }; }
       o = { ...o, ...more };
       say();
       if (!G) { if (fit()) { measure(); paint(); } return; }
       at = null; h.clearRect(0, 0, W, H);
       measure();
-      if (still || !old) { stop(); paint(); }
+      if (still || !old || o.candles || (more.candles !== undefined && more.candles !== was)) { stop(); paint(); }
       else {
         // Glide: read the old line's height at each new point.
         let j = 0;

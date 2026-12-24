@@ -1,5 +1,5 @@
 // The line of the student's total (js/data/valueLine.js).
-import { dailyPoints, placePoints, valueBand, rangeFacts } from "../js/data/valueLine.js";
+import { dailyPoints, placePoints, valueBand, priceBand, rangeFacts } from "../js/data/valueLine.js";
 let bad = 0, n = 0;
 const ok = (what, pass, got) => { n++; if (!pass) { bad++; console.log("FAIL", what, got === undefined ? "" : JSON.stringify(got)); } };
 const T = (d, hm = "16:00") => Date.parse(`${d}T${hm}:00+05:30`);
@@ -25,6 +25,10 @@ ok("three rupees do not fill the chart", b.hi - b.lo > 99000, b);
 const w = valueBand([9000000, 11000000]);
 ok("a real move fills it", w.lo > 8800000 && w.hi < 11200000 && w.lo < 9000000 && w.hi > 11000000, w);
 ok("a small account has a band as well", valueBand([10000, 10000]).hi > valueBand([10000, 10000]).lo);
+const e = placePoints([{ t: T("2026-12-04") }, { t: T("2026-12-07") }, { t: T("2026-12-21") }], null, true);
+ok("a share's bars stand side by side", e[0] === 0 && e[1] === 0.5 && e[2] === 1, e);
+const p = priceBand([10000, 10100]), q = priceBand([10000, 10000]);
+ok("a share fills its chart, and one that never moved is a line in the middle", p.lo === 9997 && p.hi === 10103 && q.lo < 10000 && q.hi > 10000, [p, q]);
 const f = rangeFacts([{ t: 1, v: 5 }, { t: 2, v: 9 }, { t: 3, v: 2 }, { t: 4, v: 6 }]);
 ok("first, highest, lowest, last", f.first.t === 1 && f.hi.t === 2 && f.lo.t === 3 && f.last.t === 4);
 console.log(bad ? `test-value-line: ${bad} of ${n} FAILED` : `test-value-line: ok (${n} checks)`);

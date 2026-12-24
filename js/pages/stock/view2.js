@@ -13,6 +13,7 @@
 //   .trade-box  #stock-chart-host
 // New in this look: [data-open-side] (the Sell / Buy bar), [data-sheet-close],
 //   [data-s2-back], [data-sell-why], [data-s2-saathi] (the Ask Saathi row).
+import { digits } from "../../components/figures.js";
 import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
 import { escapeHtml, escapeAttr } from "./html.js";
@@ -66,7 +67,7 @@ const cell = (label, value, cls = "") => `<div><div class="l">${label}</div><div
 
 function clock(ts) {
   try {
-    return new Date(ts).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit", second: "2-digit" });
+    return new Date(ts).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
   } catch { return ""; }
 }
 
@@ -86,27 +87,29 @@ function freshLine(c) {
 }
 
 function priceBlock(c) {
-  if (c.noPrice) return `<div class="s2-price"><div class="big u-num">—</div><div class="chg">No price right now</div></div>`;
+  if (c.noPrice) return `<div class="s2-price none"><div class="big">Price not available</div><div class="chg">No real price could be loaded for this stock. It cannot be ordered until one arrives.</div></div>`;
   if (c.priceLoading) {
     return `<div class="s2-price"><div class="skeleton s2-sk-price" aria-label="Loading price"></div><div class="skeleton s2-sk-chg" aria-label="Loading change"></div></div>`;
   }
   const { inst } = c;
   let chg = "";
   if (inst.kind === "MF") {
-    if (c.mfChange != null) chg = `<div class="chg ${deltaClass(c.mfChange)} u-num">${formatPrice(c.mfDelta, { sign: true })} (${formatPct(c.mfChange, { sign: true })}) since the previous NAV</div>`;
+    if (c.mfChange != null) chg = `<div class="chg ${deltaClass(c.mfChange)} u-num">${formatPrice(c.mfDelta, { sign: true })} (${formatPct(c.mfChange, { sign: true })}) ${c.navMoveDay ? `on ${escapeHtml(c.navMoveDay)}` : "since the previous NAV"}</div>`;
     chg += `<div class="s2-fresh"><span>NAV for ${escapeHtml(c.navDate)}. Funds are priced once a day, after it ends.</span></div>`;
   } else {
     // Closed: the change is the last session's, and the order sheet says when it opens.
     const shut = !c.ms.open && !!c.quote?.ts;
     chg = `<div class="s2-chgrow"><div class="chg ${deltaClass(c.change)} u-num">${formatPrice(c.dayChangeVal, { sign: true })} (${formatPct(c.change, { sign: true })}) <span class="s2-when">${shut ? "last session" : "today"}</span></div>${shut ? `<span class="s2-shut">Market closed</span>` : ""}</div>${freshLine(c)}`;
   }
-  return `<div class="s2-price"><div class="big u-num">${formatPrice(c.curPrice)}</div>${chg}</div>`;
+  return `<div class="s2-price"><div class="big u-num" aria-label="${formatPrice(c.curPrice)}">${digits(formatPrice(c.curPrice))}</div>${chg}</div>`;
 }
 
 function chartBlock(c) {
   const k = c.chart, name = escapeHtml(c.inst.name || c.symbol);
   let body;
-  if (k.loading) {
+  if (k.line) {
+    body = `<div class="s2-hostbox${k.dim ? " loading" : ""}"><div id="stock-chart-host" class="s2-host" data-keep></div></div>`;
+  } else if (k.loading) {
     body = `<div id="stock-chart-host" class="s2-host s2-host-wait"><div class="skeleton s2-sk-chart" aria-label="Loading chart"></div></div>`;
   } else if (k.terminated) {
     body = `<div class="s2-host s2-host-note"><div><b>Scheme wound up</b><p>No NAV has been published for this fund since ${escapeHtml(c.inst.nav_date || "it matured")}, so there is no chart to show.</p></div></div>`;
@@ -115,7 +118,7 @@ function chartBlock(c) {
   } else {
     body = `<div id="stock-chart-host" class="s2-host">${k.svg}</div>`;
   }
-  const zoomBtn = k.zoom ? `<button type="button" class="s2-tool" id="zoom-reset-btn">Reset zoom (${escapeHtml(k.zoom)})</button>` : "";
+  const zoomBtn = k.line ? `<button type="button" class="s2-tool" id="line-unzoom"${k.lineZoom ? "" : " hidden"}>Reset zoom (${escapeHtml(k.lineZoom || "1.0×")})</button>` : k.zoom ? `<button type="button" class="s2-tool" id="zoom-reset-btn">Reset zoom (${escapeHtml(k.zoom)})</button>` : "";
   // The line under the chart: nothing lies on the chart itself, so no button hides a price.
   const under = k.canFs || k.zoom ? `<div class="s2-under">
           <span>Paper trading, virtual money</span>
@@ -202,7 +205,7 @@ function todayBlock(c) {
 function askRow(c) {
   if (!c.isAuthed) return "";
   return `<button type="button" class="s2-ask" data-s2-saathi data-track="s2_saathi">
-      <span><b>Ask Saathi</b> about ${escapeHtml(shortName(c.inst, c.symbol))}</span>${icon("next", { size: 20 })}
+      ${icon("saathi", { size: 20 })}<span><b>Ask Saathi</b> about ${escapeHtml(shortName(c.inst, c.symbol))}</span>${icon("next", { size: 20 })}
     </button>`;
 }
 
@@ -220,7 +223,7 @@ function blockedNotice(c) {
   return `<div class="s2-notice" role="status">
       <h2>${icon("alert", { size: 20 })}Can't be traded</h2>
       <p>${escapeHtml(c.blockReason)}</p>
-      ${c.holding ? `<p>Your ${formatQty(c.holding.qty, c.inst.kind)} ${c.inst.kind === "MF" ? "units" : "shares"} stay in your portfolio at the last traded price.</p>` : ""}
+      ${c.holding ? `<p>Your ${formatQty(c.holding.qty, c.inst.kind)} ${c.inst.kind === "MF" ? "units stay" : c.holding.qty === 1 ? "share stays" : "shares stay"} in your portfolio at the last traded price.</p>` : ""}
       <a href="/stocks" class="u-pb line">Browse other stocks</a>
     </div>`;
 }
@@ -236,11 +239,14 @@ function orderForm() {
 // The Sell / Buy bar a phone keeps at the bottom of the screen.
 function dock(c) {
   const { inst, ui, holding } = c;
-  if (c.blockReason) return "";
+  if (c.blockReason || c.noPrice) return "";
   if (!c.isAuthed) {
     return `<div class="s2-dock col">
-        <a class="u-pb buy" href="/register" data-track="s2_dock_signup">Create free account to trade</a>
-        <p class="s2-why">A free account starts with ₹1,00,000 of virtual money. <a href="/login">Log in</a></p>
+        <p class="s2-why">A free account starts with ₹1,00,000.00 of virtual money.</p>
+        <div class="s2-dock-row">
+          <a class="u-pb line" href="/login" data-track="s2_dock_login">Log in</a>
+          <a class="u-pb buy" href="/register" data-track="s2_dock_signup">Create free account</a>
+        </div>
       </div>`;
   }
   if (inst.kind === "MF") {
@@ -251,7 +257,7 @@ function dock(c) {
       </div>`;
   }
   return `<div class="s2-dock${ui.sellWhy && !holding ? " col" : ""}">
-      ${ui.sellWhy && !holding ? `<p class="s2-why" role="status">You hold no ${escapeHtml(inst.symbol || c.symbol)}, so there is nothing to sell.</p>` : ""}
+      ${ui.sellWhy && !holding ? `<p class="s2-why" role="status">You hold no ${escapeHtml(shortName(inst, c.symbol))}, so there is nothing to sell.</p>` : ""}
       <div class="s2-dock-row">
         ${holding
           ? `<button type="button" class="u-pb sell" data-open-side="SELL" data-track="s2_dock_sell">Sell</button>`
@@ -285,7 +291,7 @@ export function stockView2(c) {
         <div class="s2-main">
           <div class="s2-id">
             ${pin(inst, symbol, { eager: true })}
-            <div><h1>${name}</h1><p>${sub}</p></div>
+            <div><h1>${fund ? name : escapeHtml(inst.name || symbol)}</h1><p>${sub}</p></div>
           </div>
           ${c.fundVersion ? `<div class="s2-version"><button type="button" class="u-chip pick" data-fund-version aria-haspopup="dialog" data-track="s2_version"><span>${escapeHtml(c.fundVersion)}</span>${icon("next", { size: 16 })}</button></div>` : ""}
           ${priceBlock(c)}

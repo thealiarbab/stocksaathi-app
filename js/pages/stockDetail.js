@@ -9,6 +9,9 @@ import { track } from "../features/track.js";
 import { getQuote, getHistory, getMfHistory, subscribeToQuotes, getFundamentals, getFreshCachedQuote } from "../data/marketData.js";
 import { buildOrderBook, buildRecentTrades } from "../data/orderBook.js";
 import { getPriceAt, getTodayChange, marketStatus } from "../data/prices.js";
+import { rollDigits } from "../components/figures.js";
+import { mountValueChart } from "../components/valueChart.js";
+import { priceBand } from "../data/valueLine.js";
 import { lineChart, stockChart, attachStockChartHover } from "../components/charts.js";
 import { attachChartZoom, intervalForScale } from "../components/chartZoom.js";
 import { formatRupees, formatPrice, formatPct, deltaClass, formatQty, dayMovePaise } from "../money.js";
@@ -238,6 +241,7 @@ function exitChartFs({ fromHistory = false, rerender = true } = {}) {
   if (!fromHistory && history.state?.ssChartFs) history.back();
   const r = _chartFsRerender;
   _chartFsRerender = null;
+  if (isUi2()) ui.zoom = { scale: 1, centerMs: null, manualPan: false };   // the page's chart has its own zoom
   if (rerender) r?.();
 }
 
@@ -309,8 +313,52 @@ if (typeof window !== "undefined") {
   window.addEventListener("scroll", () => {
     const d = document.documentElement;
     if (d.getAttribute("data-u2page") !== "stock") return;
-    d.classList.toggle("u2-scrolled", window.scrollY > 120);
+    d.classList.toggle("u2-scrolled", window.scrollY > 64);
   }, { passive: true });
+}
+
+// ---- The chart on the page in the new look ------------------------------
+// components/valueChart.js draws it into a box the page's redraws never touch
+// (data-keep), so a finger on the line keeps its reading while prices come in.
+// Full screen still uses charts.js: it has the price and date scales.
+let _line = null;        // { host, chart, key, mode, zoom }
+const istTime = (ms, o) => new Date(ms).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", ...o });
+
+/** The bars as the chart takes them, or null when the old drawing is used. */
+function lineModel(inst, symbol, bars, span, base) {
+  const candles = ui.chartMode === "candle";
+  const src = inst.kind === "MF" && candles ? _synthMfDayOverDayOhlc(bars) : bars;
+  const pts = src.filter((k) => Number.isFinite(k.c)).map((k) => ({ t: k.t, v: k.c, o: k.o, h: k.h, l: k.l, vol: k.v }));
+  if (!pts.length) return null;
+  const byDay = pts.length < 2 || (pts[pts.length - 1].t - pts[0].t) / (pts.length - 1) > 43200000;
+  const day = (t) => istTime(t, { day: "numeric", month: "short", ...(byDay ? { year: "numeric" } : {}) });
+  const vol = (p) => (p.vol > 0 ? [`Volume ${Math.round(p.vol).toLocaleString("en-IN")}`] : []);
+  return {
+    pts, candles, span: ui.timeframe === "1D" ? span : null, even: true, rebase: true,
+    start: base ?? pts[0].v, band: (v) => priceBand(v), foot: 14, note: false, zoom: true,
+    label: `${inst.name || symbol}, ${ui.timeframe === "MAX" ? "all years" : ui.timeframe === "CUSTOM" ? "your dates" : ui.timeframe}`,
+    format: (v) => formatPrice(Math.round(v)),
+    stamp: (t) => (byDay ? day(t) : `${day(t)}, ${istTime(t, { hour: "2-digit", minute: "2-digit" })}`),
+    more: (p) => (candles && inst.kind !== "MF" ? [`Open ${formatPrice(Math.round(p.o))}`, `High ${formatPrice(Math.round(p.h))}`, `Low ${formatPrice(Math.round(p.l))}`, ...vol(p)] : vol(p)),
+    onZoom: (times) => { if (_line) _line.zoom = times; paintLineZoom(); },
+  };
+}
+
+const lineZoomText = () => (_line?.zoom > 1.001 ? `${_line.zoom.toFixed(1)}×` : "");
+function paintLineZoom() {
+  const b = document.getElementById("line-unzoom"), t = lineZoomText();
+  if (b) { b.hidden = !t; b.textContent = `Reset zoom (${t || "1.0×"})`; }
+}
+
+function syncLine(symbol, m) {
+  const host = document.querySelector("#stock-chart-host[data-keep]");
+  if (!host) { _line?.chart.destroy(); _line = null; return; }
+  if (!m) return;                                  // another range is loading: the old line stays, dimmed
+  const key = `${symbol} ${ui.timeframe} ${ui.customFrom || ""} ${ui.customTo || ""}`;
+  if (_line && (_line.host !== host || _line.symbol !== symbol || !host.querySelector("canvas"))) { _line.chart.destroy(); _line = null; }
+  if (!_line) _line = { host, symbol, zoom: 1, chart: mountValueChart(host, m) };
+  else _line.chart.set({ ...m, still: _line.key === key && _line.mode === ui.chartMode });
+  _line.key = key; _line.mode = ui.chartMode;
 }
 
 // The chart drawing alone (the new look wraps it in its own box).
@@ -515,6 +563,7 @@ export function renderStockDetail(main, params) {
     _gestureActive = false;
     exitChartFs({ fromHistory: true, rerender: false });
     leaveView2();
+    _line?.chart.destroy(); _line = null;
   };
   window.addEventListener("ss:navigate", onLeave, { once: true });
   // Fetch history
@@ -883,12 +932,20 @@ function render(inst, symbol) {
   // curPrice is null until the NAV loads; null minus the previous NAV read
   // as a 100% fall (and the coach card said so).
   const navs = liveHistory?.lastTwo || history;
-  if (inst.kind === "MF" && navs.length >= 2 && curPrice > 0) {
+  // The price before is the last one before the NAV's own day. By the amount alone
+  // (the old rule, kept for when that day is unknown) an unchanged NAV, or past
+  // prices a day older or newer than the fund list, took the wrong day.
+  const navKey = inst.kind === "MF" && inst.nav_date ? String(inst.nav_date).slice(0, 10) : "";
+  const navBefore = navKey && curPrice > 0 ? navs.filter((b) => b.c > 0 && navDayKey(b.t) < navKey).pop() : null;
+  if (navBefore) mfPrev = navBefore.c;
+  else if (inst.kind === "MF" && !navKey && navs.length >= 2 && curPrice > 0) {
     const lastBar = navs[navs.length - 1];
     mfPrev = Math.abs(lastBar.c - curPrice) < 1 ? navs[navs.length - 2].c : lastBar.c;
   }
   const mfDelta = mfPrev ? curPrice - mfPrev : null;
   const mfChange = mfPrev ? mfDelta / mfPrev : null;
+  // The day that move belongs to, "21 Dec": only when the price before that day is known.
+  const navMoveDay = navBefore ? fmtNavDay(inst.nav_date) : "";
 
   // Merge liveQuote into the last candle so the chart's newest tick matches
   // the header price. Previously the header updated every 12 s from
@@ -1095,6 +1152,13 @@ function render(inst, symbol) {
 
   const u2 = isUi2();
   const wound = isTerminatedFund(inst).terminated;
+  // New look, on the page: the whole range goes to the chart, which zooms by itself.
+  const onLine = u2 && !_chartFs && !wound && !noChart;
+  const lineSpan = sessionWindow && !sessionWindow.maxScale ? { fromMs: sessionWindow.fromMs, toMs: sessionWindow.toMs } : null;
+  const line = onLine && !historyLoading && chartOhlc.length
+    ? lineModel(inst, symbol, inst.kind !== "MF" && ui.timeframe === "1D" && ui.chartMode === "candle" ? adaptiveIntradayBars(chartOhlc, lineSpan, computeChartWidth()) : chartOhlc, lineSpan, dayBase)
+    : null;
+  const lineKept = onLine && historyLoading && _line?.symbol === symbol;
   const blocked = _blockReason.get(symbol) || "";
   const html = u2 ? stockView2({
     inst, symbol, ui, ms, holding,
@@ -1102,6 +1166,7 @@ function render(inst, symbol) {
     cashPaise: state.portfolio?.cashPaise ?? 0,
     priceLoading, noPrice: priceLoading && _noPrice, curPrice, change, dayChangeVal, mfChange, mfDelta,
     navDate: inst.kind === "MF" ? fmtNavDate(inst.nav_date || (history.length ? navDayKey(history[history.length - 1].t) : null)) : "",
+    navMoveDay,
     quote: liveQuote, refresh: _refresh, openWhen: openWhen(ms), isWatched,
     week52: Number.isFinite(liveFundamentals?.fifty_two_week_low) && Number.isFinite(liveFundamentals?.fifty_two_week_high)
       && liveFundamentals.fifty_two_week_high > liveFundamentals.fifty_two_week_low && liveFundamentals.fifty_two_week_low > 0
@@ -1109,7 +1174,8 @@ function render(inst, symbol) {
       : null,
     chart: {
       fs: _chartFs, fsAnimate: _chartFsAnimate, loading: historyLoading, terminated: wound, none: noChart,
-      svg: historyLoading || noChart || wound ? "" : chartSvg2(inst, chartView, chartXAxisRange, dayBase),
+      line: !!line || lineKept, dim: lineKept, lineZoom: lineZoomText(),
+      svg: historyLoading || noChart || wound || onLine ? "" : chartSvg2(inst, chartView, chartXAxisRange, dayBase),
       eodDays: eodOnly && !noChart ? liveHistory.ohlc.length : 0,
       lastSession: liveHistory?._fallbackLabel && ui.timeframe === "1D" ? liveHistory._fallbackLabel : "",
       shutToday,
@@ -1127,7 +1193,7 @@ function render(inst, symbol) {
       loaded: !!liveFundamentals,
       gaps: !!(liveFundamentals && inst.kind !== "MF" && (liveFundamentals.market_cap == null || liveFundamentals.pe_ratio == null || liveFundamentals.pb_ratio == null)),
     },
-    orderBookHtml: inst.kind !== "MF" ? renderOrderBook(symbol, curPrice) : "",
+    orderBookHtml: inst.kind !== "MF" && curPrice > 0 ? orderBook2(symbol, curPrice) : "",
     blockReason: blocked,
     mfBoxHtml: inst.kind === "MF" && !blocked ? renderMfInvestBox(inst, symbol, curPrice, holding, huHtml) : "",
     rights: isRightsEntitlement(inst),
@@ -1184,7 +1250,7 @@ function render(inst, symbol) {
             <div class="price tabular">${formatRupees(curPrice)}</div>
             ${inst.kind === "MF" ? `
               ${mfChange == null ? "" : `<div class="change ${deltaClass(mfChange)} tabular">
-                ${formatRupees(mfDelta, { sign: true })} (${formatPct(mfChange, { sign: true })}) since the previous NAV
+                ${formatRupees(mfDelta, { sign: true })} (${formatPct(mfChange, { sign: true })}) ${navMoveDay ? `on ${escapeHtml(navMoveDay)}` : "since the previous NAV"}
               </div>`}
               <div class="dim text-xs" style="margin-top: 4px;">NAV for ${escapeHtml(fmtNavDate(inst.nav_date || (history.length ? navDayKey(history[history.length - 1].t) : null)))} · AMFI, published after the day ends</div>
             ` : `
@@ -1422,6 +1488,7 @@ function render(inst, symbol) {
   if (_zoomDetach) { try { _zoomDetach(); } catch {} _zoomDetach = null; }
   _wireAbort?.abort();
   _wireAbort = new AbortController();
+  const was2 = isUi2() && drawn?.__drawnFor === symbol ? main.querySelector(".s2-price .big")?.textContent : null;
   if (drawn && drawn.__drawnHtml != null && drawn.__drawnFor === symbol) morphHtml(main, html, { syncInputs: true });
   else main.innerHTML = html;
   if (main.firstElementChild) { main.firstElementChild.__drawnHtml = html; main.firstElementChild.__drawnFor = symbol; }
@@ -1437,6 +1504,8 @@ function render(inst, symbol) {
   // never get a click listener and the button appeared dead (user would
   // only see the browser's default :active press animation and nothing
   // else). Reordering makes the core trade action bulletproof.
+  if (u2) syncLine(symbol, line);
+  if (u2) rollDigits(main.querySelector(".s2-price .big"), was2);
   attachListeners(main, inst, symbol, curPrice, holding, chartView, sessionWindow);
 
   // Mount quantity selector (wrapped in try/catch so a crash here can
@@ -1586,11 +1655,11 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
         const price = formatRupees(fresh.pricePaise, { showDecimals: true });
         note = before != null && fresh.pricePaise !== before ? `Updated to ${price}` : `No change, still ${price}`;
       } else {
-        note = "Couldn't get a newer price. Try again in a minute.";
+        note = isUi2() ? "No newer price. Try again in a minute." : "Couldn't get a newer price. Try again in a minute.";
       }
     } catch (e) {
       console.warn("[price-refresh]", e?.message || e);
-      note = "Couldn't get a newer price. Try again in a minute.";
+      note = isUi2() ? "No newer price. Try again in a minute." : "Couldn't get a newer price. Try again in a minute.";
     }
     if (page.cancelled) return;             // the student left this stock while it loaded
     _refresh = { busy: false, note };
@@ -1625,6 +1694,7 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
     }, 0);
   }
   on(main.querySelector("#ob-toggle"), "click", () => { _obOpen = !_obOpen; render(inst, symbol); });
+  on(main.querySelector("#line-unzoom"), "click", () => _line?.chart.unzoom());
   on(main.querySelector("#chart-fs-btn"), "click", () => enterChartFs(() => render(inst, symbol), symbol));
   on(main.querySelector("#chart-fs-close"), "click", () => exitChartFs());
   // Candle/Line mode toggle — no refetch, just re-render with other mode.
@@ -1980,6 +2050,13 @@ function fmtNavDate(d) {
   if (!m) return String(d);
   const dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
   return dt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+// "21 Dec", for the move beside a fund's price. "" when the day is unknown.
+function fmtNavDay(d) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || ""));
+  if (!m) return "";
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 }
 
 function fundRow(l, v, html = false, key = "") {
@@ -2422,6 +2499,23 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
 // tables below the buy box; they start folded behind a button. Module
 // level so the quote-tick re-renders keep the reader's choice.
 let _obOpen = false;
+
+// New look: folded, and it stays as it was left for the next stock.
+function orderBook2(symbol, curPrice) {
+  const ob = buildOrderBook(symbol, curPrice, 5), trades = buildRecentTrades(symbol, curPrice, 8);
+  if (!ob.bids.length) return "";
+  const n = (v) => Number(v).toLocaleString("en-IN");
+  const ago = (ts) => { const s = Math.max(1, Math.floor((Date.now() - ts) / 1000)); return s < 60 ? `${s} s ago` : `${Math.floor(s / 60)} min ago`; };
+  return `
+    <h2>Order book<span class="s2-tag">Simulated</span></h2>
+    <p class="s2-booknote">Made-up orders around the price now, to show how an order book reads. Spread ${formatPrice(ob.spread)}.</p>
+    <button type="button" class="u-pb line" id="ob-toggle" aria-expanded="${_obOpen}" data-track="s2_book">${_obOpen ? "Hide order book" : "Show order book"}</button>
+    ${_obOpen ? `<div class="s2-bk u-num">
+      <div><h3>Bids (buy)</h3><p class="hd"><span>Qty</span><span>Price</span></p>${ob.bids.map((b) => `<p><span>${n(b.qty)}</span><b class="up">${formatPrice(b.price)}</b></p>`).join("")}</div>
+      <div><h3>Asks (sell)</h3><p class="hd"><span>Price</span><span>Qty</span></p>${ob.asks.map((a) => `<p><b class="down">${formatPrice(a.price)}</b><span>${n(a.qty)}</span></p>`).join("")}</div>
+      <div class="wide"><h3>Recent trades (simulated)</h3><p class="hd"><span>When</span><span>Side</span><span>Qty</span><span>Price</span></p>${trades.map((t) => `<p><span>${ago(t.ts)}</span><b class="${t.side === "BUY" ? "up" : "down"}">${t.side === "BUY" ? "Buy" : "Sell"}</b><span>${n(t.qty)}</span><span>${formatPrice(t.price)}</span></p>`).join("")}</div>
+    </div>` : ""}`;
+}
 
 function renderOrderBook(symbol, curPrice) {
   const ob = buildOrderBook(symbol, curPrice, 5);

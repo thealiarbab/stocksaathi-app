@@ -21,6 +21,7 @@ import { getInstrument } from "../../data/universe.js";
 import { placeLimitOrder, listPendingOrders } from "../../features/limitOrders.js";
 import { logEvent } from "../../features/telemetry.js";
 import { track } from "../../features/track.js";
+import { isUi2 } from "../../features/ui2.js";
 import { formatRupees, formatPrice, formatQty } from "../../money.js";
 import { go } from "../../navigation.js";
 import { getState, applyTrade, recordCoachMessage, genId } from "../../state.js";
@@ -457,7 +458,9 @@ async function checkOrder(inst, symbol, curPrice, holding, {
     ui.orderType = "LIMIT";
     ui.limitPrice = (fresh.pricePaise / 100).toFixed(2);
     render(inst, symbol);
-    say({ kind: "info", message: `${symbol} hasn't traded yet today, so there's no live price for a market order. Switched to Limit at the last price (${formatPrice(fresh.pricePaise)}). Check the price, then place it.`, duration: 7000 });
+    say({ kind: "info", message: isUi2()
+      ? `${symbol} has not traded today. Your order waits at the last price, ${formatPrice(fresh.pricePaise)}. Change it if you like.`
+      : `${symbol} hasn't traded yet today, so there's no live price for a market order. Switched to Limit at the last price (${formatPrice(fresh.pricePaise)}). Check the price, then place it.`, duration: 7000 });
     return null;
   }
   if (fresh) curPrice = fresh.pricePaise;

@@ -866,14 +866,14 @@ LOOK2 = """() => {
 
 
 FINISH2 = r"""() => {
-  const svg = document.querySelector('#stock-chart-host .chart-svg');
+  const host = document.querySelector('#stock-chart-host'), line = host?.querySelector('canvas');
   const row = document.querySelector('.s2-range-row');
   const btns = row ? [...row.querySelectorAll('.tf-btn')].filter((b) => getComputedStyle(b).display !== 'none') : [];
   const rr = row ? row.getBoundingClientRect() : { left: 0, right: 0 };
   const facts = [...document.querySelectorAll('.s2 .fundamentals .item')].filter((e) => getComputedStyle(e).display !== 'none')
     .map((e) => e.querySelector('.v').textContent.trim()).filter((t) => t.startsWith('₹'));
   const mode = document.querySelector('.s2-range-row .chart-mode-btn .ic');
-  return { chart: !!svg, axisText: svg ? svg.querySelectorAll('.chart-axis-label, .chart-grid').length : -1,
+  return { chart: !!line && line.width > 300, axisText: host ? host.querySelectorAll('.chart-axis-label, .chart-grid').length : -1, says: host?.getAttribute('aria-label') || '',
     ranges: btns.map((b) => b.textContent.trim()),
     cut: btns.filter((b) => { const r = b.getBoundingClientRect(); return r.left < rr.left - 1 || r.right > rr.right + 1 || b.scrollWidth > b.clientWidth; }).length,
     facts: facts.length, badFacts: facts.filter((t) => !/^₹[\d,]+\.\d\d( L Cr| Cr| L)?$/.test(t)),
@@ -912,13 +912,30 @@ def new_look(browser):
 
     # The finish, checked against Groww's stock page on 4 Dec 2026.
     try:
-        page.wait_for_selector("#stock-chart-host .chart-svg", timeout=20000)
+        page.wait_for_selector("#stock-chart-host canvas", state="attached", timeout=20000)
         page.wait_for_selector(".s2 .fundamentals .v", timeout=20000)
     except Exception:
         pass
     page.wait_for_timeout(1500)
     f = page.evaluate(FINISH2)
     check("the chart on the page is a bare line: no price text, no grid", f["chart"] and f["axisText"] == 0, f)
+    check("the chart says its two ends to a screen reader", "From ₹" in f["says"] and "now" in f["says"], f["says"])
+    box = page.locator("#stock-chart-host").bounding_box()
+    page.evaluate("() => { window.__c = document.querySelector('#stock-chart-host canvas'); }")
+    page.mouse.move(box["x"] + 150, box["y"] + 80)
+    page.wait_for_timeout(200)
+    TIP = "() => { const t = document.querySelector('.vc-tip'); return t && !t.hidden && getComputedStyle(t).opacity !== '0' ? t.innerText.replace(/\\n/g, ' ') : ''; }"
+    tip = page.evaluate(TIP)
+    check("a finger on the line reads a price and its time", tip.startswith("₹") and ":" in tip, tip)
+    page.wait_for_timeout(12500)      # a price poll redraws the page
+    check("the reading and the chart outlive a price-poll redraw", page.evaluate(TIP) == tip and page.evaluate("() => window.__c === document.querySelector('#stock-chart-host canvas')"), page.evaluate(TIP))
+    page.mouse.move(2, 2)
+    page.locator('.tf-btn[data-tf="1Y"]').tap()
+    page.wait_for_timeout(1500)
+    g = page.evaluate(FINISH2)
+    check("another range moves the same chart", "1Y" in g["says"] and page.evaluate("() => window.__c === document.querySelector('#stock-chart-host canvas')"), g["says"])
+    page.locator('.tf-btn[data-tf="1M"]').tap()
+    page.wait_for_timeout(800)
     check("eight ranges show on a phone and none is cut", f["ranges"] == ["1D", "1W", "1M", "3M", "6M", "1Y", "5Y", "All"] and f["cut"] == 0, f)
     check("the line / candles switch is drawn at full size", f["modeIcon"] >= 18, f["modeIcon"])
     check("every rupee fact has two decimals and commas", f["facts"] >= 3 and not f["badFacts"], f)
@@ -935,6 +952,17 @@ def new_look(browser):
     s = page.evaluate(LOOK2)
     check("the sheet outlives a price-poll redraw", s["open"], s)
     check("a typed quantity outlives the redraw", s["qty"] == "3", s["qty"])
+
+    page.locator('[data-o2-pct="50"]').tap()
+    half = page.evaluate(LOOK2)["qty"]
+    page.locator('[data-o2-key="3"]').tap()
+    check("a key after 50% starts a new number", half != "3" and page.evaluate(LOOK2)["qty"] == "3", [half, page.evaluate(LOOK2)["qty"]])
+    page.locator('[data-o2-type="LIMIT"]').tap()
+    for k in "1200.507":
+        page.locator('[data-o2-key="%s"]' % k).tap()
+    typed = page.input_value("#limit-price-input")
+    check("my price is typed on our keys, and a third decimal is refused", typed == "1,200.50" and page.evaluate("() => document.activeElement.id") != "limit-price-input", typed)
+    page.locator('[data-o2-type="MARKET"]').tap()
 
     # Step 2 and the slider: half way springs back with nothing sent; all the
     # way sends one order; a refusal is said in the sheet.

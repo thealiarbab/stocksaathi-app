@@ -14,6 +14,7 @@
 // The checks and the sending are the same code the old look runs
 // (./orderFlow.js: checkForSteps, sendFromSteps). Funds keep their own box.
 import { icon } from "../../components/icons.js";
+import { clock24 } from "../../components/figures.js";
 import { track } from "../../features/track.js";
 import { formatPrice, formatQty } from "../../money.js";
 import { getState, getPortfolioValue } from "../../state.js";
@@ -22,7 +23,7 @@ import { escapeHtml } from "./html.js";
 import { checkForSteps, sendFromSteps, stepsCancelled, stepsError, promptSignupToTrade, toast } from "./orderFlow.js";
 import { ui } from "./store.js";
 
-const KNOB = 52;          // px, the knob's width (css/ui.css .o2-knob)
+const KNOB = 54;          // px, the knob's width (css/ui.css .o2-knob)
 const PAD = 5;            // px between the knob and the track's edge
 const READY = 0.9;        // past this, letting go places the order
 const DONE_MS = 950;      // how long "Bought 5 at ..." shows before the sheet closes
@@ -36,13 +37,14 @@ const plural = (n, one, many) => (n === 1 ? one : many);
 const RISE = [42, 38, 40, 34, 37, 31, 33, 35, 29, 31, 25, 27, 22, 24, 26, 20, 22, 17, 19, 15, 17, 12, 14, 9];
 
 function shell() {
+  const shut = `<small class="o2-shut" hidden>${icon("clock", { size: 14 })}<span></span></small>`;
   const key = (k) => `<button type="button" class="o2-key" data-o2-key="${k}">${k}</button>`;
   return `
     <div class="o2-steps">
       <section class="o2-step o2-s1" aria-label="How many">
         <div class="o2-top">
           <button type="button" class="u-tap o2-x" data-o2-close aria-label="Close" data-track="o2_close">${icon("close")}</button>
-          <b class="o2-title"></b>
+          <div class="o2-head"><b class="o2-title"></b>${shut}</div>
           <span class="o2-pips" aria-hidden="true"><i class="on"></i><i></i></span>
         </div>
         <div class="u-seg o2-side" role="group" aria-label="Buy or sell">
@@ -55,8 +57,7 @@ function shell() {
           <button type="button" data-o2-type="LIMIT">My price</button>
         </div>
         <div class="o2-limit" hidden>
-          <label for="limit-price-input">My price (₹)<small class="u-num"></small></label>
-          <input class="input u-num" id="limit-price-input" type="number" min="0.01" step="0.05" inputmode="decimal" autocomplete="off" />
+          <label class="u-num">₹<input id="limit-price-input" type="text" inputmode="none" autocomplete="off" aria-label="My price in rupees" /><small></small></label>
           <p></p>
         </div>
         <div class="o2-q">
@@ -68,7 +69,7 @@ function shell() {
           <button type="button" data-o2-pct="25">25%</button><button type="button" data-o2-pct="50">50%</button><button type="button" data-o2-pct="75">75%</button><button type="button" data-o2-pct="100">Max</button>
         </div>
         <div class="o2-keys">
-          ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(key).join("")}<span></span>${key(0)}<button type="button" class="o2-key" data-o2-key="del" aria-label="Delete">${icon("erase")}</button>
+          ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(key).join("")}<button type="button" class="o2-key" data-o2-key="." aria-label="Point" hidden>.</button><span></span>${key(0)}<button type="button" class="o2-key" data-o2-key="del" aria-label="Delete">${icon("erase")}</button>
         </div>
         <div class="o2-foot">
           <p class="o2-hint" role="status"></p>
@@ -78,11 +79,11 @@ function shell() {
       <section class="o2-step o2-s2" aria-label="Check your order" inert>
         <div class="o2-top">
           <button type="button" class="u-tap" data-o2-back aria-label="Back" data-track="o2_back">${icon("back")}</button>
-          <b>Check your order</b>
+          <div class="o2-head"><b>Check your order</b>${shut}</div>
           <span class="o2-pips" aria-hidden="true"><i class="on"></i><i class="on"></i></span>
         </div>
         <div class="o2-bill"></div>
-        <p class="o2-say"><span class="o2-who">Saathi</span><span class="o2-said"></span></p>
+        <p class="o2-say"><span class="o2-tile" role="img" aria-label="Saathi"></span><span class="o2-said"></span></p>
         <p class="o2-fine"></p>
         <p class="o2-err" role="alert" hidden></p>
         <div class="o2-foot">
@@ -92,7 +93,7 @@ function shell() {
               <defs><clipPath id="o2-clip"><rect x="0" y="0" width="0" height="56"/></clipPath></defs>
               <path class="o2-base" pathLength="1"/><path class="o2-lit" clip-path="url(#o2-clip)"/>
             </svg>
-            <span class="o2-label"></span>
+            <span class="o2-label"><b></b></span>
             <span class="o2-status" aria-live="polite"></span>
             <button type="button" class="o2-knob" data-track="o2_slide"><span class="o2-arrow"></span><span class="o2-ring"></span><span class="o2-tick">${icon("check")}</span></button>
           </div>
@@ -104,7 +105,7 @@ function shell() {
 
 export function mountOrderSteps(el, first) {
   let c = first;
-  const st = { step: 1, side: null, qty: 1, fresh: true, plan: null, checking: false, sending: false, done: false, p: 0, anim: 0 };
+  const st = { step: 1, side: null, qty: 1, fresh: true, into: "qty", price: null, plan: null, checking: false, sending: false, done: false, p: 0, anim: 0 };
   el.innerHTML = shell();
   el.classList.add("o2");
   const $ = (s) => el.querySelector(s);
@@ -135,7 +136,10 @@ export function mountOrderSteps(el, first) {
       btn.setAttribute("aria-pressed", String(on));
     }
     const notes = [];
-    if (!open()) notes.push(`Market is closed. Opens ${c.openWhen}.`);
+    for (const el2 of el.querySelectorAll(".o2-shut")) {
+      el2.hidden = open();
+      el2.lastElementChild.textContent = `Market is closed. Opens ${clock24(c.openWhen)}.`;
+    }
     if (c.inst.listed === false) notes.push("Not on StockSaathi's stock list now. It trades here only while the exchange still gives a real price.");
     if (c.rights) notes.push("Rights entitlement: it trades for a couple of weeks, then stops for good.");
     const note = $(".o2-note");
@@ -150,9 +154,12 @@ export function mountOrderSteps(el, first) {
     }
     el.querySelector('[data-o2-type="MARKET"]').textContent = open() ? "Market price" : "At the open";
     limitBox.hidden = !limit;
+    if (!limit) st.into = "qty";
+    el.classList.toggle("with-price", limit);
+    paintInto();
     if (limit) {
       limitBox.querySelector("small").textContent = c.curPrice > 0 ? `Now ${formatPrice(c.curPrice)}` : "";
-      if (document.activeElement !== limitInput) limitInput.value = ui.limitPrice ? Number(ui.limitPrice).toFixed(2) : "";
+      if (st.price == null && document.activeElement !== limitInput) limitInput.value = ui.limitPrice ? inr(Number(ui.limitPrice).toFixed(2)) : "";
       limitBox.querySelector("p").textContent = !open()
         ? `Fills from the open once the price is ${b ? "at or below" : "at or above"} this. It must be within 20% of the last price.`
         : b ? "Buys when the price is at or below this." : "Sells when the price is at or above this.";
@@ -161,21 +168,40 @@ export function mountOrderSteps(el, first) {
     paintQty();
   }
 
+  // Commas while the digits after the point stay as they were typed.
+  const inr = (t) => { const [a, b] = String(t).split("."); return `${a ? Number(a).toLocaleString("en-IN") : ""}${b == null ? "" : `.${b}`}`; };
+
+  /** Which of the two the keys type into: the number, or the student's own price. */
+  function paintInto() {
+    limitBox.classList.toggle("on", st.into === "price");
+    num.classList.toggle("caret", st.into === "qty" && ui.orderType === "LIMIT");
+    const dot = el.querySelector('[data-o2-key="."]');
+    dot.hidden = st.into !== "price";
+    dot.nextElementSibling.hidden = !dot.hidden;
+  }
+
+  // A key that cannot be: the number shakes and stays.
+  function refuse(node) {
+    if (calm()) return;
+    node.classList.remove("no"); void node.offsetWidth; node.classList.add("no");
+  }
+
   function paintQty() {
-    const b = buy(), max = maxQty(), q = st.qty;
-    if (num.textContent !== String(q)) num.textContent = String(q);
-    num.classList.toggle("zero", q === 0 || st.fresh);
+    const b = buy(), max = maxQty(), q = st.qty, shown = q.toLocaleString("en-IN");
+    if (num.textContent !== shown) num.textContent = shown;
+    num.classList.toggle("zero", q === 0);
     const lim = limitPaise();
     let cost = "";
-    if (q > 0 && c.curPrice > 0 && (lim || ui.orderType !== "LIMIT")) {
+    if (q === 0 && (lim || c.curPrice > 0)) cost = `${formatPrice(lim || c.curPrice)} each`;
+    else if (q > 0 && c.curPrice > 0 && (lim || ui.orderType !== "LIMIT")) {
       if (lim) cost = `${formatPrice(q * lim)} at your price`;
       else if (!open() && b) cost = `${formatPrice(q * unit())} set aside (the price plus 20%)`;
-      else cost = `${b ? "" : "About "}${formatPrice(q * c.curPrice)} for ${formatQty(q, c.inst.kind)} ${plural(q, "share", "shares")}`;
+      else cost = `${b ? "" : "About "}${formatPrice(q * c.curPrice)} ${q === 1 ? "for 1 share" : `at ${formatPrice(c.curPrice)} each`}`;
     }
     $(".o2-cost").textContent = cost;
 
     let text, warn = false, can = q > 0;
-    if (!c.isAuthed) text = "A free account starts with ₹1,00,000 of virtual money.";
+    if (!c.isAuthed) text = "A free account starts with ₹1,00,000.00 of virtual money.";
     else if (b && !(unit() > 0)) {
       text = "Waiting for a price."; can = false;
     } else if (b && max < 1) {
@@ -184,8 +210,10 @@ export function mountOrderSteps(el, first) {
     } else if (b) {
       warn = q > max; can = can && !warn;
       text = warn ? `That is more than your cash covers. You can buy up to ${max}.` : `Cash ${formatPrice(c.cashPaise)}. You can buy up to ${max}.`;
+    } else if (ui.orderType === "LIMIT" && !lim) {
+      text = "Enter a valid limit price."; warn = true; can = false;
     } else if (!held()) {
-      text = `You hold no ${c.inst.symbol || c.symbol}, so there is nothing to sell.`;
+      text = `You hold no ${shortName(c.inst, c.symbol)}, so there is nothing to sell.`;
       warn = true; can = false;
     } else {
       warn = q > max; can = can && !warn;
@@ -201,12 +229,12 @@ export function mountOrderSteps(el, first) {
     for (const btn of el.querySelectorAll("[data-o2-pct]")) {
       const v = Math.max(1, Math.floor(max * btn.dataset.o2Pct / 100));
       btn.disabled = !c.isAuthed || max < 1;
-      btn.classList.toggle("on", !st.fresh && max >= 1 && q === v);
+      btn.classList.toggle("on", st.pct === btn.dataset.o2Pct && max >= 1 && q === v);
     }
   }
 
   function setQty(q, { bump = true } = {}) {
-    st.qty = Math.max(0, Math.min(999999, q));
+    st.qty = Math.max(0, q);
     ui.qty = st.qty;
     paintQty();
     if (bump && !calm()) { num.classList.remove("bump"); void num.offsetWidth; num.classList.add("bump"); }
@@ -214,10 +242,38 @@ export function mountOrderSteps(el, first) {
 
   function press(k) {
     if (st.step !== 1 || st.checking) return;
-    if (k === "del") setQty(st.fresh ? 0 : Math.floor(st.qty / 10));
-    else setQty(st.fresh ? +k : st.qty * 10 + +k);
+    if (st.into === "price") { pressPrice(k); return; }
+    if (k === ".") return;
+    const now = k === "del" ? (st.fresh ? 0 : Math.floor(st.qty / 10)) : (st.fresh ? +k : st.qty * 10 + +k);
+    if (now > 999999 && k !== "del") { refuse(num); return; }
+    setQty(now);
     st.fresh = false;
     paintQty();
+  }
+
+  // The same keys type the student's own price. The first one starts it anew.
+  function pressPrice(k) {
+    const t = st.price ?? "";
+    const now = k === "del" ? (st.price == null ? "" : t.slice(0, -1)) : k === "." && !t ? "0." : t + k;
+    if (!/^\d{0,7}(\.\d{0,2})?$/.test(now)) { refuse(limitBox); return; }
+    setPrice(now.replace(/^0+(?=\d)/, ""));
+    limitInput.value = inr(st.price);
+  }
+
+  function setPrice(t) {
+    st.price = t;
+    const v = parseFloat(t);
+    // An emptied box is an empty price: the order check asks for one.
+    ui.limitPrice = Number.isFinite(v) && v > 0 ? v : "";
+    ui._limitDirty = true;
+    paintQty();
+  }
+
+  function typeInto(what) {
+    if (st.into === what) return;
+    st.into = what;
+    if (what === "qty") { st.price = null; st.fresh = true; }
+    paintS1();
   }
 
   async function goNext() {
@@ -267,7 +323,7 @@ export function mountOrderSteps(el, first) {
     const b = p.side === "BUY";
     const n = `${formatQty(p.qty, c.inst.kind)} ${plural(p.qty, "share", "shares")}`;
     const price = p.path === "market" ? c.curPrice || p.pricePaise : p.pricePaise;
-    const rows = [row(b ? "You are buying" : "You are selling", n, shortName(c.inst, c.symbol))];
+    const rows = [row(b ? "You are buying" : "You are selling", n, c.inst.name || c.symbol)];
     let fine = "";
     if (p.path === "market") {
       const total = p.qty * price;
@@ -278,14 +334,14 @@ export function mountOrderSteps(el, first) {
     } else if (p.path === "limit") {
       rows.push(row("Your price", formatPrice(p.limitPaise), c.curPrice > 0 ? `Now ${formatPrice(c.curPrice)}` : ""));
       rows.push(row(b ? "Cost at your price" : "You get at your price", formatPrice(p.qty * p.limitPaise)));
-      fine = b ? `Waits until the price is ${formatPrice(p.limitPaise)} or lower. Cash for it is set aside now.` : `Waits until the price is ${formatPrice(p.limitPaise)} or higher.`;
+      fine = b ? `Waits until the price is ${formatPrice(p.limitPaise)} or lower. Cash for it is set aside now. Virtual money.` : `Waits until the price is ${formatPrice(p.limitPaise)} or higher. Virtual money.`;
     } else {
       rows.push(p.atOpen ? row("Price at the close", formatPrice(p.pricePaise)) : row("Your price", formatPrice(p.limitPaise)));
       if (b && p.atOpen) rows.push(row("Set aside until it fills", formatPrice(p.holdPaise), "20% extra, the price can open higher"));
       else rows.push(row(b ? "Cost" : "You get about", formatPrice(p.qty * p.limitPaise)));
       fine = p.atOpen
-        ? `Waits for the open, ${p.when}, and fills at the first price.${b ? " What is not used comes back." : ""}`
-        : `Fills from the open, ${p.when}, once the price gets to yours.`;
+        ? `Waits for the open, ${clock24(p.when)}, and fills at the first price.${b ? " What is not used comes back." : ""} Virtual money.`
+        : `Fills from the open, ${clock24(p.when)}, once the price gets to yours. Virtual money.`;
     }
     drawBill(rows);
     $(".o2-fine").textContent = fine;
@@ -317,7 +373,9 @@ export function mountOrderSteps(el, first) {
     }
     const box = $(".o2-say");
     box.hidden = !text;
-    box.classList.toggle("warn", hu?.severity === "warn");
+    const warn = hu?.severity === "warn", tile = $(".o2-tile");
+    box.classList.toggle("warn", warn);
+    if (tile.dataset.i !== String(warn)) { tile.dataset.i = String(warn); tile.innerHTML = icon(warn ? "alert" : "saathi", { size: 18 }); }
     $(".o2-said").textContent = text;
   }
 
@@ -331,6 +389,7 @@ export function mountOrderSteps(el, first) {
 
   function toStep2(plan) {
     st.plan = plan;
+    st.wasOpen = open();
     st.step = 2;
     st.done = false;
     paintBill();
@@ -338,7 +397,7 @@ export function mountOrderSteps(el, first) {
     const err = $(".o2-err");
     err.hidden = true;
     err.textContent = "";
-    $(".o2-label").textContent = slideWords();
+    $(".o2-label b").textContent = slideWords();
     knob.setAttribute("aria-label", `${slideWords()}. Or press Enter.`);
     slide.className = "o2-slide";
     $(".o2-arrow").innerHTML = icon(plan.side === "BUY" ? "rise" : "drop");
@@ -450,7 +509,7 @@ export function mountOrderSteps(el, first) {
     const n = formatQty(plan.qty, c.inst.kind);
     $(".o2-status").textContent = plan.path === "market"
       ? `${b ? "Bought" : "Sold"} ${n} at ${formatPrice(res?.pricePaise || plan.pricePaise)}`
-      : plan.path === "limit" ? `Placed at ${formatPrice(plan.limitPaise)}` : `Queued for ${plan.when}`;
+      : plan.path === "limit" ? `Placed at ${formatPrice(plan.limitPaise)}` : `Queued for ${clock24(plan.when)}`;
     slide.classList.remove("is-sending");
     slide.classList.add("is-done");
     buzz([10, 40, 16]);
@@ -474,18 +533,20 @@ export function mountOrderSteps(el, first) {
     springBack();
   }
 
-  // Drag the knob.
-  let drag = null;
-  knob.addEventListener("pointerdown", (e) => {
-    if (st.sending || st.done || st.step !== 2) return;
+  // Drag the knob, from anywhere on the track.
+  let drag = null, moved = false;
+  slide.addEventListener("pointerdown", (e) => {
+    moved = false;
+    if (st.sending || st.done || st.step !== 2 || drag) return;
     cancelAnimationFrame(st.anim);
-    knob.setPointerCapture?.(e.pointerId);
+    slide.setPointerCapture?.(e.pointerId);
     drag = { x: e.clientX, p: Math.max(0, st.p), ready: false };
     slide.classList.add("is-drag");
   });
-  knob.addEventListener("pointermove", (e) => {
+  slide.addEventListener("pointermove", (e) => {
     if (!drag) return;
     const p = Math.max(0, Math.min(1, drag.p + (e.clientX - drag.x) / run()));
+    if (Math.abs(e.clientX - drag.x) > 4) moved = true;
     setP(p);
     const ready = p >= READY;
     if (ready !== drag.ready) { drag.ready = ready; slide.classList.toggle("is-ready", ready); if (ready) buzz(8); }
@@ -497,15 +558,15 @@ export function mountOrderSteps(el, first) {
     slide.classList.remove("is-drag", "is-ready");
     if (go) commit(); else springBack();
   };
-  knob.addEventListener("pointerup", letGo);
-  knob.addEventListener("pointercancel", letGo);
+  slide.addEventListener("pointerup", letGo);
+  slide.addEventListener("pointercancel", letGo);
   // A keyboard (and a screen reader) places it with Enter or Space.
   knob.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); commit(); }
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!e.repeat) commit(); }
   });
   // A tap without a drag says what to do, by nudging the knob.
-  knob.addEventListener("click", () => {
-    if (st.sending || st.done || st.p > 0.02 || calm()) return;
+  slide.addEventListener("click", () => {
+    if (moved || st.sending || st.done || st.p > 0.02 || calm()) return;
     runTo(0.14, 160).then(springBack);
   });
 
@@ -516,12 +577,14 @@ export function mountOrderSteps(el, first) {
     if (t.dataset.o2Key != null) press(t.dataset.o2Key);
     else if (t.dataset.o2Pct) {
       const max = maxQty();
-      if (max >= 1) { st.fresh = false; setQty(Math.max(1, Math.floor(max * t.dataset.o2Pct / 100))); }
+      // The next key starts a new number instead of standing behind this one.
+      if (max >= 1) { typeInto("qty"); st.fresh = true; st.pct = t.dataset.o2Pct; setQty(Math.max(1, Math.floor(max * t.dataset.o2Pct / 100))); }
     } else if (t.dataset.o2Type) {
       ui.orderType = t.dataset.o2Type;
       if (ui.orderType === "LIMIT" && !(parseFloat(ui.limitPrice) > 0) && c.curPrice > 0) ui.limitPrice = (c.curPrice / 100).toFixed(2);
+      st.price = null;
+      st.into = ui.orderType === "LIMIT" ? "price" : "qty";
       paintS1();
-      if (ui.orderType === "LIMIT") limitInput.focus({ preventScroll: true });
     } else if (t.dataset.o2Side) {
       if (ui.side !== t.dataset.o2Side) { ui.side = t.dataset.o2Side; reset(); }
     } else if (t.hasAttribute("data-o2-back")) toStep1("steps_back");
@@ -529,18 +592,16 @@ export function mountOrderSteps(el, first) {
     else if (t === next) goNext();
   });
   limitInput.addEventListener("input", () => {
-    const v = parseFloat(limitInput.value);
-    // An emptied box is an empty price: the order check asks for one.
-    ui.limitPrice = Number.isFinite(v) && v > 0 ? v : "";
-    ui._limitDirty = true;
-    paintQty();
+    setPrice(limitInput.value.replace(/[^\d.]/g, ""));
   });
+  limitInput.addEventListener("focus", () => typeInto("price"));
+  num.addEventListener("click", () => typeInto("qty"));
   // Typing numbers works too, on a computer, once focus is in the order box.
   const onKey = (e) => {
     const host = el.closest(".s2-sheet") || el;
     if (!host.contains(document.activeElement) || !el.isConnected) return;
     if (st.step !== 1 || e.target === limitInput || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (/^[0-9]$/.test(e.key)) { e.preventDefault(); press(e.key); }
+    if (/^[0-9.]$/.test(e.key)) { e.preventDefault(); press(e.key); }
     else if (e.key === "Backspace") { e.preventDefault(); press("del"); }
     else if (e.key === "Enter" && e.target.tagName !== "BUTTON") { e.preventDefault(); goNext(); }
   };
@@ -556,6 +617,9 @@ export function mountOrderSteps(el, first) {
     st.done = false;
     st.qty = 1;
     st.fresh = true;
+    st.into = "qty";
+    st.price = null;
+    st.pct = null;
     ui.qty = 1;
     slide.className = "o2-slide";
     $(".o2-status").textContent = "";
@@ -566,6 +630,8 @@ export function mountOrderSteps(el, first) {
   function sync() {
     if (st.side !== ui.side) { st.side = ui.side; if (st.qty !== 1 || st.step !== 1) reset(); }
     if (st.step === 1) paintS1();
+    // The market opened or closed meanwhile: the order on this screen is another kind now.
+    else if (!st.sending && !st.done && st.wasOpen !== open()) toStep1("steps_market");
     else if (!st.sending && !st.done) { paintBill(); paintQty(); }
   }
 

@@ -19,11 +19,13 @@ export function dailyPoints(pts, min = 8) {
   return pts.filter((p, i) => i === 0 || i === pts.length - 1 || istDay(pts[i + 1].t) !== istDay(p.t));
 }
 
-/** Where each point stands, 0 (left) to 1 (right). span: { fromMs, toMs } places them by the clock (1D). */
-export function placePoints(pts, span = null) {
+/** Where each point stands, 0 (left) to 1 (right). span: { fromMs, toMs } places them by the clock (1D).
+ *  even: side by side, one place each (a share's bars, which leave out nights and holidays). */
+export function placePoints(pts, span = null, even = false) {
   if (!pts.length) return [];
   if (span && span.toMs > span.fromMs) return pts.map((p) => Math.max(0, Math.min(1, (p.t - span.fromMs) / (span.toMs - span.fromMs))));
   if (pts.length === 1) return [1];
+  if (even) return pts.map((_, i) => i / (pts.length - 1));
   const at = [0];
   for (let i = 1; i < pts.length; i++) {
     const gap = (pts[i].t - pts[i - 1].t) / DAY;
@@ -41,6 +43,12 @@ export function valueBand(values, { day = false } = {}) {
   const least = Math.max(Math.abs(values[values.length - 1]) * (day ? 0.002 : 0.01), day ? 2000 : 10000);
   if (hi - lo < least) { const mid = (hi + lo) / 2; lo = mid - least / 2; hi = mid + least / 2; }
   const pad = (hi - lo) * 0.05;
+  return { lo: lo - pad, hi: hi + pad };
+}
+
+/** The band for a share: its own lowest and highest, and 3% of room. */
+export function priceBand(values, share = 0.03) {
+  const lo = Math.min(...values), hi = Math.max(...values), pad = (hi - lo) * share || Math.max(1, Math.abs(hi) * 0.002);
   return { lo: lo - pad, hi: hi + pad };
 }
 

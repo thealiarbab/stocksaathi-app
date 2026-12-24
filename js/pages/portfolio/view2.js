@@ -9,6 +9,7 @@
 //   [data-act="toggle|more|side:<key>"]  [data-act-sym]  #order-list
 //   [data-cancel-order]  [data-orders-toggle]  [data-value-open]
 //   [data-rm-enter]  [data-rm-toggle]  .news-item[data-nid]
+import { digits } from "../../components/figures.js";
 import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
 import { escapeHtml, escapeAttr } from "../stock/html.js";
@@ -37,7 +38,7 @@ function totalBlock(c) {
   const n = c.unpriced;
   return `
     <div class="p2-total">
-      <div class="big u-num${formatPrice(c.pfValue).length > 13 ? " long" : ""}" aria-label="${formatPrice(c.pfValue)}">${[...formatPrice(c.pfValue)].map((d) => `<span aria-hidden="true">${d}</span>`).join("")}</div>
+      <div class="big u-num${formatPrice(c.pfValue).length > 13 ? " long" : ""}" aria-label="${formatPrice(c.pfValue)}">${digits(formatPrice(c.pfValue))}</div>
       ${realityBadge(c)}
       <div class="chg u-num"><b class="${deltaClass(c.deltaPaise)}">${formatPrice(c.deltaPaise, { sign: true })} (${formatPct(c.returnPct, { sign: true })})</b> since you started</div>
       ${c.dayPaise != null && c.holdings.length ? `<div class="day u-num">${c.marketOpen ? "Today" : "Last session"} <b class="${deltaClass(c.dayPaise)}">${formatPrice(c.dayPaise, { sign: true })}</b> on what you hold</div>` : ""}
