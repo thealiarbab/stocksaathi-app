@@ -73,6 +73,10 @@ const PATHS = {
   "sprout": "<path d='M12 20.5V12'/><path d='M12 12C12 8 9 5.5 5 5.5c0 4 3 6.5 7 6.5zM12 14c0-3.5 2.5-6 6.5-6 0 3.5-2.5 6-6.5 6z'/>",
   "cap": "<path d='M2.5 9.5 12 5l9.5 4.5L12 14z'/><path d='M6.5 11.5V16c1.5 1.3 3.5 2 5.5 2s4-.7 5.5-2v-4.5M21.5 9.5v5'/>",
   "pause": "<path d='M9 6v12M15 6v12'/>",
+  "send": "<path d='M12 19V5'/><path d='m6 11 6-6 6 6'/>",
+  "dots": "<path d='M12 5v.2M12 12v.2M12 19v.2' stroke-width='2.6'/>",
+  "slash": "<path d='M14.5 6 9.5 18'/>",
+  "bag": "<path d='M4 8.5h16v10.5H4z'/><path d='M9 8.5V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2.5M4 13h16'/>",
   "check": "<path d='m5 12.5 4.5 4.5L19 7.5'/>",
   "info": "<circle cx='12' cy='12' r='8.5'/><path d='M12 11v5.5M12 7.8v.2'/>",
 };

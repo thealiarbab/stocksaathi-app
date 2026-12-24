@@ -26,7 +26,7 @@ import { getInstrument } from "../data/universe.js";
 // stockDetail.js uses (Hotfix52a) so MF detail and portfolio agree.
 import { ensureUniverseLoaded, ensureMfUniverseLoaded } from "../data/universeLoader.js";
 import { marketStatus } from "../data/prices.js";
-import { getQuoteBatch, getHistory, getDataSource, subscribeToQuotes, getCachedQuotes } from "../data/marketData.js";
+import { getQuoteBatch, getDataSource, subscribeToQuotes, getCachedQuotes } from "../data/marketData.js";
 import { listPendingOrders, cancelOrder, onOrdersChanged } from "../features/limitOrders.js";
 import { go } from "../navigation.js";
 import { getNews, fmtRelativeTime, labelSentiment } from "../data/news.js";
@@ -38,7 +38,7 @@ import { attachChartZoom } from "../components/chartZoom.js";
 import { fetchDigest, cachedDigest } from "../features/portfolioDigest.js";
 import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
 import { pickPricePaise, valueHolding } from "../data/valuation.js";
-import { dayValueLine } from "../data/dayValue.js";
+import { pfDay, loadPfDay, pfDayWindow, dayChangePaise } from "../data/portfolioDay.js";
 import { askChoice } from "../components/askChoice.js";
 import { toast } from "../components/toast.js";
 import { openPickSheet } from "../components/pickSheet.js";
@@ -149,69 +149,6 @@ function buildPfSeries(histRows, liveValuePaise) {
     else out.push(pt);
   }
   return out;
-}
-
-// 1D: the day worked out from every share's own prices (data/dayValue.js). The
-// prices are fetched once 1D is opened, and again while the market is open.
-// Until they are in, and when the day cannot be worked out, the page draws what
-// it has: `shown` is the range that was on screen before the tap.
-let pfDay = { key: "", bars: null, quotes: {}, ts: 0, busy: false, tried: false };
-const PF_DAY_FRESH_MS = 2 * 60_000;
-
-/** Shares bought or sold in the last days: 1D needs the prices of those sold as well. */
-function pfRecentTrades(state) {
-  const since = Date.now() - 6 * 86400000;
-  return (state.transactions || []).filter((t) => t.ts >= since && t.symbol)
-    .map((t) => ({ sym: t.symbol, side: t.side, qty: Number(t.qty) || 0, pricePaise: Number(t.pricePaise), valuePaise: t.valuePaise == null ? NaN : Number(t.valuePaise), ts: Number(t.ts) }));
-}
-const pfIsFund = (sym) => String(sym).startsWith("MF_") || getInstrument(sym)?.kind === "MF";
-function pfDaySyms(state) {
-  return [...new Set([...Object.keys(state.holdings || {}), ...pfRecentTrades(state).map((t) => t.sym)])].filter((s) => !pfIsFund(s)).sort();
-}
-
-async function loadPfDay(state, done) {
-  const syms = pfDaySyms(state), key = syms.join();
-  const again = pfDay.key === key && pfDay.bars;
-  if (pfDay.busy || (pfDay.key === key && pfDay.tried && (!marketStatus().open || Date.now() - pfDay.ts < PF_DAY_FRESH_MS))) return;
-  pfDay = again ? { ...pfDay, busy: true } : { key, bars: null, quotes: {}, ts: 0, busy: true, tried: false };
-  const bars = {}, left = syms.slice();
-  let quotes = {};
-  const one = async () => {
-    for (let sym; (sym = left.shift());) {
-      try {
-        const h = await getHistory(sym, "1d", "5m", { noCache: !!again });
-        // Daily closes (nse_eod) are not prices from inside the day.
-        if (h?.source === "yahoo") bars[sym] = h.ohlc.map((k) => ({ t: k.t, c: k.c }));
-      } catch { /* no prices: dayValueLine decides */ }
-    }
-  };
-  try {
-    const [q] = await Promise.all([getQuoteBatch(syms).catch(() => ({})), one(), one(), one(), one(), one()]);
-    quotes = q || {};
-  } finally {
-    pfDay = { key, bars, quotes, ts: Date.now(), busy: false, tried: true };
-    done();
-  }
-}
-
-/** The 1D line in the shape of pfWindow, or null when it cannot be worked out. */
-function pfDayWindow(state, holdings, pfValue, allPriced) {
-  if (!allPriced || !pfDay.bars || pfDay.key !== pfDaySyms(state).join()) return null;
-  const trades = pfRecentTrades(state);
-  const held = new Map(holdings.map((h) => [h.sym, h]));
-  const items = [...new Set([...held.keys(), ...trades.map((t) => t.sym)])].map((sym) => {
-    const h = held.get(sym), q = pfDay.quotes[sym];
-    const real = q && q.source !== "synthetic" ? q : null;
-    const px = h ? h.curPx : real?.pricePaise ?? null;
-    const change = h && h.dayChange != null ? h.dayChange : real?.changePct;
-    return {
-      sym, fund: pfIsFund(sym), qty: h ? Number(h.h.qty) : 0, pxPaise: px,
-      prevPaise: real?.prevClosePaise > 0 ? real.prevClosePaise : Number.isFinite(change) && change > -1 && px > 0 ? px / (1 + change) : null,
-      quoteTs: real?.ts ? Number(real.ts) || Date.parse(real.ts) : NaN,
-      bars: pfDay.bars[sym] || [],
-    };
-  });
-  return dayValueLine({ nowValuePaise: pfValue, items, trades });
 }
 
 const IST = { timeZone: "Asia/Kolkata" };
@@ -1561,27 +1498,3 @@ function renderAmoBanner(pendingOrders) {
   `;
 }
 
-// Today's move in rupees on what is held. null when any holding lacks a real
-// day change (a partial number would read as the whole day).
-function dayChangePaise(holdings, transactions) {
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-  const boughtToday = {};
-  for (const t of transactions || []) {
-    if (t.side !== "BUY") continue;
-    if (new Date(t.ts).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) !== today) continue;
-    (boughtToday[t.symbol] ||= []).push(t);
-  }
-  let sum = 0;
-  for (const h of holdings) {
-    if (!h.priceReady || !Number.isFinite(h.dayChange)) return null;
-    const prev = h.curPx / (1 + h.dayChange);
-    let qty = h.h.qty;
-    for (const t of boughtToday[h.sym] || []) {
-      const q = Math.min(qty, Number(t.qty) || 0);
-      sum += q * (h.curPx - t.pricePaise);
-      qty -= q;
-    }
-    sum += qty * (h.curPx - prev);
-  }
-  return Math.round(sum);
-}

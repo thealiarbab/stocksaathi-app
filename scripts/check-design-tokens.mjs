@@ -107,9 +107,9 @@ function checkUiCss(rel) {
       if (prop.startsWith("--")) continue;
       if (PAINTS.test(prop) && NAMED_COLOUR.test(v)) bad(rule, `${prop}: ${v.slice(0, 40)}  use a named colour`);
       if (prop === "font") bad(rule, "font: set font-size, font-weight and line-height one by one");
-      if (prop === "font-size" && !/^(var\(--fs-\d+\)|inherit|1em)$/.test(v)) bad(rule, `font-size: ${v}  use one of the 8 sizes, var(--fs-…)`);
-      if (/^border(-[a-z]+)*-radius$/.test(prop) && !splitTop(v.replace("/", " "), " ").every((t) => /^(var\(--rad-(s|m|l|full)\)|0|50%|inherit)$/.test(t))) {
-        bad(rule, `${prop}: ${v}  use one of the 4 corners, var(--rad-…)`);
+      if (prop === "font-size" && !/^(var\(--fs-\d+\)|inherit|1em|min\(var\(--fs-\d+\), .+\))$/.test(v)) bad(rule, `font-size: ${v}  use one of the 8 sizes, var(--fs-…)`);
+      if (/^border(-[a-z]+)*-radius$/.test(prop) && !splitTop(v.replace("/", " "), " ").every((t) => /^(var\(--rad-(s|m|l|xl|full)\)|0|50%|inherit)$/.test(t))) {
+        bad(rule, `${prop}: ${v}  use one of the 5 corners, var(--rad-…)`);
       }
       if (prop === "z-index" && !/^(var\(--z-[a-z]+\)|calc\(var\(--z-[a-z]+\) [+-] \d\)|0|-1|auto)$/.test(v)) bad(rule, `z-index: ${v}  use a named layer, var(--z-…)`);
       if (prop === "box-shadow" && v !== "none") {

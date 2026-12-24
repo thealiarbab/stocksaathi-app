@@ -1032,7 +1032,7 @@ def new_look(browser):
     page.goto(URL, wait_until="domcontentloaded")
     page.wait_for_selector(".s2 .s2-dock", timeout=25000)
     page.wait_for_timeout(1500)
-    d = page.evaluate("""() => { const a = document.querySelector('.s2-dock a.u-pb'); const b = a && a.getBoundingClientRect();
+    d = page.evaluate("""() => { const a = document.querySelector('.s2-dock a.u-pb.buy'); const b = a && a.getBoundingClientRect();
       return { text: a ? a.textContent.trim() : '', href: a ? a.getAttribute('href') : '', bottom: b ? Math.round(b.bottom) : null,
                vh: innerHeight, buy: !!document.querySelector('[data-open-side]'), why: document.querySelector('.s2-why')?.textContent || '' }; }""")
     check("signed out: one button to create an account, on the first screen", d["href"] == "/register" and d["bottom"] is not None and d["bottom"] <= d["vh"] and not d["buy"], d)

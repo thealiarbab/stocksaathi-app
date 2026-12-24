@@ -17,7 +17,7 @@ import { normalizeLookupProvenance, withLookupProvenance } from "../coach/lookup
 import { getNews } from "../data/news.js";
 import { isUi2 } from "../features/ui2.js";
 import { icon } from "../components/icons.js";
-import { postersHtml2, mountPosters2, onPoster2 } from "./chat/posters2.js";
+import { emptyHtml2, mountEmpty2 } from "./chat/empty2.js";
 import {
   loadSessions, saveSessions, getActiveSession, setActiveSession,
   createNewSession, deleteSessionById, touchActive, clearActiveMessages,
@@ -409,10 +409,11 @@ export function renderChat(main, opts = {}) {
   const syncHandler = () => {
     if (!document.getElementById("chat-messages")) return;
     const act = getActiveSession(sessionsData);
-    if (act && act.id === renderedActiveId && !wantId && act.messages?.length) {
+    // The new look's empty page keeps itself up to date (chat/empty2.js).
+    const stillEmpty = isUi2() && !act?.messages?.length && !chatLog.length;
+    if (act && act.id === renderedActiveId && !wantId && (act.messages?.length || stillEmpty)) {
       if (m_pending) return;
-      chatLog = act.messages;
-      rerender();
+      if (!stillEmpty) { chatLog = act.messages; rerender(); }
       const list = main.querySelector("#cc-list");
       if (list) morphHtml(list, renderChatList());
       const h = main.querySelector(".cc-title");
@@ -477,6 +478,7 @@ export function renderChat(main, opts = {}) {
 
         <section class="cc-main">
           <header class="cc-head">
+            ${isUi2() && !embedded ? `<a class="cc-chip-btn cc-back" id="cc-back" href="/portfolio" aria-label="Back">${icon("back", { size: 24 })}</a>` : ""}
             <button class="cc-chip-btn cc-menu-btn" id="cc-open-side" type="button" aria-controls="cc-side" aria-expanded="${hostWidth() <= 900 ? drawerOpen : !sidebarHidden}" aria-label="${hostWidth() <= 900 ? (drawerOpen ? "Close chat list" : "Open chat list") : (sidebarHidden ? "Show chat list" : "Hide chat list")}">
               ${isUi2() ? `${icon("replay", { size: 22 })}<span>Chats</span>` : `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
               Chats`}
@@ -489,8 +491,8 @@ export function renderChat(main, opts = {}) {
             <button class="cc-chip-btn cc-head-share" id="cc-share" type="button" aria-label="Share this chat">
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/></svg><span>Share</span>
             </button>
-            <button class="cc-chip-btn cc-head-more" id="cc-more" type="button" aria-label="More chat options" aria-haspopup="menu">&middot;&middot;&middot;</button>` : ""}
-            <button class="cc-chip-btn cc-new cc-head-new" id="chat-new-btn-2" type="button" aria-label="New chat">+</button>
+            <button class="cc-chip-btn cc-head-more" id="cc-more" type="button" aria-label="More chat options" aria-haspopup="menu">${isUi2() ? icon("dots", { size: 24 }) : "&middot;&middot;&middot;"}</button>` : ""}
+            <button class="cc-chip-btn cc-new cc-head-new" id="chat-new-btn-2" type="button" aria-label="New chat">${isUi2() ? icon("plus", { size: 24 }) : "+"}</button>
           </header>
 
           <div class="cc-panel chat-card ${chatLog.length ? "" : "is-empty"}">
@@ -511,13 +513,13 @@ export function renderChat(main, opts = {}) {
                   maxlength="2000"
                   aria-label="Message Saathi"
                 ></textarea>
-                <button class="cc-tool-btn" id="cc-chart-btn" type="button" title="Ask Saathi to read a stock chart" aria-label="Read a stock chart">
+                ${isUi2() && isPreview() ? `<button class="cc-slash-btn" id="cc-slash-btn" type="button" aria-label="Tools" aria-controls="cc-slash" aria-expanded="false"><i>${icon("slash", { size: 20 })}</i></button>` : `<button class="cc-tool-btn" id="cc-chart-btn" type="button" title="Ask Saathi to read a stock chart" aria-label="Read a stock chart">
                   <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/></svg>
                   <span>Chart</span>
-                </button>
+                </button>`}
                 ${m_pending
                   ? `<button class="composer-btn is-stop" id="chat-stop" type="button" title="Stop generating" aria-label="Stop generating">&#9632;</button>`
-                  : `<button class="composer-btn" id="chat-send" type="submit" title="Send" aria-label="Send message">&#8593;</button>`}
+                  : `<button class="composer-btn" id="chat-send" type="submit" title="Send" aria-label="Send message">${sendFace()}</button>`}
               </div>
             </form>
             <button class="cc-jump" id="cc-jump" type="button" aria-label="Jump to latest message" hidden>
@@ -747,7 +749,11 @@ export function renderChat(main, opts = {}) {
         had?.remove();
         if (had) return;
         const sess = getActiveSession(sessionsData);
+        // On a phone the new look keeps only the two chat buttons in the bar;
+        // the language and Share stand in here.
+        const inMenu = isUi2() && !embedded && hostWidth() < 900;
         btn.insertAdjacentHTML("afterend", `<div class="cc-item-menu cc-head-menu" role="menu">
+          ${inMenu ? `<button type="button" role="menuitem" data-head="lang">Switch to ${getState().settings.hinglish ? "English" : "Hinglish"}</button>${chatLog.length ? `<button type="button" role="menuitem" data-head="share">Share this chat</button>` : ""}` : ""}
           <button type="button" role="menuitem" data-head="md">Export as Markdown</button>
           <button type="button" role="menuitem" data-head="pdf">Print or save as PDF</button>
           <button type="button" role="menuitem" data-head="links">Shared links</button>
@@ -768,6 +774,8 @@ export function renderChat(main, opts = {}) {
           if (a === "md") downloadText(`${(sess.title || "chat").replace(/[^a-z0-9]+/gi, "-").slice(0, 40)}.md`, chatMarkdown(sess));
           else if (a === "pdf") printChat(sess);
           else if (a === "links") openSharedLinks();
+          else if (a === "lang") main.querySelector("#cc-lang")?.click();
+          else if (a === "share") main.querySelector("#cc-share")?.click();
           else if (a === "archive") {
             setArchived(sessionsData, sess.id, !sess.archived);
             pushThread(sess, { now: true });
@@ -780,8 +788,10 @@ export function renderChat(main, opts = {}) {
 
       // Slash commands: a menu while the box starts with "/".
       const slash = main.querySelector("#cc-slash");
-      let slashSel = 0;
+      const slashBtn = main.querySelector("#cc-slash-btn");
+      let slashSel = 0, slashAll = false;   // slashAll: opened with the "/" button, whatever stands in the box
       const slashItems = () => {
+        if (slashAll) return COMMANDS;
         const v = input.value;
         if (!v.startsWith("/") || /\s/.test(v)) return [];
         return COMMANDS.filter((c) => c.cmd.startsWith(v.toLowerCase()));
@@ -791,10 +801,17 @@ export function renderChat(main, opts = {}) {
         if (!items.length) { closeSlash(); return; }
         slashSel = Math.min(slashSel, items.length - 1);
         slash.hidden = false;
+        slashBtn?.setAttribute("aria-expanded", "true");
         slash.innerHTML = items.map((c, k) => `<button type="button" role="option" aria-selected="${k === slashSel}" data-slash="${escapeAttr(c.cmd)}"><b>${escapeHtml(c.cmd)}</b> <span>${escapeHtml(c.args)}</span><em>${escapeHtml(getState().settings.hinglish ? c.hintHi : c.hint)}</em></button>`).join("");
       };
-      const pickSlash = (cmd) => { input.value = cmd + " "; closeSlash(); fit(); input.focus(); };
-      input.addEventListener("input", drawSlash);
+      // Opened with the button, the words already typed stay behind the command.
+      const pickSlash = (cmd) => { input.value = cmd + " " + (slashAll ? input.value.replace(/^\/\S*\s*/, "") : ""); slashAll = false; closeSlash(); fit(); input.focus(); };
+      input.addEventListener("input", () => { slashAll = false; drawSlash(); });
+      slashBtn?.addEventListener("click", () => {
+        const open = !slash.hidden;
+        slashAll = !open;
+        if (open) closeSlash(); else { slashSel = 0; drawSlash(); }
+      });
       input.addEventListener("keydown", (e) => {
         if (slash.hidden) return;
         const items = slashItems();
@@ -845,6 +862,7 @@ export function renderChat(main, opts = {}) {
     function closeSlash() {
       const el = main.querySelector("#cc-slash");
       if (el) { el.hidden = true; el.innerHTML = ""; }
+      main.querySelector("#cc-slash-btn")?.setAttribute("aria-expanded", "false");
     }
 
     // Edit a question: an editor in place of the bubble; Send forks the chat.
@@ -902,6 +920,10 @@ export function renderChat(main, opts = {}) {
       notePruned(sess, [], chatLog);
       saveChat(); rerender(); cloudSave(true);
     }
+
+    main.querySelector("#cc-back")?.addEventListener("click", (e) => {
+      if (window.navigation?.canGoBack) { e.preventDefault(); history.back(); }
+    });
 
     main.querySelector("#cc-chart-btn")?.addEventListener("click", () => {
       if (!/chart/i.test(input.value)) input.value = "Read the 3-month chart of " + input.value.trimStart();
@@ -1262,12 +1284,12 @@ export function renderChat(main, opts = {}) {
 
   function renderMessages() {
     if (!chatLog.length) {
+      if (isUi2()) return emptyHtml2(embedded);
       return `
-        <div class="cc-empty${isUi2() ? " k2" : ""}">
-          ${isUi2() ? postersHtml2() : ""}
+        <div class="cc-empty">
           <h2 class="cc-empty-title">What do you want to understand today?</h2>
           <div class="cc-starters">
-            ${STARTER_QUESTIONS.filter(q => !isUi2() || !onPoster2(q)).map(q => `<button type="button" class="cc-starter" data-q="${escapeAttr(q)}">${escapeHtml(q)}</button>`).join("")}
+            ${STARTER_QUESTIONS.map(q => `<button type="button" class="cc-starter" data-q="${escapeAttr(q)}">${escapeHtml(q)}</button>`).join("")}
           </div>
           ${isPreview() ? `<div class="cc-guide-wrap">${guideCompactHtml()}</div>` : ""}
         </div>
@@ -1414,6 +1436,8 @@ function composerHint() {
   const narrow = typeof window !== "undefined" && hostWidth() < 520;
   return isPreview() && !narrow ? "Ask Saathi anything, or type / for tools" : "Ask Saathi anything";
 }
+/** The arrow on Send: drawn in the new look, a sign in the old one. */
+const sendFace = () => (isUi2() ? icon("send", { size: 20 }) : "&#8593;");
 function langLabel(hinglishOn) {
   return `<span class="cc-lang-pre">Switch to </span>${hinglishOn ? "English" : "Hinglish"}`;
 }
@@ -1725,11 +1749,10 @@ async function liveStarters() {
   return (_starters = out.slice(0, 6));
 }
 async function fillStarters(main, ask) {
-  mountPosters2(main);
+  if (isUi2()) return mountEmpty2(main, { ask, embedded: _embedded });
   const box = main.querySelector(".cc-starters");
   if (!box) return;
-  let qs = await liveStarters();
-  if (isUi2()) qs = qs.filter((q) => !onPoster2(q));
+  const qs = await liveStarters();
   if (!main.contains(box)) return;
   box.innerHTML = qs.map(q => `<button type="button" class="cc-starter" data-q="${escapeAttr(q)}">${escapeHtml(q)}</button>`).join("");
   box.querySelectorAll("[data-q]").forEach(b => b.addEventListener("click", () => ask(b.dataset.q)));
@@ -2016,7 +2039,7 @@ function restoreComposer() {
   }
   const stopBtn = el?.querySelector("#chat-stop");
   if (stopBtn) {
-    stopBtn.outerHTML = `<button class="composer-btn" id="chat-send" type="submit" title="Send" aria-label="Send message">&#8593;</button>`;
+    stopBtn.outerHTML = `<button class="composer-btn" id="chat-send" type="submit" title="Send" aria-label="Send message">${sendFace()}</button>`;
   }
 }
 

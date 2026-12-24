@@ -22,9 +22,9 @@ const PAGE_TITLES = {
   portfolio: "Home", stocks: "Markets", chat: "Coach", news: "News", "crash-replay": "Time Travel",
   "report-card": "Report card", settings: "Settings", learn: "Guides", "learn-stock-market": "Guides",
 };
-const pageTitle = (seg) => (seg === "chat" && isUi2() ? "Saathi" : PAGE_TITLES[seg] || "StockSaathi");
+const pageTitle = (seg) => ((isUi2() && U2_LABELS[seg]) || PAGE_TITLES[seg] || "StockSaathi");
 // New look: the coach is called Saathi everywhere, and the first page is Home.
-const U2_LABELS = { portfolio: "Home", chat: "Saathi" };
+const U2_LABELS = { portfolio: "Home", chat: "Saathi", "crash-replay": "Crash replay" };
 
 // The second line of a phone's top bar on Home (new look): the market's hours,
 // and the total once the big number has scrolled away. Set by portfolio.js.

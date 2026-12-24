@@ -61,6 +61,7 @@ html[data-ui="2"] {
   --pin-mari: #FFC93C; --pin-mari2: #FFDD7D; --pin-gold: #E8B62E; --pin-umber: #8A6110; --pin-glint: #FFF3B8;
   --pin-green: #19B37A; --pin-red: #F2554A; --pin-pink: #FF7EB6; --pin-cream: #FFF4DC; --pin-white: #FFFFFF;
   --pin-indigo: #5367FF; --pin-navy: #1C2340; --pin-plum: #4B2A7A; --pin-grape: #2E1850;
+  --pin-sky: #8FD8FF; --pin-blue: #2C6FA8;
   --pin-steel: #C9D2DC; --pin-iron: #56616F;
 
   /* Text: 8 sizes */
@@ -73,11 +74,13 @@ html[data-ui="2"] {
   --fs-24: 1.5rem;
   --fs-32: 2rem;
   --fs-44: 2.75rem;
+  --fs-56: 3.5rem;
 
   /* Corners: 4 */
   --rad-s: 6px;
   --rad-m: 10px;
   --rad-l: 16px;
+  --rad-xl: 24px;   /* Saathi's day card and posters only */
   --rad-full: 999px;
 
   /* Depth: how tall a wall is, and how far a press travels */
@@ -1639,31 +1642,95 @@ html[data-ui="2"] .coach-fab:active { transform: translateY(var(--press)); box-s
 }
 
 /* ==========================================================================
-   Saathi's empty page: drawn posters (js/pages/chat/posters2.js)
+   Saathi's empty page (js/pages/chat/empty2.js): the day as one big card and
+   two tiles, or four drawn posters (posters2.js). As drawn in the Android app.
    ========================================================================== */
-html[data-ui="2"] .k2.cc-empty { width: 100%; max-width: none; align-items: stretch; gap: 14px; text-align: left; }
+html[data-ui="2"] .k2.cc-empty { width: 100%; max-width: none; min-height: 100%; margin: 0 !important; align-items: stretch; gap: 12px; text-align: left; transition: opacity 160ms linear, visibility 160ms linear; }
+html[data-ui="2"] .cc-panel:has(.composer-input:not(:placeholder-shown)) .k2.cc-empty { opacity: 0; visibility: hidden; }
 html[data-ui="2"] .k2 .cc-empty-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-html[data-ui="2"] .k2 .cc-starters { justify-content: flex-start; }
-html[data-ui="2"] .k2-wrap { min-width: 0; }
+html[data-ui="2"] .k2-in { flex: 1 0 auto; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+html[data-ui="2"] .k2-note { flex: none; margin: 0; font-size: var(--fs-12); line-height: 1.45; text-wrap: balance; color: var(--muted); }
+html[data-ui="2"] .cc-main:has(.k2) .cc-foot { display: none; }
+html[data-ui="2"] .cc-main .cc-panel.is-empty .cc-messages.chat-messages { padding-bottom: 12px; }
+
+/* The day: a number, and the day's line as solid ground. The question stands on the ground, so the whole card is one button. */
+html[data-ui="2"] .k2-hero {
+  --tone: var(--bg-subtle); --tone-wall: var(--edge); --tone-text: var(--text);
+  container-type: inline-size; position: relative; flex: 1 0 auto; width: 100%; min-height: 252px; margin-bottom: 6px; padding: 0;
+  display: flex; flex-direction: column; overflow: hidden; border: 0; border-radius: var(--rad-xl);
+  background: var(--surface); color: var(--text); font-family: inherit; text-align: left; cursor: pointer; touch-action: pan-y; user-select: none;
+  box-shadow: 0 6px 0 var(--tone-wall), 0 0 0 1px var(--border);
+  transition: transform 60ms linear, box-shadow 60ms linear; -webkit-tap-highlight-color: transparent;
+}
+html[data-ui="2"] .k2-hero.w-up { --tone: var(--up); --tone-wall: var(--up-wall); --tone-text: var(--up-ink); }
+html[data-ui="2"] .k2-hero.w-down { --tone: var(--down); --tone-wall: var(--down-wall); --tone-text: var(--down-ink); }
+html[data-ui="2"] button.k2-hero:not(.reading):active { transform: translateY(4px); box-shadow: 0 2px 0 var(--tone-wall), 0 0 0 1px var(--border); }
+html[data-ui="2"] .k2-hero:focus-visible, html[data-ui="2"] .k2-tile:focus-visible, html[data-ui="2"] .k2-poster:focus-visible { outline: 2px solid var(--saathi); outline-offset: 3px; }
+html[data-ui="2"] .k2-top { flex: none; padding: 18px 20px 0; display: grid; justify-items: start; }
+html[data-ui="2"] .k2-name { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: var(--fs-15); line-height: 1.35; color: var(--muted); }
+html[data-ui="2"] .k2-name .u-pin { width: 24px; height: 24px; font-size: var(--fs-11); }
+html[data-ui="2"] .k2-big { font-size: min(var(--fs-56), calc((100cqw - 40px) / (var(--n, 9) * 0.61))); font-weight: 800; line-height: 1.15; letter-spacing: -0.02em; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--tone-text); }
+html[data-ui="2"] .k2-big > span { display: inline-block; }
+html[data-ui="2"] .k2-big > span:first-child { font-variant-numeric: normal; }
+html[data-ui="2"] .k2-side { min-height: 23px; font-size: var(--fs-17); font-weight: 600; line-height: 1.35; font-variant-numeric: tabular-nums; color: var(--tone-text); }
+html[data-ui="2"] .k2-land { position: relative; display: block; flex: 1; min-height: 76px; margin-top: 8px; }
+html[data-ui="2"] .k2-land svg { position: absolute; left: 0; top: 0; width: calc(100% - 28px); height: 100%; overflow: visible; }
+html[data-ui="2"] .k2-land .area { fill: var(--tone); }
+html[data-ui="2"] .k2-land .line { fill: none; stroke: var(--pin-mari2); stroke-width: 5px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+html[data-ui="2"] .k2-land .under { top: 5px; }
+html[data-ui="2"] .k2-land .under .line { stroke: var(--tone-wall); stroke-width: 6px; }
+html[data-ui="2"] .k2-land .dot { position: absolute; left: calc(100% - 28px); width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--pin-cream); box-shadow: 0 0 0 4px var(--pin-mari2), 0 5px 0 4px var(--tone-wall); transition: top 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+html[data-ui="2"] .k2-land .dot::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; box-shadow: 0 0 0 3px var(--pin-mari2); opacity: 0; animation: u2-k2-ping 2600ms ease-out 900ms infinite; }
+html[data-ui="2"] .k2-hero.reading .dot { transition: none; }
+html[data-ui="2"] .k2-hero.reading .dot::after { animation: none; }
+html[data-ui="2"] .k2-hero.no-line .line, html[data-ui="2"] .k2-hero.no-line .dot { display: none; }
+html[data-ui="2"] .k2-land .cut { position: absolute; right: 0; top: -8px; bottom: -1px; width: 100%; background: var(--surface); transform: scaleX(0); transform-origin: right; animation: u2-k2-uncover 700ms cubic-bezier(0.4, 0, 0.2, 1) backwards; }
+html[data-ui="2"] .k2-ask { position: relative; flex: none; margin-top: -1px; min-height: 76px; padding: 8px 16px 16px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--tone); font-size: var(--fs-20); font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; color: var(--on-face); text-wrap: balance; }
+html[data-ui="2"] .w-flat .k2-ask { color: var(--text); }
+html[data-ui="2"] .k2-go { flex: none; width: 48px; height: 48px; display: grid; place-items: center; border-radius: var(--rad-full); background: var(--saathi); color: var(--on-face); box-shadow: 0 4px 0 var(--saathi-wall), 0 0 0 2.5px var(--pin-navy), 0 4px 0 2.5px var(--pin-navy); }
+html[data-ui="2"] .k2-hero.wait { cursor: default; }
+html[data-ui="2"] .k2-hero.wait .k2-top { gap: 10px; }
+html[data-ui="2"] .k2-hero.wait i { width: 132px; height: 16px; border-radius: var(--rad-s); background: var(--bg-subtle); }
+html[data-ui="2"] .k2-hero.wait i + i { width: 220px; height: 52px; }
+html[data-ui="2"] .k2-hero.wait i + i + i { width: 76px; height: 18px; }
+
+/* Two short questions */
+html[data-ui="2"] .k2-tiles { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 4px; }
+html[data-ui="2"] .k2-tile {
+  min-width: 0; min-height: 104px; padding: 12px 12px 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+  border: 0; border-radius: var(--rad-l); background: var(--surface); color: var(--text); font-family: inherit; text-align: left; cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--border), 0 4px 0 var(--border); transition: transform 60ms linear, box-shadow 60ms linear; -webkit-tap-highlight-color: transparent;
+}
+html[data-ui="2"] .k2-tile:active { transform: translateY(3px); box-shadow: inset 0 0 0 1px var(--border), 0 1px 0 var(--border); }
+html[data-ui="2"] .k2-tile b { font-size: var(--fs-15); font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; text-wrap: pretty; }
+html[data-ui="2"] .k2-tile .u-pin { width: 36px; height: 36px; margin-bottom: 4px; }
+html[data-ui="2"] .k2-tile i { width: 36px; height: 36px; margin-bottom: 4px; display: grid; place-items: center; border-radius: var(--rad-m); background: var(--face); box-shadow: 0 3px 0 var(--side); color: var(--pin-navy); }
+@keyframes u2-k2-ping { 0% { transform: none; opacity: 0.9; } 60%, 100% { transform: scale(2.1); opacity: 0; } }
+@keyframes u2-k2-uncover { from { transform: none; } }
+
+/* The posters */
+html[data-ui="2"] .k2-wrap { flex: 1 0 auto; min-width: 0; display: flex; flex-direction: column; }
 html[data-ui="2"] .k2-posters {
-  display: flex; gap: 12px; margin: 0 -14px; padding: 0 14px 8px; overflow: auto hidden;
+  flex: 1 0 auto; display: flex; gap: 12px; margin: 0 -14px; padding: 0 14px 8px; overflow: auto hidden;
   scroll-snap-type: x mandatory; scroll-padding: 0 14px; scrollbar-width: none; overscroll-behavior-x: contain;
 }
 html[data-ui="2"] .k2-posters::-webkit-scrollbar { display: none; }
 html[data-ui="2"] .k2 .mint { --face: var(--pin-mint); --side: var(--pin-pine); }
+html[data-ui="2"] .k2 .sky { --face: var(--pin-sky); --side: var(--pin-blue); }
 html[data-ui="2"] .k2 .pink { --face: var(--pin-pink); --side: var(--pin-grape); }
 html[data-ui="2"] .k2 .saff { --face: var(--pin-saff); --side: var(--pin-rust); }
+html[data-ui="2"] .k2 .mari { --face: var(--pin-mari); --side: var(--pin-rust); }
 html[data-ui="2"] .k2-poster {
-  position: relative; flex: none; width: calc(100% - 28px); height: clamp(340px, calc(100dvh - 300px), 540px); padding: 0;
-  display: flex; flex-direction: column; overflow: hidden; border: 0; border-radius: var(--rad-l);
+  container-type: inline-size; position: relative; flex: none; width: calc(100% - 28px); min-height: 380px; padding: 0;
+  display: flex; flex-direction: column; overflow: hidden; border: 0; border-radius: var(--rad-xl);
   background: var(--face); color: var(--pin-navy); box-shadow: 0 7px 0 var(--side);
   font-family: inherit; text-align: left; cursor: pointer; scroll-snap-align: start;
   transition: transform 60ms linear, box-shadow 60ms linear; -webkit-tap-highlight-color: transparent;
 }
-html[data-ui="2"] .k2-poster:active { transform: translateY(5px); box-shadow: 0 2px 0 var(--side); }
-html[data-ui="2"] .k2-poster:focus-visible { outline: 2px solid var(--saathi); outline-offset: 2px; }
-html[data-ui="2"] .k2-poster > b { position: relative; z-index: var(--z-raised); padding: 20px 20px 0; font-size: var(--fs-32); font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; }
-html[data-ui="2"] .k2-poster .art { position: relative; flex: 1; min-height: 0; }
+html[data-ui="2"] .k2-poster.now:active { transform: translateY(5px); box-shadow: 0 2px 0 var(--side); }
+html[data-ui="2"] .k2-poster > b { position: relative; z-index: var(--z-raised); flex: none; padding: 20px 20px 0; font-size: min(var(--fs-32), 10.9cqw); font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; }
+html[data-ui="2"] .k2-poster > .k2-go { position: absolute; right: 10px; bottom: 16px; }
+html[data-ui="2"] .k2-poster .art { position: relative; flex: 1; min-height: 284px; }
 html[data-ui="2"] .k2-poster .art > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; stroke: var(--pin-mari2); stroke-width: 2.5px; stroke-linejoin: round; stroke-linecap: round; }
 html[data-ui="2"] .k2-poster .cut { overflow: hidden; }
 html[data-ui="2"] .k2-poster .wall { transform: translateY(6px); }
@@ -1675,11 +1742,6 @@ html[data-ui="2"] .k2-poster .iron > [fill="none"] { fill: none; stroke: var(--p
 html[data-ui="2"] .k2-poster .iron > :not([fill="none"]) { stroke-width: 6px; }
 html[data-ui="2"] .k2-poster text { font-weight: 800; }
 html[data-ui="2"] .k2-poster .string { fill: none; stroke: var(--pin-navy); stroke-width: 2px; }
-html[data-ui="2"] .k2-poster .go {
-  position: absolute; right: 10px; bottom: 7px; width: 36px; height: 36px; display: grid; place-items: center;
-  border-radius: var(--rad-full); background: var(--saathi); color: var(--on-face);
-  box-shadow: 0 0 0 2.5px var(--pin-navy);
-}
 html[data-ui="2"] .k2-dots { display: flex; justify-content: center; gap: 8px; height: 8px; margin-top: 10px; }
 html[data-ui="2"] .k2-dots i { width: 8px; height: 8px; border-radius: var(--rad-full); background: var(--edge); transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1); }
 html[data-ui="2"] .k2-dots i.now { width: 28px; background: var(--face); }
@@ -1689,6 +1751,9 @@ html[data-ui="2"] .k2-poster.now .pile.n1 { animation-delay: 110ms; }
 html[data-ui="2"] .k2-poster.now .pile.n2 { animation-delay: 220ms; }
 html[data-ui="2"] .k2-poster .fall { transform-origin: 248px 36px; animation: u2-k2-fall 6400ms linear 1400ms infinite; }
 html[data-ui="2"] .k2-poster .sink { animation: u2-k2-sink 6400ms cubic-bezier(0.4, 0, 0.2, 1) 1400ms infinite; }
+html[data-ui="2"] .k2-poster .fly { transform-origin: 90px 268px; animation: u2-k2-fly 7000ms ease-in-out infinite; }
+html[data-ui="2"] .k2-poster .drift { animation: u2-k2-drift 16000ms ease-in-out infinite; }
+html[data-ui="2"] .k2-poster .drift.late2 { animation-duration: 22000ms; }
 html[data-ui="2"] .k2-poster .swing { transform-origin: 142px 12px; animation: u2-k2-swing 6000ms ease-in-out infinite; }
 html[data-ui="2"] .k2-poster .flow { animation: u2-k2-flow 9000ms linear infinite; }
 html[data-ui="2"] .k2-poster .flow.back { animation-duration: 13000ms; animation-direction: reverse; }
@@ -1700,6 +1765,8 @@ html[data-ui="2"] .k2-poster .pr1 { animation: u2-k2-price1 9000ms step-end infi
 html[data-ui="2"] .k2-poster .pr2 { animation: u2-k2-price2 9000ms step-end infinite; }
 html[data-ui="2"] .k2-poster:not(.now) .art * { animation-play-state: paused; }
 @keyframes u2-k2-build { from { transform: translateY(210px); } }
+@keyframes u2-k2-fly { 0%, 100% { transform: none; } 30% { transform: rotate(-5deg) translate(3px, -4px); } 65% { transform: rotate(4deg) translate(-2px, 3px); } }
+@keyframes u2-k2-drift { 0%, 100% { transform: none; } 50% { transform: translateX(34px); } }
 @keyframes u2-k2-swing { 0%, 100% { transform: none; } 25% { transform: rotate(3.5deg); } 75% { transform: rotate(-3.5deg); } }
 @keyframes u2-k2-sway { 0%, 100% { transform: none; } 25% { transform: rotate(1.5deg); } 75% { transform: rotate(-1.5deg); } }
 @keyframes u2-k2-flow { to { transform: translateX(48px); } }
@@ -1719,21 +1786,68 @@ html[data-ui="2"] .k2-poster:not(.now) .art * { animation-play-state: paused; }
 @keyframes u2-k2-price1 { 0% { opacity: 0; } 33% { opacity: 1; } 66% { opacity: 0; } }
 @keyframes u2-k2-price2 { 0% { opacity: 0; } 66% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  html[data-ui="2"] .k2-poster .art * { animation: none !important; }
+  html[data-ui="2"] .k2-poster .art *, html[data-ui="2"] .k2-land .cut, html[data-ui="2"] .k2-land .dot::after { animation: none !important; }
 }
-/* A computer has the room: all three side by side on the page. */
+/* A computer has the room: all four side by side, the day card and its tiles in the width of the chat. */
 @media (min-width: 900px) {
-  html[data-ui="2"] .cc-main .k2-posters { margin: 0; padding: 0 0 8px; overflow: visible; }
-  html[data-ui="2"] .cc-main .k2-poster { flex: 1; width: auto; min-width: 0; height: clamp(360px, 48vh, 460px); }
-  html[data-ui="2"] .cc-main .k2-poster > b { font-size: var(--fs-24); }
+  html[data-ui="2"] .cc-main .k2-posters { flex: none; margin: 0; padding: 0 0 8px; overflow: visible; }
+  html[data-ui="2"] .cc-main .k2-poster { flex: 1; width: auto; min-width: 0; min-height: 0; height: clamp(360px, 52vh, 480px); }
+  html[data-ui="2"] .cc-main .k2-poster .art { min-height: 0; }
   html[data-ui="2"] .cc-main .k2-poster .art * { animation-play-state: running; }
   html[data-ui="2"] .cc-main .k2-dots { display: none; }
+  html[data-ui="2"] .cc-main .k2-in { flex: none; }
+  html[data-ui="2"] .cc-main:has(.k2) .cc-composer.composer { padding-bottom: 18px; }
+  html[data-ui="2"] .cc-main:has(.k2) .cc-head-share { visibility: hidden; }
+  html[data-ui="2"] .cc-main .k2.cc-empty { justify-content: center; }
+  html[data-ui="2"] .cc-main .k2-hero { min-height: clamp(320px, 50vh, 460px); }
+}
+
+/* The top bar and the box at the very bottom. On a phone the chat has the whole screen: no bar of the site above it, no tabs below. */
+html[data-ui="2"] .cc-back { display: none; }
+html[data-ui="2"] #coach-root .coach-embed .cc-messages.chat-messages { padding-top: 14px; }
+html[data-ui="2"] .coach-embed .cc-chip-btn.cc-head-new { border-color: var(--border); background: transparent; color: var(--text); }
+html[data-ui="2"] .cc-slash-btn { flex: none; align-self: flex-end; width: 44px; height: 36px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+html[data-ui="2"] .cc-slash-btn i { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid var(--edge); border-radius: var(--rad-full); }
+html[data-ui="2"] .cc-slash-btn[aria-expanded="true"] i { border-color: var(--saathi); background: var(--saathi-tint); color: var(--saathi); }
+html[data-ui="2"] .cc-composer .composer-btn { border-radius: var(--rad-full); }
+html[data-ui="2"] .cc-composer .composer-btn:not(.is-stop) { box-shadow: 0 3px 0 var(--saathi-wall); }
+html[data-ui="2"] .cc-composer .composer-btn.is-stop { background: var(--text); color: var(--bg); box-shadow: 0 3px 0 var(--plain-wall); }
+html[data-ui="2"] .is-empty .composer-input:placeholder-shown ~ .composer-btn:not(.is-stop) { background: var(--bg-subtle); color: var(--muted); box-shadow: none; }
+@media not all and (min-width: 900px) {
+  html[data-ui="2"] body.chat-app #nav-root,
+  html[data-ui="2"] body.chat-app #mobile-nav-root,
+  html[data-ui="2"] body.chat-app #event-marquee-root { display: none; }
+  html[data-ui="2"] body.chat-app { overflow: hidden; }
+  html[data-ui="2"] body.chat-app .main { padding: 0 !important; margin: 0; }
+  html[data-ui="2"] body.chat-app .cc.cc-has-side { height: 100dvh; }
+  html[data-ui="2"] body.chat-app .cc-has-side .cc-head { min-height: 52px; padding: 2px 4px; gap: 0; border-bottom-color: transparent; }
+  html[data-ui="2"] body.chat-app .cc-head .cc-chip-btn:not(.coach-lang) { display: grid; place-items: center; flex: none; width: 48px; height: 48px; padding: 0; border: 0; background: transparent; color: var(--text); }
+  html[data-ui="2"] body.chat-app .cc-head .coach-lang,
+  html[data-ui="2"] body.chat-app .cc-head .cc-chip-btn.cc-head-share { display: none; }
+  html[data-ui="2"] body.chat-app .cc-main:has(.is-empty) .cc-chip-btn.cc-head-new { display: none; }
+  html[data-ui="2"] body.chat-app .cc-back { order: 0; }
+  html[data-ui="2"] body.chat-app .cc-id { order: 1; flex: 1; min-width: 0; }
+  html[data-ui="2"] body.chat-app .cc-menu-btn { order: 2; }
+  html[data-ui="2"] body.chat-app .cc-head-new { order: 3; }
+  html[data-ui="2"] body.chat-app .cc-head-more { order: 4; }
+  html[data-ui="2"] body.chat-app .cc-main:has(.cc-panel.is-empty) .cc-title,
+  html[data-ui="2"] body.chat-app .cc-main:has(.cc-panel:not(.is-empty)) .cc-id::before { font-size: var(--fs-17); font-weight: 600; line-height: 1.25; }
+  html[data-ui="2"] body.chat-app .cc-messages.chat-messages { padding-left: 16px; padding-right: 16px; }
+  html[data-ui="2"] body.chat-app .k2-posters { margin: 0 -16px; padding: 0 16px 8px; scroll-padding: 0 16px; }
+  html[data-ui="2"] body.chat-app .cc-panel .cc-composer.composer { padding: 10px 16px calc(8px + env(safe-area-inset-bottom)); }
+  html[data-ui="2"] body.chat-app .composer-shell { min-height: 48px; padding: 5px 6px 5px 16px; border-color: var(--edge); }
+  html[data-ui="2"] body.chat-app .composer-input { font-size: var(--fs-17); }
+}
+@media (max-height: 680px) {
+  html[data-ui="2"] .k2-in { gap: 10px; }
+  html[data-ui="2"] .k2-top { padding-top: 14px; }
+  html[data-ui="2"] .k2-hero { min-height: 236px; }
 }
 
 /* Saathi, the open chat and the list of past chats (the owner's drawing). */
 html[data-ui="2"] .cc-user { background: var(--surface-elev); border-color: transparent; color: var(--text); border-radius: var(--rad-l) var(--rad-l) var(--rad-s) var(--rad-l); font-size: var(--fs-15); }
 html[data-ui="2"] .cc-bot { font-size: var(--fs-15); line-height: 1.6; }
-html[data-ui="2"] .cc-composer .composer-btn { background: var(--saathi); color: var(--on-face); box-shadow: none; }
+html[data-ui="2"] .cc-composer .composer-btn { background: var(--saathi); color: var(--on-face); }
 html[data-ui="2"] .cc-composer .composer-shell:focus-within { border-color: var(--saathi); box-shadow: none; }
 html[data-ui="2"] .cc-next-q:hover { border-color: var(--saathi); background: var(--saathi-tint); }
 html[data-ui="2"] .cc-next-q { min-height: 36px; font-size: var(--fs-13); }
