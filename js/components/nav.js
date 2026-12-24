@@ -137,7 +137,8 @@ export function mountNav() {
     // never lit Home (route "") and never lit Markets on /stocks/TCS
     // ("stock-detail") or Replay on /crash-replay/COVID_2020.
     const seg = (location.pathname || "/").replace(/^\/+/, "").split("/")[0];
-    const allLinks = state.isAuthed ? LINKS_AUTH : LINKS_PUBLIC;
+    const allLinks = state.isAuthed ? LINKS_AUTH
+      : isUi2() ? [{ route: "stocks", label: "Markets", ic: "markets" }, ...LINKS_PUBLIC] : LINKS_PUBLIC;
     const topLinks = state.isAuthed
       ? allLinks.filter(l => DESKTOP_TOP_AUTH.includes(l.route))
       : allLinks;
@@ -243,6 +244,7 @@ export function mountNav() {
           ${topLinks.map(l => `
             <a href="/${l.route}" class="nav-link ${seg === l.route ? "active" : ""}">${l.label}</a>
           `).join("")}
+          ${!u2 && !state.isAuthed ? `<button type="button" class="nav-link" data-look-switch data-track="look_switch_top">Try the new look</button>` : ""}
         </nav>
 
         <div class="nav-right">
