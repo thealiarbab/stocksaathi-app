@@ -298,6 +298,7 @@ def main():
             nojs.context.close()
             page.goto(BASE + "/news", wait_until="networkidle")
             page.locator(".brand-logo").first.click()        # logged out → href="/"
+            page.wait_for_selector("#main .hero", timeout=20000)   # a busy PC needs more than a fixed second
             page.wait_for_timeout(1000)
             # Dated, dismissible notices ([data-transient], e.g. the memorial
             # banner) ship hidden and only JS shows them, so a crawler never
