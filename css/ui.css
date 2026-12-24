@@ -1738,6 +1738,80 @@ html[data-ui="2"] .i2-undo button { min-height: 48px; padding: 0 12px; border: 0
 }
 
 /* ==========================================================================
+   Achievements (js/achievements/ui.js): a page on phones, a window on wide
+   screens. The pins are the website's own.
+   ========================================================================== */
+html[data-ui="2"].q2-open-page { overflow: hidden; }
+html[data-ui="2"] .ach-overlay.q2 { padding: 0; align-items: stretch; background: var(--bg); }
+html[data-ui="2"] .q2 .ach-sheet { width: 100%; max-width: none; height: 100%; max-height: none; border: 0; border-radius: 0; background: var(--bg); box-shadow: none; }
+html[data-ui="2"] .q2 .t2-bar { flex: none; position: relative; margin: 0; padding: env(safe-area-inset-top) 4px 0; }
+html[data-ui="2"] .q2 .t2-bar h1 { font-size: var(--fs-17); }
+html[data-ui="2"] .q2 .ach-close { position: static; color: var(--text); }
+html[data-ui="2"] .q2 .tn-lang { flex: none; margin-right: 8px; padding: 0; gap: 0; border: 0; background: none; }
+html[data-ui="2"] .q2 .tn-lang button { height: 48px; padding: 0 8px; border: 0; background: none; box-shadow: none; color: var(--muted); font-size: var(--fs-13); font-weight: 500; }
+html[data-ui="2"] .q2 .tn-lang button[aria-pressed="true"] { color: var(--text); font-weight: 600; }
+html[data-ui="2"] .q2 .ach-body { padding: 0 16px calc(32px + env(safe-area-inset-bottom)); }
+html[data-ui="2"] .q2-total { margin: 8px 0 0; font-size: var(--fs-15); color: var(--muted); }
+html[data-ui="2"] .q2-total b { font-size: var(--fs-32); font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; color: var(--text); }
+html[data-ui="2"] .q2-sub { margin: 0; font-size: var(--fs-13); color: var(--muted); }
+html[data-ui="2"] .q2 .ach-cats { margin: 10px -16px 0; padding: 6px 16px; gap: 8px; }
+html[data-ui="2"] .q2 .ach-cats .u-chip { flex: none; height: 36px; padding: 0 14px; border: 0; font-size: var(--fs-13); }
+html[data-ui="2"] .q2 .ach-cats .u-chip.on { color: var(--bg); }
+html[data-ui="2"] .q2 .ach-sec { padding-top: 22px; }
+html[data-ui="2"] .q2 .ach-sec-head { margin: 0 0 4px; align-items: center; }
+html[data-ui="2"] .q2 .ach-sec-head h3 { font-size: var(--fs-17); font-weight: 600; }
+html[data-ui="2"] .q2 .ach-sec-head > span:not(.ach-set) { order: 3; margin-left: auto; font-size: var(--fs-13); color: var(--muted); }
+html[data-ui="2"] .q2 .ach-sec-head .ach-set { padding: 2px 8px; background: var(--up-tint); color: var(--up-ink); font-weight: 600; }
+html[data-ui="2"] .q2 .ach-note { font-size: var(--fs-13); }
+html[data-ui="2"] .q2 .ach-next-row { position: relative; padding: 12px 0; gap: 14px; border: 0; }
+html[data-ui="2"] .q2 .ach-next-row > .ach-pin { width: 60px; text-align: center; }
+html[data-ui="2"] .q2 .ach-next-row > .ach-pin svg { margin: 0 auto; }
+html[data-ui="2"] .q2 .ach-next-row:not(:last-child)::after { content: ""; position: absolute; left: 74px; right: 0; bottom: 0; height: 1px; background: var(--line); }
+html[data-ui="2"] .q2 .ach-next-name { font-size: var(--fs-15); }
+html[data-ui="2"] .q2-open { padding: 0; border: 0; background: none; color: var(--text); font-family: inherit; font-size: inherit; font-weight: inherit; line-height: inherit; text-align: left; cursor: pointer; }
+html[data-ui="2"] .q2-open::after { content: ""; position: absolute; inset: 0; border-radius: var(--rad-m); }
+html[data-ui="2"] .q2-open:focus-visible { outline: none; }
+html[data-ui="2"] .q2-open:focus-visible::after { outline: 2px solid var(--saathi); }
+html[data-ui="2"] .q2 .ach-next-desc { font-size: var(--fs-13); line-height: 1.5; }
+html[data-ui="2"] :is(.q2, .q2s) :is(.ach-tierword, .ach-when) { margin-left: 4px; font-size: var(--fs-12); font-weight: 700; }
+html[data-ui="2"] :is(.q2, .q2s) .ach-when { margin: 0; color: var(--amber-ink); }
+html[data-ui="2"] :is(.q2, .q2s) .ach-prog { gap: 12px; }
+html[data-ui="2"] :is(.q2, .q2s) .ach-dots { gap: 5px; }
+html[data-ui="2"] :is(.q2, .q2s) :is(.ach-dots i, .ach-bar) { background: var(--edge); }
+html[data-ui="2"] :is(.q2, .q2s) :is(.ach-dots i.on, .ach-bar span) { background: var(--up); }
+html[data-ui="2"] :is(.q2, .q2s) .ach-bar-num { font-size: var(--fs-13); color: var(--muted); }
+html[data-ui="2"] .q2 .ach-go { position: relative; z-index: var(--z-raised); min-height: 40px; margin-top: 12px; border-radius: var(--rad-m); background: none; box-shadow: inset 0 0 0 1px var(--edge); color: var(--text); font-size: var(--fs-13); font-weight: 600; }
+html[data-ui="2"] .q2 .ach-go:active { background: var(--raised); }
+html[data-ui="2"] .q2 .ach-board { gap: 4px 0; }
+html[data-ui="2"] .q2 .ach-slot { padding: 8px 4px; gap: 6px; }
+html[data-ui="2"] .q2 .ach-slot:focus-visible { box-shadow: 0 0 0 2px var(--saathi); }
+html[data-ui="2"] .q2 .ach-slot-name { font-size: var(--fs-12); overflow-wrap: anywhere; }
+html[data-ui="2"] .q2 .ach-slot.is-on .ach-slot-name { font-weight: 700; color: var(--text); }
+html[data-ui="2"] .q2 .ach-slot-meta { font-size: var(--fs-12); color: var(--muted); }
+html[data-ui="2"] .q2 .ach-foot { margin-top: 28px; padding: 0; border: 0; font-size: var(--fs-13); }
+html[data-ui="2"] .q2-wait { padding: 24px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 24px 0; }
+html[data-ui="2"] .q2-wait i { width: 60px; height: 60px; margin: 0 auto; border-radius: var(--rad-full); background: var(--surface); }
+html[data-ui="2"] .q2s .ach-detail { margin: 0; padding: 0 0 8px; gap: 16px; background: none; }
+html[data-ui="2"] .q2s .ach-detail > .ach-xl svg { width: 96px; height: auto; }
+html[data-ui="2"] .q2s .ach-detail p { margin: 0 0 6px; font-size: var(--fs-15); line-height: 1.45; color: var(--text); }
+html[data-ui="2"] .q2s .ach-detail :is(.q2-tier, .ach-next) { font-size: var(--fs-13); color: var(--muted); }
+html[data-ui="2"] .q2s .ach-detail .ach-next.is-done { color: var(--up-ink); }
+html[data-ui="2"] .q2s .q2-tier .ach-tierword { margin-left: 0; font-size: var(--fs-13); }
+html[data-ui="2"] .q2s .ach-prog { margin: 10px 0; flex-wrap: wrap; }
+html[data-ui="2"] .q2s .ach-tiers { margin: 14px 0 0; }
+html[data-ui="2"] .q2s .ach-tiers li { font-size: var(--fs-12); color: var(--muted); }
+html[data-ui="2"] .q2s .ach-go { width: 100%; min-height: 48px; margin-top: 16px; justify-content: center; border-radius: var(--rad-m); background: var(--text); color: var(--bg); font-size: var(--fs-15); font-weight: 600; box-shadow: 0 var(--wall) 0 var(--edge); }
+@media (min-width: 900px) {
+  html[data-ui="2"] .ach-overlay.q2 { padding: 32px; align-items: center; background: var(--veil-72); }
+  html[data-ui="2"] .q2 .ach-sheet { max-width: 880px; height: auto; max-height: 88vh; border-radius: var(--rad-xl); }
+  html[data-ui="2"] .q2 .t2-bar { padding: 8px 12px 0; background: none; }
+  html[data-ui="2"] .q2 .ach-body { padding: 0 28px 28px; }
+  html[data-ui="2"] .q2 .ach-cats { margin: 10px 0 0; padding: 6px 0; flex-wrap: wrap; }
+  html[data-ui="2"] .q2 .ach-next-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; }
+  html[data-ui="2"] .q2 .ach-board { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }
+}
+
+/* ==========================================================================
    Report card (js/pages/report/view2.js). The marks, the letter and the card
    are the ones of js/pages/reportCardV4.js.
    ========================================================================== */

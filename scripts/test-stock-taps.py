@@ -1342,6 +1342,55 @@ def new_look_more(browser):
     ctx.close()
 
 
+def new_look_pins(browser):
+    print("\n-- new look: Achievements")
+    def pin(code, family, tier, tiers, cat, metric, threshold, name):
+        return {"code": code, "family": family, "tier": tier, "tiers": tiers, "category": cat, "metric": metric, "threshold": threshold, "rule": None, "sort": tier, "source": "core",
+                "status": "active", "name_en": name, "name_hi": name, "desc_en": "How to get it.", "desc_hi": "Kaise mile.", "why_en": "You got it.", "why_hi": "Mil gaya."}
+    defs = [pin("day_one", "day_one", 1, 1, "milestone", "onboarded", 1, "Day One"), pin("time_traveller_bronze", "time_traveller", 1, 2, "learning", "replays", 1, "Time Traveller"),
+            pin("time_traveller_silver", "time_traveller", 2, 2, "learning", "replays", 3, "Time Traveller")]
+    data = {"enabled": True, "defs": defs, "earned": [{"code": c, "earned_at": "2026-12-01T05:00:00Z", "evidence": {}, "seen": True} for c in ("day_one", "time_traveller_bronze")],
+            "facts": {"m": {"onboarded": 1, "replays": 2}, "ev": {}}, "calendar": {}}
+    alive = {"v": False}
+    def rpc(name, route):
+        if name != "my_achievements":
+            return False
+        route.fulfill(status=200 if alive["v"] else 500, content_type="application/json", body=json.dumps(data) if alive["v"] else '{"message":"no"}')
+        return True
+    ctx = ui_stub.new_context(browser, BASE, 360, 668, on_rpc=rpc)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE + "/portfolio?view=more", wait_until="domcontentloaded")
+    page.wait_for_selector(".y2-tile", timeout=25000)
+    page.wait_for_timeout(2000)
+    page.locator('.y2 a[href="/report-card#achievements"]').first.click()
+    page.wait_for_selector(".q2 [data-again]", timeout=15000)
+    check("a list that did not load never shows a zero", "0 of" not in page.locator(".q2").inner_text())
+    alive["v"] = True
+    page.locator(".q2 [data-again]").click()
+    page.wait_for_selector(".q2 .ach-board", timeout=10000)
+    check("the total counts pins and tiers", "2 of 2" in page.locator(".q2-total").inner_text() and "2 of 3" in page.locator(".q2-sub").inner_text(), page.locator(".q2-total").inner_text())
+    page.locator(".q2 .ach-slot").first.click()
+    page.wait_for_selector(".q2s", timeout=5000)
+    page.go_back()
+    page.wait_for_timeout(400)
+    check("Back closes the open pin only", page.locator(".q2s").count() == 0 and page.locator(".q2").count() == 1)
+    page.locator(".q2 .ach-slot").first.click()
+    page.wait_for_selector(".q2s", timeout=5000)
+    page.locator(".q2s .term-pop-x").click()
+    page.wait_for_timeout(400)
+    check("the cross closes the open pin only", page.locator(".q2s").count() == 0 and page.locator(".q2").count() == 1)
+    page.keyboard.press("Tab")
+    page.locator(".q2 .ach-close").click()
+    page.wait_for_selector(".y2-tile", timeout=10000)
+    check("the arrow goes back to More", page.url.endswith("view=more") and page.locator(".q2").count() == 0, page.url)
+    check("the page under it can be scrolled again", not page.evaluate("document.documentElement.classList.contains('q2-open-page')"))
+    check("no script errors", not errs, errs[:3])
+    ctx.close()
+
+
 def new_look_trades(browser):
     print("\n-- new look: the trade history page")
     t = ui_stub.trade
@@ -1412,7 +1461,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more):
+                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

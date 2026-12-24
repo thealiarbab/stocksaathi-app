@@ -196,7 +196,7 @@ export function renderReportCardV4(main) {
     schedule();
     if (location.hash === "#achievements") {
       history.replaceState(history.state, "", location.pathname + location.search);
-      m.openAchievements();
+      m.openAchievements({ routed: true });
     }
   }).catch(() => {});
 

@@ -28,6 +28,9 @@ import { logEvent } from "../features/telemetry.js";
 import { isOwner } from "../features/preview.js";
 import { onBackdropClick } from "../components/backdrop.js";
 import { CATEGORIES, FAMILIES, TIERS, GRADED_TRADES, fill, progressFor, deliveryPlan } from "./core.js";
+import { isUi2 } from "../features/ui2.js";
+import { openSheet } from "../components/pickSheet.js";
+import { icon } from "../components/icons.js";
 import { pinDefs, pinSvg, eventPinSvg, hasPin } from "./pins.js";
 
 const AUTO_HIDE_MS = 9_000;
@@ -406,12 +409,18 @@ function chooseWaiting(all, facts) {
     .filter((x) => !seen.has(x.f.next.metric) && seen.add(x.f.next.metric)).slice(0, 3);
 }
 
-export async function openAchievements({ focus = null } = {}) {
+/** routed: an address opened it (More, the bell), so Back goes to the page before. */
+export async function openAchievements({ focus = null, routed = false } = {}) {
   if (_overlay) return;
+  // New look: a page of its own on phones; one pin opens in a sheet.
+  const u2 = isUi2();
   ensureStyle();
   const prevFocus = document.activeElement;
   const overlay = document.createElement("div");
-  overlay.className = "modal-overlay ach-overlay";
+  overlay.className = `modal-overlay ach-overlay${u2 ? " q2" : ""}`;
+  // The page under it stays where it is, with a step in the history for Back.
+  const pushed = u2 && !routed;
+  if (pushed) history.pushState(history.state, "", location.href);
   document.body.appendChild(overlay);
   _overlay = overlay;
   let lang = hinglish();
@@ -423,9 +432,26 @@ export async function openAchievements({ focus = null } = {}) {
 
   let picked = null;            // the family whose story is open
   let storyOf = () => "";       // set by draw(): the story for a family key
+  let nameOf = () => "";        // ... and its name
+  let sheet = null, popped = false, skipPop = false;   // new look: the open pin
   let pickedFromFocus = !!focus;
+  let failed = false;
+  const bar2 = (hi) => `<header class="t2-bar"><button type="button" class="u-tap ach-close" aria-label="${hi ? "Wapas" : "Back"}">${icon("back")}</button><h1 id="ach-title">Achievements</h1>
+        <div class="tn-lang" role="group" aria-label="Language"><button type="button" data-lang="en" aria-pressed="${!hi}">English</button><button type="button" data-lang="hi" aria-pressed="${hi}">Hinglish</button></div></header>`;
   const draw = (raw) => {
     const hi = lang;
+    if (!raw && u2) {
+      overlay.innerHTML = `
+      <div class="modal ach-sheet" role="dialog" aria-modal="true" aria-labelledby="ach-title" tabindex="-1">
+        ${bar2(hi)}
+        <div class="ach-body">${failed
+          ? `<div class="i2-mid" role="alert"><b>${hi ? "Achievements load nahi hue" : "Your achievements did not load"}</b><p>${hi ? "Jo bhi kamaya hai, sab saved hai." : "Everything you have earned is saved."}</p><button type="button" class="u-pb line" data-again>${hi ? "Phir try karo" : "Try again"}</button></div>`
+          : `<div class="q2-wait" role="status" aria-label="${hi ? "Load ho raha hai" : "Loading"}">${"<i></i>".repeat(12)}</div>`}</div>
+      </div>`;
+      overlay.querySelector(".ach-close").addEventListener("click", back);
+      overlay.querySelector("[data-again]")?.addEventListener("click", load);
+      return;
+    }
     if (!raw) {
       // The same sheet element the data is drawn into a moment later, so the
       // sheet comes in once and its contents are swapped in place.
@@ -483,6 +509,9 @@ export async function openAchievements({ focus = null } = {}) {
     const calBtn = (f) => (f.cal?.symbol ? `<a class="ach-go" href="/stocks/${encodeURIComponent(f.cal.symbol)}" data-go>${esc(T("Look it up", "Dekho"))}</a>` : "");
     const goBtn = (u) => (u?.route ? `<a class="ach-go" href="${u.route}" data-go>${esc(T(u.cta[0], u.cta[1]))}</a>` : "");
 
+    // New look: a tap anywhere on a row opens the pin.
+    const opener = (f, name) => (u2 ? `<button type="button" class="q2-open" data-pick="${esc(f.key)}">${esc(name)}</button>` : esc(name));
+
     const inCat = all.filter((f) => cat === "all" || f.cat === cat);
     const pins = all.length, pinsOn = all.filter((f) => f.best).length;
 
@@ -495,7 +524,7 @@ export async function openAchievements({ focus = null } = {}) {
         <li class="ach-next-row">
           ${medal(f.next, { size: "lg", locked: true })}
           <div class="ach-next-main">
-            <p class="ach-next-name">${esc(nc.name)}${chip}</p>
+            <p class="ach-next-name">${opener(f, nc.name)}${chip}</p>
             <p class="ach-next-desc">${line}</p>
             ${row.cal ? "" : trackHtml(f)}
             ${row.cal ? calBtn(f) : goBtn(row.u)}
@@ -514,7 +543,7 @@ export async function openAchievements({ focus = null } = {}) {
         <li class="ach-next-row ach-wait-row">
           ${medal(f.next, { size: "md", locked: true })}
           <div class="ach-next-main">
-            <p class="ach-next-name">${esc(nc.name)}${tierChip(f.next)}</p>
+            <p class="ach-next-name">${opener(f, nc.name)}${tierChip(f.next)}</p>
             <p class="ach-next-desc">${esc(line)}</p>
             ${trackHtml(f, { unit: T(...u.unit(f.pr.target)), end: false })}
           </div>
@@ -543,24 +572,28 @@ export async function openAchievements({ focus = null } = {}) {
         const on = f.got.includes(t);
         return `<li class="${on ? "is-on" : ""}">${medal(t, { size: "sm", locked: !on })}<span>${esc(copyOf(t, null, hi).tier)}</span></li>`;
       }).join("")}</ul>` : "";
+      const go = u?.kind === "do" ? goBtn(u) : f.next && f.cal?.state === "open" ? calBtn(f) : "";
+      const at = f.best && dayText(evOf.get(f.best.code)?.earned_at);
+      const left = u?.kind === "wait" && f.pr ? Math.ceil(f.pr.target - f.pr.value) : 0;
       return `
         <div class="ach-detail">
           ${medal(d, { size: "xl", locked: !f.best })}
           <div class="ach-detail-main">
-            <h4>${esc(c.name)}${f.best ? tierChip(f.best) : ""}</h4>
+            ${u2 ? `<p class="q2-tier">${f.best ? tierChip(f.best) || T("Earned", "Kamaya") : T("Not earned yet", "Abhi nahi mila")}${at ? T(`, ${f.best.tiers > 1 ? "earned " : ""}${at}`, `, ${at}`) : ""}</p>` : `<h4>${esc(c.name)}${f.best ? tierChip(f.best) : ""}</h4>`}
             ${f.best ? `<p>${esc(c.why)}${seeded ? ` <span class="ach-sample">Preview sample</span>` : ""}</p>` : `<p>${esc(c.desc)}</p>`}
             ${f.cal && f.next ? `<p class="ach-when">${esc(calText(f.cal))}</p>${calLine(f) ? `<p>${esc(calLine(f))}</p>` : ""}` : ""}
             ${live}
             ${f.best && nc ? `<p class="ach-next">${T("Next", "Agla")}, ${esc(nc.tier)}: ${esc(nc.desc)}</p>` : ""}
-            ${f.best && !nc ? `<p class="ach-next is-done">${f.list.length > 1 ? T("Every tier earned.", "Saare tiers ho gaye.") : T("Earned.", "Kama liya.")}</p>` : ""}
+            ${f.best && !nc && !(u2 && f.list.length === 1) ? `<p class="ach-next is-done">${f.list.length > 1 ? T("Every tier earned.", "Saare tiers ho gaye.") : T("Earned.", "Kama liya.")}</p>` : ""}
             ${f.next && f.pr ? trackHtml(f) : ""}
-            ${u?.kind === "do" ? goBtn(u) : f.next && f.cal?.state === "open" ? calBtn(f) : ""}
-            ${tiers}
+            ${u2 ? `${left > 0 ? `<p class="ach-next">${esc(T(`${num(left)} ${u.unit(left)[0]} to go. Nothing to do here, it arrives by itself.`, `${num(left)} ${u.unit(left)[1]} baaki. Yahan kuch karna nahi hai, yeh khud aa jaayega.`))}</p>` : ""}${tiers}${go}` : `${go}
+            ${tiers}`}
           </div>
         </div>`;
     };
 
     storyOf = (key) => { const f = all.find((x) => x.key === key); return f ? story(f) : ""; };
+    nameOf = (key) => { const f = all.find((x) => x.key === key); return f ? copyOf(f.best || f.next || f.head, null, hi).name : ""; };
 
     // ---- the board: one grid per group, earned in colour, the rest as prints
     const groups = [...CATEGORIES.map((c) => ({ key: c.key, name: hi ? c.hi : c.en })), { key: "limited", name: T("Limited editions", "Limited editions") }];
@@ -569,12 +602,12 @@ export async function openAchievements({ focus = null } = {}) {
       const c = copyOf(d, null, hi);
       const e = f.best && evOf.get(f.best.code);
       const meta = f.best
-        ? (f.list.length > 1 ? `${tierWord(f.best)}, ${of(f.got.length, f.list.length)}` : dayText(e?.earned_at))
+        ? (f.list.length > 1 ? `${tierWord(f.best)}, ${of(f.got.length, f.list.length).replace(/ /g, "\u00a0")}` : dayText(e?.earned_at))
         : f.cal && (f.cal.state === "open" || f.cal.days <= 31) ? calText(f.cal)
           : f.pr && f.pr.target > 1 && f.pr.pct > 0 && f.next.metric !== "balanced_level" ? of(num(Math.min(f.pr.value, f.pr.target)), num(f.pr.target)) : "";
-      const on = picked === f.key;
+      const on = !u2 && picked === f.key;
       return `
-        <li><button type="button" class="ach-slot ${f.best ? "is-on" : ""} ${on ? "is-picked" : ""}" data-pick="${esc(f.key)}" aria-expanded="${on}">
+        <li><button type="button" class="ach-slot ${f.best ? "is-on" : ""} ${on ? "is-picked" : ""}" data-pick="${esc(f.key)}" ${u2 ? `aria-label="${esc([c.name, f.best ? "" : T("not earned yet", "abhi nahi mila"), meta].filter(Boolean).join(", "))}"` : `aria-expanded="${on}"`}>
           ${medal(d, { size: "lg", locked: !f.best })}
           <span class="ach-slot-name">${esc(c.name)}</span>
           ${meta ? `<span class="ach-slot-meta">${esc(meta)}</span>` : ""}
@@ -598,9 +631,15 @@ export async function openAchievements({ focus = null } = {}) {
     // the sheet never replays its entrance and nothing flashes.
     const old = overlay.querySelector(".ach-sheet[aria-labelledby]");
     const keepTop = old?.querySelector(".ach-body")?.scrollTop || 0;
+    const cats = `<nav class="ach-cats" aria-label="Category">
+            <button type="button" data-cat="all" ${u2 ? `class="u-chip ${cat === "all" ? "on" : ""}"` : ""} aria-pressed="${cat === "all"}">${T("All", "Sab")}</button>
+            ${groups.filter((g) => g.key !== "limited" || hasLimited).map((g) => `<button type="button" data-cat="${g.key}" ${u2 ? `class="u-chip ${cat === g.key ? "on" : ""}"` : ""} aria-pressed="${cat === g.key}">${esc(g.name)}</button>`).join("")}
+          </nav>`;
+    const sample = preview ? `<span class="ach-sample">${preview === "new" ? "Preview: new user" : "Preview: typical user"}</span>` : "";
+    const top2 = `<p class="q2-total"><b>${of(pinsOn, pins)}</b> ${T("pins on your board", "pins tumhare board pe")}</p><p class="q2-sub">${of(earned.length, defs.size)} achievements ${sample}</p>${cats}`;
     const html = `
       <div class="modal ach-sheet" role="dialog" aria-modal="true" aria-labelledby="ach-title" tabindex="-1">
-        <header class="ach-head">
+        ${u2 ? bar2(hi) : `<header class="ach-head">
           <div class="ach-head-row">
             <h2 id="ach-title">Achievements</h2>
             <div class="ach-head-tools">
@@ -613,13 +652,11 @@ export async function openAchievements({ focus = null } = {}) {
               </button>
             </div>
           </div>
-          <p class="ach-sub"><b>${of(pinsOn, pins)}</b> ${T("pins on your board", "pins tumhare board pe")}<span class="ach-sub-2">${of(earned.length, defs.size)} ${T("achievements", "achievements")}</span>${preview ? `<span class="ach-sample">${preview === "new" ? "Preview: new user" : "Preview: typical user"}</span>` : ""}</p>
-          <nav class="ach-cats" aria-label="Category">
-            <button type="button" data-cat="all" aria-pressed="${cat === "all"}">${T("All", "Sab")}</button>
-            ${groups.filter((g) => g.key !== "limited" || hasLimited).map((g) => `<button type="button" data-cat="${g.key}" aria-pressed="${cat === g.key}">${esc(g.name)}</button>`).join("")}
-          </nav>
-        </header>
+          <p class="ach-sub"><b>${of(pinsOn, pins)}</b> ${T("pins on your board", "pins tumhare board pe")}<span class="ach-sub-2">${of(earned.length, defs.size)} ${T("achievements", "achievements")}</span>${sample}</p>
+          ${cats}
+        </header>`}
         <div class="ach-body">
+          ${u2 ? top2 : ""}
           ${section(T("Next up", "Agla kadam"), nextRows && `<ul class="ach-next-list">${nextRows}</ul>`)}
           ${section(T("On the way", "Raaste mein"), waitRows && `<ul class="ach-next-list">${waitRows}</ul>`, `<p class="ach-note">${T("Nothing to do here. These arrive while you hold and keep coming back.", "Yahan kuch karna nahi hai. Hold karte raho aur wapas aate raho, yeh khud aa jaayenge.")}</p>`)}
           ${board || `<p class="ach-empty">${T("Nothing in this group yet.", "Is group mein abhi kuch nahi.")}</p>`}
@@ -644,11 +681,21 @@ export async function openAchievements({ focus = null } = {}) {
     // A tap on a pin opens its story in place: nothing else is redrawn. The
     // story slides open (one grid-row transition, no layout loop) and the one
     // that was open slides shut.
-    overlay.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("click", () => toggleStory(b)));
+    overlay.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("click", () => (u2 ? pinSheet(b.dataset.pick) : toggleStory(b))));
     // A button that leads somewhere closes the sheet; the router follows the link.
     overlay.querySelectorAll("[data-go]").forEach((a) => a.addEventListener("click", () => { track("next", { action: "go", to: a.getAttribute("href") }); setTimeout(close, 0); }));
-    overlay.querySelector(".ach-close").addEventListener("click", close);
+    overlay.querySelector(".ach-close").addEventListener("click", u2 ? back : close);
   };
+  function pinSheet(key) {
+    const name = nameOf(key);
+    if (!name) return;
+    const s = openSheet({ title: name, html: storyOf(key), className: "q2s" });
+    s.card.querySelectorAll("[data-go]").forEach((a) => a.addEventListener("click", () => { track("next", { action: "go", to: a.getAttribute("href") }); popped = true; s.close(); setTimeout(close, 0); }));
+    sheet = s; popped = false;
+    history.pushState(history.state, "", location.href);
+    // Closed by hand: take its step out of the history again.
+    s.closed.then(() => { sheet = null; if (!popped) { skipPop = true; history.back(); } });
+  }
 
   function wireStory(li) {
     li.querySelectorAll("[data-go]").forEach((a) => a.addEventListener("click", () => { track("next", { action: "go", to: a.getAttribute("href") }); setTimeout(close, 0); }));
@@ -709,10 +756,20 @@ export async function openAchievements({ focus = null } = {}) {
     requestAnimationFrame(step);
   }
 
-  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
+  const onKey = (e) => { if (e.key === "Escape" && !sheet) { e.preventDefault(); (u2 ? back : close)(); } };
+  // The phone's Back button: first the open pin, then this list.
+  const onPop = () => {
+    if (skipPop) { skipPop = false; return; }
+    if (sheet) { popped = true; sheet.close(); return; }
+    close();
+  };
+  // The arrow in the bar does the same as Back, when there is a page before.
+  function back() { if (pushed || (routed && window.navigation?.canGoBack)) history.back(); else close(); }
   function close() {
     if (_overlay !== overlay) return;
     document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("popstate", onPop);
+    if (u2) document.documentElement.classList.remove("q2-open-page");
     unsub();
     overlay.remove();
     _overlay = null;
@@ -721,16 +778,23 @@ export async function openAchievements({ focus = null } = {}) {
   }
   const unsub = onAchievements((d) => { if (_overlay === overlay) draw(d); });
   document.addEventListener("keydown", onKey, true);
-  onBackdropClick(overlay, close);
+  window.addEventListener("popstate", onPop);
+  if (u2) document.documentElement.classList.add("q2-open-page");
+  onBackdropClick(overlay, u2 ? back : close);
   draw(_data);
+  await load();
+  async function load() {
+  if (failed) { failed = false; draw(null); }
   const data = await loadAchievements({ force: true });
   if (_overlay !== overlay) return;
-  if (!data) { close(); return; }
+  if (!data) { if (u2) { failed = true; draw(null); } else close(); return; }
   draw(data);
+  if (u2 && focus && picked) { pinSheet(picked); picked = null; }
   overlay.querySelector(".ach-sheet")?.focus({ preventScroll: true });
   overlay.querySelector(".ach-detail-li")?.scrollIntoView({ block: "center" });
   const unseen = data.earned.filter((e) => !e.seen).map((e) => e.code);
   if (unseen.length && !preview) markSeen(unseen);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -800,7 +864,7 @@ export function mountAchievementsCard(root) {
   });
   if (location.hash === "#achievements" && !_overlay) {
     history.replaceState(history.state, "", location.pathname + location.search);
-    openAchievements();
+    openAchievements({ routed: true });
   }
 }
 
@@ -845,7 +909,7 @@ export function startAchievements() {
 function openFromHash() {
   if (location.hash !== "#achievements" || _overlay) return;
   history.replaceState(history.state, "", location.pathname + location.search);
-  openAchievements();
+  openAchievements({ routed: true });
 }
 async function checkNow() {
   try {
