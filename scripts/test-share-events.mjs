@@ -1,7 +1,7 @@
 // js/data/shareEvents.js: a split or bonus must not draw as a crash, and a
 // real fall must stay a real fall.
 import assert from "node:assert/strict";
-import { SHARE_EVENTS, adjustBars, adjustPrevClose, sharesSince } from "../js/data/shareEvents.js";
+import { SHARE_EVENTS, adjustBars, adjustPrevClose, inTodaysShares, sharesSince } from "../js/data/shareEvents.js";
 import { computeTradeStats } from "../js/data/tradeStats.js";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const T = (s) => Date.parse(s + "T10:00:00+05:30");
@@ -52,4 +52,7 @@ ok(st.sells[0].qty === 10 && st.sells[0].pricePaise === 91000 && st.sells[0].avg
 // Bought and sold before the event: the same profit as ever, in the old size.
 const old = computeTradeStats([buy, { ...sell, ts: at("2026-11-25T10:00:00"), pricePaise: 185000, valuePaise: 1850000 }]);
 ok(old.realisedPaise === 50000 && old.sells[0].qty === 10 && old.sells[0].pricePaise === 185000 && old.sells[0].avgCostPaise === 180000 && old.wins === 1, "a closed trade is unchanged");
+// A trade in today's shares, for Saathi's tax sum and trade notes: the money stays the same.
+const now2 = inTodaysShares(buy, now);
+ok(now2.qty === 20 && now2.pricePaise === 90000 && buy.qty === 10, "10 at 1,800 are 20 at 900, the trade itself untouched"); ok(inTodaysShares(sell, now) === sell, "a trade after the split comes back as it is");
 console.log(`test-share-events: ok (${n} checks)`);

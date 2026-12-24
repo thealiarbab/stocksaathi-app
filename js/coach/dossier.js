@@ -72,32 +72,6 @@ const signed = (paise) => (paise >= 0 ? "+" : "−") + inr(Math.abs(paise));
 const istDay = (ms) => new Date(Number(ms) + 19800000).toISOString().slice(0, 10);
 
 /**
- * Realised P&L per closing SELL, walked oldest-first over a running average
- * cost. Same algorithm as execGetTradeHistory in agent.js — deliberately, so
- * the dossier's "realised to date" can never disagree with what the
- * get_trade_history tool reports for the same trades.
- */
-function realisedPaise(transactions) {
-  const book = {};
-  let total = 0;
-  const oldestFirst = transactions.slice().sort((a, b) => a.ts - b.ts);
-  for (const t of oldestFirst) {
-    const b = book[t.symbol] || { qty: 0, avg: 0 };
-    if (t.side === "BUY") {
-      const newQty = b.qty + t.qty;
-      b.avg = newQty > 0 ? Math.round((b.avg * b.qty + t.pricePaise * t.qty) / newQty) : t.pricePaise;
-      b.qty = newQty;
-    } else {
-      // Only shares that were held, as on the portfolio page (data/tradeStats.js).
-      if (b.qty > 1e-9) total += Math.round((t.pricePaise - b.avg) * Math.min(t.qty, b.qty));
-      b.qty = Math.max(0, b.qty - t.qty);
-    }
-    book[t.symbol] = b;
-  }
-  return total;
-}
-
-/**
  * True when a holding row is corrupt rather than merely unusual.
  *
  * COACH_FIXES §6: rows with quantity in the billions and zero average cost
@@ -264,7 +238,7 @@ export async function buildDossier() {
   const priced = rows.filter((r) => r.mkt != null).sort((a, b) => b.mkt - a.mkt);
   const unrealised = priced.reduce((n, r) => n + r.pl, 0);
   const unrealisedPct = costBasisTotal > 0 ? (unrealised / costBasisTotal) * 100 : 0;
-  const realised = realisedPaise(txns);
+  const realised = computeTradeStats(txns).realisedPaise;   // the trades page's own sum, splits and bonuses included
   // Profit since the start = booked + on paper, over the money put in;
   // cash that arrived outside a trade is not profit (data/tradeStats.js).
   const ret = returnSummary({ cashPaise: cash, reservedPaise: reserved, startingCashPaise: started,

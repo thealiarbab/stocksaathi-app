@@ -167,7 +167,7 @@ async function dossierChecks() {
   const { isRealityAccount, realityBrief } = await import(pathToFileURL(path.join(ROOT, "js/coach/realityBrief.js")).href);
   const mk = (getState, getInstrument, getQuoteBatch, getCachedQuotes = () => ({})) =>
     new Function("getState", "getInstrument", "getQuoteBatch", "getCachedQuotes", "computeTradeStats", "returnSummary", "isRealityAccount", "realityBrief",
-      src + "; return { buildDossier, realisedPaise, isCorrupt };")(getState, getInstrument, getQuoteBatch, getCachedQuotes, computeTradeStats, returnSummary, isRealityAccount, realityBrief);
+      src + "; return { buildDossier, isCorrupt };")(getState, getInstrument, getQuoteBatch, getCachedQuotes, computeTradeStats, returnSummary, isRealityAccount, realityBrief);
 
   const state = {
     isAuthed: true, username: "aarav", profile: { age: 15, riskProfile: "balanced" },
@@ -214,7 +214,7 @@ async function dossierChecks() {
     ["states market value, not just cost basis", text.includes("438.20") && text.includes("17,528.00"), true],
     ["corrupt row flagged, not narrated as free shares", text.includes("GHOST") && text.includes("CORRUPT"), true],
     ["unpriced row refuses estimation", text.includes("NOPX") && text.includes("NO PRICE AVAILABLE"), true],
-    ["realised P&L walk: (1000-1200)*500 paise", m.realisedPaise(state.transactions), -100000],
+    ["realised P&L walk: (1000-1200)*500 paise", computeTradeStats(state.transactions).realisedPaise, -100000],
     // Profit = booked + on paper, not value minus starting cash.
     ["profit since start = booked + on paper", text.includes("Profit since the start"), true],
     ["signed out yields no dossier at all", emptyText, ""],

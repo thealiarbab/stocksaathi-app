@@ -132,6 +132,13 @@ export function sharesSince(symbol, ts, now = Date.now(), events = SHARE_EVENTS)
   return f;
 }
 
+/** A trade counted in today's shares: 1 bought at 1,800 before a 1:2 split is
+ *  2 at 900. The money stays the same. Trades without a split come back as they are. */
+export function inTodaysShares(t, now = Date.now(), events = SHARE_EVENTS) {
+  const f = t?.symbol ? sharesSince(t.symbol, t.ts, now, events) : 1;
+  return f === 1 ? t : { ...t, qty: t.qty * f, pricePaise: t.pricePaise / f };
+}
+
 /** Yesterday's close at today's share size, on the day of the event only. */
 export function adjustPrevClose(symbol, price, prevClose, now = Date.now(), events = SHARE_EVENTS) {
   const list = events[symbol];

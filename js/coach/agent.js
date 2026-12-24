@@ -11,6 +11,7 @@ import { listPendingOrders, listAllOrders } from "../features/limitOrders.js";
 import { getNews } from "../data/news.js";
 import { getState, getPortfolioValue, getReturnSummary, getRealPricePaise } from "../state.js";
 import { computeTradeStats } from "../data/tradeStats.js";
+import { inTodaysShares, sharesSince } from "../data/shareEvents.js";
 import { SYSTEM_PROMPT, NO_TOOLS_NOTE } from "./persona.js";
 import { normalizeLookupProvenance } from "./lookupProvenance.js";
 
@@ -722,28 +723,14 @@ async function execGetTradeHistory(input) {
     };
   }
 
-  // Running average cost per symbol, walked oldest-first, so a SELL can be
-  // reported with the realised P&L it actually produced.
-  const book = {};
-  const realised = new Map();
-  // Sorted afresh: turning `rows` round would put a sale before its buy when both have the same time.
-  for (const t of (wantSym ? all.filter(t => t.symbol === wantSym) : all).slice().sort((a, b) => a.ts - b.ts)) {
-    const b = book[t.symbol] || { qty: 0, avg: 0 };
-    if (t.side === "BUY") {
-      const newQty = b.qty + t.qty;
-      b.avg = newQty > 0 ? Math.round((b.avg * b.qty + t.pricePaise * t.qty) / newQty) : t.pricePaise;
-      b.qty = newQty;
-    } else {
-      // Only shares that were held, as on the portfolio page (data/tradeStats.js).
-      if (b.qty > 1e-9) realised.set(t.id, Math.round((t.pricePaise - b.avg) * Math.min(t.qty, b.qty)));
-      b.qty = Math.max(0, b.qty - t.qty);
-    }
-    book[t.symbol] = b;
-  }
+  // What each sale really brought, by the trades page's own sum: the same
+  // average cost, and a split or bonus between buy and sale is counted.
+  const realised = new Map(computeTradeStats(all).sells.map((x) => [x.id, x.plPaise]));
 
   const trades = rows.slice(0, limit).map(t => {
     const inst = getInstrument(t.symbol);
     const pl = realised.get(t.id);
+    const f = sharesSince(t.symbol, t.ts);
     return {
       date: istStamp(t.ts).slice(0, 10),
       symbol: t.symbol,
@@ -752,6 +739,7 @@ async function execGetTradeHistory(input) {
       qty: t.qty,
       price_inr: +(t.pricePaise / 100).toFixed(2),
       value_inr: +(t.valuePaise / 100).toFixed(2),
+      split_since: f === 1 ? undefined : `The company split its shares or gave bonus shares after this trade: 1 share then is ${+f.toFixed(4)} now. qty and price_inr are as traded that day; do not compare them with today's price.`,
       realised_pl_inr: pl != null ? +(pl / 100).toFixed(2) : null,
       flags: Array.isArray(t.biasFlags)
         ? t.biasFlags.map(f => f?.bias).filter(Boolean)
@@ -965,8 +953,9 @@ async function execGetProfitAndLoss() {
   const plById = new Map(computeTradeStats(tx).sells.map((x) => [x.id, x.plPaise]));
   const lots = {}, bySym = {};
   let shortTerm = 0, longTerm = 0, wins = 0, losses = 0, best = null, worst = null;
-  for (const t of tx) {
-    if (!t || !t.symbol || !(t.qty > 0)) continue;
+  for (const raw of tx) {
+    if (!raw || !raw.symbol || !(raw.qty > 0)) continue;
+    const t = inTodaysShares(raw);   // a split between buy and sale
     const q = lots[t.symbol] || (lots[t.symbol] = []);
     if (t.side === "BUY") { q.push({ qty: t.qty, px: t.pricePaise, ts: t.ts }); continue; }
     let left = t.qty, matched = 0, longQty = 0;
@@ -1163,11 +1152,12 @@ async function execEstimateChargesAndTax(args = {}) {
     }
     // Booked gains, first in first out, for sells in this financial year.
     const book = lots[t.symbol] || (lots[t.symbol] = []);
-    if (t.side === "BUY") { book.push({ qty: t.qty, px: t.pricePaise, ts: t.ts }); continue; }
-    let left = t.qty;
+    const n = inTodaysShares(t);   // a split between buy and sale is no loss
+    if (t.side === "BUY") { book.push({ qty: n.qty, px: n.pricePaise, ts: t.ts }); continue; }
+    let left = n.qty;
     while (left > 1e-9 && book.length) {
       const lot = book[0], take = Math.min(left, lot.qty);
-      const gain = (take * (t.pricePaise - lot.px)) / 100;
+      const gain = (take * (n.pricePaise - lot.px)) / 100;
       if (istDay(t.ts) >= fyStart) { if (t.ts - lot.ts > 365 * 864e5) longGain += gain; else shortGain += gain; }
       lot.qty -= take; left -= take;
       if (lot.qty <= 1e-9) book.shift();

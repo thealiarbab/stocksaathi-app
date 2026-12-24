@@ -10,6 +10,7 @@
 
 import { getState, getRealPricePaise, getReservedCashPaise } from "../state.js";
 import { getInstrument } from "../data/universe.js";
+import { inTodaysShares } from "../data/shareEvents.js";
 import { realBars } from "../data/realCloses.js";
 import { evaluateTrade, ALL_DETECTORS } from "./biasCore.js";
 import { decisionFacts } from "./headsUp.js";
@@ -53,6 +54,7 @@ export function biasContext({ trade, holdingBefore, holdingsAfter, cashAfterPais
   const at = trade.at || Date.now();
   const history = (state.transactions || [])
     .filter((t) => t.id !== excludeTxnId && t.ts <= at)
+    .map((t) => inTodaysShares(t))   // a split is not a fall
     .map((t) => ({ symbol: t.symbol, side: t.side, qty: t.qty, pricePaise: t.pricePaise, ts: t.ts, auto: isAuto(t) }));
   return {
     trade: { ...trade, at },
