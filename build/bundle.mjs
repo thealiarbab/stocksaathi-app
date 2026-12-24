@@ -255,6 +255,10 @@ const configMeta = SB_URL && SB_ANON
 const NEW_LOOK_FOR_ALL = false;
 const LOOK_TEST = 'if(u==="1")d.setAttribute("data-ui","2")';
 const LOOK_TEST_ALL = 'if(u!=="0")d.setAttribute("data-ui","2")';
+// The address ?ui2=1 is for working on this code only: the deployed pages do
+// not listen to it (the owner's order, 24 Dec 2026). On the site the way in is
+// seven quick taps on the logo (watchLogoTaps in js/features/ui2.js).
+const LOOK_LINK = ',q=/[?&]ui2=([01])(?:&|$)/.exec(location.search);if(q)L.setItem("ss.ui2",q[1]);';
 let looks = 0;
 let pages = 0;
 for (const file of htmlFiles(ROOT)) {
@@ -278,6 +282,8 @@ for (const file of htmlFiles(ROOT)) {
   }
   if (html.includes(LOOK_TEST)) {
     looks++;
+    if (!html.includes(LOOK_LINK)) throw new Error(`${urlOf(file)}: the ?ui2= part of the start-up script has changed`);
+    html = html.replace(LOOK_LINK, ";");
     if (NEW_LOOK_FOR_ALL) html = html.replace(LOOK_TEST, LOOK_TEST_ALL);
   }
   const leftover = html.match(/"\/(?:js\/(?:app|va|ga)\.js|css\/(?:main|components|coach|ui)\.css)"/);

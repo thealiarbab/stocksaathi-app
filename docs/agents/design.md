@@ -6,13 +6,13 @@ Started 3 Dec 2026 (the UI revamp; the owner's bar is Groww on a phone). The pla
 
 - The new look is off for everyone unless `<html data-ui="2">` is set.
 - A small inline script at the top of `index.html` sets it before the first paint, from `localStorage["ss.ui2"] === "1"`. The same script sets `data-theme` from the saved theme (`ss.settings.v1`) or the phone's setting, so a dark-mode visitor no longer sees the light page first. It follows the same rule as `resolvedTheme()` in `js/state.js`; change both together.
-- `?ui2=1` turns it on in that browser. `?ui2=0` turns it off and keeps it off.
-- Owner accounts get it on by default from their next page load (`adoptOwner` in `js/features/ui2.js`, called from `js/app.js`).
+- The way in on the site: seven quick taps on the logo (`watchLogoTaps` in `js/features/ui2.js`), and the same to go back. The choice belongs to the phone or computer; signing in or out does not change it.
+- `?ui2=1` and `?ui2=0` work only on a local copy. `build/bundle.mjs` takes them out of the deployed pages. To check the live site, set `localStorage["ss.ui2"]`.
 - In code, ask `isUi2()` from `js/features/ui2.js`. It reads the attribute, so the stylesheet and the code agree inside one page load.
 - Rolling the new look out to visitors who are not owners is the owner's call. Ask first. The release is one line: `NEW_LOOK_FOR_ALL` in `build/bundle.mjs`. True: the deploy rewrites the inline script in every page so the new look is on unless the browser chose the old one (`"0"`). Undo: set it to false and push. No page is regenerated either way.
 - The way back: the Beta tag beside the logo (`aboutNewLook` in `js/components/nav.js`), the account menu and the drawer call `chooseLook()`. The old look shows "Try the new look" only in a browser that came back from the new one (`canSwitchLook`).
 - Saathi's empty page has drawn posters (`js/pages/chat/posters2.js`, the owner's pick of 24 Dec 2026). Not built yet: the kite poster and the "Your holdings today" card, which need a real price line on that page.
-- Test: `python scripts/test-boot.py <repo_root>` (30 checks in a real browser with the app script blocked: the theme on three kinds of page, the switch on and off, owner accounts).
+- Test: `python scripts/test-boot.py <repo_root>` (in a real browser: the theme on three kinds of page, the switch on and off, the seven taps).
 - The script is part of the template, so every ready-made page carries a copy. After changing it, run `python scripts/prerender.py` and commit the pages with the change.
 
 ## `css/ui.css`

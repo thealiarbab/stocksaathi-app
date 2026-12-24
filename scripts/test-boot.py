@@ -8,8 +8,8 @@ set by the small inline script in <head> alone, before the first paint:
   2. New-look switch: off by default, ?ui2=1 turns it on and it stays on,
      ?ui2=0 turns it off and it stays off. css/ui.css gives its values only
      while it is on.
-  3. Owner accounts: adoptOwner turns the switch on for the next load, unless
-     that browser said ?ui2=0.
+  3. The way in on the site: seven quick taps on the logo turn it on, the
+     same turns it off; six taps, or slow ones, do nothing.
 
 Usage: python scripts/test-boot.py <repo root>. BOOT_PORT picks the local port
 (default 7393). Exit code 1 on any failure.
@@ -110,20 +110,32 @@ def switch(browser):
     ctx.close()
 
 
-def owner(browser):
-    print("\n-- owner accounts")
-    adopt = """async (isOwner) => { const m = await import('/js/features/ui2.js');
-      m.adoptOwner(isOwner); return localStorage.getItem('ss.ui2'); }"""
+def logo_taps(browser):
+    print("\n-- seven taps on the logo")
     ctx, page = open_page(browser, "dark")
     look(page, "/")
-    check("a visitor is not switched", page.evaluate(adopt, False) is None)
-    check("an owner is switched on for the next load", page.evaluate(adopt, True) == "1")
+    # The app script is blocked, so put its listener and a logo on the page.
+    setup = """async () => { const m = await import('/js/features/ui2.js'); m.watchLogoTaps();
+      document.body.insertAdjacentHTML('afterbegin', '<a class="brand-logo" id="t" href="/stocks"><b>x</b></a>');
+      document.getElementById('t').addEventListener('click', (e) => e.preventDefault()); }"""
+    tap = """async ([n, gap]) => { const b = document.querySelector('#t b');
+      for (let i = 0; i < n; i++) { b.click(); await new Promise(r => setTimeout(r, gap)); } }"""
+    page.evaluate(setup)
+    page.evaluate(tap, [6, 60])
+    page.wait_for_timeout(900)
+    check("six taps do nothing", page.evaluate("localStorage.getItem('ss.ui2')") is None)
+    page.evaluate(tap, [7, 760])
+    check("slow taps do nothing", page.evaluate("localStorage.getItem('ss.ui2')") is None)
+    page.wait_for_timeout(800)
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.evaluate("() => { const b = document.querySelector('#t b'); for (let i = 0; i < 7; i++) b.click(); }")
     s = look(page, "/")
-    check("the owner's next load has the new look", s["ui"] == "2", s)
-    ctx.close()
-    ctx, page = open_page(browser, "dark", ui2="0")
-    look(page, "/")
-    check("an owner who said ?ui2=0 stays off", page.evaluate(adopt, True) == "0")
+    check("seven taps turn it on, and it stays on", s["ui"] == "2" and s["stored"] == "1", s)
+    page.evaluate(setup)
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.evaluate("() => { const b = document.querySelector('#t b'); for (let i = 0; i < 7; i++) b.click(); }")
+    s = look(page, "/")
+    check("seven more turn it off", s["ui"] is None and s["stored"] == "0", s)
     ctx.close()
 
 
@@ -134,7 +146,7 @@ def main():
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
-            for part in (theme, switch, owner):
+            for part in (theme, switch, logo_taps):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

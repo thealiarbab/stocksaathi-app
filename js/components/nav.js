@@ -9,7 +9,7 @@ import { marketStatus } from "../data/prices.js";
 import { onQuotesUpdated, getQuoteBatch } from "../data/marketData.js";
 import { navigate, currentRoute } from "../router.js";
 import { switchUser } from "../state.js";
-import { isUi2, chooseLook, canSwitchLook } from "../features/ui2.js";
+import { isUi2, chooseLook, canSwitchLook, watchLogoTaps } from "../features/ui2.js";
 import { icon as lineIcon } from "./icons.js";
 
 // A line icon (js/components/icons.js). Both looks use them; the emoji that
@@ -92,6 +92,7 @@ export function mountNav() {
   // observer above waits a frame, since changing the bar inside its own
   // callback logs a "ResizeObserver loop" error.
   window.addEventListener("resize", fitNav);
+  watchLogoTaps();
   document.fonts?.ready?.then(fitNav).catch(() => {});
   // (Set up above the first render: render() calls fitNav.)
   render();

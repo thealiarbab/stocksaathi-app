@@ -416,7 +416,7 @@ export function renderChat(main, opts = {}) {
       const list = main.querySelector("#cc-list");
       if (list) morphHtml(list, renderChatList());
       const h = main.querySelector(".cc-title");
-      if (h) { const t = chatLog.length ? (act.title || "Saathi") : "Saathi"; if (h.textContent !== t) h.textContent = t; }
+      if (h) { const t = chatLog.length ? (act.title || noTitle()) : "Saathi"; if (h.textContent !== t) h.textContent = t; }
       return;
     }
     render();
@@ -482,7 +482,7 @@ export function renderChat(main, opts = {}) {
               Chats`}
             </button>
             <div class="cc-id">
-              <h1 class="cc-title">${chatLog.length ? escapeHtml(active.title || "Saathi") : "Saathi"}</h1>
+              <h1 class="cc-title">${chatLog.length ? escapeHtml(active.title || noTitle()) : "Saathi"}</h1>
             </div>
             <button class="cc-chip-btn coach-lang ${state.settings.hinglish ? "is-on" : ""}" id="cc-lang" type="button" aria-label="Switch reply language to ${state.settings.hinglish ? "English" : "Hinglish (Hindi in Roman script)"}" aria-pressed="${state.settings.hinglish ? "true" : "false"}">${langLabel(state.settings.hinglish)}</button>
             ${isPreview() ? `
@@ -633,7 +633,7 @@ export function renderChat(main, opts = {}) {
       cloudSave(true);
       const cur = getActiveSession(sessionsData);
       const h = main.querySelector(".cc-title"), sub = main.querySelector(".cc-sub");
-      if (h && cur?.messages?.length) h.textContent = cur.title || "Saathi";
+      if (h && cur?.messages?.length) h.textContent = cur.title || noTitle();
     });
 
     // Stop-button: aborts the in-flight stream. The sendAndReply handler
@@ -1323,6 +1323,8 @@ function previewLine2(x) {
   if (!m) return "";
   return hideChartMarkers(String(m.text)).replace(/[*_`#>|]+/g, "").replace(/\s+/g, " ").trim().slice(0, 90);
 }
+// A chat that has no name of its own yet.
+function noTitle() { return isUi2() ? "New chat" : "Saathi"; }
 function when2(ms) {
   if (!ms) return "";
   const d = new Date(ms), n = new Date();

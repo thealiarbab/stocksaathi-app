@@ -850,6 +850,7 @@ body.chat-app { overflow: hidden; }
 .ss-wi-row.is-main .ss-wi-bar i, .ss-pf-row .ss-wi-bar i { background: var(--brand); }
 .ss-pf-row a { color: var(--text-strong); font-weight: 700; text-decoration: none; }
 .ss-pf-sub { font-size: var(--text-sm); color: var(--text-muted); }
+.ss-pf-sub .up, .ss-pf-sub .down { white-space: nowrap; }
 .ss-pf-sub .up, .ss-pf-row .up { color: var(--positive); } .ss-pf-sub .down, .ss-pf-row .down { color: var(--negative); }
 @media (max-width: 520px) { .ss-wi-row, .ss-pf-row { grid-template-columns: 88px 1fr auto; } .ss-card { padding: 12px; } }
 

@@ -4,12 +4,14 @@
 // css/ui.css styles only under that attribute. isUi2() reads the attribute,
 // so the stylesheet and the page code cannot disagree inside one load.
 //
-//   ?ui2=1   turn it on in this browser
-//   ?ui2=0   turn it off, and keep it off for an owner account too
+//   seven quick taps on the logo   the other look, on this phone or computer.
+//     No link and no account: signing in or out does not change it.
+//   ?ui2=1 and ?ui2=0   on and off while working on the code. build/bundle.mjs
+//     takes this out of the deployed pages.
 //
 // Without a choice in this browser, the page's inline script decides: off in
 // the source files, on in the deployed pages when NEW_LOOK_FOR_ALL in
-// build/bundle.mjs is true. A choice made here or with ?ui2= always wins.
+// build/bundle.mjs is true. A choice made here always wins.
 export const UI2_KEY = "ss.ui2";
 
 export function isUi2() {
@@ -32,10 +34,20 @@ export function chooseLook(on) {
   else location.replace(u.href);
 }
 
-let adopted = false;
-/** Call when the signed-in account is known. Takes effect on the next load. */
-export function adoptOwner(isOwner) {
-  if (!isOwner || adopted) return;
-  adopted = true;
-  try { if (localStorage.getItem(UI2_KEY) == null) localStorage.setItem(UI2_KEY, "1"); } catch {}
+const TAPS = 7, GAP_MS = 700;
+let taps = 0, lastTap = 0;
+/** Seven taps on the logo, each within 0.7 s of the one before, switch the
+ *  look on this device. Listens on the page, so a redrawn top bar keeps it. */
+export function watchLogoTaps() {
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest?.(".brand-logo")) { taps = 0; return; }
+    const now = Date.now();
+    taps = now - lastTap <= GAP_MS ? taps + 1 : 1;
+    lastTap = now;
+    if (taps < TAPS) return;
+    taps = 0;
+    e.preventDefault();
+    e.stopPropagation();
+    chooseLook(!isUi2());
+  }, true);
 }

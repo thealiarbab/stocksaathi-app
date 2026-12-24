@@ -1538,6 +1538,16 @@ html[data-ui="2"] .cc-composer .composer-shell:focus-within { border-color: var(
 html[data-ui="2"] .cc-next-q:hover { border-color: var(--saathi); background: var(--saathi-tint); }
 html[data-ui="2"] .cc-next-q { min-height: 36px; font-size: var(--fs-13); }
 html[data-ui="2"] .cc-proj-add { color: var(--saathi); }
+html[data-ui="2"] .cc-messages .ts-live { padding: 14px; border: 1px solid var(--border); border-radius: var(--rad-l); background: var(--surface); }
+html[data-ui="2"] .ts-wico { color: var(--saathi); }
+html[data-ui="2"] .ss-pf-row > span { font-family: inherit; font-variant-numeric: tabular-nums; }
+html[data-ui="2"] .cc-slash { padding: 0; overflow: hidden; border-radius: var(--rad-l); box-shadow: none; gap: 0; }
+html[data-ui="2"] .cc-slash button { grid-template-columns: 92px minmax(0, 1fr); align-items: center; min-height: 48px; padding: 6px 16px; border-radius: 0; }
+html[data-ui="2"] .cc-slash button[aria-selected="true"],
+html[data-ui="2"] .cc-slash button:hover { background: var(--saathi-tint); }
+html[data-ui="2"] .cc-slash b { font-family: inherit; font-size: var(--fs-13); font-weight: 600; color: var(--saathi); }
+html[data-ui="2"] .cc-slash em { grid-column: 2; font-size: var(--fs-13); }
+html[data-ui="2"] .cc-slash span { display: none; }
 html[data-ui="2"] .cc-side-guide small { display: none; }
 html[data-ui="2"] .cc-item-title { grid-area: t; }
 html[data-ui="2"] .cc-item-when { grid-area: w; font-size: var(--fs-12); color: var(--muted); white-space: nowrap; }
