@@ -34,7 +34,7 @@ export default async function handler(req) {
     if (Object.hasOwn(ICONS, file)) return new Response(Uint8Array.from(atob(ICONS[file]), (c) => c.charCodeAt(0)), { headers: { ...keep, "Content-Type": "image/png" } });
     if (file !== "app") return notFound(req);
     const icons = Object.keys(ICONS).flatMap((n) => ["any", "maskable"].map((purpose) => ({ src: `/live/${token}-${n}`, sizes: `${n}x${n}`, type: "image/png", purpose })));
-    return new Response(JSON.stringify({ id: "/live", name: "StockSaathi live", short_name: "StockSaathi live", start_url: "/live", scope: "/live", display: "standalone", background_color: "#181715", theme_color: "#181715", icons }), { headers: { ...keep, "Content-Type": "application/manifest+json" } });
+    return new Response(JSON.stringify({ id: "/live", name: "StockSaathi live", short_name: "StockSaathi live", start_url: "/live?app=1", scope: "/live", display: "standalone", background_color: "#181715", theme_color: "#181715", icons }), { headers: { ...keep, "Content-Type": "application/manifest+json" } });
   }
 
   const cookie = (secret) => `ss_live=${secret}; Path=/live; Max-Age=${YEAR}; HttpOnly; Secure; SameSite=Lax`;
