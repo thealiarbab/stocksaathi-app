@@ -9,7 +9,7 @@ import { marketStatus } from "../data/prices.js";
 import { onQuotesUpdated, getQuoteBatch } from "../data/marketData.js";
 import { navigate, currentRoute } from "../router.js";
 import { switchUser } from "../state.js";
-import { isUi2, chooseLook } from "../features/ui2.js";
+import { isUi2, chooseLook, canSwitchLook } from "../features/ui2.js";
 import { icon as lineIcon } from "./icons.js";
 
 // A line icon (js/components/icons.js). Both looks use them; the emoji that
@@ -244,7 +244,7 @@ export function mountNav() {
           ${topLinks.map(l => `
             <a href="/${l.route}" class="nav-link ${seg === l.route ? "active" : ""}">${l.label}</a>
           `).join("")}
-          ${!u2 && !state.isAuthed ? `<button type="button" class="nav-link" data-look-switch data-track="look_switch_top">Try the new look</button>` : ""}
+          ${!u2 && !state.isAuthed && canSwitchLook() ? `<button type="button" class="nav-link" data-look-switch data-track="look_switch_top">Try the new look</button>` : ""}
         </nav>
 
         <div class="nav-right">
@@ -295,7 +295,7 @@ export function mountNav() {
                 ${state.user.id ? `<a class="dropdown-item" href="/report-card#achievements"><svg class="nav-pin" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" style="vertical-align:-3px;margin-right:2px"><circle cx="8" cy="8.6" r="6.6" fill="#8A6110"/><circle cx="8" cy="7.6" r="6.6" fill="#E8B62E"/><circle cx="8" cy="7.6" r="4.9" fill="#1FD1A1"/><path d="M5.2 7.8 7.2 9.8 10.9 5.6" fill="none" stroke="#FFF4DC" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg> Achievements</a>` : ""}
                 <a class="dropdown-item" href="/settings">${mark("tune", 18)} Settings</a>
                 <button class="dropdown-item" type="button" data-theme-item>${resolvedTheme(state.settings) === "dark" ? `${mark("sun", 18)} Light mode` : `${mark("moon", 18)} Dark mode`}</button>
-                <button class="dropdown-item" type="button" data-look-switch data-track="look_switch_menu">${mark("replay", 18)} ${u2 ? "Back to the old look" : "Try the new look (Beta)"}</button>
+                ${canSwitchLook() ? `<button class="dropdown-item" type="button" data-look-switch data-track="look_switch_menu">${mark("replay", 18)} ${u2 ? "Back to the old look" : "Try the new look (Beta)"}</button>` : ""}
                 <div class="dropdown-divider"></div>
                 <button class="dropdown-item danger" id="logout-btn">Log out</button>
               </div>
@@ -511,9 +511,9 @@ function renderDrawer(state, allLinks, active, pfValue, ms) {
       <span>${resolvedTheme(state.settings) === "dark" ? `${mark("sun")} Light mode` : `${mark("moon")} Dark mode`}</span>
       <span class="muted">${isUi2() ? "" : "↔"}</span>
     </button>
-    <button class="drawer-link" data-look-switch data-track="look_switch_drawer" type="button">
+    ${canSwitchLook() ? `<button class="drawer-link" data-look-switch data-track="look_switch_drawer" type="button">
       <span>${mark("replay")} ${isUi2() ? "Back to the old look" : "Try the new look (Beta)"}</span>
-    </button>
+    </button>` : ""}
 
     ${state.isAuthed ? `
       <div class="drawer-divider"></div>

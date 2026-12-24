@@ -16,6 +16,13 @@ export function isUi2() {
   try { return document.documentElement.getAttribute("data-ui") === "2"; } catch { return false; }
 }
 
+/** Offer the switch? In the new look always; in the old one only to a browser
+ *  that came back from the new one, so nobody hears of it before a release. */
+export function canSwitchLook() {
+  if (isUi2()) return true;
+  try { return localStorage.getItem(UI2_KEY) === "0"; } catch { return false; }
+}
+
 /** The student's own choice, kept in this browser. Loads the page again. */
 export function chooseLook(on) {
   try { localStorage.setItem(UI2_KEY, on ? "1" : "0"); } catch {}
