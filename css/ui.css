@@ -53,6 +53,14 @@ html[data-ui="2"] {
   --c5: #7A8B2E;
   --c5-wall: #5A6721;
 
+  /* The solid colours of the pins, for Saathi's drawn posters. The same in both themes. */
+  --pin-mint: #1FD1A1; --pin-mint2: #62E2BF; --pin-deep: #0F5A46; --pin-pine: #083A2D;
+  --pin-saff: #FF8A2A; --pin-rust: #A8460C; --pin-chai: #C2702F; --pin-wood: #F3C77A;
+  --pin-mari: #FFC93C; --pin-mari2: #FFDD7D; --pin-gold: #E8B62E; --pin-umber: #8A6110; --pin-glint: #FFF3B8;
+  --pin-green: #19B37A; --pin-red: #F2554A; --pin-pink: #FF7EB6; --pin-cream: #FFF4DC; --pin-white: #FFFFFF;
+  --pin-indigo: #5367FF; --pin-navy: #1C2340; --pin-plum: #4B2A7A; --pin-grape: #2E1850;
+  --pin-steel: #C9D2DC; --pin-iron: #56616F;
+
   /* Text: 8 sizes */
   --fs-11: 0.6875rem;
   --fs-12: 0.75rem;
@@ -1226,6 +1234,8 @@ html[data-ui="2"] .m2-x .m2-mood {
   border-radius: var(--rad-m); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
 }
 html[data-ui="2"] .m2-wrow .amt { display: flex; flex-direction: column; align-items: flex-end; }
+html[data-ui="2"] .m2-wrow .amt .u-tag.up,
+html[data-ui="2"] .m2-wrow .amt .u-tag.down { color: var(--on-face); }
 html[data-ui="2"] .m2-all { margin-top: 14px; }
 /* The list opened from Explore: a Back arrow, what the list is, how many */
 html[data-ui="2"] .m2-bar { display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 16px 0 4px; }
@@ -1423,4 +1433,96 @@ html[data-ui="2"] .coach-fab:active { transform: translateY(var(--press)); box-s
   html[data-ui="2"] .nav-u2-in .nav-theme-toggle { display: inline-grid; }
   html[data-ui="2"] .nav-link { font-size: var(--fs-15); border-radius: var(--rad-m); }
   html[data-ui="2"] .nav-link.active { background: var(--surface); color: var(--text); font-weight: 600; }
+}
+
+/* ==========================================================================
+   Saathi's empty page: drawn posters (js/pages/chat/posters2.js)
+   ========================================================================== */
+html[data-ui="2"] .k2.cc-empty { width: 100%; max-width: none; align-items: stretch; gap: 14px; text-align: left; }
+html[data-ui="2"] .k2 .cc-empty-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+html[data-ui="2"] .k2 .cc-starters { justify-content: flex-start; }
+html[data-ui="2"] .k2-wrap { min-width: 0; }
+html[data-ui="2"] .k2-posters {
+  display: flex; gap: 12px; margin: 0 -14px; padding: 0 14px 8px; overflow: auto hidden;
+  scroll-snap-type: x mandatory; scroll-padding: 0 14px; scrollbar-width: none; overscroll-behavior-x: contain;
+}
+html[data-ui="2"] .k2-posters::-webkit-scrollbar { display: none; }
+html[data-ui="2"] .k2 .mint { --face: var(--pin-mint); --side: var(--pin-pine); }
+html[data-ui="2"] .k2 .pink { --face: var(--pin-pink); --side: var(--pin-grape); }
+html[data-ui="2"] .k2 .saff { --face: var(--pin-saff); --side: var(--pin-rust); }
+html[data-ui="2"] .k2-poster {
+  position: relative; flex: none; width: calc(100% - 28px); height: clamp(340px, calc(100dvh - 300px), 540px); padding: 0;
+  display: flex; flex-direction: column; overflow: hidden; border: 0; border-radius: var(--rad-l);
+  background: var(--face); color: var(--pin-navy); box-shadow: 0 7px 0 var(--side);
+  font-family: inherit; text-align: left; cursor: pointer; scroll-snap-align: start;
+  transition: transform 60ms linear, box-shadow 60ms linear; -webkit-tap-highlight-color: transparent;
+}
+html[data-ui="2"] .k2-poster:active { transform: translateY(5px); box-shadow: 0 2px 0 var(--side); }
+html[data-ui="2"] .k2-poster:focus-visible { outline: 2px solid var(--saathi); outline-offset: 2px; }
+html[data-ui="2"] .k2-poster > b { position: relative; z-index: var(--z-raised); padding: 20px 20px 0; font-size: var(--fs-32); font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; }
+html[data-ui="2"] .k2-poster .art { position: relative; flex: 1; min-height: 0; }
+html[data-ui="2"] .k2-poster .art > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; stroke: var(--pin-mari2); stroke-width: 2.5px; stroke-linejoin: round; stroke-linecap: round; }
+html[data-ui="2"] .k2-poster .cut { overflow: hidden; }
+html[data-ui="2"] .k2-poster .wall { transform: translateY(6px); }
+html[data-ui="2"] .k2-poster .wall > * { fill: var(--pin-umber); stroke: var(--pin-umber); stroke-width: 7px; }
+html[data-ui="2"] .k2-poster .metal > * { stroke: var(--pin-mari2); stroke-width: 7px; }
+html[data-ui="2"] .k2-poster .metal.iron > * { stroke: var(--pin-white); }
+html[data-ui="2"] .k2-poster .wall.iron > * { fill: var(--pin-iron); stroke: var(--pin-iron); }
+html[data-ui="2"] .k2-poster .iron > [fill="none"] { fill: none; stroke: var(--pin-iron); stroke-width: 17px; }
+html[data-ui="2"] .k2-poster .iron > :not([fill="none"]) { stroke-width: 6px; }
+html[data-ui="2"] .k2-poster text { font-weight: 800; }
+html[data-ui="2"] .k2-poster .string { fill: none; stroke: var(--pin-navy); stroke-width: 2px; }
+html[data-ui="2"] .k2-poster .go {
+  position: absolute; right: 10px; bottom: 7px; width: 36px; height: 36px; display: grid; place-items: center;
+  border-radius: var(--rad-full); background: var(--saathi); color: var(--on-face);
+  box-shadow: 0 0 0 2.5px var(--pin-navy);
+}
+html[data-ui="2"] .k2-dots { display: flex; justify-content: center; gap: 8px; height: 8px; margin-top: 10px; }
+html[data-ui="2"] .k2-dots i { width: 8px; height: 8px; border-radius: var(--rad-full); background: var(--edge); transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1); }
+html[data-ui="2"] .k2-dots i.now { width: 28px; background: var(--face); }
+/* One slow part in each drawing. It rests while its poster is not in front. */
+html[data-ui="2"] .k2-poster.now .pile { animation: u2-k2-build 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+html[data-ui="2"] .k2-poster.now .pile.n1 { animation-delay: 110ms; }
+html[data-ui="2"] .k2-poster.now .pile.n2 { animation-delay: 220ms; }
+html[data-ui="2"] .k2-poster .fall { transform-origin: 248px 36px; animation: u2-k2-fall 6400ms linear 1400ms infinite; }
+html[data-ui="2"] .k2-poster .sink { animation: u2-k2-sink 6400ms cubic-bezier(0.4, 0, 0.2, 1) 1400ms infinite; }
+html[data-ui="2"] .k2-poster .swing { transform-origin: 142px 12px; animation: u2-k2-swing 6000ms ease-in-out infinite; }
+html[data-ui="2"] .k2-poster .flow { animation: u2-k2-flow 9000ms linear infinite; }
+html[data-ui="2"] .k2-poster .flow.back { animation-duration: 13000ms; animation-direction: reverse; }
+html[data-ui="2"] .k2-poster .sign { transform-origin: 150px 84px; animation: u2-k2-sway 8000ms ease-in-out infinite; }
+html[data-ui="2"] .k2-poster .pr1,
+html[data-ui="2"] .k2-poster .pr2 { opacity: 0; }
+html[data-ui="2"] .k2-poster .pr0 { animation: u2-k2-price0 9000ms step-end infinite; }
+html[data-ui="2"] .k2-poster .pr1 { animation: u2-k2-price1 9000ms step-end infinite; }
+html[data-ui="2"] .k2-poster .pr2 { animation: u2-k2-price2 9000ms step-end infinite; }
+html[data-ui="2"] .k2-poster:not(.now) .art * { animation-play-state: paused; }
+@keyframes u2-k2-build { from { transform: translateY(210px); } }
+@keyframes u2-k2-swing { 0%, 100% { transform: none; } 25% { transform: rotate(3.5deg); } 75% { transform: rotate(-3.5deg); } }
+@keyframes u2-k2-sway { 0%, 100% { transform: none; } 25% { transform: rotate(1.5deg); } 75% { transform: rotate(-1.5deg); } }
+@keyframes u2-k2-flow { to { transform: translateX(48px); } }
+@keyframes u2-k2-sink { 0%, 32% { transform: none; } 34% { transform: translateY(3px); } 38%, 52% { transform: none; } 68% { transform: translateY(10px); } 68.1%, 100% { transform: none; } }
+@keyframes u2-k2-fall {
+  0%, 24% { transform: none; animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6); }
+  32% { transform: translateY(48px) rotate(14deg); }
+  34% { transform: translateY(51px) rotate(14deg); }
+  38%, 52% { transform: translateY(48px) rotate(14deg); animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  68% { transform: translateY(58px) rotate(14deg); opacity: 1; }
+  68.1% { transform: translateY(58px) rotate(14deg); opacity: 0; }
+  76% { transform: translate(96px, -50px) rotate(70deg); opacity: 0; }
+  76.1% { transform: translate(96px, -50px) rotate(70deg); opacity: 1; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  84%, 100% { transform: none; }
+}
+@keyframes u2-k2-price0 { 0% { opacity: 1; } 33% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes u2-k2-price1 { 0% { opacity: 0; } 33% { opacity: 1; } 66% { opacity: 0; } }
+@keyframes u2-k2-price2 { 0% { opacity: 0; } 66% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui="2"] .k2-poster .art * { animation: none !important; }
+}
+/* A computer has the room: all three side by side on the page. */
+@media (min-width: 900px) {
+  html[data-ui="2"] .cc-main .k2-posters { margin: 0; padding: 0 0 8px; overflow: visible; }
+  html[data-ui="2"] .cc-main .k2-poster { flex: 1; width: auto; min-width: 0; height: clamp(360px, 48vh, 460px); }
+  html[data-ui="2"] .cc-main .k2-poster > b { font-size: var(--fs-24); }
+  html[data-ui="2"] .cc-main .k2-poster .art * { animation-play-state: running; }
+  html[data-ui="2"] .cc-main .k2-dots { display: none; }
 }

@@ -15,6 +15,8 @@ import { morphHtml } from "../components/morph.js";
 import { turnSystem, turnLangNote } from "../coach/turnSystem.js";
 import { normalizeLookupProvenance, withLookupProvenance } from "../coach/lookupProvenance.js";
 import { getNews } from "../data/news.js";
+import { isUi2 } from "../features/ui2.js";
+import { postersHtml2, mountPosters2, onPoster2 } from "./chat/posters2.js";
 import {
   loadSessions, saveSessions, getActiveSession, setActiveSession,
   createNewSession, deleteSessionById, touchActive, clearActiveMessages,
@@ -1253,10 +1255,11 @@ export function renderChat(main, opts = {}) {
   function renderMessages() {
     if (!chatLog.length) {
       return `
-        <div class="cc-empty">
+        <div class="cc-empty${isUi2() ? " k2" : ""}">
+          ${isUi2() ? postersHtml2() : ""}
           <h2 class="cc-empty-title">What do you want to understand today?</h2>
           <div class="cc-starters">
-            ${STARTER_QUESTIONS.map(q => `<button type="button" class="cc-starter" data-q="${escapeAttr(q)}">${escapeHtml(q)}</button>`).join("")}
+            ${STARTER_QUESTIONS.filter(q => !isUi2() || !onPoster2(q)).map(q => `<button type="button" class="cc-starter" data-q="${escapeAttr(q)}">${escapeHtml(q)}</button>`).join("")}
           </div>
           ${isPreview() ? `<div class="cc-guide-wrap">${guideCompactHtml()}</div>` : ""}
         </div>
@@ -1671,9 +1674,11 @@ async function liveStarters() {
   return (_starters = out.slice(0, 6));
 }
 async function fillStarters(main, ask) {
+  mountPosters2(main);
   const box = main.querySelector(".cc-starters");
   if (!box) return;
-  const qs = await liveStarters();
+  let qs = await liveStarters();
+  if (isUi2()) qs = qs.filter((q) => !onPoster2(q));
   if (!main.contains(box)) return;
   box.innerHTML = qs.map(q => `<button type="button" class="cc-starter" data-q="${escapeAttr(q)}">${escapeHtml(q)}</button>`).join("");
   box.querySelectorAll("[data-q]").forEach(b => b.addEventListener("click", () => ask(b.dataset.q)));
