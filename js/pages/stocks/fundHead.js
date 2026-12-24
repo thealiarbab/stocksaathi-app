@@ -11,6 +11,28 @@ import { isUi2 } from "../../features/ui2.js";
 const num = (n) => Number(n).toLocaleString("en-IN");
 const funds = (n) => `${num(n)} ${n === 1 ? "fund" : "funds"}`;
 
+// One word a day about funds: seven in turn, counted from 1 January 2026 in India time.
+export const FUND_WORDS = [
+  ["NAV", "The price of one unit of a fund. It is worked out once a day, after the market closes."],
+  ["Direct plan", "The same fund bought straight from the fund house. No distributor commission is part of its yearly cost."],
+  ["Regular plan", "The same fund bought through a distributor. A commission is part of its yearly cost, so its price is a little lower."],
+  ["Units", "What you own in a fund. Rupees put in, divided by the NAV, gives the units, to 4 decimals."],
+  ["Growth option", "The fund keeps what it earns, so the NAV rises over time."],
+  ["Payout option (IDCW)", "The fund pays some of its value out to holders from time to time, and the NAV drops by that amount."],
+  ["Index fund", "A fund that buys every company in a list such as the Nifty 50."],
+];
+export function fundWordNo(now = Date.now()) {
+  return Math.floor((now + 19800000) / 86400000 - Date.UTC(2026, 0, 1) / 86400000) % FUND_WORDS.length;
+}
+function wordHtml() {
+  const n = fundWordNo(), [word, meaning] = FUND_WORDS[n];
+  return `
+      <section class="m2-sec" aria-label="Fund word of the day">
+        <h2>Fund word of the day</h2>
+        <a class="m2-word" href="/learn/mutual-funds-for-beginners-india" data-track="m2_fund_word"><b>${escapeHtml(word)}</b><span>${escapeHtml(meaning)}</span><small>Tomorrow: ${escapeHtml(FUND_WORDS[(n + 1) % FUND_WORDS.length][0])}</small></a>
+      </section>`;
+}
+
 // fams: getFundFamilies(), or null while the list is on its way: no counts then.
 export function goalsHtml(fams) {
   const n = {};
@@ -19,10 +41,11 @@ export function goalsHtml(fams) {
   if (isUi2()) {
     return `
       <section class="m2-sec m2-goals" aria-label="Funds by goal">
-        <h2>Start from a goal</h2>
+        <h2>Start from a goal<span class="n">${FUND_GOALS.length} goals</span></h2>
         <div class="m2-goalgrid">${FUND_GOALS.map(g => `
           <button type="button" class="m2-goal" data-fund-goal="${g.id}" data-track="m2_goal_${g.id}"><span class="gi">${icon(g.icon)}</span><b>${escapeHtml(g.name)}</b><span class="n">${count(g)}</span></button>`).join("")}</div>
       </section>
+      ${wordHtml()}
       <section class="m2-sec m2-fundsall"><h2>All funds${fams ? `<span class="n">${funds(fams.all.length)}</span>` : ""}</h2></section>`;
   }
   return `

@@ -30,7 +30,7 @@ import { icon as lineIcon } from "../components/icons.js";
 // switches so coming back to Mutual Funds keeps the user's last view.
 // Everyone opens on "Top by size" (18 Oct 2026: the owner wanted A→Z gone for
 // everyone, not just for new users). The dropdown choice is sticky.
-let filter = { q: "", sector: "all", kind: "EQUITY", sort: "marketCap", mfBucket: "all", mfPlan: "Direct", fundGoal: null, fundKind: "all" };
+let filter = { q: "", sector: "all", kind: "EQUITY", sort: "marketCap", mfBucket: "all", mfPlan: "Direct", mfSort: "name", fundGoal: null, fundKind: "all" };
 // U8: A→Z put tickers that start with a digit (20MICRONS, 21STCENMGM,
 // 360ONE) at the very top, and new users mostly tapped those rows: they
 // became the most-traded stocks on the platform for no reason. Picking a sort
@@ -128,15 +128,36 @@ const KIND_ETF = "ETF";
 
 // The Mutual funds tab: one row per fund, A to Z. A fund has no size here and
 // no move of today, so there is nothing else to sort by.
+// The new look can also put the lowest or the highest risk label first; a fund
+// without a label goes last. Within one label it stays A to Z.
+const CATEGORY_HINT = {
+  Equity: "Shares of companies", Index: "Copies a list such as the Nifty 50", Hybrid: "Shares and bonds together",
+  Debt: "Loans to companies and the government", Commodity: "Follows the metal's price", Solution: "Made for one purpose",
+  LifeCycle: "Changes its mix as the set year comes nearer", FoF: "Indian or overseas",
+};
+function fundCategoryChoices() {
+  const n = {};
+  if (isMfUniverseLoaded()) for (const f of getFundFamilies().all) { const k = fundCategory(f.versions[0].inst); n[k] = (n[k] || 0) + 1; }
+  return FUND_CATEGORIES.filter(([value]) => !isMfUniverseLoaded() || n[value]).map(([value, label]) => ({
+    value, label, ...(isUi2() ? { hint: CATEGORY_HINT[value], meta: n[value] ? n[value].toLocaleString("en-IN") : "" } : {}),
+  }));
+}
+const FUND_SORTS = [["name", "Name, A to Z"], ["low", "Lowest risk label first"], ["high", "Highest risk label first"]];
+const RISK_NO = { low: 1, med: 2, high: 3 };
+function byRisk(funds, how) {
+  if (how === "name") return funds;
+  const no = (f) => { const r = RISK_NO[f.versions[0].inst.risk]; return !r ? 9 : how === "low" ? r : 4 - r; };
+  return funds.map((f, i) => [no(f), i, f]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
+}
 let _fundRows = { fams: null, key: "", list: [] };
 function fundRows(f) {
   const fams = getFundFamilies();
-  const key = [f.fundGoal, f.fundKind, f.mfBucket, f.mfPlan].join("|");
+  const key = [f.fundGoal, f.fundKind, f.mfBucket, f.mfPlan, f.mfSort].join("|");
   if (_fundRows.fams !== fams || _fundRows.key !== key) {
     const goal = fundGoal(f.fundGoal);
-    const funds = goal ? goalFunds(fams, goal, f.fundKind) : sortByName(fams.all.filter(x =>
+    const funds = goal ? goalFunds(fams, goal, f.fundKind) : byRisk(sortByName(fams.all.filter(x =>
       (f.mfBucket === "all" || fundCategory(x.versions[0].inst) === f.mfBucket)
-      && (f.mfPlan !== "Regular" || x.versions.some(v => v.plan === "Regular"))));
+      && (f.mfPlan !== "Regular" || x.versions.some(v => v.plan === "Regular")))), f.mfSort);
     _fundRows = { fams, key, list: funds.map(x => opensOn(x, f.mfPlan).inst) };
   }
   return _fundRows.list;
@@ -1287,6 +1308,7 @@ export function renderStocks(main) {
       counts: { stocks: equityCount, etfs: etfCount, funds: mfCount, watchlist: state.watchlist.length },
       sortLabel: sortOptions.find(o => o.value === filter.sort)?.label || "Top by size", sortOn: filter.sort !== "marketCap",
       sector: filter.sector, mfBucket: filter.mfBucket, mfWord: categoryWord(filter.mfBucket), mfPlan: filter.mfPlan,
+      mfSortLabel: FUND_SORTS.find(x => x[0] === filter.mfSort)?.[1], mfSortOn: filter.mfSort !== "name",
       cashChip: filter.kind === KIND_EQUITY && !filter.q ? cashChip2() : null,
       moodHtml: renderMoodHtml(marketMood),
       ai: aiSearch ? { query: aiSearchQuery, n: aiSearch.matches.length, why: aiSearch.rationale || "" } : null,
@@ -1296,7 +1318,9 @@ export function renderStocks(main) {
         : `${listHead2(filter.kind)}<div class="stocks-grid stocks-grid--rows">${list.map(inst => renderStubRow(inst, viewMode)).join("")}</div>${truncated ? pager2(Math.min(PAGE_SIZE, fullList.length - list.length), fullList.length) : ""}${footHtml()}`}`,
     };
     if (bodyOnly) main.querySelector("#m2-body").innerHTML = marketsBody2(c2);
-    else main.innerHTML = u2 ? marketsView2(c2) : `
+    else {
+    const lineWas = u2 ? main.querySelector(".m2-line")?.getBoundingClientRect() : null;
+    main.innerHTML = u2 ? marketsView2(c2) : `
       <div class="flex items-start justify-between wrap gap-3 stocks-head" style="margin-bottom: var(--sp-4);">
         <div>
           <h1>Markets</h1>
@@ -1379,6 +1403,12 @@ export function renderStocks(main) {
         ? emptyHtml()
         : `${viewMode === "tiles" ? _tileHeaderHtml(filter.kind) : ""}<div class="stocks-grid stocks-grid--${viewMode}">${list.map(inst => renderStubRow(inst, viewMode)).join("")}</div>${truncated ? `<div class="flex justify-center stocks-pager" style="margin-top: var(--sp-4); gap: 8px; flex-wrap: wrap;"><button class="btn btn-ghost" id="stocks-show-more">Show ${Math.min(PAGE_SIZE, fullList.length - list.length)} more (${fullList.length - list.length} remaining)</button><button class="btn btn-ghost" id="stocks-show-all">Show all ${fullList.length}</button></div>` : ""}${footHtml()}`}</div>
     `;
+    // The green line under the tabs glides from the old tab to the new one.
+    const line = lineWas && main.querySelector(".m2-line"), now = line?.getBoundingClientRect();
+    if (now?.width && Math.abs(now.left - lineWas.left) > 1 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      line.animate([{ transform: `translateX(${lineWas.left - now.left}px) scaleX(${lineWas.width / now.width})` }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+    }
+    }
     // The goals and a goal's chips, wherever they are drawn next.
     if (!bodyOnly) main.querySelector(u2 ? "#m2-body" : "#fund-head")?.addEventListener("click", onFundTap);
 
@@ -1487,9 +1517,13 @@ export function renderStocks(main) {
           // Picked on Explore: that sector's list opens, with Back to return.
           set: v => { filter.sector = v; if (explore) openList(); else reset(); },
         }),
+        mfsort: () => ({
+          title: "Sort by", value: filter.mfSort, options: FUND_SORTS.map(([value, label]) => ({ value, label })),
+          set: v => { filter.mfSort = v; reset(); },
+        }),
         mfcat: () => ({
           title: "Fund category", value: filter.mfBucket, searchPlaceholder: "Search categories",
-          options: [{ value: "all", label: "All categories" }, ...FUND_CATEGORIES.map(([value, label]) => ({ value, label }))],
+          options: [{ value: "all", label: "All categories" }, ...fundCategoryChoices()],
           set: v => { filter.mfBucket = v; reset(); },
         }),
         mfplan: () => ({
@@ -3116,8 +3150,13 @@ function computeChangeFp(changePct, source, stale, msState) {
 // shared narrative (computed from holdings + quoteCache, no LLM call)
 // so the mood stays cacheable across users while still feeling
 // personal.
+// New look: before the open and on a day without trading, the note is about the last session.
+function moodTitle() {
+  const ms = marketStatus();
+  return ms.open || / today$/.test(ms.lastCloseLabel) ? "Today's mood" : "Last session's mood";
+}
 function renderMoodSkeletonHtml() {
-  if (isUi2()) return mood2(null);
+  if (isUi2()) return mood2(null, "", false, moodTitle());
   return `<div class="market-mood-card market-mood-card-skeleton" aria-busy="true" aria-label="Loading today's mood">
     <div class="mood-head">
       <span class="pf-digest-label">Today's mood</span>
@@ -3143,7 +3182,7 @@ function renderMoodHtml(mood) {
   //     Your portfolio today: 2 up, 1 flat.
   // Falls silent when there are no holdings or no fresh quotes.
   const coda = _renderPersonalCoda();
-  if (isUi2()) return mood2(mood, coda, _moodOpen);
+  if (isUi2()) return mood2(mood, coda, _moodOpen, moodTitle());
   return `<div class="market-mood-card mood-${escapeAttr(mood.temperature)}">
     <div class="mood-head">
       <span class="pf-digest-label">Today's mood</span>

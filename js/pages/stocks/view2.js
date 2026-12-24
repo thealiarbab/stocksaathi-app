@@ -100,14 +100,14 @@ const MOOD = {
 
 // Saathi's two lines on the day. Tapping it shows the whole note.
 // codaHtml is built by stocks.js from the student's own holdings.
-export function mood2(mood, codaHtml, open) {
+export function mood2(mood, codaHtml, open, title = "Today's mood") {
   if (!mood) {
-    return `<div class="m2-mood" aria-busy="true" aria-label="Loading today's mood"><span class="top"><b>Today's mood</b></span><i class="m2-sk l1"></i><i class="m2-sk l2"></i></div>`;
+    return `<div class="m2-mood" aria-busy="true" aria-label="Loading"><span class="top"><b>${title}</b></span><i class="m2-sk l1"></i><i class="m2-sk l2"></i></div>`;
   }
   const [tone, word] = MOOD[mood.temperature] || MOOD.mild;
   return `
     <button type="button" class="m2-mood${open ? " open" : ""}" data-m2-mood aria-expanded="${open ? "true" : "false"}" data-track="m2_mood">
-      <span class="top"><b>Today's mood</b><span class="u-tag ${tone}">${word}</span></span>
+      <span class="top"><b>${title}</b><span class="u-tag ${tone}">${word}</span>${icon("next", { size: 18 })}</span>
       <span class="say">${escapeHtml(mood.narrative)}</span>
       ${codaHtml ? `<span class="you">${codaHtml}</span>` : ""}
     </button>`;
@@ -118,7 +118,7 @@ function pick(key, label, on) {
 }
 
 function tabs(c) {
-  const tab = (kind, label, n) => `<button type="button" class="m2-tab${c.kind === kind ? " on" : ""}" data-kind="${kind}" role="tab" aria-selected="${c.kind === kind}">${label}${n != null ? `<span>${count(n)}</span>` : ""}</button>`;
+  const tab = (kind, label, n) => `<button type="button" class="m2-tab${c.kind === kind ? " on" : ""}" data-kind="${kind}" role="tab" aria-selected="${c.kind === kind}">${label}${n != null ? `<span>${count(n)}</span>` : ""}${c.kind === kind ? `<i class="m2-line" aria-hidden="true"></i>` : ""}</button>`;
   return `
     <div class="m2-tabs" role="tablist" aria-label="What to list">
       ${tab("EQUITY", "Stocks", c.counts.stocks)}${tab("ETF", "ETFs", c.counts.etfs)}${tab("MF", "Mutual funds", c.counts.funds)}${tab("watchlist", "Watchlist", c.counts.watchlist)}
@@ -126,10 +126,11 @@ function tabs(c) {
 }
 
 function chips(c) {
-  // Funds are listed A to Z: a fund has no size here, and no move of today.
+  // A fund has no size here, and no move of today: by name, or by its risk label.
   const out = c.kind === "MF" ? [] : [pick("sort", c.sortLabel, c.sortOn)];
   if (c.kind === "EQUITY") out.push(pick("sector", c.sector === "all" ? "All sectors" : c.sector, c.sector !== "all"));
   if (c.kind === "MF") {
+    out.push(pick("mfsort", c.mfSortLabel, c.mfSortOn));
     out.push(pick("mfcat", c.mfBucket === "all" ? "All categories" : c.mfWord, c.mfBucket !== "all"));
     out.push(pick("mfplan", `${c.mfPlan} plans`, c.mfPlan !== "Direct"));
   }
@@ -221,7 +222,7 @@ function explore2(e) {
       <div id="market-mood-slot">${e.moodHtml}</div>
       ${e.watch.total ? `
         <section class="m2-sec" aria-label="Your watchlist">
-          <h2>Your watchlist<a href="/stocks" data-m2-tab="watchlist" data-track="m2_all_watch">See all ${count(e.watch.total)}${icon("next", { size: 16 })}</a></h2>
+          <h2>Your watchlist<a href="/stocks" data-m2-tab="watchlist" data-track="m2_all_watch"${e.watch.total > e.watch.list.length ? "" : " hidden"}>See all ${count(e.watch.total)}${icon("next", { size: 16 })}</a></h2>
           <div data-m2-watch>${watchRows(e.watch.list)}</div>
         </section>` : ""}
       <button type="button" class="u-more m2-all" data-m2-open="all" data-track="m2_all_stocks_foot">${all}</button>
