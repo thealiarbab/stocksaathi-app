@@ -28,7 +28,7 @@ function realityBadge(c) {
   if (c.rm.owner) {
     return c.rm.look
       ? `<button type="button" class="pill pill-red rm-badge" data-rm-toggle aria-pressed="true" title="Reality Mode is on for you, on this device. Tap to switch it off. Only owner accounts have this button."><span class="pill-dot"></span>Reality Mode on</button>`
-      : `<button type="button" class="pill rm-badge rm-off" data-rm-toggle aria-pressed="false" title="Plays the reveal, then switches the Reality Mode look on for you, on this device. Nothing is saved and your balance does not change. Only owner accounts have this button."><span class="pill-dot"></span>Enter Reality Mode</button>`;
+      : "";
   }
   return c.rm.account ? `<span class="pill pill-red rm-badge" title="This account started with ${formatPrice(c.startingCashPaise)}, not the usual ₹1,00,000."><span class="pill-dot"></span>Reality Mode</span>` : "";
 }

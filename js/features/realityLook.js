@@ -45,7 +45,9 @@ export function rmEnterPending(s = getState()) {
   return start > 0 && start !== 1_00_00_000;
 }
 
-/** True when this account gets the switch: an owner whose account is not really in Reality Mode. */
+/** True for an owner whose account is not really in Reality Mode. The portfolio
+ *  page offers such an owner no way to turn the look on (hidden 24 Dec 2026, the
+ *  owner's order); one who already has it on keeps the badge and can turn it off. */
 export function rmOwnerSwitch(s = getState()) {
   return !!(s?.isAuthed && s.user?.isAdmin && !s.portfolio?.realityMode && !rmEnterPending(s));
 }

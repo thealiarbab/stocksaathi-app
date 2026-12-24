@@ -669,7 +669,7 @@ export function renderPortfolio(main) {
             : rmOwnerSwitch(state)
             ? (rmLookOn(state)
               ? `<button type="button" class="pill pill-red rm-badge" data-rm-toggle aria-pressed="true" title="Reality Mode is on for you, on this device. Tap to switch it off. Only owner accounts have this button."><span class="pill-dot"></span>Reality Mode on</button>`
-              : `<button type="button" class="pill rm-badge rm-off" data-rm-toggle aria-pressed="false" title="Plays the reveal, then switches the Reality Mode look on for you, on this device. Nothing is saved and your balance does not change. Only owner accounts have this button."><span class="pill-dot"></span>Enter Reality Mode</button>`)
+              : "")
             :state.portfolio.realityMode ? `<span class="pill pill-red rm-badge" title="This account started with ${formatRupees(state.portfolio.startingCashPaise)}, not the usual ₹1,00,000."><span class="pill-dot"></span>Reality Mode</span>` : ""}</div>
           <div class="pf-delta tabular ${deltaClass(deltaPaise)}">
             ${formatRupees(deltaPaise, { sign: true })} (${formatPct(returnPct, { sign: true })}) since start${unpriced ? `<span class="pf-unpriced" title="No live price yet for ${unpriced} holding${unpriced === 1 ? "" : "s"}: counted at what you paid until one arrives."> · ${unpriced} without a price yet</span>` : ""}
