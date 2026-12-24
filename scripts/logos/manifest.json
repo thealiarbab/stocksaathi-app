@@ -3444,6 +3444,12 @@
 "kind": "shot",
 "site": "www.claycraftindia.com"
 },
+"CLCIND.webp": {
+"from": "https://www.clcindia.com/assets/img/logo.png",
+"judge": "ai",
+"kind": "page",
+"site": "www.clcindia.com"
+},
 "CLEAN.webp": {
 "from": "https://cleanscience.co.in/wp-content/uploads/2023/07/Logo.jpg",
 "kind": "apple",
@@ -3783,6 +3789,12 @@
 "from": "https://crownlifters.com/wp-content/uploads/2025/12/cropped-CLL-logo-New-180x180.png",
 "kind": "apple",
 "site": "www.crownlifters.com"
+},
+"CRSL.webp": {
+"from": "https://www.cressanda.com/wp-content/uploads/2022/05/cropped-favicon.png",
+"judge": "ai",
+"kind": "apple",
+"site": "www.cressanda.com"
 },
 "CRYOGENIC.webp": {
 "from": "https://www.cryogenicogs.com/subsidiaries/images/cryogenic-ogs-middle-east.webp",

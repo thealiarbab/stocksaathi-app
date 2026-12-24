@@ -209,6 +209,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"ARISINT": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
 "ARMANFIN": {
 "by": "person",
 "got": "none",
@@ -231,11 +236,21 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"ASHNI": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
 "ASPINWALL": {
 "by": "person",
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"ATLASCYCLE": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
 },
 "ATOMBERG": {
 "got": "none",
@@ -465,6 +480,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"CEENIK": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
 "CFL": {
 "got": "nothing",
 "on": "2026-12-23",
@@ -492,6 +512,11 @@
 "got": "nothing",
 "on": "2026-12-21",
 "why": "the build found no usable picture"
+},
+"CLCIND": {
+"got": "B",
+"on": "2026-12-24",
+"why": "Picture B shows the bold CLC monogram matching the company name, readable at 40 px. Picture A is a generic B placeholder."
 },
 "COLAB": {
 "got": "nothing",
@@ -548,9 +573,19 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"CRSL": {
+"got": "A",
+"on": "2026-12-24",
+"why": "Bold blue-green-yellow oval symbol fills the picture; B's small symbol and wordmark would smudge at 40 px."
+},
 "CUBIFIN": {
 "got": "nothing",
 "on": "2026-12-23",
+"why": "the build found no usable picture"
+},
+"CURAA": {
+"got": "nothing",
+"on": "2026-12-24",
 "why": "the build found no usable picture"
 },
 "CURRENT": {
@@ -604,6 +639,11 @@
 "on": "2026-12-23",
 "why": "the build found no usable picture"
 },
+"DIANATEA": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
 "DJSSS": {
 "by": "person",
 "got": "none",
@@ -631,6 +671,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"EFORU": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
 },
 "EMKAYTOOLS": {
 "got": "nothing",
@@ -708,6 +753,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"FLYHI": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
 },
 "FMGOETZE": {
 "got": "nothing",
@@ -920,6 +970,11 @@
 "on": "2026-12-23",
 "why": "the build found no usable picture"
 },
+"GSMFOILS": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
 "GUJHYSPIN": {
 "by": "person",
 "got": "none",
@@ -971,6 +1026,11 @@
 "on": "2026-12-22",
 "why": "A's bold HML monogram in a blue ring stays readable at 40 px; B's long wordmark turns to a smudge."
 },
+"HARYNACAP": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
 "HASTIFIN": {
 "by": "person",
 "got": "none",
@@ -1010,6 +1070,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"HINDALUMI": {
+"got": "none",
+"on": "2026-12-24",
+"why": "unsure (0.60): A is a bold blue monogram filling the frame; B's long name in small print would smudge at 40 px."
 },
 "HISARSP": {
 "by": "person",
@@ -1076,6 +1141,11 @@
 "IIRM": {
 "got": "nothing",
 "on": "2026-12-21",
+"why": "the build found no usable picture"
+},
+"IKOMA": {
+"got": "nothing",
+"on": "2026-12-24",
 "why": "the build found no usable picture"
 },
 "IL&FSENGG": {
@@ -1173,6 +1243,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"JAIPURKURT": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
 },
 "JAYSYNTH": {
 "got": "nothing",
@@ -1426,6 +1501,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"MARCO": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
 "MATANGI": {
 "got": "nothing",
 "on": "2026-12-21",
@@ -1436,6 +1516,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"MAYASHEEL": {
+"got": "none",
+"on": "2026-12-24",
+"why": "MSC monogram doesn't match Mayasheel or its symbol; likely another company's mark, so use initials."
 },
 "MEDIORG": {
 "by": "person",
@@ -1475,6 +1560,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"MGSL": {
+"got": "none",
+"on": "2026-12-24",
+"why": "Own wordmark, but the tagline and small grid symbol in a large white box would blur at 40 px."
 },
 "MHLXMIRU": {
 "by": "person",
@@ -1546,6 +1636,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"MOHITE": {
+"got": "none",
+"on": "2026-12-24",
+"why": "unsure (0.60): Group's red oval mark is bold and readable at 40px; B's long wordmark and small text would blur."
+},
 "MONGIPA": {
 "by": "person",
 "got": "none",
@@ -1572,6 +1667,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"MPEL": {
+"got": "none",
+"on": "2026-12-24",
+"why": "Both are the company's own mark, but the small 'Polymers and Energies Ltd.' line would smudge at 40 px."
 },
 "MRUTR": {
 "got": "nothing",
@@ -1763,6 +1863,21 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"PANTH": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
+"PARASPETRO": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
+"PARMSILK": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
 "PARSVNATH": {
 "got": "A",
 "on": "2026-12-23",
@@ -1826,6 +1941,11 @@
 "on": "2026-12-20",
 "why": "the build found no usable picture"
 },
+"PHOENXINTL": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
 "PHOTON": {
 "got": "nothing",
 "on": "2026-12-22",
@@ -1866,6 +1986,11 @@
 "PRABHATAM": {
 "got": "nothing",
 "on": "2026-12-21",
+"why": "the build found no usable picture"
+},
+"PRABHHANS": {
+"got": "nothing",
+"on": "2026-12-24",
 "why": "the build found no usable picture"
 },
 "PRAKASH": {
@@ -1963,6 +2088,11 @@
 "on": "2026-12-21",
 "why": "the build found no usable picture"
 },
+"RAJCC": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
 "RAJINDLTD": {
 "by": "person",
 "got": "none",
@@ -2054,17 +2184,32 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"RHFL": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
 "RIKHAV": {
 "by": "person",
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"RILINFRA": {
+"got": "none",
+"on": "2026-12-24",
+"why": "unsure (0.70): A's bold RIL monogram fills most of the picture; B's long name in small print would blur at 40 px."
+},
 "RNITAI": {
 "by": "person",
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"RSCINT": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
 },
 "RSDFIN": {
 "got": "nothing",
@@ -2085,6 +2230,11 @@
 "RUCHINFRA": {
 "got": "nothing",
 "on": "2026-12-23",
+"why": "the build found no usable picture"
+},
+"RULKA": {
+"got": "nothing",
+"on": "2026-12-24",
 "why": "the build found no usable picture"
 },
 "S&SPOWER": {
@@ -2115,6 +2265,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"SAICAPI": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
 },
 "SAIPARENT": {
 "got": "nothing",
@@ -2177,6 +2332,11 @@
 "got": "nothing",
 "on": "2026-12-20",
 "why": "the build found no usable picture"
+},
+"SEL": {
+"got": "none",
+"on": "2026-12-24",
+"why": "unsure (0.75): A is a bold gold sun-ring symbol filling the frame; B's symbol is small beside a wordmark."
 },
 "SEML": {
 "by": "person",
@@ -2246,6 +2406,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"SHINEFASH": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
 },
 "SHKARTP": {
 "by": "person",
@@ -2372,6 +2537,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"SOFTRAKV": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
 "SOMATEX": {
 "got": "nothing",
 "on": "2026-12-22",
@@ -2496,6 +2666,11 @@
 "got": "B",
 "on": "2026-12-20",
 "why": "Same handprint-footprint SWARA mark; B has a white background with higher contrast, so it reads better at 40 px."
+},
+"SWATIPRO": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
 },
 "SYLVANPLY": {
 "got": "nothing",
@@ -2737,6 +2912,11 @@
 "on": "2026-12-23",
 "why": "the build found no usable picture"
 },
+"VELOX": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
 "VELS": {
 "by": "person",
 "got": "none",
@@ -2759,6 +2939,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"VICTMILL": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
+},
 "VICTORYEV": {
 "by": "person",
 "got": "none",
@@ -2770,6 +2955,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"VILINBIO": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
 },
 "VINOD": {
 "by": "person",
@@ -2788,6 +2978,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"VISAMAN": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
 },
 "VIVIDM": {
 "by": "person",
@@ -2850,6 +3045,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"YAANENT": {
+"got": "nothing",
+"on": "2026-12-24",
+"why": "the build found no usable picture"
 },
 "YOGI": {
 "by": "person",
