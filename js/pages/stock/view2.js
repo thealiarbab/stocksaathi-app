@@ -307,7 +307,7 @@ export function stockView2(c) {
           <div class="s2-veil" data-sheet-close></div>
           <aside class="s2-sheet trade-box" tabindex="-1" aria-label="${fund ? "Invest or redeem" : "Place an order"}"${c.blockReason ? " hidden" : ""}>
             <button type="button" class="s2-grab" data-sheet-close aria-label="Close" data-track="s2_sheet_close"><i></i></button>
-            ${c.blockReason ? "" : fund ? `<div class="s2-mf">${c.mfBoxHtml}</div>` : orderForm()}
+            ${c.blockReason ? "" : c.mfBoxHtml ? `<div class="s2-mf">${c.mfBoxHtml}</div>` : orderForm()}
           </aside>
         </div>
       </div>

@@ -87,27 +87,7 @@ async function placeMfOrder(inst, side, units, navPaise, amountPaise) {
   const label = btn?.textContent;
   if (btn) { btn.disabled = true; btn.textContent = "Placing…"; }
   try {
-    const res = await withRequestTimeout(
-      () => placeLimitOrder({ symbol: inst.symbol, side, qty: units, limitPricePaise: navPaise, orderType: "MF" }),
-      { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
-    ).catch(async (e) => {
-      if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(inst.symbol, side, units)) return { recovered: true };
-      throw e;
-    });
-    const navDay = res?.nav_from_date
-      ? new Date(`${res.nav_from_date}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })
-      : null;
-    headsUpPlaced(inst.symbol, side);
-    toast({
-      kind: "success",
-      message: side === "BUY"
-        ? `Order placed: ${formatPrice(amountPaise)} into ${inst.name}. Units are allotted at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`
-        : `Redemption placed: ${formatQty(units, "MF")} units. Paid out at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`,
-      duration: 7000,
-    });
-    await reloadAfterOrder();
-    go("/portfolio");
-    offerPushLater({ symbol: inst.symbol, path: "mf" });
+    await sendMfOrder(inst, side, units, navPaise, amountPaise, (message) => toast({ kind: "success", message, duration: 7000 }));
   } catch (e) {
     console.error("[mf-order]", e);
     toast({ kind: "error", message: e?.message || "Couldn't place the fund order.", duration: 6000 });
@@ -115,6 +95,50 @@ async function placeMfOrder(inst, side, units, navPaise, amountPaise) {
   } finally {
     _tradeInFlight = false;
   }
+}
+
+// The call itself, for the old box and for the order steps. tell(message)
+// says it went in, each look in its own way. Throws when it did not.
+async function sendMfOrder(inst, side, units, navPaise, amountPaise, tell) {
+  const res = await withRequestTimeout(
+    () => placeLimitOrder({ symbol: inst.symbol, side, qty: units, limitPricePaise: navPaise, orderType: "MF" }),
+    { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
+  ).catch(async (e) => {
+    if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(inst.symbol, side, units)) return { recovered: true };
+    throw e;
+  });
+  const navDay = res?.nav_from_date
+    ? new Date(`${res.nav_from_date}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })
+    : null;
+  headsUpPlaced(inst.symbol, side);
+  await tell(side === "BUY"
+    ? `Order placed: ${formatPrice(amountPaise)} into ${inst.name}. Units are allotted at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`
+    : `Redemption placed: ${formatQty(units, "MF")} units. Paid out at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`);
+  await reloadAfterOrder();
+  go("/portfolio");
+  offerPushLater({ symbol: inst.symbol, path: "mf" });
+}
+
+/** Rupees into units, 4 decimals. Rounded up, the units can cost a paisa more
+ *  than the amount: ₹5,000.00 at ₹176.90 is 28.2646 units, ₹5,000.01. With all
+ *  the cash put in, the server refuses that, so the last digit is cut there. */
+function fundUnits(amountPaise, navPaise, cashPaise) {
+  const units = +(amountPaise / navPaise).toFixed(4), cash = Number(cashPaise);
+  return amountPaise <= cash && Math.round(units * navPaise) > cash ? Math.floor(units * 1e4 - 1 + 1e-6) / 1e4 : units;
+}
+
+/** Units of a fund that already wait to be redeemed (null: could not be read). */
+async function unitsWaiting(symbol) {
+  const list = await listPendingOrders().catch(() => null);
+  return Array.isArray(list) ? list.reduce((n, o) => n + (o.symbol === symbol && o.side === "SELL" ? Number(o.qty) || 0 : 0), 0) : null;
+}
+
+/** The order steps' plan for a fund. Nothing to ask the server first: the NAV on
+ *  screen is the last one there is, and the units come at the next one. */
+function checkFundForSteps(symbol, plan) {
+  if (_tradeInFlight) { track("order_result", symbol, { outcome: "ignored_in_flight", ok: false, side: plan.side, path: "mf" }); return null; }
+  orderStart(symbol, { side: plan.side, path: "mf", amount_paise: plan.amountPaise, nav_paise: plan.navPaise, steps: true });
+  return { ...plan, path: "mf" };
 }
 
 // ── Order telemetry (O13) ─────────────────────────────────────────────
@@ -590,6 +614,18 @@ async function sendFromSteps(inst, symbol, plan, { onBooked, onFailed } = {}) {
   let held = true;
   const release = () => { if (held) { held = false; _tradeInFlight = false; } };
   try {
+    if (plan.path === "mf") {
+      try {
+        await sendMfOrder(inst, plan.side, plan.qty, plan.navPaise, plan.amountPaise, (message) => { release(); return onBooked?.(message, {}); });
+      } catch (e) {
+        console.error("[mf-order]", e);
+        const message = e?.message || "Couldn't place the fund order.";
+        orderEnd("error", { error: String(message).slice(0, 200) });
+        release();
+        onFailed?.(message);
+      }
+      return;
+    }
     await sendOrder(inst, symbol, plan, {
       quiet: true,
       onBooked: (message, res) => { release(); return onBooked?.(message, res); },
@@ -769,4 +805,4 @@ async function executeTrade(inst, side, qty, pricePaise, o = {}) {
   }
 }
 
-export { _tradeBusy, placeMfOrder, orderStart, toast, promptSignupToTrade, openWhen, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw, checkForSteps, sendFromSteps, stepsCancelled, stepsError };
+export { _tradeBusy, placeMfOrder, fundUnits, unitsWaiting, checkFundForSteps, orderStart, toast, promptSignupToTrade, openWhen, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw, checkForSteps, sendFromSteps, stepsCancelled, stepsError };

@@ -28,7 +28,7 @@ import { morphHtml } from "../components/morph.js";
 import { rmLookOn } from "../features/realityLook.js";
 import { headsUpInPanel, headsUpFor, panelOrder, noteHeadsUp, headsUpSlotHtml, paintHeadsUp, resetHeadsUp } from "./stock/headsUp.js";
 import { escapeHtml, escapeAttr } from "./stock/html.js";
-import { _tradeBusy, placeMfOrder, orderStart, toast, promptSignupToTrade, openWhen, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw } from "./stock/orderFlow.js";
+import { _tradeBusy, placeMfOrder, fundUnits, orderStart, toast, promptSignupToTrade, openWhen, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw } from "./stock/orderFlow.js";
 import { ui, qtySelectorHandle, setUi, setQtySelectorHandle } from "./stock/store.js";
 import { mountOrderSteps } from "./stock/orderSteps.js";
 import { isUi2 } from "../features/ui2.js";
@@ -878,6 +878,9 @@ function renderStockNotFound(main, symbol) {
 }
 
 function render(inst, symbol) {
+  // Timers and button handlers can still hold the record from before the fund
+  // list loaded: no NAV day, no versions. Always draw a fund from the list.
+  if (symbol.startsWith("MF_")) inst = getInstrument(symbol) || inst;
   if (_notFoundSym && _notFoundSym === symbol) {
     const m = document.getElementById("main");
     document.documentElement.removeAttribute("data-u2page");
@@ -1195,7 +1198,8 @@ function render(inst, symbol) {
     },
     orderBookHtml: inst.kind !== "MF" && curPrice > 0 ? orderBook2(symbol, curPrice) : "",
     blockReason: blocked,
-    mfBoxHtml: inst.kind === "MF" && !blocked ? renderMfInvestBox(inst, symbol, curPrice, holding, huHtml) : "",
+    // A wound-up fund nobody holds keeps the old box: it only says so.
+    mfBoxHtml: inst.kind === "MF" && !blocked && !holding && isTerminatedFund(inst).terminated ? renderMfInvestBox(inst, symbol, curPrice, holding, huHtml) : "",
     rights: isRightsEntitlement(inst),
     fundVersion: fundVersionOf(inst),
     huHtml, tradeBusy: _tradeBusy, tradeLabel: tradeBtnLabel(),
@@ -1559,7 +1563,7 @@ function render(inst, symbol) {
 
   // The new look's order steps: built once per page, then handed fresh
   // numbers on every redraw (they patch text, never rebuild).
-  if (u2 && inst.kind !== "MF") {
+  if (u2) {
     try {
       const box = main.querySelector("#o2");
       if (box) {
@@ -1569,6 +1573,7 @@ function render(inst, symbol) {
           isAuthed: !!state.isAuthed,
           marketOpen: !!ms.open, openWhen: openWhen(ms),
           rights: isRightsEntitlement(inst),
+          fund: inst.kind === "MF" ? fundStepRules(inst, holding) : null,
           onClose: () => closeOrderSheet(),
         };
         if (_steps?.el === box && box.firstChild) _steps.update(ctx);
@@ -1908,12 +1913,7 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
       }
       // Allotment math: units = amount / NAV (rupees). 4 decimal places
       // matches AMFI's standard unit allotment precision.
-      let units = +(amount / navRupees).toFixed(4);
-      // Rounded up, the units can cost a paisa more than the amount: ₹5,000.00
-      // at ₹176.90 is 28.2646 units, ₹5,000.01. With all the cash put in, the
-      // server refuses that, so the last digit is cut there.
-      const cashPaise = Number(getState().portfolio?.cashPaise);
-      if (Math.round(amount * 100) <= cashPaise && Math.round(units * curPrice) > cashPaise) units = Math.floor(units * 1e4 - 1 + 1e-6) / 1e4;
+      const units = fundUnits(Math.round(amount * 100), curPrice, getState().portfolio?.cashPaise);
       ui.side = "BUY";
       ui.qty = units;
       await placeMfOrder(inst, "BUY", units, curPrice, Math.round(amount * 100));
@@ -2346,6 +2346,66 @@ function _synthMfDayOverDayOhlc(rawOhlc) {
   return out;
 }
 
+// What an order for this fund goes by today: which day's NAV it gets, and the
+// amounts it starts from. Both looks read it from here.
+function fundOrderRules(inst, holding) {
+  // The group ("Debt") does not say it, the full category ("Debt Scheme -
+  // Liquid Fund") does. The server reads the full one.
+  const isLiquidLike = /liquid|overnight|money market/i.test(`${inst.category_bucket || ""} ${inst.category || ""}`);
+  // Same cut-offs as the server's _mf_nav_from_date.
+  const cutoffLabel = isLiquidLike ? "1:30 PM IST" : "3:00 PM IST";
+  // Compute current IST hour:minute to pick same-day vs next-day NAV msg.
+  let beforeCutoff = false;
+  try {
+    const fmt = new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false,
+    });
+    const parts = fmt.formatToParts(new Date()).reduce((a, p) => (a[p.type] = p.value, a), {});
+    const totalMin = parseInt(parts.hour, 10) * 60 + parseInt(parts.minute, 10);
+    const cutoffMin = isLiquidLike ? (13 * 60 + 30) : (15 * 60);
+    beforeCutoff = totalMin < cutoffMin;
+  } catch (_) {}
+  // Hotfix51e: corrected NAV declaration timing. SEBI mandates AMCs
+  // publish daily NAVs by 11 PM IST on every business day. In practice
+  // most equity NAVs land 9-10 PM, debt 10-11 PM, but the regulatory
+  // deadline (and the messaging that's accurate for ALL scheme types)
+  // is 11 PM. Previous text said '~9 PM' which understated the window
+  // and confused users seeing late updates.
+  const istDow = new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata", weekday: "short" });
+  const nonBusinessDay = istDow === "Sat" || istDow === "Sun" || !!marketStatus().isHoliday;
+  // Initial amount default: ₹5000 first investment, ₹1000 if user already holds
+  // (typical "additional purchase" amount).
+  // An account whose whole starting amount (set per account on the server) is
+  // smaller than these suggestions is offered what it has: a ₹100 account
+  // was pre-filled ₹5,000 and told the minimum was ₹500.
+  const pfNow = getState().portfolio || {};
+  const smallStart = Number(pfNow.startingCashPaise) > 0 && Number(pfNow.startingCashPaise) < 500000;
+  const cashRupeesNow = Math.floor((Number(pfNow.cashPaise) || 0) / 100);
+  const defaultAmount = smallStart ? Math.max(0, Math.min(holding ? 1000 : 5000, cashRupeesNow)) : (holding ? 1000 : 5000);
+  const minInitial = smallStart ? Math.max(1, Math.min(500, cashRupeesNow)) : 500;
+  // The same account adding to a fund it holds: the usual 100 rupee floor is
+  // more than it may have left.
+  const minMore = smallStart ? Math.max(1, Math.min(100, cashRupeesNow)) : 100;
+  const amtStep = smallStart ? 1 : 100;
+  return { cutoffLabel, beforeCutoff, nonBusinessDay, smallStart, defaultAmount, minInitial, minMore, amtStep };
+}
+
+// The same for the new look's order steps, in its words and 24-hour times.
+function fundStepRules(inst, holding) {
+  const r = fundOrderRules(inst, holding);
+  const cut = /^1:30/.test(r.cutoffLabel) ? "13:30" : "15:00";
+  return {
+    note: r.nonBusinessDay
+      ? "Markets are shut today, so this order gets the next business day's NAV (declared by 23:00 IST per SEBI)."
+      : r.beforeCutoff
+        ? `Order before ${cut} IST today gets today's NAV (declared by 23:00 IST per SEBI).`
+        : `After the ${cut} IST cut-off, this order gets the next day's NAV.`,
+    navDay: inst.nav_date ? fmtNavDay(inst.nav_date) : "", version: fundVersionOf(inst),
+    start: r.defaultAmount, minFirst: r.minInitial, minMore: r.minMore, small: r.smallStart,
+    closed: isTerminatedFund(inst).terminated,
+  };
+}
+
 function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
   // Hotfix46a: short-circuit the entire invest UI for terminated funds.
   // The 'Invest' button on a wound-up scheme is a footgun — user can
@@ -2374,50 +2434,12 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
     `;
   }
   const cat = (inst.category_bucket || inst.category || "").toLowerCase();
-  // The group ("Debt") does not say it, the full category ("Debt Scheme -
-  // Liquid Fund") does. The server reads the full one.
-  const isLiquidLike = /liquid|overnight|money market/i.test(`${inst.category_bucket || ""} ${inst.category || ""}`);
-  // Same cut-offs as the server's _mf_nav_from_date.
-  const cutoffLabel = isLiquidLike ? "1:30 PM IST" : "3:00 PM IST";
-  // Compute current IST hour:minute to pick same-day vs next-day NAV msg.
-  let beforeCutoff = false;
-  try {
-    const fmt = new Intl.DateTimeFormat("en-IN", {
-      timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false,
-    });
-    const parts = fmt.formatToParts(new Date()).reduce((a, p) => (a[p.type] = p.value, a), {});
-    const totalMin = parseInt(parts.hour, 10) * 60 + parseInt(parts.minute, 10);
-    const cutoffMin = isLiquidLike ? (13 * 60 + 30) : (15 * 60);
-    beforeCutoff = totalMin < cutoffMin;
-  } catch (_) {}
-  // Hotfix51e: corrected NAV declaration timing. SEBI mandates AMCs
-  // publish daily NAVs by 11 PM IST on every business day. In practice
-  // most equity NAVs land 9-10 PM, debt 10-11 PM, but the regulatory
-  // deadline (and the messaging that's accurate for ALL scheme types)
-  // is 11 PM. Previous text said '~9 PM' which understated the window
-  // and confused users seeing late updates.
-  const istDow = new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata", weekday: "short" });
-  const nonBusinessDay = istDow === "Sat" || istDow === "Sun" || !!marketStatus().isHoliday;
+  const { cutoffLabel, beforeCutoff, nonBusinessDay, smallStart, defaultAmount, minInitial, minMore, amtStep } = fundOrderRules(inst, holding);
   const navNote = nonBusinessDay
     ? `Markets are shut today, so this order gets the <strong>next business day's NAV</strong> (declared by 11 PM IST per SEBI).`
     : beforeCutoff
       ? `Order before <strong>${cutoffLabel}</strong> today gets <strong>today's NAV</strong> (declared by 11 PM IST per SEBI).`
       : `After the <strong>${cutoffLabel}</strong> cut-off, this order gets the <strong>next day's NAV</strong>.`;
-
-  // Initial amount default: ₹5000 first investment, ₹1000 if user already holds
-  // (typical "additional purchase" amount).
-  // An account whose whole starting amount (set per account on the server) is
-  // smaller than these suggestions is offered what it has: a ₹100 account
-  // was pre-filled ₹5,000 and told the minimum was ₹500.
-  const pfNow = getState().portfolio || {};
-  const smallStart = Number(pfNow.startingCashPaise) > 0 && Number(pfNow.startingCashPaise) < 500000;
-  const cashRupeesNow = Math.floor((Number(pfNow.cashPaise) || 0) / 100);
-  const defaultAmount = smallStart ? Math.max(0, Math.min(holding ? 1000 : 5000, cashRupeesNow)) : (holding ? 1000 : 5000);
-  const minInitial = smallStart ? Math.max(1, Math.min(500, cashRupeesNow)) : 500;
-  // The same account adding to a fund it holds: the usual 100 rupee floor is
-  // more than it may have left.
-  const minMore = smallStart ? Math.max(1, Math.min(100, cashRupeesNow)) : 100;
-  const amtStep = smallStart ? 1 : 100;
 
   // Holding card (only when user holds the fund).
   const holdingHtml = holding ? (() => {

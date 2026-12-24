@@ -12,15 +12,21 @@
 // update() after every redraw with fresh numbers, and this patches text only.
 //
 // The checks and the sending are the same code the old look runs
-// (./orderFlow.js: checkForSteps, sendFromSteps). Funds keep their own box.
+// (./orderFlow.js: checkForSteps, sendFromSteps).
+//
+// Funds take the same two steps (his decision of 22 December), typed in
+// rupees. A fund has no market hours and no price of its own to set: the order
+// waits for the next NAV. Max redeems all free units, not rupees turned back
+// into units, or a small rest would stay.
 import { icon } from "../../components/icons.js";
 import { clock24 } from "../../components/figures.js";
+import { fundRowName } from "../../data/funds.js";
 import { track } from "../../features/track.js";
 import { formatPrice, formatQty } from "../../money.js";
 import { getState, getPortfolioValue } from "../../state.js";
 import { headsUpFor, noteHeadsUp, headsUpPlaced } from "./headsUp.js";
 import { escapeHtml } from "./html.js";
-import { checkForSteps, sendFromSteps, stepsCancelled, stepsError, promptSignupToTrade, toast } from "./orderFlow.js";
+import { checkForSteps, checkFundForSteps, sendFromSteps, fundUnits, unitsWaiting, stepsCancelled, stepsError, promptSignupToTrade, toast } from "./orderFlow.js";
 import { ui } from "./store.js";
 
 const KNOB = 54;          // px, the knob's width (css/ui.css .o2-knob)
@@ -30,7 +36,7 @@ const DONE_MS = 950;      // how long "Bought 5 at ..." shows before the sheet c
 
 const calm = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const buzz = (pattern) => { try { navigator.vibrate?.(pattern); } catch {} };
-const shortName = (inst, symbol) => String(inst?.name || symbol || "").replace(/\s+(Limited|Ltd\.?)$/i, "");
+const shortName = (inst, symbol) => (inst?.kind === "MF" ? fundRowName(inst) : String(inst?.name || symbol || "").replace(/\s+(Limited|Ltd\.?)$/i, ""));
 const plural = (n, one, many) => (n === 1 ? one : many);
 
 // The slider's line: a day that ends higher. A sale runs the same line upside down.
@@ -52,6 +58,7 @@ function shell() {
           <button type="button" data-o2-side="SELL">Sell</button>
         </div>
         <p class="o2-note" hidden></p>
+        <p class="o2-nav" hidden>${icon("calendar", { size: 16 })}<span></span></p>
         <div class="u-seg o2-type" role="group" aria-label="Price">
           <button type="button" data-o2-type="MARKET"></button>
           <button type="button" data-o2-type="LIMIT">My price</button>
@@ -97,7 +104,7 @@ function shell() {
             <span class="o2-status" aria-live="polite"></span>
             <button type="button" class="o2-knob" data-track="o2_slide"><span class="o2-arrow"></span><span class="o2-ring"></span><span class="o2-tick">${icon("check")}</span></button>
           </div>
-          <button type="button" class="o2-again" data-o2-back>Change the number</button>
+          <button type="button" class="o2-again" data-o2-back data-o2-change>Change the number</button>
         </div>
       </section>
     </div>`;
@@ -105,7 +112,7 @@ function shell() {
 
 export function mountOrderSteps(el, first) {
   let c = first;
-  const st = { step: 1, side: null, qty: 1, fresh: true, into: "qty", price: null, plan: null, checking: false, sending: false, done: false, p: 0, anim: 0 };
+  const st = { step: 1, side: null, qty: 1, fresh: true, into: "qty", price: null, plan: null, checking: false, sending: false, done: false, p: 0, anim: 0, units: null, waiting: 0, touched: false };
   el.innerHTML = shell();
   el.classList.add("o2");
   const $ = (s) => el.querySelector(s);
@@ -117,27 +124,96 @@ export function mountOrderSteps(el, first) {
   // ---- numbers -------------------------------------------------------------
   const open = () => !!c.marketOpen;
   const buy = () => ui.side === "BUY";
-  const limitPaise = () => (ui.orderType === "LIMIT" ? Math.round(parseFloat(ui.limitPrice) * 100) || 0 : 0);
+  const fund = () => c.fund;
+  const limited = () => !fund() && ui.orderType === "LIMIT";
+  const limitPaise = () => (limited() ? Math.round(parseFloat(ui.limitPrice) * 100) || 0 : 0);
   // What one share takes from cash: the limit, the price plus 20% for an
   // at-the-open buy (place_limit_order holds that much), else the price.
   const unit = () => limitPaise() || (!open() && buy() ? Math.round(c.curPrice * 1.2) : c.curPrice);
   const held = () => c.holding?.qty || 0;
   const maxQty = () => (buy() ? (unit() > 0 ? Math.floor(c.cashPaise / unit()) : 0) : Math.floor(held()));
 
+  // Funds: st.qty is rupees; st.units is set by 25% / 50% / 75% / Max.
+  const rs = (v) => `₹${v.toLocaleString("en-IN")}`;
+  const freeUnits = () => { const h = Number(c.holding?.qty) || 0; return st.waiting ? Math.max(0, +(h - st.waiting).toFixed(4)) : h; };
+  const worth = (units) => Math.round(units * c.curPrice);
+  const cashRs = () => Math.floor(c.cashPaise / 100);
+  const minRs = () => (held() > 0 ? c.fund.minMore : c.fund.minFirst);
+  const units = () => (c.curPrice > 0 ? st.units ?? (buy() ? fundUnits(st.qty * 100, c.curPrice, c.cashPaise) : +(st.qty * 100 / c.curPrice).toFixed(4)) : 0);
+  const amountPaise = () => (st.units != null ? worth(st.units) : st.qty * 100);
+  const amountWords = () => (st.units != null ? formatPrice(amountPaise()) : rs(st.qty));
+  /** The four amounts under the number: those he can pay, or shares of the cash. */
+  function amounts() {
+    if (!buy() || c.fund.small) return [];
+    const list = (held() > 0 ? [100, 500, 1000, 5000] : [500, 1000, 2500, 5000]).filter((v) => v >= minRs() && (!c.isAuthed || v <= cashRs()));
+    return list.length > 1 ? list : [];
+  }
+  function startFund() {
+    st.units = null; st.pct = null;
+    if (buy()) st.qty = c.isAuthed ? Math.max(0, Math.min(c.fund.start, cashRs())) : c.fund.start;
+    else takeUnits("100");
+  }
+  function takeUnits(pct) {
+    const free = freeUnits();
+    st.pct = pct;
+    st.units = pct === "100" ? free : Math.floor(free * pct * 100) / 1e4;
+    st.qty = Math.floor(worth(st.units) / 100);
+  }
+
+  function paintFund() {
+    const b = buy(), n = units(), nav = c.curPrice, day = c.fund.navDay, shown = amountWords();
+    if (num.textContent !== shown) num.textContent = shown;
+    num.classList.toggle("zero", !(amountPaise() > 0));
+    num.classList.toggle("long", shown.length > 10);
+    $(".o2-cost").textContent = !(nav > 0) ? "" : amountPaise() > 0
+      ? `About ${formatQty(n, "MF")} units at the NAV${day ? ` of ${day}` : ""}, ${formatPrice(nav)}`
+      : `NAV${day ? ` of ${day}` : ""}: ${formatPrice(nav)}`;
+    let text, warn = true;
+    const amount = amountPaise(), free = freeUnits();
+    if (!c.isAuthed) { text = "A free account starts with ₹1,00,000.00 of virtual money."; warn = false; }
+    else if (!(nav > 0)) text = "NAV not available right now. Try again in a moment.";
+    else if (b && c.fund.closed) text = "This fund is wound up. Nobody can invest in it any more.";
+    else if (b && amount > c.cashPaise) text = `That is more than your cash covers. You have ${formatPrice(c.cashPaise)} in cash.`;
+    else if (b && amount > 0 && st.qty < minRs()) text = `The smallest amount for this fund is ${formatPrice(minRs() * 100)}.`;
+    else if (b) { warn = false; text = `Cash ${formatPrice(c.cashPaise)}. ${held() > 0 ? `At least ${rs(c.fund.minMore)} more.` : `At least ${rs(c.fund.minFirst)} to start.`}`; }
+    else if (!(held() > 0)) text = "You hold no units of this fund, so there is nothing to redeem.";
+    else if (!(free > 0)) text = "All your units already wait to be redeemed.";
+    else if (n > free + 1e-9) text = `You only hold ${formatQty(free, "MF")} units${st.waiting ? " that are free" : ""}.`;
+    else { warn = false; text = `You hold ${formatQty(held(), "MF")} units, worth about ${formatPrice(worth(held()))}.${st.waiting ? ` ${formatQty(st.waiting, "MF")} of them already wait to be redeemed.` : ""}`; }
+    if (!st.checking) { hint.textContent = text; hint.classList.toggle("warn", warn); }
+    next.disabled = st.checking || (c.isAuthed && (warn || !(amount > 0) || !(n > 0)));
+    next.className = `u-pb ${b ? "buy" : "sell"} o2-next`;
+    next.textContent = c.isAuthed ? "Next: check the order" : "Sign up to invest";
+    const list = amounts();
+    [...el.querySelectorAll(".o2-chips button")].forEach((btn, i) => {
+      const v = list[i], pct = btn.dataset.o2Pct;
+      btn.hidden = !!list.length && v == null;
+      btn.dataset.o2Rs = v ?? "";
+      btn.textContent = v != null ? rs(v) : pct === "100" ? "Max" : `${pct}%`;
+      btn.disabled = !c.isAuthed && !v ? true : !v && (b ? cashRs() < 1 : !(free > 0));
+      btn.classList.toggle("on", v != null ? st.units == null && st.qty === v : st.pct === pct);
+    });
+  }
+
   // ---- step 1 ----------------------------------------------------------------
   function paintS1() {
     const b = buy();
     const name = shortName(c.inst, c.symbol);
-    $(".o2-title").textContent = `${b ? "Buy" : "Sell"} ${name}`;
+    $(".o2-title").textContent = `${fund() ? (b ? "Invest in" : "Redeem") : b ? "Buy" : "Sell"} ${name}`;
     el.dataset.side = b ? "BUY" : "SELL";
     for (const btn of el.querySelectorAll("[data-o2-side]")) {
       const on = btn.dataset.o2Side === ui.side;
       btn.className = on ? `on ${b ? "b" : "s"}` : "";
       btn.setAttribute("aria-pressed", String(on));
+      if (fund()) { btn.textContent = btn.dataset.o2Side === "BUY" ? "Invest" : "Redeem"; btn.hidden = btn.dataset.o2Side === "BUY" ? c.fund.closed : !(held() > 0); }
     }
+    const navLine = $(".o2-nav");
+    navLine.hidden = !fund();
+    $(".o2-type").hidden = !!fund();
+    if (fund()) navLine.lastElementChild.textContent = c.fund.note;
     const notes = [];
     for (const el2 of el.querySelectorAll(".o2-shut")) {
-      el2.hidden = open();
+      el2.hidden = open() || !!fund();
       el2.lastElementChild.textContent = `Market is closed. Opens ${clock24(c.openWhen)}.`;
     }
     if (c.inst.listed === false) notes.push("Not on StockSaathi's stock list now. It trades here only while the exchange still gives a real price.");
@@ -146,7 +222,7 @@ export function mountOrderSteps(el, first) {
     note.textContent = notes.join(" ");
     note.hidden = !notes.length;
 
-    const limit = ui.orderType === "LIMIT";
+    const limit = limited();
     for (const btn of el.querySelectorAll("[data-o2-type]")) {
       const on = (btn.dataset.o2Type === "LIMIT") === limit;
       btn.className = on ? "on" : "";
@@ -164,7 +240,7 @@ export function mountOrderSteps(el, first) {
         ? `Fills from the open once the price is ${b ? "at or below" : "at or above"} this. It must be within 20% of the last price.`
         : b ? "Buys when the price is at or below this." : "Sells when the price is at or above this.";
     }
-    $(".o2-ask").textContent = b ? "How many shares?" : "How many to sell?";
+    $(".o2-ask").textContent = fund() ? (b ? "How much?" : "How much to redeem?") : b ? "How many shares?" : "How many to sell?";
     paintQty();
   }
 
@@ -174,7 +250,7 @@ export function mountOrderSteps(el, first) {
   /** Which of the two the keys type into: the number, or the student's own price. */
   function paintInto() {
     limitBox.classList.toggle("on", st.into === "price");
-    num.classList.toggle("caret", st.into === "qty" && ui.orderType === "LIMIT");
+    num.classList.toggle("caret", st.into === "qty" && limited());
     const dot = el.querySelector('[data-o2-key="."]');
     dot.hidden = st.into !== "price";
     dot.nextElementSibling.hidden = !dot.hidden;
@@ -187,6 +263,7 @@ export function mountOrderSteps(el, first) {
   }
 
   function paintQty() {
+    if (fund()) { if (!st.touched && st.step === 1) startFund(); paintFund(); return; }
     const b = buy(), max = maxQty(), q = st.qty, shown = q.toLocaleString("en-IN");
     if (num.textContent !== shown) num.textContent = shown;
     num.classList.toggle("zero", q === 0);
@@ -235,7 +312,9 @@ export function mountOrderSteps(el, first) {
 
   function setQty(q, { bump = true } = {}) {
     st.qty = Math.max(0, q);
-    ui.qty = st.qty;
+    st.touched = true;
+    if (fund()) st.units = null;
+    else ui.qty = st.qty;
     paintQty();
     if (bump && !calm()) { num.classList.remove("bump"); void num.offsetWidth; num.classList.add("bump"); }
   }
@@ -245,7 +324,8 @@ export function mountOrderSteps(el, first) {
     if (st.into === "price") { pressPrice(k); return; }
     if (k === ".") return;
     const now = k === "del" ? (st.fresh ? 0 : Math.floor(st.qty / 10)) : (st.fresh ? +k : st.qty * 10 + +k);
-    if (now > 999999 && k !== "del") { refuse(num); return; }
+    if (now > (fund() ? 99999999 : 999999) && k !== "del") { refuse(num); return; }
+    st.pct = null;
     setQty(now);
     st.fresh = false;
     paintQty();
@@ -279,6 +359,12 @@ export function mountOrderSteps(el, first) {
   async function goNext() {
     if (!getState().isAuthed) { promptSignupToTrade(c.symbol); return; }
     if (st.checking || next.disabled) return;
+    if (fund()) {
+      const n = units();
+      const plan = checkFundForSteps(c.symbol, { side: ui.side, qty: n, navPaise: c.curPrice, amountPaise: amountPaise(), words: amountWords(), holdPaise: worth(n) });
+      if (plan) toStep2(plan);
+      return;
+    }
     st.checking = true;
     next.textContent = "Checking…";
     next.setAttribute("data-busy", "");
@@ -321,6 +407,17 @@ export function mountOrderSteps(el, first) {
     const p = st.plan;
     if (!p) return;
     const b = p.side === "BUY";
+    if (p.path === "mf") {
+      const day = c.fund.navDay;
+      drawBill([
+        row(b ? "You are investing" : "You are redeeming", formatPrice(p.amountPaise), [shortName(c.inst, c.symbol), c.fund.version].filter(Boolean).join(", ")),
+        row("NAV", formatPrice(p.navPaise), day),
+        row("About", `${formatQty(p.qty, "MF")} units`),
+        b ? row("Cash left", formatPrice(c.cashPaise - p.holdPaise)) : row("You get about", formatPrice(p.holdPaise)),
+      ]);
+      $(".o2-fine").textContent = `${c.fund.note} The exact ${b ? "units" : "amount"} ${b ? "come" : "comes"} with it. Virtual money.`;
+      return;
+    }
     const n = `${formatQty(p.qty, c.inst.kind)} ${plural(p.qty, "share", "shares")}`;
     const price = p.path === "market" ? c.curPrice || p.pricePaise : p.pricePaise;
     const rows = [row(b ? "You are buying" : "You are selling", n, c.inst.name || c.symbol)];
@@ -351,7 +448,7 @@ export function mountOrderSteps(el, first) {
   // does to the student's money.
   function paintSay() {
     const p = st.plan;
-    const price = p.path === "market" ? c.curPrice || p.pricePaise : (p.limitPaise || p.pricePaise);
+    const price = p.path === "mf" ? p.navPaise : p.path === "market" ? c.curPrice || p.pricePaise : (p.limitPaise || p.pricePaise);
     const hu = headsUpFor(c.inst, c.symbol, { side: p.side, qty: p.qty, pricePaise: price, holdPaise: p.atOpen && p.side === "BUY" ? p.holdPaise : null });
     noteHeadsUp(c.symbol, p.side, hu, "steps");
     // fact_buy and fact_sell are the old look's one-line stat strips (joined
@@ -367,8 +464,9 @@ export function mountOrderSteps(el, first) {
         if (total > 0) text = `After this, ${name} is ${Math.min(100, (after / total) * 100).toFixed(1)}% of your money.`;
       } else if (c.holding) {
         const pl = Math.round(p.qty * (price - c.holding.avgCostPaise));
-        const left = held() - p.qty;
-        text = `${left > 0 ? `You keep ${formatQty(left, c.inst.kind)} ${plural(left, "share", "shares")}.` : `This sells all your ${name}.`} ${pl >= 0 ? "Profit" : "Loss"} on these: ${formatPrice(Math.abs(pl))}.`;
+        const left = +(held() - p.qty).toFixed(4);
+        if (p.path === "mf") text = `${left > 0 ? `You keep ${formatQty(left, "MF")} units.` : `This redeems all your ${name}.`} ${pl >= 0 ? "Profit" : "Loss"} on these: ${formatPrice(Math.abs(pl))}.`;
+        else text = `${left > 0 ? `You keep ${formatQty(left, c.inst.kind)} ${plural(left, "share", "shares")}.` : `This sells all your ${name}.`} ${pl >= 0 ? "Profit" : "Loss"} on these: ${formatPrice(Math.abs(pl))}.`;
       }
     }
     const box = $(".o2-say");
@@ -382,6 +480,7 @@ export function mountOrderSteps(el, first) {
   function slideWords() {
     const p = st.plan;
     const b = p.side === "BUY";
+    if (p.path === "mf") return `Slide to ${b ? "invest" : "redeem"} ${p.words}`;
     if (p.path === "market") return `Slide to ${b ? "buy" : "sell"} ${formatQty(p.qty, c.inst.kind)}`;
     if (p.path === "limit") return `Slide to place at ${formatPrice(p.limitPaise)}`;
     return p.atOpen ? "Slide to queue for the open" : `Slide to queue at ${formatPrice(p.limitPaise)}`;
@@ -397,6 +496,7 @@ export function mountOrderSteps(el, first) {
     const err = $(".o2-err");
     err.hidden = true;
     err.textContent = "";
+    $("[data-o2-change]").textContent = plan.path === "mf" ? "Change the amount" : "Change the number";
     $(".o2-label b").textContent = slideWords();
     knob.setAttribute("aria-label", `${slideWords()}. Or press Enter.`);
     slide.className = "o2-slide";
@@ -507,7 +607,7 @@ export function mountOrderSteps(el, first) {
     st.done = true;
     const b = plan.side === "BUY";
     const n = formatQty(plan.qty, c.inst.kind);
-    $(".o2-status").textContent = plan.path === "market"
+    $(".o2-status").textContent = plan.path === "mf" ? "Order placed" : plan.path === "market"
       ? `${b ? "Bought" : "Sold"} ${n} at ${formatPrice(res?.pricePaise || plan.pricePaise)}`
       : plan.path === "limit" ? `Placed at ${formatPrice(plan.limitPaise)}` : `Queued for ${clock24(plan.when)}`;
     slide.classList.remove("is-sending");
@@ -575,6 +675,12 @@ export function mountOrderSteps(el, first) {
     const t = e.target.closest("button");
     if (!t || !el.contains(t)) return;
     if (t.dataset.o2Key != null) press(t.dataset.o2Key);
+    else if (t.dataset.o2Pct && fund()) {
+      st.fresh = true; st.touched = true;
+      if (t.dataset.o2Rs) { st.pct = null; setQty(+t.dataset.o2Rs); }
+      else if (buy()) { st.pct = t.dataset.o2Pct; setQty(Math.max(1, Math.floor(cashRs() * st.pct / 100))); }
+      else { takeUnits(t.dataset.o2Pct); paintQty(); }
+    }
     else if (t.dataset.o2Pct) {
       const max = maxQty();
       // The next key starts a new number instead of standing behind this one.
@@ -620,7 +726,9 @@ export function mountOrderSteps(el, first) {
     st.into = "qty";
     st.price = null;
     st.pct = null;
-    ui.qty = 1;
+    st.units = null;
+    st.touched = false;
+    if (!fund()) ui.qty = 1;
     slide.className = "o2-slide";
     $(".o2-status").textContent = "";
     if (st.step === 2) toStep1(sent ? null : "steps_reset");
@@ -628,13 +736,15 @@ export function mountOrderSteps(el, first) {
   }
 
   function sync() {
-    if (st.side !== ui.side) { st.side = ui.side; if (st.qty !== 1 || st.step !== 1) reset(); }
+    if (fund()?.closed && buy()) ui.side = "SELL";
+    if (st.side !== ui.side) { st.side = ui.side; if (st.qty !== 1 || st.step !== 1 || fund()) reset(); }
     if (st.step === 1) paintS1();
     // The market opened or closed meanwhile: the order on this screen is another kind now.
-    else if (!st.sending && !st.done && st.wasOpen !== open()) toStep1("steps_market");
+    else if (!st.sending && !st.done && !fund() && st.wasOpen !== open()) toStep1("steps_market");
     else if (!st.sending && !st.done) { paintBill(); paintQty(); }
   }
 
+  if (fund()?.closed) ui.side = "SELL";
   st.side = ui.side;
   el.dataset.step = "1";
   paintS1();
@@ -644,7 +754,12 @@ export function mountOrderSteps(el, first) {
     get: () => st.qty,
     update(next) { c = next; sync(); },
     // The sheet was opened again: start from step 1.
-    open() { if (!st.sending && !st.done) reset(); },
+    open() {
+      if (!st.sending && !st.done) reset();
+      if (fund() && c.isAuthed && held() > 0) {
+        unitsWaiting(c.symbol).then((n) => { if (n != null && n !== st.waiting) { st.waiting = n; if (st.step === 1) paintQty(); } });
+      }
+    },
     destroy() {
       window.removeEventListener("resize", onResize);
       document.removeEventListener("keydown", onKey);

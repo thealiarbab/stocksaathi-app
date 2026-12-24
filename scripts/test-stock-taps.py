@@ -30,6 +30,7 @@ and checks that a tap is answered at once and survives the page's own redraws:
 TAPS_PORT picks the local port (default 7392). Exit code 1 on any failure.
 """
 import datetime
+import json
 import os
 import re
 import sys
@@ -39,6 +40,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ui_stub  # noqa: E402
 from ui_stub import TRACKERS, UID, json_route, new_context, start_server  # noqa: E402
 
 ROOT = Path(sys.argv[1]).resolve()
@@ -1034,6 +1036,102 @@ def new_look(browser):
     ctx.close()
 
 
+def new_look_fund(browser):
+    """A fund in the new look: the two steps, typed in rupees, and the slider.
+    Nothing real is placed: the server's answer is made up here."""
+    print("\n-- new look: a fund order")
+    seen, refuse = [], {"on": False}
+
+    def on_rpc(name, route):
+        if name != "place_limit_order":
+            return False
+        seen.append(route.request.post_data_json)
+        if refuse["on"]:
+            route.fulfill(status=400, content_type="application/json", headers=ui_stub.CORS, body='{"message":"Test refusal"}')
+        else:
+            route.fulfill(status=200, content_type="application/json", headers=ui_stub.CORS, body='{"id":"o1","nav_from_date":"2026-12-28"}')
+        return True
+
+    def start(held=None, orders=None, cash=6248000, w=360, h=668):
+        ctx = new_context(browser, BASE, w, h, on_rpc=on_rpc, log={}, orders=orders, cash_paise=cash)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+        if held:
+            row = [{"id": 90, "user_id": ui_stub.UID, "symbol": "MF_122639", "qty": held, "avg_cost_paise": 8000,
+                    "first_bought_at": "2026-11-03T03:45:00Z", "updated_at": "2026-11-03T03:45:00Z"}]
+            ctx.route(re.compile(r"/rest/v1/holdings"), lambda r: r.fulfill(status=200, content_type="application/json", headers=ui_stub.CORS, body=json.dumps(row)))
+        page = ctx.new_page()
+        page.errors = []
+        page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+        page.goto(BASE + "/stocks/MF_122639", wait_until="domcontentloaded")
+        page.wait_for_selector(".s2-dock [data-open-side]", timeout=30000)
+        page.wait_for_function("""async () => { const m = await import('/js/data/prices.js');
+          return m.getPriceAt('MF_122639', 0) > 0; }""", timeout=40000)
+        page.wait_for_timeout(1200)
+        nav = page.evaluate("async () => (await import('/js/data/prices.js')).getPriceAt('MF_122639', 0)")
+        return ctx, page, nav
+
+    def slide(page):
+        kb, tb = page.locator(".o2-knob").bounding_box(), page.locator(".o2-slide").bounding_box()
+        page.mouse.move(kb["x"] + 20, kb["y"] + 20)
+        page.mouse.down()
+        page.mouse.move(tb["x"] + tb["width"] - 6, kb["y"] + 20, steps=8)
+        page.mouse.up()
+
+    text = lambda page, sel: page.locator(sel).first.inner_text()
+    keys = lambda page, t: [page.locator(f'[data-o2-key="{k}"]').tap() for k in t]
+
+    ctx, page, nav = start()
+    page.locator('[data-open-side="BUY"]').first.tap()
+    page.wait_for_timeout(500)
+    check("fund: starts at ₹5,000 with the day the order counts for", text(page, ".o2-n") == "₹5,000" and "NAV" in text(page, ".o2-nav") and "Invest in" in text(page, ".o2-title"), [text(page, ".o2-n"), text(page, ".o2-nav")])
+    check("fund: no price switch and no closed line", page.locator(".o2-type").is_hidden() and page.locator(".o2-s1 .o2-shut").is_hidden())
+    keys(page, "499")
+    check("fund: under ₹500 is stopped before step 2", page.locator(".o2-next").is_disabled() and "smallest amount for this fund is ₹500.00" in text(page, ".o2-hint"), text(page, ".o2-hint"))
+    keys(page, "99")
+    check("fund: more than the cash is stopped", text(page, ".o2-n") == "₹49,999" and page.locator(".o2-next").is_enabled())
+    keys(page, "9")
+    check("fund: more than the cash is stopped, in words", page.locator(".o2-next").is_disabled() and "more than your cash" in text(page, ".o2-hint"), text(page, ".o2-hint"))
+    page.locator('.o2-chips button:has-text("₹1,000")').tap()
+    want = round(100000 / nav, 4)
+    check("fund: a shortcut sets the amount", text(page, ".o2-n") == "₹1,000" and str(want).rstrip("0") in text(page, ".o2-cost"), text(page, ".o2-cost"))
+    page.locator(".o2-next").tap()
+    page.wait_for_timeout(500)
+    bill = text(page, ".o2-bill")
+    check("fund: the check says amount, NAV, units and cash left", all(x in bill for x in ("You are investing", "₹1,000.00", "NAV", "units", "Cash left")), bill)
+    refuse["on"] = True
+    slide(page)
+    page.wait_for_timeout(1500)
+    check("fund: a refusal is said above the slider, and the knob is back", "Test refusal" in text(page, ".o2-err") and len(seen) == 1, [text(page, ".o2-err"), len(seen)])
+    refuse["on"] = False
+    slide(page)
+    page.locator(".o2-knob").click(force=True)
+    page.wait_for_timeout(5500)
+    sent = seen[-1] if seen else {}
+    check("fund: one slide sends one order, in units at the last NAV", len(seen) == 2 and sent.get("p_order_type") == "MF" and abs(sent.get("p_qty", 0) - want) < 1e-9 and sent.get("p_limit_price_paise") == nav, [len(seen), sent])
+    check("fund: Home afterwards", page.evaluate("() => location.pathname") == "/portfolio", page.evaluate("() => location.pathname"))
+    check("fund: no script errors", not page.errors, page.errors)
+    ctx.close()
+
+    # Redeeming: Max sends every free unit, not rupees turned back into units.
+    seen.clear()
+    ctx, page, nav = start(held=33.7914, orders=[{"id": "w1", "user_id": ui_stub.UID, "symbol": "MF_122639", "side": "SELL", "qty": 3.5, "limit_price_paise": 9000,
+                                               "status": "PENDING", "order_type": "MF", "reserved_cash": 0, "created_at": "2026-12-24T05:00:00Z"}])
+    page.locator('[data-open-side="SELL"]').first.tap()
+    page.wait_for_timeout(1500)
+    check("redeem: units already waiting are not offered again", "3.5 of them already wait" in text(page, ".o2-hint") and "30.2914 units" in text(page, ".o2-cost"), [text(page, ".o2-hint"), text(page, ".o2-cost")])
+    page.locator('[data-o2-pct="50"]').tap()
+    check("redeem: half", "15.1457 units" in text(page, ".o2-cost"), text(page, ".o2-cost"))
+    page.locator('[data-o2-pct="100"]').tap()
+    page.locator(".o2-next").tap()
+    page.wait_for_timeout(500)
+    check("redeem: the check", "You are redeeming" in text(page, ".o2-bill") and "You get about" in text(page, ".o2-bill") and "You keep 3.5 units" in text(page, ".o2-said"), [text(page, ".o2-bill"), text(page, ".o2-said")])
+    slide(page)
+    page.wait_for_timeout(2500)
+    check("redeem: Max sends all free units", len(seen) == 1 and seen[0].get("p_qty") == 30.2914 and seen[0].get("p_side") == "SELL", seen)
+    check("redeem: no script errors", not page.errors, page.errors)
+    ctx.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -1042,7 +1140,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, new_look_markets, new_look_logos):
+                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

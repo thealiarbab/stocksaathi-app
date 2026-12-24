@@ -598,7 +598,14 @@ html[data-ui="2"] .o2-pips i { width: 22px; height: 5px; border-radius: var(--ra
 html[data-ui="2"] .o2-pips i.on { background: var(--c); }
 html[data-ui="2"] .o2-side { display: none; margin-bottom: 10px; }
 html[data-ui="2"] .o2-note { font-size: var(--fs-13); color: var(--muted); line-height: 1.45; margin: 0 0 10px; }
-html[data-ui="2"] .o2-note[hidden] { display: none; }
+html[data-ui="2"] .o2-note[hidden],
+html[data-ui="2"] .o2-type[hidden],
+html[data-ui="2"] .o2-side button[hidden],
+html[data-ui="2"] .o2-chips button[hidden],
+html[data-ui="2"] .o2-nav[hidden] { display: none; }
+html[data-ui="2"] .o2-nav { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: var(--fs-12); color: var(--muted); line-height: 1.45; }
+html[data-ui="2"] .o2-nav .ic { flex: none; margin-top: 1px; color: var(--amber-ink); }
+html[data-ui="2"] .o2-n.long { font-size: var(--fs-32); }
 
 html[data-ui="2"] .o2-limit { margin-top: 12px; }
 html[data-ui="2"] .o2-limit[hidden] { display: none; }
