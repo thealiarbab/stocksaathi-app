@@ -8,6 +8,9 @@ import { logoutAccount, deleteCurrentAccount, updateProfile, changePassword, cur
 import { navigate } from "../router.js";
 import { toast } from "../components/toast.js";
 import { onBackdropClick } from "../components/backdrop.js";
+import { openSheet, openPickSheet } from "../components/pickSheet.js";
+import { isUi2 } from "../features/ui2.js";
+import * as V2 from "./settings/view2.js";
 
 const SECTIONS = [
   ["profile", "Profile"], ["account", "Account & security"], ["appearance", "Appearance"],
@@ -23,6 +26,10 @@ const RISKS = [
 export function renderSettings(main) {
   let dirty = false;   // unsaved profile edits: never re-render over them
   let spy = null;      // section-in-view observer
+  const u2 = isUi2();
+  let saving = false;  // new look: a risk style is on its way
+  const nums = {};     // new look: report card, trades and pins, kept over a redraw
+  if (u2) document.documentElement.setAttribute("data-u2page", "settings");
   render();
   // Re-render only when something this page shows changes. It used to
   // re-render on EVERY state change (a price tick, the order poll), which
@@ -33,11 +40,18 @@ export function renderSettings(main) {
     const now = shown(st);
     if (now === last) return;
     last = now;
+    if (u2 && main.querySelector(".e2") && !!currentUser() === !!main.querySelector("#profile")) { patch2(); return; }
     if (dirty) return;
     if (main.contains(document.activeElement) && document.activeElement.matches("input, textarea, select")) return;
     render();
   });
-  window.addEventListener("ss:navigate", () => { unsub?.(); spy?.disconnect(); }, { once: true });
+  window.addEventListener("ss:navigate", () => {
+    unsub?.(); spy?.disconnect();
+    window.removeEventListener("online", netLine);
+    window.removeEventListener("offline", netLine);
+    if (u2 && !/^\/settings\/?$/.test(location.pathname)) document.documentElement.removeAttribute("data-u2page");
+  }, { once: true });
+  if (u2) { window.addEventListener("online", netLine); window.addEventListener("offline", netLine); }
 
   function render() {
     const state = getState();
@@ -45,6 +59,7 @@ export function renderSettings(main) {
     const signedIn = !!(user && state.isAuthed !== false);
     const sections = SECTIONS.filter(([id]) => signedIn || !["profile", "account", "notifications", "data", "danger"].includes(id));
     const scrollY = window.scrollY;
+    if (u2) { render2(user, state, signedIn, scrollY); return; }
     main.innerHTML = `
       <div class="st-page">
         <header class="st-head">
@@ -52,7 +67,7 @@ export function renderSettings(main) {
           <p class="muted">Your profile, sign-in, how StockSaathi looks and what it sends you.</p>
         </header>
         <div class="st-layout">
-          <nav class="st-nav" aria-label="Settings sections">
+          <nav class="st-nav" data-secnav aria-label="Settings sections">
             ${sections.map(([id, label]) => `<a href="#${id}" data-sec="${id}" class="${id === "danger" ? "is-danger" : ""}">${label}</a>`).join("")}
           </nav>
           <div class="st-body">
@@ -75,25 +90,144 @@ export function renderSettings(main) {
     const notifBox = main.querySelector("#notif-settings");
     if (notifBox) { drawNotifSettings(notifBox); drawEmailRows(notifBox); }
 
-    // Appearance
-    main.querySelectorAll("[data-theme]").forEach((b) => b.addEventListener("click", () => {
+    wireAppearance();
+    // Hinglish lives on the English/Hinglish switch in the coach and /chat headers.
+
+    if (!signedIn) return;
+    wireProfile(user, main, render);
+    wireAccount();
+    wirePassword(user, main);
+    main.querySelector("#export-btn").addEventListener("click", (e) => exportMyData(e.currentTarget));
+    main.querySelector("#delete-account-btn").addEventListener("click", onDelete);
+  }
+
+  function wireAppearance() {
+    main.querySelectorAll("button[data-theme]").forEach((b) => b.addEventListener("click", () => {
       const t = b.dataset.theme;
       setSettings(t === "system" ? { themeChosen: false } : { theme: t, themeChosen: true });
     }));
     // Desktop-only; safe-navigated because the row is display:none on mobile.
     main.querySelector("#toggle-coach")?.addEventListener("change", (e) => setSetting("coachPanelOpen", e.target.checked));
-    // Hinglish lives on the English/Hinglish switch in the coach and /chat headers.
+  }
 
+  // ---- New look (settings/view2.js): one page of cards, the forms as sheets -----
+  function who() {
+    const user = currentUser(), st = getState();
+    return {
+      user, risks: RISKS, colors: COLORS,
+      color: COLORS.includes(user.avatarColor) ? user.avatarColor : "green",
+      risk: user.riskProfile || st.user.riskProfile || "",
+      initials: initials(user.displayName || user.username),
+      facts: { school: st.user.school, classCode: st.user.classCode, city: user.city, age: st.user.age },
+    };
+  }
+  function render2(user, state, signedIn, scrollY) {
+    const about = aboutCard();
+    const chips = V2.CHIPS.filter(([id]) => signedIn || ["appearance", "about"].includes(id));
+    main.innerHTML = V2.page2({
+      chips,
+      cards: (signedIn ? V2.profileCard2(who()) + V2.accountCard2(user) : V2.signedOut2)
+        + V2.lookCard2(state) + (signedIn ? V2.alertsCard2() + V2.dataCard2() + V2.dangerCard2() : ""),
+      aboutHtml: about.slice(about.indexOf(">") + 1, about.lastIndexOf("</section>")),
+    });
+    window.scrollTo(0, scrollY);
+    wireNav(chips);
+    wireAppearance();
+    netLine();
+    main.firstElementChild.addEventListener("click", onTap2);
     if (!signedIn) return;
-    wireProfile(user);
-    wireAccount(user);
+    drawNotifSettings(main.querySelector("#notif-settings"));
+    drawEmailRows(main.querySelector("#mail-settings"));
+    wireAccount();
     main.querySelector("#export-btn").addEventListener("click", (e) => exportMyData(e.currentTarget));
     main.querySelector("#delete-account-btn").addEventListener("click", onDelete);
+    drawNums();
+  }
+  // Something this page shows has changed: only that part is redrawn.
+  function patch2() {
+    const st = getState();
+    const t = !st.settings.themeChosen ? "system" : st.settings.theme;
+    main.querySelectorAll("button[data-theme]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.theme === t)));
+    const lang = main.querySelector("[data-lang] .e2-now");
+    if (lang) lang.textContent = st.settings.hinglish ? "Hinglish" : "English";
+    const card = main.querySelector("#profile");
+    if (!card || !currentUser()) return;
+    const tmp = document.createElement("div");
+    tmp.innerHTML = V2.profileCard2(who());
+    // The same three numbers stay in their place.
+    tmp.querySelector(".e2-nums").replaceWith(card.querySelector(".e2-nums"));
+    card.replaceChildren(...tmp.firstElementChild.childNodes);
+    drawNums();
+  }
+  async function onTap2(e) {
+    const b = e.target.closest("[data-back], [data-lang], [data-copy], [data-edit], [data-password], [data-risk]");
+    if (!b) return;
+    if (b.matches("[data-back]")) {
+      if (window.navigation?.canGoBack) { e.preventDefault(); history.back(); }
+    } else if (b.matches("[data-lang]")) {
+      const now = getState().settings.hinglish ? "hi" : "en";
+      const v = await openPickSheet({ title: "Saathi's language", value: now, options: [{ value: "en", label: "English" }, { value: "hi", label: "Hinglish", hint: "Hindi in English letters" }] });
+      if (v && v !== now) setSetting("hinglish", v === "hi");
+    } else if (b.matches("[data-copy]")) {
+      try { await navigator.clipboard.writeText(b.dataset.copy); toast({ message: `${b.dataset.what} copied.` }); }
+      catch { toast({ kind: "error", message: "Could not copy." }); }
+    } else if (b.matches("[data-edit]")) {
+      editAt(b.dataset.edit);
+    } else if (b.matches("[data-password]")) {
+      const user = currentUser(), first = user.hasPassword === false;
+      const sheet = openSheet({ title: first ? "Set a password" : "Change password", className: "e2-sheet", html: V2.passwordForm2(!first) });
+      wirePassword(user, sheet.card, () => { sheet.close(); toast({ kind: "success", message: "Password changed." }); });
+    } else if (b.matches("[data-risk]")) {
+      // One tap saves the style; when the save fails the old one lights up again.
+      const was = who().risk, v = b.dataset.risk;
+      if (saving || v === was) return;
+      saving = true;
+      lightRisk(v);
+      try { await updateProfile({ riskProfile: v }); toast({ kind: "success", message: `Risk style: ${RISKS.find(([k]) => k === v)[1]}.` }); }
+      catch (err) { lightRisk(was); toast({ kind: "error", message: `Couldn't save: ${err.message}` }); }
+      saving = false;
+    }
+  }
+  function lightRisk(v) {
+    main.querySelectorAll("[data-risk]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.risk === v)));
+    const line = main.querySelector("[data-riskline]");
+    if (line) line.textContent = RISKS.find(([k]) => k === v)?.[2] || "Pick the one that sounds like you";
+  }
+  function editAt(id) {
+    const sheet = openSheet({ title: "Edit profile", className: "e2-sheet", html: V2.profileForm2(who()) });
+    wireProfile(currentUser(), sheet.card, () => { sheet.close(); patch2(); }, () => { sheet.close(); editAt(id); });
+    sheet.card.querySelector(`#${id}`)?.focus();
+    sheet.closed.then(() => { dirty = false; });
+  }
+  function drawNums() {
+    const put = (key, value, word) => {
+      const a = main.querySelector(`[data-num="${key}"]`);
+      if (!a) return;
+      if (value === null) { a.remove(); return; }
+      if (value === undefined) return;
+      a.firstElementChild.textContent = value;
+      if (word) a.lastElementChild.textContent = word;
+    };
+    const trades = getState().transactions?.length || 0;
+    put("trades", String(trades), trades === 1 ? "Trade" : "Trades");
+    put("grade", nums.grade);
+    put("pins", nums.pins);
+    if (nums.asked) return;
+    nums.asked = true;
+    import("./reportCardV4.js").then((m) => m.gradeNow()).then((g) => {
+      nums.grade = g.graded ? `${g.grade}, ${g.score}` : `${g.have}/${g.need}`; drawNums();
+    }).catch(() => { nums.grade = "–"; drawNums(); });
+    import("../achievements/ui.js").then((m) => m.pinCount()).then((p) => { nums.pins = p ? `${p.have}/${p.of}` : null; drawNums(); })
+      .catch(() => { nums.pins = null; drawNums(); });
+  }
+  function netLine() {
+    const el = main.querySelector(".e2 [data-off]");
+    if (el) el.hidden = navigator.onLine !== false;
   }
 
   // ---- Section nav: jump + highlight the section in view ----------------------
   function wireNav(sections) {
-    const links = [...main.querySelectorAll(".st-nav a")];
+    const links = [...main.querySelectorAll("[data-secnav] a")];
     links.forEach((a) => a.addEventListener("click", (e) => {
       e.preventDefault();
       const el = main.querySelector(`#${a.dataset.sec}`);
@@ -103,8 +237,11 @@ export function renderSettings(main) {
     }));
     spy?.disconnect();
     const mark = (id) => links.forEach((a) => {
-      a.classList.toggle("is-active", a.dataset.sec === id);
-      if (a.dataset.sec === id && window.innerWidth < 900) a.scrollIntoView({ block: "nearest", inline: "nearest" });
+      a.classList.toggle(u2 ? "on" : "is-active", a.dataset.sec === id);
+      if (a.dataset.sec !== id) return;
+      // Only the row of chips slides; scrollIntoView could move the page too.
+      if (u2) a.parentElement.scrollLeft = a.offsetLeft - (a.parentElement.clientWidth - a.offsetWidth) / 2;
+      else if (window.innerWidth < 900) a.scrollIntoView({ block: "nearest", inline: "nearest" });
     });
     spy = new IntersectionObserver((ents) => {
       const vis = ents.filter((x) => x.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
@@ -113,14 +250,15 @@ export function renderSettings(main) {
     sections.forEach(([id]) => { const el = main.querySelector(`#${id}`); if (el) spy.observe(el); });
     mark(sections[0][0]);
     const want = location.hash.slice(1);
-    if (want && main.querySelector(`#${want}`)) setTimeout(() => main.querySelector(`.st-nav a[data-sec="${want}"]`)?.click(), 50);
+    if (want && main.querySelector(`#${want}`)) setTimeout(() => main.querySelector(`[data-secnav] a[data-sec="${want}"]`)?.click(), 50);
   }
 
   // ---- Profile -------------------------------------------------------------------
-  function wireProfile(user) {
-    const form = main.querySelector("#profile-form");
-    const save = main.querySelector("#profile-save");
-    const msg = main.querySelector("#profile-msg");
+  // root: the page in the old look, the sheet in the new one.
+  function wireProfile(user, root, onSaved, onDiscard = onSaved) {
+    const form = root.querySelector("#profile-form");
+    const save = root.querySelector("#profile-save");
+    const msg = root.querySelector("#profile-msg");
     const read = () => ({
       displayName: form.querySelector("#profile-name").value.trim(),
       school: form.querySelector("#profile-school").value.trim(),
@@ -135,15 +273,16 @@ export function renderSettings(main) {
       const v = read();
       dirty = JSON.stringify(v) !== initial;
       save.disabled = !dirty;
-      main.querySelector("#profile-discard").hidden = !dirty;
-      const av = main.querySelector("#profile-avatar");
-      av.className = `friend-avatar st-avatar ${v.avatarColor}`;
+      root.querySelector("#profile-discard").hidden = !dirty;
+      const av = root.querySelector("#profile-avatar");
+      av.classList.remove(...COLORS);
+      av.classList.add(v.avatarColor);
       av.textContent = initials(v.displayName || user.username);
       msg.textContent = "";
     };
     form.addEventListener("input", sync);
     form.addEventListener("change", sync);
-    main.querySelector("#profile-discard").addEventListener("click", () => { dirty = false; render(); });
+    root.querySelector("#profile-discard").addEventListener("click", () => { dirty = false; onDiscard(); });
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const v = read();
@@ -162,7 +301,7 @@ export function renderSettings(main) {
         });
         dirty = false;
         toast({ kind: "success", message: "Profile saved." });
-        render();
+        onSaved();
       } catch (err) {
         save.disabled = false; save.textContent = "Save changes";
         msg.innerHTML = `<span class="error-msg">Couldn't save: ${escapeHtml(err.message)}</span>`;
@@ -171,7 +310,7 @@ export function renderSettings(main) {
   }
 
   // ---- Account & security ------------------------------------------------------
-  function wireAccount(user) {
+  function wireAccount() {
     main.querySelector("#logout-btn2").addEventListener("click", (e) => signOut(e.currentTarget, "local"));
     main.querySelector("#logout-all-btn").addEventListener("click", async (e) => {
       const ok = await confirmDialog({
@@ -181,13 +320,15 @@ export function renderSettings(main) {
       });
       if (ok) signOut(e.currentTarget, "global");
     });
-    const pwForm = main.querySelector("#pw-form");
+  }
+  function wirePassword(user, root, onSaved = null) {
+    const pwForm = root.querySelector("#pw-form");
     pwForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const cur = pwForm.querySelector("#pw-cur")?.value || "";
       const nxt = pwForm.querySelector("#pw-new").value;
       const rep = pwForm.querySelector("#pw-new2").value;
-      const msg = main.querySelector("#pw-msg");
+      const msg = root.querySelector("#pw-msg");
       const btn = pwForm.querySelector("button[type=submit]");
       if (user.hasPassword !== false && !cur) { msg.innerHTML = `<div class="error-msg">Enter your current password.</div>`; return; }
       if (nxt.length < 8) { msg.innerHTML = `<div class="error-msg">New password must be at least 8 characters.</div>`; return; }
@@ -196,12 +337,13 @@ export function renderSettings(main) {
       try {
         await changePassword({ currentPassword: cur, newPassword: nxt });
         pwForm.reset();
+        if (onSaved) { onSaved(); return; }
         msg.innerHTML = `<div class="success-msg">Password changed.</div>`;
       } catch (err) { msg.innerHTML = `<div class="error-msg">${escapeHtml(err.message)}</div>`; }
       btn.disabled = false; btn.textContent = user.hasPassword === false ? "Set password" : "Update password";
     });
-    main.querySelectorAll("[data-reveal]").forEach((b) => b.addEventListener("click", () => {
-      const inp = main.querySelector(`#${b.dataset.reveal}`);
+    root.querySelectorAll("[data-reveal]").forEach((b) => b.addEventListener("click", () => {
+      const inp = root.querySelector(`#${b.dataset.reveal}`);
       inp.type = inp.type === "password" ? "text" : "password";
       b.textContent = inp.type === "password" ? "Show" : "Hide";
     }));
@@ -210,7 +352,7 @@ export function renderSettings(main) {
   async function signOut(btn, scope) {
     if (btn.dataset.busy === "1") return;
     btn.dataset.busy = "1";
-    btn.textContent = "Signing out…";
+    labelOf(btn).textContent = "Signing out…";
     try {
       if (scope === "global") {
         const { sb } = await import("../db/supabase.js");
@@ -236,13 +378,13 @@ export function renderSettings(main) {
     });
     if (!ok) return;
     btn.disabled = true;
-    btn.textContent = "Deleting…";
+    labelOf(btn).textContent = "Deleting…";
     try {
       await deleteCurrentAccount();
     } catch (err) {
       toast({ kind: "error", message: err.message, duration: 10000 });
       btn.disabled = false;
-      btn.textContent = "Delete account";
+      labelOf(btn).textContent = "Delete account";
       return;
     }
     toast({ kind: "success", message: "Your account and its data have been deleted." });
@@ -250,6 +392,9 @@ export function renderSettings(main) {
     navigate("/");
   }
 }
+
+// The word on a button: in the new look a row holds an icon and a second line too.
+const labelOf = (btn) => btn.querySelector("[data-label]") || btn;
 
 // ---- Cards ---------------------------------------------------------------------
 
@@ -464,7 +609,8 @@ const EXPORT_NAMES = {
   user_achievements: "achievements",
 };
 async function exportMyData(btn) {
-  btn.disabled = true; btn.textContent = "Preparing…";
+  const label = labelOf(btn), was = label.textContent;
+  btn.disabled = true; label.textContent = "Preparing…";
   try {
     const { sb } = await import("../db/supabase.js");
     const client = await sb();
@@ -497,7 +643,7 @@ async function exportMyData(btn) {
   } catch (err) {
     toast({ kind: "error", message: `Couldn't export: ${err?.message || err}` });
   }
-  btn.disabled = false; btn.textContent = "Download";
+  btn.disabled = false; label.textContent = was;
 }
 
 function initials(n) {
@@ -523,7 +669,7 @@ async function drawNotifSettings(box) {
     : N.needsHomeScreen()
     ? `<p class="muted text-sm">On iPhone and iPad, alerts only work in the app added to your Home Screen: tap Share, then "Add to Home Screen", and open StockSaathi from there.</p>`
     : `<div class="settings-row">
-        <div class="label-wrap"><div class="title">Alerts on this device</div><div class="desc">Order fills and other updates, even with the app closed. Nothing is sent between 10 pm and 7 am; those arrive at 7.</div></div>
+        <div class="label-wrap"><div class="title">Alerts on this device</div><div class="desc">Order fills and other updates, even with the app closed. ${isUi2() ? "Nothing is sent between 22:00 and 07:00. Those arrive after 07:00." : "Nothing is sent between 10 pm and 7 am; those arrive at 7."}</div></div>
         <label class="switch"><input type="checkbox" id="push-toggle" ${state === "on" ? "checked" : ""} /><span class="slider"></span></label>
       </div>`;
   box.innerHTML = head + (state === "on" ? N.CATEGORIES.map((c) => `

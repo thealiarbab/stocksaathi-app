@@ -763,6 +763,14 @@ export function achievementsCardHtml() {
     </section>`;
 }
 
+/** { have, of } as on the report card, or null when achievements are off. */
+export async function pinCount() {
+  const d = await loadAchievements();
+  if (!d) return null;
+  const { defs, earned } = view(d);
+  return { have: earned.length, of: defs.size };
+}
+
 /** Wire the card after the report card renders; refreshes it in place. */
 export function mountAchievementsCard(root) {
   const host = root?.querySelector?.(".ach-rc");

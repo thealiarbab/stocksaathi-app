@@ -126,6 +126,34 @@ const cardOf = (vm, w) => ({
   label: vm.graded ? T(`Report card: ${vm.score} marks, grade ${vm.grade}`, `Report card: ${vm.score} marks, grade ${vm.grade}`) : T(`Report card: ${vm.unlock.have} of ${vm.unlock.need} trades`, `Report card: ${vm.unlock.need} me se ${vm.unlock.have} trades`),
 });
 
+// The letter and the marks of the page, for Settings and More. The same inputs
+// and the same sums; kept for two minutes.
+let _now = null;
+export function gradeNow() {
+  const st = getState();
+  const uid = st.user?.id || null;
+  const key = `${uid}|${st.transactions?.length || 0}`;
+  if (_now?.key === key && Date.now() - _now.at < 120_000) return _now.p;
+  const firstTs = (st.transactions || []).reduce((m, t) => Math.min(m, t.ts), Infinity);
+  const since = Number.isFinite(firstTs) ? firstTs : Date.now();
+  const extras = { activity: cachedActivity(), nifty: cachedNiftyCloses(since), universeReady: true, pricesReady: true };
+  let weeks = null;
+  const held = Object.entries(st.holdings || {}).filter(([s, h]) => h?.qty > 0 && !s.startsWith("MF_")).map(([s]) => s);
+  const p = Promise.allSettled([
+    ensureUniverseLoaded(),
+    held.length ? getQuoteBatch(held) : null,
+    loadActivity().then((a) => { if (a) extras.activity = a; }),
+    Number.isFinite(firstTs) ? niftyCloses(firstTs).then((n) => { if (n) extras.nifty = n; }) : null,
+    loadWeeks(uid).then((w) => { weeks = w; }),
+  ]).then(() => {
+    const vm = model(scoreReportCard(K.buildInput(getState(), extras)), weeks, getState());
+    return { graded: vm.graded, grade: vm.grade, score: vm.score, have: vm.unlock.have, need: vm.unlock.need, plating: vm.plating };
+  });
+  p.catch(() => { _now = null; });
+  _now = { key, at: Date.now(), p };
+  return p;
+}
+
 // ---- Page -----------------------------------------------------------------------
 export function renderReportCardV4(main) {
   ensureStyle();
