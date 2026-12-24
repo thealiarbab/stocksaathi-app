@@ -165,7 +165,7 @@ export function cards2(list, track) {
 export function watchInner2(x) {
   const fund = x.inst.kind === "MF";
   return `${lead(x.inst)}
-    <span class="amt u-num">${x.pricePaise != null ? `<b class="px">${formatPrice(x.pricePaise)}</b>` : `<i class="m2-sk w1"></i>`}${fund ? `<span class="muted">NAV</span>` : move(x)}</span>`;
+    <span class="amt u-num">${x.pricePaise != null ? `<b class="px">${formatPrice(x.pricePaise)}</b>` : `<i class="m2-sk w1"></i>`}${fund ? `<span class="muted">NAV</span>` : Number.isFinite(x.changePct) ? `<span class="u-tag ${changeTagClass(x.changePct)}">${formatPct(x.changePct, { sign: true })}</span>` : ""}</span>`;
 }
 
 function watchRows(list) {

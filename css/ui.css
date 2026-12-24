@@ -1164,7 +1164,8 @@ html[data-ui="2"] .m2-row.fund .who b {
 }
 html[data-ui="2"] .m2-row .amt { flex: none; display: flex; flex-direction: column; align-items: flex-end; }
 html[data-ui="2"] .m2-row .stock-price { font-family: inherit; font-size: var(--fs-15); font-weight: 500; letter-spacing: 0; color: var(--text); }
-html[data-ui="2"] .m2-row .amt .u-tag {
+html[data-ui="2"] .m2-row .amt .u-tag,
+html[data-ui="2"] .m2-wrow .amt .u-tag {
   min-width: 62px; height: 22px; margin-top: 3px; padding: 0 6px;
   font-family: inherit; font-size: var(--fs-12); font-weight: 600;
 }
@@ -1180,7 +1181,7 @@ html[data-ui="2"] .m2-52 .tile-52w-empty { font-size: var(--fs-12); color: var(-
 
 /* Explore: the Stocks tab before anything is typed or filtered. Sections and
    cards; the full list is one tap away. */
-html[data-ui="2"] .m2-sec { padding: 16px 0 4px; }
+html[data-ui="2"] .m2-sec { padding: 20px 0 4px; }
 html[data-ui="2"] .m2-sec h2 {
   display: flex; align-items: center; gap: 8px; min-height: 32px;
   margin: 0 0 8px; padding: 0 16px;
@@ -1194,7 +1195,7 @@ html[data-ui="2"] .m2-sec h2 a {
 html[data-ui="2"] .m2-sec h2 a:active { color: var(--text); }
 html[data-ui="2"] .m2-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0 16px; }
 html[data-ui="2"] .m2-card {
-  display: flex; flex-direction: column; min-width: 0; min-height: 104px; padding: 10px 12px 11px;
+  display: flex; flex-direction: column; min-width: 0; min-height: 104px; padding: 12px;
   border-radius: var(--rad-m); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
   color: var(--text); text-decoration: none; -webkit-tap-highlight-color: transparent;
 }
@@ -1210,14 +1211,14 @@ html[data-ui="2"] .m2-x .mv.flat { color: var(--muted); }
    on the card's floor. At 15 px "Sun Pharmaceutical Industries" was cut off. */
 html[data-ui="2"] .m2-card b {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
-  margin: 8px 0 2px; font-size: var(--fs-13); font-weight: 400; line-height: 1.35; overflow-wrap: anywhere;
+  margin: 10px 0 6px; font-size: var(--fs-13); font-weight: 400; line-height: 1.35; overflow-wrap: anywhere;
 }
 html[data-ui="2"] .m2-card .px { margin-top: auto; font-size: var(--fs-15); font-weight: 500; }
 html[data-ui="2"] .m2-card .m2-sk { margin-top: auto; }
 html[data-ui="2"] .m2-card-wait .m2-sk.w3 { width: 80%; margin: 10px 0 8px; }
 html[data-ui="2"] .m2-sectors { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px; }
-html[data-ui="2"] .m2-side { display: flex; align-items: center; gap: 8px; padding: 0 16px 10px; }
-html[data-ui="2"] .m2-side > span { margin-left: auto; font-size: var(--fs-12); color: var(--dim); white-space: nowrap; }
+html[data-ui="2"] .m2-side { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 16px 8px; }
+html[data-ui="2"] .m2-side > span { flex-basis: 100%; font-size: var(--fs-12); color: var(--muted); }
 html[data-ui="2"] .m2-none { grid-column: 1 / -1; margin: 0; padding: 6px 0 10px; font-size: var(--fs-13); color: var(--muted); }
 /* Saathi's note sits between sections as a box of its own */
 html[data-ui="2"] .m2-x .m2-mood {
@@ -1225,7 +1226,6 @@ html[data-ui="2"] .m2-x .m2-mood {
   border-radius: var(--rad-m); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
 }
 html[data-ui="2"] .m2-wrow .amt { display: flex; flex-direction: column; align-items: flex-end; }
-html[data-ui="2"] .m2-wrow .amt .mv { font-size: var(--fs-12); font-weight: 600; }
 html[data-ui="2"] .m2-all { margin-top: 14px; }
 /* The list opened from Explore: a Back arrow, what the list is, how many */
 html[data-ui="2"] .m2-bar { display: flex; align-items: center; gap: 2px; height: 48px; padding: 0 16px 0 4px; }
@@ -1293,6 +1293,7 @@ html[data-ui="2"] .m2 .empty-state .btn-primary { background: var(--saathi-tint)
   html[data-ui="2"] .m2-side { padding-left: 0; padding-right: 0; }
   html[data-ui="2"] .m2-cards.big { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   html[data-ui="2"] a.m2-card:hover { background: var(--raised); }
+  html[data-ui="2"] .m2-side > span { flex-basis: auto; margin-left: auto; }
   html[data-ui="2"] .m2-x .m2-mood { width: 100%; margin-left: 0; margin-right: 0; }
   html[data-ui="2"] .m2-x .u-row { padding-left: 0; padding-right: 0; }
   html[data-ui="2"] .m2-all { width: auto; margin-left: 0; padding: 0 20px; }
