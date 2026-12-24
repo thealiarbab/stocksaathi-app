@@ -1197,6 +1197,90 @@ def new_look_news(browser):
     ctx.close()
 
 
+def new_look_settings(browser):
+    print("\n-- new look: settings")
+    ctx = ui_stub.new_context(browser, BASE, 360, 668)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    broken = {"v": True}
+    ctx.route(lambda u: "/rest/v1/" in u, lambda r: r.fulfill(status=500, content_type="application/json", body='{"message":"no"}')
+              if broken["v"] and r.request.method == "PATCH" else r.fallback())
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.goto(BASE + "/settings", wait_until="domcontentloaded")
+    page.wait_for_selector(".e2-card", timeout=25000)
+    page.wait_for_timeout(1500)
+    check("nothing on the page resets a portfolio", not re.search(r"reset", page.locator(".e2").inner_text(), re.I))
+    page.evaluate("window.__card = document.querySelector('.e2-card')")
+    page.locator('[data-theme="light"]').click()
+    check("a theme changes at once and nothing is drawn again", page.evaluate(
+        "document.documentElement.dataset.theme === 'light' && document.contains(window.__card) && document.querySelector('[data-theme=light][role=radio]').getAttribute('aria-checked') === 'true'"))
+    page.locator('[data-theme="dark"][role=radio]').click()
+    chosen = lambda: page.locator('[data-risk][aria-checked="true"]').get_attribute("data-risk")
+    was = chosen()
+    other = page.locator('[data-risk][aria-checked="false"]').first
+    want = other.get_attribute("data-risk")
+    other.click()
+    page.wait_for_timeout(1500)
+    check("a risk style that was not saved goes back", chosen() == was, chosen())
+    page.locator('[data-sec="danger"]').click()
+    page.wait_for_timeout(700)
+    check("a chip brings its card up", page.evaluate("(() => { const r = document.querySelector('#danger').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight - 80; })()"))
+    page.locator('[data-edit="profile-name"]').click()
+    page.wait_for_selector("#profile-form", timeout=5000)
+    check("editing opens the form in a sheet", page.locator("#profile-name").input_value() == "Aarav Mehta")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(400)
+    page.locator("[data-password]").click()
+    page.locator("#pw-form button[type=submit]").click()
+    check("an empty password is answered in words", "current password" in page.locator("#pw-msg").inner_text(), page.locator("#pw-msg").inner_text())
+    check("the page is no wider than the phone", page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+    check("no script errors", not errs, errs[:3])
+    ctx.close()
+
+
+def new_look_report(browser):
+    print("\n-- new look: the report card")
+    more = [ui_stub.trade(i, "INFY", "BUY" if i % 2 else "SELL", 1, 151000 + i * 900, "2026-12-%02dT05:30:00Z" % (4 + i)) for i in range(1, 7)]
+    parts = lambda *p: dict(zip(["discipline", "results", "research", "diversification", "learning", "market"], p))
+    weeks = [{"week": "2026-12-07", "score": 61, "grade": "B", "parts": parts(80, 44, 30, 60, 30, 48)},
+             {"week": "2026-12-14", "score": 66, "grade": "B", "parts": parts(91, 52, 35, 66, 34, 50)}]
+    ctx = ui_stub.new_context(browser, BASE, 360, 668, trades=more)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); localStorage.setItem('ss.rcWeeks.v2', JSON.stringify({ uid: %s, at: Date.now(), weeks: %s })); } catch (e) {}"
+                        % (json.dumps(ui_stub.UID), json.dumps(weeks)))
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    page.on("console", lambda m: errs.append(m.text) if "[report-card]" in m.text else None)
+    page.goto(BASE + "/report-card", wait_until="domcontentloaded")
+    page.wait_for_selector(".r2-meter", timeout=30000)
+    page.wait_for_timeout(1500)
+    grade = page.locator(".r2-meter b").first.inner_text()
+    check("the meter and the card say the same letter", ("grade " + grade + ".") in page.locator(".r2-card").get_attribute("aria-label"), grade)
+    check("Parts is open first, one row per part", page.locator(".r2-part").count() == 6, page.locator(".r2-part").count())
+    page.locator("#r2-t-weeks").evaluate("e => scrollBy(0, e.getBoundingClientRect().top - 52)")
+    page.evaluate("window.__card = document.querySelector('.r2-card')")
+    y = page.evaluate("scrollY")
+    page.locator("#r2-t-weeks").click()
+    page.wait_for_timeout(200)
+    check("a tab changes its own part and the page stays put", page.evaluate("scrollY") == y and page.evaluate("document.contains(window.__card)"))
+    check("newest week first", page.locator(".r2-week").count() == 3 and "This week" in page.locator(".r2-week").first.inner_text())
+    page.locator(".r2-week").nth(1).click()
+    check("a week opens its saved marks", "91" in page.locator(".r2-wparts").inner_text(), page.locator(".r2-wparts").inner_text())
+    page.locator("#r2-t-road").click()
+    check("the road says where the student stands, once", page.locator(".r2-road .here").count() == 1)
+    page.locator("#r2-t-parts").click()
+    page.locator('[data-rc="pillar:discipline"]').click()
+    page.wait_for_selector(".r2-sheet", timeout=5000)
+    check("a part opens as a sheet with its rules", "What counts" in page.locator(".r2-sheet").inner_text())
+    page.locator(".r2-sheet [data-ok]").click()
+    page.wait_for_timeout(500)
+    check("Got it closes it", page.locator(".r2-sheet").count() == 0)
+    check("the page is no wider than the phone", page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+    check("no script errors", not errs, errs[:3])
+    ctx.close()
+
+
 def new_look_trades(browser):
     print("\n-- new look: the trade history page")
     t = ui_stub.trade
@@ -1267,7 +1351,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news):
+                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

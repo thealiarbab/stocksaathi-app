@@ -33,6 +33,9 @@ import { pinSvg, pinDefs } from "../achievements/pins.js";
 import * as W from "../coach/reportCardWeek.js";
 import { cardSvg, miniSvg, sealSvg, starSvg, shareSvg, artDefs, PART_PIN, C } from "../coach/reportCardArt.js";
 import { v4Kit as K } from "./reportCard.js";
+import { isUi2 } from "../features/ui2.js";
+import { openSheet } from "../components/pickSheet.js";
+import * as V2 from "./report/view2.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const hinglish = () => { try { return !!getState()?.settings?.hinglish; } catch { return false; } };
@@ -167,6 +170,8 @@ export function renderReportCardV4(main) {
   let last = null;
   let achUi = null;
   K.resetAiFor(uid);
+  const u2 = isUi2();
+  if (u2) document.documentElement.setAttribute("data-u2page", "report");
 
   const show = () => { if (alive && !ready) { ready = true; render(); } };
   const held = Object.entries(first.holdings || {}).filter(([s, h]) => h?.qty > 0 && !s.startsWith("MF_")).map(([s]) => s);
@@ -202,18 +207,42 @@ export function renderReportCardV4(main) {
 
   const onClick = (e) => {
     if (!alive) return;
+    if (e.target.closest("[data-rc=back]")) { if (window.navigation?.canGoBack) { e.preventDefault(); history.back(); } return; }
     if (e.target.closest(".ach-rc-open") && achUi) { achUi.openAchievements(); return; }
     const el = e.target.closest("[data-rc]");
     if (!el || !last || !main.contains(el)) return;
     const [act, key] = el.dataset.rc.split(":");
-    if (act === "pillar" && last.rc.pillars[key]) { ev("part:" + key); K.openPillar(last.rc.pillars[key], last); }
+    if (act === "tab" || act === "road") {
+      const want = act === "road" ? "road" : key;
+      // The page does not jump: with a shorter part below, the tabs stay where they are.
+      if (want !== tab2) { tab2 = want; ev("tab:" + want); render(); }
+      if (act === "road") main.querySelector(".r2-tabbed")?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    }
+    else if (act === "week") { week2 = week2 === key ? "" : key; render(); }
+    else if (act === "pillar" && last.rc.pillars[key]) { ev("part:" + key); if (u2) openPart2(last.rc.pillars[key], last); else K.openPillar(last.rc.pillars[key], last); }
     else if (act === "how") { ev("how"); K.openHow(last.rc, { card: true }); }
     else if (act === "ai") K.openAiMore();
     else if (act === "story" && last.vm.graded) openStory(last, () => openSend(last.vm));
     else if (act === "send" && last.vm.graded) openSend(last.vm);
   };
   main.addEventListener("click", onClick);
-  window.addEventListener("ss:navigate", () => { alive = false; unsub?.(); main.removeEventListener("click", onClick); }, { once: true });
+  window.addEventListener("ss:navigate", () => { 
+    alive = false; unsub?.(); main.removeEventListener("click", onClick);
+    if (u2) { main.removeEventListener("pointermove", onRead); main.removeEventListener("pointerdown", onRead); }
+    if (u2 && !/^\/report-card\/?$/.test(location.pathname)) document.documentElement.removeAttribute("data-u2page");
+  }, { once: true });
+  // New look, tab Weeks: a finger on the line reads the week under it.
+  function onRead(e) {
+    const svg = e.target.closest?.("[data-chart]");
+    if (!svg) return;
+    const dots = [...svg.querySelectorAll("circle")], box = svg.getBoundingClientRect();
+    const at = ((e.clientX - box.left) / box.width) * 100;
+    let best = 0;
+    dots.forEach((d, i) => { if (Math.abs(parseFloat(d.getAttribute("cx")) - at) < Math.abs(parseFloat(dots[best].getAttribute("cx")) - at)) best = i; });
+    dots.forEach((d, i) => d.classList.toggle("on", i === best));
+    main.querySelector("[data-read]").textContent = JSON.parse(svg.dataset.says)[best];
+  }
+  if (u2) { main.addEventListener("pointermove", onRead); main.addEventListener("pointerdown", onRead); }
 
   function askAi() {
     if (!alive || asked || !last) return;
@@ -227,19 +256,29 @@ export function renderReportCardV4(main) {
   function render() {
     try { draw(); } catch (e) {
       console.error("[report-card] render failed", e);
-      try { morphHtml(main, top(null) + `<p class="muted">${T("The report card could not be drawn right now. Your trades and data are safe; please reload.", "Report card abhi nahi ban paaya. Tumhare trades aur data safe hain; page reload karo.")}</p>`); } catch {}
+      try { morphHtml(main, (u2 ? V2.page2(null, null, KIT2, {}) : top(null)) + `<p class="muted">${T("The report card could not be drawn right now. Your trades and data are safe; please reload.", "Report card abhi nahi ban paaya. Tumhare trades aur data safe hain; page reload karo.")}</p>`); } catch {}
     }
   }
 
   function draw() {
     const state = getState();
-    if (!ready) { morphHtml(main, top(null) + skeleton()); return; }
+    if (!ready) { morphHtml(main, u2 ? V2.page2(null, null, KIT2, {}) : top(null) + skeleton()); return; }
     const input = K.buildInput(state, extras);
     const rc = scoreReportCard(input);
     const vm = model(rc, weeks, state);
     if (vm.graded) rc.overall.grade = vm.grade;        // dialogs and Saathi's remarks use the letter on screen
     last = { input, rc, vm };
     const hi = hinglish();
+    if (u2) {
+      const deal = !main.querySelector(".r2-card");
+      morphHtml(main, V2.page2(vm, rc, KIT2, {
+        tab: tab2, week: week2, noTrades: !(state.transactions || []).length,
+        remarks: K.renderAiCard(), achievements: achUi ? achUi.achievementsCardHtml() : "",
+      }));
+      // The card comes in once per opening, never again on a new price.
+      if (deal) { const c = main.querySelector(".r2-hero"); c.classList.add("deal"); setTimeout(() => c.classList.remove("deal"), 1500); }
+      return;
+    }
     morphHtml(main, `
       ${top(vm)}
       <div class="rc4-cols">
@@ -250,6 +289,21 @@ export function renderReportCardV4(main) {
       ${(state.transactions || []).length === 0 ? `<section class="rc4-sec rc4-start"><p class="rc4-quiet">${T("Place a few trades, finish a crash replay, ask Saathi a question. Each one opens a part of your card.", "Kuch trades lagao, ek crash replay poora karo, Saathi se sawaal pucho. Har cheez card ka ek hissa kholti hai.")}</p><a href="/stocks" class="btn btn-primary">${T("Browse markets", "Markets dekho")}</a></section>` : ""}
       ${achUi ? achUi.achievementsCardHtml() : ""}`);
   }
+}
+
+// ---- New look (report/view2.js) -------------------------------------------------
+let tab2 = "parts", week2 = "";      // kept, so that Back finds the same tab
+const fullDay = (d) => { try { return new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); } catch { return d; } };
+const KIT2 = { T, esc, NAME, PLATE, CARD_WORD, day, fullDay, marks, cardOf, hinglish };
+function openPart2(p, { vm, input }) {
+  const hi = hinglish(), name = pillarName(p.key, hi);
+  const sheet = openSheet({ title: name, className: "r2-sheet", html: V2.partSheet(p, vm, input, KIT2, K.partsRows(p, hi)) });
+  sheet.card.querySelector("[data-ok]").addEventListener("click", () => sheet.close());
+  sheet.card.querySelector("[data-ask]")?.addEventListener("click", () => {
+    sheet.close();
+    const lines = p.facts.map((f) => factText(f, hi)).filter(Boolean).join(" ");
+    K.askSaathi(hi ? `Mere report card me ${name} ${p.score}/100 hai. ${lines} Isko mere saath samjhao?` : `My report card gives me ${p.score}/100 for ${name}. ${lines} Can you go through it with me?`);
+  });
 }
 
 function top(vm) {

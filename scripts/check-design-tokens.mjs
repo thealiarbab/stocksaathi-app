@@ -102,7 +102,7 @@ function checkUiCss(rel) {
     for (const [prop, value] of rule.decls) {
       const v = value.replace(/\s*!important$/, "");
       if (/gradient\(/i.test(v)) bad(rule, `${prop}: no gradients`);
-      if (/blur\(|drop-shadow\(/i.test(v) || prop === "backdrop-filter" || prop === "text-shadow") bad(rule, `${prop}: no blur and no soft shadow`);
+      if (/blur\(|drop-shadow\(/i.test(v) || (prop === "backdrop-filter" && v.trim() !== "none") || prop === "text-shadow") bad(rule, `${prop}: no blur and no soft shadow`);
       if (RAW_COLOUR.test(v) && !(inValueBlock && prop.startsWith("--"))) bad(rule, `${prop}: ${v.slice(0, 40)}  use a named colour (raw colours live only in the value blocks at the top)`);
       if (prop.startsWith("--")) continue;
       if (PAINTS.test(prop) && NAMED_COLOUR.test(v)) bad(rule, `${prop}: ${v.slice(0, 40)}  use a named colour`);

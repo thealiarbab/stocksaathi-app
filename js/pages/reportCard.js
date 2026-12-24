@@ -688,7 +688,7 @@ async function fetchAiCard(state, rc, input) {
 // What the card page (reportCardV4.js) shares with this one: the inputs, the
 // dialogs and Saathi's remarks, so there is one copy of each.
 export const v4Kit = {
-  buildInput, openPillar, openHow, openAiMore, openDialog, closeBtn, renderAiCard, emptyCard,
+  buildInput, partsRows, askSaathi, openPillar, openHow, openAiMore, openDialog, closeBtn, renderAiCard, emptyCard,
   maybeFetchAiCard: (state, rc, input) => maybeFetchAiCard(state, rc, input).then((d) => { if (d) aiCard = d; return d; }),
   resetAiFor(uid) { if (aiCardUser !== (uid || null)) { aiCard = null; aiCardSignature = null; aiCardUser = uid || null; } },
 };
