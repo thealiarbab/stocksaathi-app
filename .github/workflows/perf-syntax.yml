@@ -163,6 +163,8 @@ jobs:
       # in the browser; a new saved key must be listed as personal or device.
       - name: Logout clears the browser
         run: node scripts/test-logout-cleanup.mjs
+      - name: Share splits never draw as a crash
+        run: node scripts/test-share-events.mjs
 
       # AGENTS.md stays small (some tools stop reading at 32 KB) and every
       # file path it or docs/agents/ names still exists.

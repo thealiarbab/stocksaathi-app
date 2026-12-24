@@ -14,6 +14,7 @@
 
 import { getSeries as synthSeries, getPriceAt as synthPriceAt } from "./prices.js";
 import { getInstrument } from "./universe.js";
+import { adjustBars, adjustPrevClose } from "./shareEvents.js";
 
 // Hotfix68a: BSE-only stocks need ".BO" suffix when forwarded to Yahoo via
 // /api/live-quote etc. The server's existing logic (`ticker = symbol if "."
@@ -232,11 +233,12 @@ function normalizeFromApi(payload, symbol) {
   const stale = marketOpenNow && ageMinutes > 1.5;
   const pricePaise = Math.round(payload.price * 100);
   _appendIntraday(symbol, ts, pricePaise);
+  const prevClose = adjustPrevClose(symbol, payload.price, payload.prev_close, ts);
   return {
     symbol,
     pricePaise,
-    prevClosePaise: Math.round(payload.prev_close * 100),
-    changePct: payload.change_pct ?? 0,
+    prevClosePaise: Math.round(prevClose * 100),
+    changePct: prevClose === payload.prev_close ? (payload.change_pct ?? 0) : payload.price / prevClose - 1,
     high: Math.round(payload.day_high * 100),
     low: Math.round(payload.day_low * 100),
     volume: payload.volume || 0,
@@ -626,6 +628,7 @@ export async function getHistory(symbol, range = "1y", interval = "1d", opts = {
   // available") rather than an invented one.
   if (!h) h = await eodHistory(symbol);
   if (h?.source === "yahoo" && h.ohlc?.length) h = { ...h, ohlc: dropNoTradeBars(h.ohlc) };
+  if (h?.ohlc?.length) h = { ...h, ohlc: adjustBars(symbol, h.ohlc) };
   _historyCache.set(key, { data: h, ts: Date.now() });
   return h;
 }
