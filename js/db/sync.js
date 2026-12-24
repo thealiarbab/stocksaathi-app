@@ -11,6 +11,7 @@ import { refreshCurrentUser, currentUser } from "../auth/accounts.js";
 import { go } from "../navigation.js";
 import { byTurn, repairTurnOrder } from "../features/chatOrder.js";
 import { normalizeLookupProvenance } from "../coach/lookupProvenance.js";
+import { rememberWanted } from "../features/wantedPage.js";
 
 let _booted = false;
 let _syncing = null;    // the load that is running
@@ -759,9 +760,11 @@ export async function ensureAuthedOrRedirect(client) {
 // Exported so state.js can route a failed trade through the same
 // session-lost path instead of silently writing a local-only txn.
 export async function handleSessionLost() {
+  const was = location.pathname + location.search;
   try {
     const { logoutAccount } = await import("../auth/accounts.js");
     await logoutAccount();
   } catch {}
+  rememberWanted(was);
   try { go("/login"); } catch {}
 }

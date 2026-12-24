@@ -81,6 +81,7 @@ function pickAvatarColor(username) {
 // race on auth.users' unique email index and Supabase Auth answered 500
 // "duplicate key value violates unique constraint users_email_partial_key".
 const _signupInFlight = new Map();   // email -> Promise
+let _lostSignup = "";   // email and username of a sign-up whose answer never came
 
 export function registerAccount(args) {
   const key = String(args?.email || "").trim().toLowerCase();
@@ -110,7 +111,8 @@ async function _registerAccount({ username, email, password, displayName }) {
     // Use the SECURITY DEFINER RPC — under the new locked-down RLS, anon
     // clients can't SELECT from profiles directly, so the old .ilike() call
     // always returned null and never caught duplicate usernames.
-    try {
+    // Trying again after a lost answer: the username may be "taken" by this very sign-up.
+    if (_lostSignup !== `${emailN} ${usernameN}`) try {
       const { data: match } = await client.rpc("profile_by_username",
         { p_username: usernameN });
       if (Array.isArray(match) && match.length > 0) {
@@ -139,6 +141,13 @@ async function _registerAccount({ username, email, password, displayName }) {
     });
     if (error) {
       if (EMAIL_TAKEN_RE.test(error.message || "")) throw emailTakenError();
+      // The answer was lost, not the sign-up: the account may be there already.
+      if (gotNoAnswer(error) && error.status !== 429) {
+        const e = new Error(NO_ANSWER);
+        e.code = "no_answer";
+        _lostSignup = `${emailN} ${usernameN}`;
+        throw e;
+      }
       throw new Error(prettifySbError(error.message));
     }
     // Supabase's email-collision obfuscation: when the email is already
@@ -379,6 +388,20 @@ export async function requestPasswordReset(email) {
   return { ok: true };
 }
 
+// Saves a new password. When the answer gets lost on the way back the password
+// may well be changed: logging in with it tells, and the student hears which.
+async function savePassword(client, email, password) {
+  const { error } = await client.auth.updateUser({ password });
+  if (!error) return;
+  if (!gotNoAnswer(error) || error.status === 429) throw new Error(prettifySbError(error.message));
+  await new Promise((r) => setTimeout(r, 1500));
+  const { error: tryErr } = email ? await client.auth.signInWithPassword({ email, password }) : { error };
+  if (!tryErr) return;
+  throw new Error(gotNoAnswer(tryErr)
+    ? "The connection dropped, so we can't tell if your new password was saved. When you are back online, log in with the new one first, then with the old one."
+    : "The connection dropped and your password was not changed. Try again.");
+}
+
 /**
  * After the recovery link opens the app, Supabase-js parses the hash and
  * establishes a PASSWORD_RECOVERY session. Calling updateUser here
@@ -394,8 +417,7 @@ export async function setNewPassword(newPassword) {
     if (gotNoAnswer(sErr)) throw new Error(NO_ANSWER);
     throw new Error("Reset link has expired. Request a new one from the login page.");
   }
-  const { error } = await client.auth.updateUser({ password: newPassword });
-  if (error) throw new Error(prettifySbError(error.message));
+  await savePassword(client, s.session.user?.email, newPassword);
   // Anyone else signed in to this account (an old phone, or whoever caused
   // the reset) is signed out; this device stays in. Supabase also emails the
   // owner that the password changed.
@@ -818,8 +840,7 @@ export async function changePassword({ currentPassword, newPassword }) {
       if (gotNoAnswer(authErr)) throw new Error("No connection, so your password was not changed. Check your internet and try again.");
       if (authErr) throw new Error("Current password is incorrect.");
     }
-    const { error } = await client.auth.updateUser({ password: newPassword });
-    if (error) throw new Error(prettifySbError(error.message));
+    await savePassword(client, me.email, newPassword);
     // Same as a reset: other signed-in devices are signed out.
     try { await client.auth.signOut({ scope: "others" }); } catch {}
     return true;

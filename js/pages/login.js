@@ -8,6 +8,7 @@ import { navigate } from "../router.js";
 import { googleButtonHtml, wireGoogleButton } from "../components/googleButton.js";
 import { triesBarHtml, runLockCountdown } from "../components/triesBar.js";
 import { icon as lineIcon } from "../components/icons.js";
+import { takeWanted } from "../features/wantedPage.js";
 
 // Shared by password login, Google sign-in (which returns to /login with the
 // session in the URL fragment) and the signup page.
@@ -26,7 +27,7 @@ export async function finishSignIn() {
     .catch(() => {});
   const state = (await import("../state.js")).getState();
   if (!state.user.onboarded) navigate("/onboarding");
-  else navigate("/portfolio");
+  else navigate(takeWanted());
 }
 
 export function renderLogin(main) {

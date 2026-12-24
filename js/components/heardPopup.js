@@ -296,10 +296,17 @@ export function openHeardPopup({ variant = "onboarding", debug = false } = {}) {
         try { await save(value, detail); }
         catch (err) {
           console.warn("[heard] save failed:", err?.message || err);
-          st.busy = false;
-          st.error = "Couldn't save your answer. Check your connection and try again.";
-          paint();
-          return;
+          if (st.debug) {
+            st.busy = false;
+            st.error = "Couldn't save your answer. Check your connection and try again.";
+            paint();
+            return;
+          }
+          // A lost connection does not hold the student up: the page goes on
+          // and the answer is sent again on its own.
+          for (const wait of [15000, 90000]) setTimeout(() => {
+            if (getState()?.user?.id === uid && !getState().user.heardFrom) save(value, detail).catch(() => {});
+          }, wait);
         }
       }
       logEvent("click", `heard_from:${value}`, { variant: st.variant, ...tag() });

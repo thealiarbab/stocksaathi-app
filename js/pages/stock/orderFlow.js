@@ -26,6 +26,7 @@ import { getState, applyTrade, recordCoachMessage, genId } from "../../state.js"
 import { headsUpFor, noteHeadsUp, headsUpSlotHtml, headsUpPlaced } from "./headsUp.js";
 import { escapeHtml } from "./html.js";
 import { ui, qtySelectorHandle } from "./store.js";
+import { rememberWanted } from "../../features/wantedPage.js";
 
 // The host page's redraw function. Until a page sets it, a redraw does nothing.
 let render = () => {};
@@ -232,6 +233,7 @@ async function promptSignupToTrade(symbol) {
     okLabel: "Sign up free",
     cancelLabel: "Log in",
   });
+  if (pick) rememberWanted();
   if (pick === "ok") go("/register");
   else if (pick === "cancel") go("/login");
 }

@@ -202,6 +202,12 @@ export function renderRegister(main) {
       queueMicrotask(() => {
         if (pe.html) {
           errBox.innerHTML = pe.html;
+          errBox.querySelector("[data-have-code]")?.addEventListener("click", () => {
+            stage = "otp";
+            savePending();
+            render();
+            startResendTimer(0);
+          });
           try { errBox.scrollIntoView({ block: "center", behavior: "smooth" }); } catch {}
         } else {
           showErr(pe.msg);
@@ -394,6 +400,13 @@ export function renderRegister(main) {
             <a href="/login?email=${encodeURIComponent(email)}" style="margin-left:6px;">Log in →</a>
             <span class="dim" style="margin:0 4px;">or</span>
             <a href="/reset-password-request">reset your password</a>
+          </div>` };
+        } else if (err.code === "no_answer") {
+          pendingFormError = { html: `<div class="error-msg">
+            The connection dropped, so we can't tell if your account was made. Look in your email for a code from StockSaathi.
+            <span class="reg-lost"><button type="button" class="btn btn-ghost btn-sm" data-have-code>I have a code</button>
+            <a class="btn btn-ghost btn-sm" href="/login?email=${encodeURIComponent(email)}">Log in</a></span>
+            No code? Press Create account again.
           </div>` };
         } else {
           pendingFormError = { msg: err.message || "Sign-up failed. Check your connection and try again." };

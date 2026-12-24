@@ -107,7 +107,7 @@ const DEVICE = [
   "ss.accounts.v1", "ss.session.v1", "ss.sb.session.v1",                                                                      // the sign-in itself, handled in accounts.js
   "ss.adminToken.v1", "ss.adminSignupsPrefs.v1", "ss.adminLastTab.v1", "ss.adminIssuesPrefs.v1", "ss.adminFunnelPrefs.v1", "ss.adminBills.v1", "ss.adminBehaviourPrefs.v1", // the owner's admin page
 ];
-const known = new Set([...DEVICE, ...PERSONAL, "ss.userstate.", "ss.sw-update-chat-draft.v1", "ss.verifyEmail", "ss.otpPending"]);
+const known = new Set([...DEVICE, ...PERSONAL, "ss.userstate.", "ss.sw-update-chat-draft.v1", "ss.verifyEmail", "ss.otpPending", "ss.wantedPage"]);
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => e.name === "vendor" ? [] : e.isDirectory() ? walk(join(d, e.name)) : /\.js$/.test(e.name) ? [join(d, e.name)] : []);
 const unknown = new Map();
 for (const f of walk(join(ROOT, "js"))) {

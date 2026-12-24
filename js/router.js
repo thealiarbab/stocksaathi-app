@@ -15,6 +15,7 @@ import { PAGE_TITLES } from "./pageTitles.js";
 import { getInstrument } from "./data/universe.js";
 import { ensureCoachStyles, reloadForNewBuild } from "./features/styles.js";
 import { icon as lineIcon } from "./components/icons.js";
+import { rememberWanted, takeWanted } from "./features/wantedPage.js";
 
 const DEFAULT_TITLE = PAGE_TITLES["/"] || "StockSaathi";
 const APP_TITLES = {
@@ -315,6 +316,7 @@ export function mountRouter() {
             // page moves on by itself once it is read. Only a stored value
             // nobody can use goes.
             if (!storedSessionUsable()) { try { localStorage.removeItem("ss.sb.session.v1"); } catch {} }
+            rememberWanted();
             navigate("/login");
           } else {
             route();
@@ -328,6 +330,7 @@ export function mountRouter() {
         _pendingRouteCheck = cleanup;
         return;
       }
+      rememberWanted();
       navigate("/login");
       return;
     }
@@ -336,7 +339,7 @@ export function mountRouter() {
     // their portfolio (whose own guard handles onboarding). If the session is
     // still loading, show the form now and move on as soon as it lands.
     if (r.guestOnly && !authHandoffInUrl()) {
-      if (user) { go("/portfolio", { replace: true }); return; }
+      if (user) { go(takeWanted(), { replace: true }); return; }
       if (hasPersistedSession()) {
         const unsub = subscribe(() => {
           if (currentUser() && currentRoute().guestOnly) { unsub(); route(); }

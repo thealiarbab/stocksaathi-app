@@ -6089,6 +6089,7 @@ a.feature-card h3 { color: var(--text); }
 .reg-terms-lead { display: block; color: var(--text); font-size: var(--text-base); margin-bottom: 4px; }
 .reg-terms-small { display: block; font-size: var(--text-xs); }
 .reg-terms-missing { border-color: var(--red); background: color-mix(in srgb, var(--red) 8%, transparent); }
+.reg-lost { display: flex; gap: 8px; margin: 8px 0; }
 .input-missing, .input-prefix:has(.input-missing) { border-color: var(--red) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 20%, transparent); }
 .landing-mid-cta { margin-top: var(--sp-5); }
 .cta-row[hidden] { display: none; }

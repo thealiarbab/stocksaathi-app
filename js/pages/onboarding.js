@@ -14,6 +14,7 @@ import { heardConfig, openHeardPopup } from "../components/heardPopup.js";
 import { mountThemedSelect } from "../components/themedSelect.js";
 import { formatRupees } from "../money.js";
 import { icon as lineIcon } from "../components/icons.js";
+import { takeWanted } from "../features/wantedPage.js";
 
 // What this account starts with ("₹1,00,000" unless the server set another
 // amount for it): portfolios.starting_cash_paise, loaded with the portfolio.
@@ -220,11 +221,11 @@ function attachStepListeners(main) {
           await updateProfile({ heardFrom: form.heardFrom || null });
           setState(s => ({ ...s, user: { ...s.user, heardFrom: form.heardFrom || null } }));
         } catch (err) {
+          // One answer about how they found us never holds a student up. It
+          // is sent again on its own.
           console.warn("onboarding heard-from save failed:", err?.message || err);
-          nextButton.disabled = false;
-          nextButton.textContent = "Continue";
-          toast({ kind: "error", message: "Couldn't save your answer. Please check your connection and try again." });
-          return;
+          const value = form.heardFrom || null;
+          setTimeout(() => updateProfile({ heardFrom: value }).then(() => setState(s => ({ ...s, user: { ...s.user, heardFrom: value } }))).catch(() => {}), 20000);
         }
       }
       if (form.heardFrom && form.heardFrom !== heardLogged) {
@@ -260,7 +261,7 @@ function attachStepListeners(main) {
       riskProfile: form.riskProfile,
     });
     toast({ kind: "success", message: `Welcome to StockSaathi. ${startCashText()} ready to deploy.` });
-    navigate("/portfolio");
+    navigate(takeWanted());
   });
 }
 
