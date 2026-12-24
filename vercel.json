@@ -29,13 +29,16 @@
     { "source": "/markets", "destination": "/stocks", "permanent": true }
   ],
   "rewrites": [
+    { "source": "/live", "has": [{ "type": "cookie", "key": "ss_live" }], "destination": "/api/live" },
+    { "source": "/live", "has": [{ "type": "query", "key": "k" }], "destination": "/api/live" },
+    { "source": "/live/:t([a-f0-9]{32})-:n(app|192|512)", "destination": "/api/live?t=:t&n=:n" },
     {
       "source": "/c/:token([a-z0-9]{12})", "destination": "/api/ai?op=card-page&t=:token" },
     { "source": "/sb/:path*",
       "destination": "https://hwlmwraowcylxzdpumca.supabase.co/:path*"
     },
     {
-      "source": "/api/:path((?!ai$|chat$).*)",
+      "source": "/api/:path((?!ai$|chat$|live$).*)",
       "destination": "/api/index?__path=:path"
     },
     {
