@@ -252,7 +252,7 @@ const configMeta = SB_URL && SB_ANON
 // look. true: the deployed pages switch it on unless the student went back to
 // the old one ("0"). false: only browsers that asked for it ("1") get it.
 // To undo a release, set this to false and push: nothing else changes.
-const NEW_LOOK_FOR_ALL = true;
+const NEW_LOOK_FOR_ALL = false;
 const LOOK_TEST = 'if(u==="1")d.setAttribute("data-ui","2")';
 const LOOK_TEST_ALL = 'if(u!=="0")d.setAttribute("data-ui","2")';
 let looks = 0;
