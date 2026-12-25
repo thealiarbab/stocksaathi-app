@@ -1879,6 +1879,19 @@ def new_look_guides(browser):
     check("no error on the page", not page.errors, page.errors)
     ctx.close()
 
+    ctx = ui_stub.new_context(browser, BASE, 360, 668)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1') } catch (e) {}")
+    page = ctx.new_page()
+    page.route("**/js/pages/learn/*.js", lambda r: None)  # the code never answers
+    shown = "getComputedStyle(document.querySelector('main > article h1')).visibility"
+    page.goto(BASE + "/learn", wait_until="domcontentloaded")
+    check("the list of guides shows at once", page.evaluate(shown) == "visible")
+    page.goto(BASE + guide, wait_until="domcontentloaded")
+    check("a guide opened directly: the server's page does not flash first", page.evaluate(shown) == "hidden")
+    page.wait_for_timeout(3000)
+    check("no code after 2.5 seconds: the server's page is there to read", page.evaluate(shown) == "visible")
+    ctx.close()
+
     ctx, page = _guide(browser, "/learn", ".gd-hub")
     check("the list leads to each topic and to the search", page.locator(".gd-hub h2 a").count() == 6 and page.locator(".gd-findbox").count() == 1)
     ctx.set_offline(True)

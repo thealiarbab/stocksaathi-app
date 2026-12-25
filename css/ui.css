@@ -3116,7 +3116,7 @@ html[data-ui="2"] .f2-sheet dd { margin: 0; text-align: right; }
    ========================================================================== */
 html[data-ui="2"][data-u2page="guide"] .main { max-width: none; padding: 0 0 calc(8px + env(safe-area-inset-bottom)) !important; }
 /* The server's page waits for the booklet. Should the code not come, it shows after 2.5 seconds. */
-html[data-ui="2"] .main > article[data-static-page^="/learn"] { animation: u2-gd-late 1ms linear 2500ms backwards; }
+html[data-ui="2"] .main > article[data-static-page^="/learn"]:not([data-static-page="/learn"]) { animation: u2-gd-late 1ms linear 2500ms backwards; }
 @keyframes u2-gd-late { from { visibility: hidden; } }
 html[data-ui="2"] .gd { color: var(--text); font-size: var(--fs-15); line-height: 1.5; }
 html[data-ui="2"] .gd :where(h1, h2, h3, h4, p, ol, ul, dl, dt, dd, figure) { margin: 0; letter-spacing: 0; color: inherit; max-width: none; }
