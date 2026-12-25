@@ -2869,6 +2869,7 @@ html[data-ui="2"] .cc-modal-head h2 { font-size: var(--fs-20); font-weight: 700;
 html[data-ui="2"] .cc-x { width: 44px; height: 44px; margin-right: -10px; color: var(--text); font-size: var(--fs-24); }
 html[data-ui="2"] .cc-modal-sub { font-size: var(--fs-15); color: var(--muted); }
 html[data-ui="2"] .cc-check { flex-direction: row-reverse; justify-content: space-between; gap: 16px; min-height: 48px; font-size: var(--fs-15); font-weight: 600; cursor: pointer; }
+html[data-ui="2"] .cc-check small { font-size: var(--fs-13); font-weight: 400; color: var(--muted); }
 html[data-ui="2"] .cc-check input {
   appearance: none; flex: none; position: relative; width: 48px; height: 28px; margin: 0; cursor: pointer;
   border: 1px solid var(--muted); border-radius: var(--rad-full); background: transparent;

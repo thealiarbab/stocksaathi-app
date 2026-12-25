@@ -30,7 +30,7 @@ import { nextTs, repairTurnOrder } from "../features/chatOrder.js";
 import { isPreview, isOwner, useLeanBrief } from "../features/preview.js";
 import { listProjects, getProject, createProject, renameProject, setInstructions, removeProject, syncProjects, projectNote } from "../features/chatProjects.js";
 import { forkAt, showVersion, branchInfo, stripVers } from "../features/chatBranches.js";
-import { pushThread, pullThreads, upsertShare, listShares, revokeShare, sendFeedback } from "../features/chatCloud.js";
+import { pushThread, pullThreads, upsertShare, listShares, revokeShare, setShareName, sendFeedback } from "../features/chatCloud.js";
 import { COMMANDS, isCommand, runCommand, cardHtml, hydrateCards, guideHtml, guideCompactHtml, CHART_TOOL_NOTE, hideChartMarkers, extractChartMarker, rememberTable, cardRecord } from "../features/chatCards.js";
 import { toast } from "../components/toast.js";
 import { onBackdropClick } from "../components/backdrop.js";
@@ -1721,21 +1721,31 @@ async function openShare(sess) {
   const shares = await listShares();
   // Not knowing whether a link is on, "Create link" would make a second one beside it.
   if (!shares) { toast({ kind: "error", message: NOT_REACHED }); return; }
-  const existing = shares.find((x) => x.thread_id === sess.id);
+  const existing = shares.find((x) => x.thread_id === sess.id), username = getState().username || "";
   openModal(`
     <div class="cc-modal-head"><h2>Share this chat</h2><button type="button" class="cc-x" data-close aria-label="Close">&times;</button></div>
     <p class="cc-modal-sub">Anyone with the link can read this chat as it is now. Messages you add later stay private until you update the link.</p>
     <label class="cc-check"><input type="checkbox" class="checkbox" id="cc-hide-amt" ${existing?.hide_amounts ? "checked" : ""}> Hide ₹ amounts (your portfolio numbers)</label>
+    ${username ? `<label class="cc-check"><input type="checkbox" class="checkbox" id="cc-show-name" data-track="share_username" ${existing?.show_username ? "checked" : ""}> <span>Show my username, ${escapeHtml(username)}<small>Off, the link says Anonymous. Your full name never shows.</small></span></label>` : ""}
     <div class="cc-link-row" ${existing ? "" : "hidden"}><input id="cc-link" readonly value="${existing ? escapeAttr(`${location.origin}/share/${existing.id}`) : ""}" aria-label="Share link"><button type="button" class="cc-btn" id="cc-copy-link">Copy</button></div>
     <div class="cc-modal-actions">
       ${existing ? `<button type="button" class="cc-btn cc-btn-ghost" id="cc-unshare">Stop sharing</button>` : ""}
       <button type="button" class="cc-btn cc-btn-primary" id="cc-make-link">${existing ? "Update link" : "Create link"}</button>
     </div>`, (box, close) => {
     let shareId = existing?.id || null;
+    const named = box.querySelector("#cc-show-name");
+    named?.addEventListener("change", async () => {
+      if (!shareId) return;   // no link yet: "Create link" takes the choice along
+      named.disabled = true;
+      const on = named.checked, ok = await setShareName(shareId, on);
+      named.disabled = false;
+      if (!ok) named.checked = !on;
+      toast(ok ? { kind: "success", message: on ? `The link shows ${username}` : "The link says Anonymous" } : { kind: "error", message: NOT_REACHED });
+    });
     box.querySelector("#cc-make-link").addEventListener("click", async (e) => {
       const b = e.currentTarget; b.disabled = true;
       try {
-        const r = await upsertShare({ threadId: sess.id, title: sess.title, messages: sess.messages, hideAmounts: box.querySelector("#cc-hide-amt").checked, existingId: shareId });
+        const r = await upsertShare({ threadId: sess.id, title: sess.title, messages: sess.messages, hideAmounts: box.querySelector("#cc-hide-amt").checked, showUsername: !!named?.checked, existingId: shareId });
         shareId = r.id;
         box.querySelector(".cc-link-row").hidden = false;
         box.querySelector("#cc-link").value = r.url;

@@ -38,7 +38,7 @@ export async function renderSharedChat(main, params) {
   main.innerHTML = `
     <div class="share-page">
       <header class="share-head">
-        <div class="share-kicker">Shared chat with Saathi${data.author ? ` · from ${esc(data.author)}` : ""} · ${esc(when)}</div>
+        <div class="share-kicker">Shared chat with Saathi · from ${esc(data.author || "Anonymous")} · ${esc(when)}</div>
         <h1>${esc(data.title)}</h1>
       </header>
       <div class="share-msgs cc-messages">${msgs}</div>

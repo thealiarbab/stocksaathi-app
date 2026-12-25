@@ -109,7 +109,7 @@ export function shareSnapshot(messages, { hideAmounts = false } = {}) {
 }
 
 /** Create or refresh the share link for a thread. Returns { id, url } or throws. */
-export async function upsertShare({ threadId, title, messages, hideAmounts, existingId }) {
+export async function upsertShare({ threadId, title, messages, hideAmounts, showUsername, existingId }) {
   const client = await sb();
   if (!client) throw new Error("Sign in to share a chat.");
   const row = {
@@ -117,6 +117,7 @@ export async function upsertShare({ threadId, title, messages, hideAmounts, exis
     title: String(title || "StockSaathi chat").slice(0, 120),
     messages: shareSnapshot(messages, { hideAmounts }),
     hide_amounts: !!hideAmounts,
+    show_username: !!showUsername,
     revoked: false,
     updated_at: new Date().toISOString(),
   };
@@ -133,9 +134,17 @@ export async function listShares() {
   const client = await sb();
   if (!client) return null;
   const { data, error } = await client.from("chat_shares")
-    .select("id,thread_id,title,hide_amounts,revoked,views,created_at,updated_at")
+    .select("id,thread_id,title,hide_amounts,show_username,revoked,views,created_at,updated_at")
     .eq("revoked", false).order("created_at", { ascending: false }).limit(100);
   return error ? null : (data || []);
+}
+
+/** Username or Anonymous on a link that is on; the chat in it stays as it was shared. */
+export async function setShareName(id, on) {
+  const client = await sb();
+  if (!client) return false;
+  const { error } = await client.from("chat_shares").update({ show_username: !!on }).eq("id", id);
+  return !error;
 }
 
 export async function revokeShare(id) {

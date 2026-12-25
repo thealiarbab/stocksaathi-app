@@ -781,6 +781,7 @@ body.chat-app { overflow: hidden; }
 .cc-x:hover { background: var(--bg-soft); }
 .cc-modal-sub { margin: 0; font-size: var(--text-sm); color: var(--text-muted); line-height: 1.55; }
 .cc-check { display: flex; gap: 10px; align-items: center; font-size: var(--text-sm); }
+.cc-check small { display: block; margin-top: 2px; font-size: var(--text-xs); color: var(--text-dim); }
 .cc-link-row { display: flex; gap: 8px; }
 .cc-link-row[hidden] { display: none; }
 .cc-link-row input { flex: 1; min-width: 0; font: inherit; font-size: var(--text-sm); padding: 0 12px; height: 36px; border-radius: var(--r-full); border: 1px solid var(--border); background: var(--bg-soft); color: var(--text); }
