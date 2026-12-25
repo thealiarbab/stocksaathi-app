@@ -17560,6 +17560,12 @@
 "kind": "shot",
 "site": "www.uhzaveri.in"
 },
+"UJINPHARMA.webp": {
+"from": "as shown on www.ujinpharma.com",
+"judge": "ai",
+"kind": "shot+symbol",
+"site": "www.ujinpharma.com"
+},
 "UJJIVANSFB.webp": {
 "from": "https://www.ujjivansfb.bank.in/assets/svgviewer_output_6bc1ef1266.svg",
 "kind": "hand+symbol",
