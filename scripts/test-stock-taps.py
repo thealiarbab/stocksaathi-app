@@ -2247,6 +2247,76 @@ def leaving(browser):
     ctx.close()
 
 
+def leaving_orders(browser):
+    """The student goes on reading while a queued order is still on its way.
+    The answer comes late and is made up here; nothing is placed."""
+    print("\n-- new look: leaving while an order is sent, and a small line that did not load")
+    go = "(to) => { const a = document.createElement('a'); a.href = to; document.body.append(a); a.click(); a.remove(); }"
+    for to in ("/news", "/stocks/TCS"):
+        held = []
+
+        def on_rpc(name, route):
+            if name != "place_limit_order":
+                return False
+            held.append(route)
+            return True
+
+        ctx = new_context(browser, BASE, 360, 668, on_rpc=on_rpc, log={})
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        page.on("console", lambda m: errors.append(m.text[:200]) if m.type == "error" and "[AMO]" in m.text else None)
+        page.clock.install(time=last_weekday_at(20, 0))
+        page.goto(URL, wait_until="domcontentloaded")
+        page.wait_for_selector(".s2-dock [data-open-side]", timeout=30000)
+        page.wait_for_timeout(2500)
+        page.locator('[data-open-side="BUY"]').first.tap()
+        page.wait_for_timeout(500)
+        page.locator('[data-o2-key="1"]').tap()
+        page.locator(".o2-next").tap()
+        page.wait_for_timeout(600)
+        kb, tb = page.locator(".o2-knob").bounding_box(), page.locator(".o2-slide").bounding_box()
+        page.mouse.move(kb["x"] + 20, kb["y"] + 20)
+        page.mouse.down()
+        page.mouse.move(tb["x"] + tb["width"] - 6, kb["y"] + 20, steps=8)
+        page.mouse.up()
+        page.wait_for_timeout(900)
+        check("%s: the order is on its way" % to, len(held) == 1, len(held))
+        page.evaluate(go, to)
+        page.wait_for_function("(to) => location.pathname === to", arg=to, timeout=8000)
+        page.wait_for_timeout(1200)
+        for route in held:
+            route.fulfill(status=200, content_type="application/json", headers=ui_stub.CORS, body='{"id":"o1"}')
+        said = ""
+        for _ in range(12):
+            page.wait_for_timeout(500)
+            said += " ".join(page.evaluate(TOASTS))
+        check("%s: he hears that the order is in" % to, "ueued" in said, said[:200])
+        check("%s: and stays where he is" % to, page.evaluate("location.pathname") == to, page.url)
+        check("%s: no script errors" % to, not errors, errors)
+        ctx.close()
+
+    ctx, page = _guide(browser, "/learn", ".n-rd", 360, 668)
+    page.evaluate(go, "/portfolio?view=trades")
+    page.wait_for_selector(".t2-row", timeout=15000)
+    d = page.evaluate("""async () => {
+      const m = await import('/js/pages/portfolio/trades.js');
+      const real = window.fetch; window.fetch = () => Promise.reject(new TypeError('Failed to fetch'));
+      const first = await m.loadSeries('NOSUCHLINE', false);
+      window.fetch = real;
+      return [first, m.seriesOf('NOSUCHLINE', false)];
+    }""")
+    check("a line that did not load is noted as missing", d == [None, None], d)
+    page.evaluate(go, "/learn")
+    page.wait_for_selector(".n-rd", timeout=15000)
+    page.evaluate(go, "/portfolio?view=trades")
+    page.wait_for_selector(".t2-row", timeout=15000)
+    d = page.evaluate("async () => (await import('/js/pages/portfolio/trades.js')).seriesOf('NOSUCHLINE', false) === undefined")
+    check("and is asked for again when the list is opened again", d, d)
+    ctx.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -2255,7 +2325,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, markets_again, leaving, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, markets_again, leaving, leaving_orders, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()
