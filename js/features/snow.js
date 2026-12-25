@@ -15,7 +15,7 @@ import { serverNow, syncServerTime } from "../data/serverTime.js";
 // Each part can be switched off here without touching the rest.
 // snowman: rolling, the snowballs and the snowman (block B at the end); needs snow, the snowman also the card.
 // wideFlakes: falling flakes on wide windows too. Off: there the snow only lies.
-const PART = { card: true, hat: true, lights: true, snow: true, wideFlakes: false, snowman: true };
+const PART = { card: true, hat: true, lights: true, snow: true, wideFlakes: true, snowman: true };
 
 const FROM = Date.parse("2026-12-25T00:00:00+05:30");
 const UNTIL = Date.parse("2026-12-28T09:00:00+05:30");
@@ -25,7 +25,7 @@ const GROW_S = 30;                     // the pile is full after this many secon
 const REACH = 76, LIM = 150;           // px above a card: the highest a heap may get, and how far the free room is measured
 const IDLE_MS = 120000;                // nobody touched anything: stop
 const MAX_PIXELS = 3e6;
-const PACE = "xmas.snow.pace";         // how far the snow has stepped down in this tab
+const PACE = "xmas.snow.pace2";        // how far the snow has stepped down in this tab
 
 const root = document.documentElement;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -262,11 +262,13 @@ function startSnow() {
   let ledges = [], words = [];                    // all that snow lies on, the bottom bar too; and where something is written
   let grown = Number(read(sessionStorage, GROWN)) || 0;
   let quality = (navigator.deviceMemory || 4) <= 2 || (navigator.hardwareConcurrency || 4) <= 2 || navigator.connection?.saveData ? .5 : 1;
-  // How far the snow has stepped down in this visit: 1 half the flakes, 2 only the snow that lies. It never goes back up.
+  // How far the snow has stepped down in this visit: 1 half the flakes, 2 only the snow that lies.
+  // From 2 it comes back to 1 after a minute: a page that was slow once must not stay without falling snow.
   let step = Number(read(sessionStorage, PACE)) || 0;
   // The air: one canvas, on wide screens four strips that take turns, so that one frame never repaints the whole window.
   const lies = () => reduced.matches || step > 1 || (wide.matches && !PART.wideFlakes);
   let air = [], strip = 0, turn = 0;
+  let downAt = performance.now();
   let paceT = 0, paceN = 0, pace = 0, lapAt = 0, hold = false, probe = false, strikes = 0, span = 3000, idle = 0;
   const born = performance.now();
   let barY = 0;
@@ -328,9 +330,9 @@ function startSnow() {
     const text = [], found = [], lines = [], knobs = [], moves = [], R0 = top, R1 = top + H, range = document.createRange();
     let shop = null, bar0 = 0, spent = 0;
     const began = scanAt;
-    const mark = (x0, y0, x1, y1) => {
+    const mark = (x0, y0, x1, y1, v = 1) => {                 // 1: words, 2: a box to buy or sell in
       const a = clamp(Math.floor((x0 - 4) / 8), 0, nc), z = clamp(Math.ceil((x1 + 4) / 8), 0, nc);
-      for (let r = clamp(Math.floor((y0 - at - 4) / 8), 0, nr), e = clamp(Math.ceil((y1 - at + 4) / 8), 0, nr); r < e; r++) grid.fill(1, r * nc + a, r * nc + z);
+      for (let r = clamp(Math.floor((y0 - at - 4) / 8), 0, nr), e = clamp(Math.ceil((y1 - at + 4) / 8), 0, nr); r < e; r++) for (let i = r * nc + a; i < r * nc + z; i++) if (grid[i] < v) grid[i] = v;
     };
     const stack = [];
     const push = (el, inside) => { for (let k = el.lastElementChild; k; k = k.previousElementSibling) stack.push([k, inside]); };
@@ -357,7 +359,7 @@ function startSnow() {
           for (const k of el.shadowRoot.querySelectorAll("button")) { const z = k.getBoundingClientRect(); knobs.push([z.left, z.top + sy, z.right, z.bottom + sy]); }
           continue;
         }
-        if (el.matches(ORDER)) { moves.push([el, y0, true]); text.push([r.left, y0, r.right, y1]); mark(r.left - 6, y0 - 6, r.right + 6, y1 + 6); continue; }
+        if (el.matches(ORDER)) { moves.push([el, y0, true]); text.push([r.left, y0, r.right, y1]); mark(r.left - 6, y0 - 6, r.right + 6, y1 + 6, 2); continue; }
         if (el.matches("a,button,input,select,[role=button]") && r.height > 14) knobs.push([r.left, y0, r.right, y1]);
         if (tag === "table") mark(r.left, y0, r.right, y1);
         if (/^(svg|canvas|img|video|iframe|input|textarea|select)$/.test(tag)) {
@@ -393,7 +395,7 @@ function startSnow() {
         push(el, inside);
       }
       let full = 0;
-      for (let i = 0; i < grid.length; i++) full += grid[i];
+      for (let i = 0; i < grid.length; i++) full += grid[i] ? 1 : 0;
       busyText = full / (grid.length || 1);
       cells = grid; cols = nc; rows = nr; cellsTop = at; cellsPath = path; scene = shop; head = bar0; moving = moves; readAt = began;
       cost = spent + performance.now() - t0;
@@ -743,13 +745,13 @@ function startSnow() {
 
   // ---- flakes -------------------------------------------------------------
   function fill() {
-    const want = mode !== "full" ? 0 : Math.round(clamp((wide.matches ? 54 : 46) / (1 - .5 * Math.min(1, busyText)), 40, 84) * quality * (step ? .5 : 1));       // about 50 in sight, the ones over text are not
+    const want = mode !== "full" ? 0 : Math.round(clamp((wide.matches ? 150 : 80) / (1 - .3 * Math.min(1, busyText)), 80, 190) * quality * (step ? .5 : 1));       // about 50 in sight, the ones over text are not
     while (flakes.length < want) flakes.push(flake(rnd(-40, VH + 40)));
     flakes.length = Math.min(flakes.length, want);
   }
   function flake(y) {
-    const z = Math.random() < .55 ? 0 : 1;          // 0 far away, 1 close
-    return { x: rnd(0, W), y: y + scrollY, z, r: z ? rnd(1.05, 1.6) : rnd(.6, .95), v: z ? rnd(24, 34) : rnd(12, 18), q: Math.random() < .5 ? rnd(.5, .8) : 1, w: rnd(-1, 1), p: rnd(0, 6.3), a: 0 };
+    const u = Math.random(), z = u < .4 ? 0 : u < .8 ? .6 : 1;          // 0 far away, 1 close: larger, faster, moved more by the wind
+    return { x: rnd(0, W), y: y + scrollY, z, r: rnd(.9, 1.3) + 2.1 * z, v: rnd(14, 20) + 22 * z, q: Math.random() < .5 ? rnd(.5, .8) : 1, w: rnd(-1, 1), p: rnd(0, 6.3), a: 0 };
   }
   function moveFlakes(dt) {
     const lo = scrollY - 40, hi = scrollY + VH + 40, wind = 5 * Math.sin(t / 19) + 3 * Math.sin(t / 7.3);
@@ -771,7 +773,8 @@ function startSnow() {
         }
       }
       const row = Math.floor((f.y - cellsTop) / 8), cell = (newsAt > readAt && cost > 12) || cellsPath !== location.pathname || row < 0 || row >= rows || cells[row * cols + clamp(Math.floor(f.x / 8), 0, cols - 1)];
-      f.a += ((cell ? 0 : 1) - f.a) * (cell ? (dt && dt < .05 ? dt * 12 : 1) : Math.min(1, dt * 3));
+      const see = !cell ? 1 : cell === 1 ? .34 : 0;           // in front of words it passes faintly, over an order box or a page not read yet not at all
+      f.a += (see - f.a) * (see < f.a ? (dt && dt < .05 ? dt * 12 : 1) : Math.min(1, dt * 3));
       for (const q of live) if (f.x > q[0] && f.x < q[2] && f.y > q[1] && f.y < q[3]) f.a = 0;
     }
   }
@@ -782,7 +785,7 @@ function startSnow() {
       if (a < .03 || y < y0 - 4 || y > y0 + strip + 4) continue;
       const night = dark || inScene(f.x, f.y);
       g.globalAlpha = a * (night ? .5 + .45 * f.z : .55 + .4 * f.z);
-      g.fillStyle = night ? "#F4F7FF" : "#9FB3DB";
+      g.fillStyle = night ? "#F4F7FF" : "#8DA6DA";
       g.beginPath(); g.ellipse(f.x, y, f.r, f.r * f.q, f.p + t * f.w, 0, 6.2832); g.fill();
     }
     g.globalAlpha = 1;
@@ -894,14 +897,14 @@ function startSnow() {
   }
   // One step down, kept for this visit: half the flakes, then none and no frames asked for.
   function down() {
-    step++;
+    step++; downAt = performance.now();
     write(sessionStorage, PACE, step);
     fill();
   }
   // Does the snow slow the page down? Its pace is looked at every few seconds; if it is slow, the snow holds its breath
   // for a moment, and if the page is then clearly faster, the snow was the reason. True: do not draw now.
   function slows(lap, now, quiet) {
-    if (step > 1) return false;
+    if (step > 0) return false;
     if (quiet || lap > 400 || now < warm || puffs.length || s.play?.busy()) { paceT = paceN = 0; return probe = false; }
     paceT += lap; paceN++;
     if (paceT < (probe ? 700 : span)) return probe;
@@ -920,7 +923,7 @@ function startSnow() {
     const gap = now - last, quiet = still || typing || step > 1 || now - lastInput > IDLE_MS;
     hold = slows(now - lapAt, now, quiet);
     lapAt = now;
-    if (gap < (air.length > 1 ? 14 : 30)) { s.raf = requestAnimationFrame(tick); return; }        // 30 a second is enough for slow snow
+    if (gap < (step ? 45 : air.length > 1 ? 14 : 30)) { s.raf = requestAnimationFrame(tick); return; }        // 30 a second is enough for slow snow
     last = now;
     const dt = Math.min(gap, 80) / 1000, t0 = performance.now();
     place();
@@ -981,6 +984,7 @@ function startSnow() {
       if (performance.now() - scanAt > 5000) soonScan(0); else if (fixed.length) scanFixed();
     }
     for (const h of [...hots]) if (performance.now() - h.t > 1600 && !s.play?.busy()) cool(h);
+    if (step > 1 && !resting && !reduced.matches && performance.now() - downAt > 60000) { step = 1; write(sessionStorage, PACE, step); still = lies(); fill(); }
     if (!s.raf && !still && !resting && !typing) wake();
     if ((still || !s.raf) && (follow() || stale())) draw();
   };
