@@ -63,6 +63,7 @@ import { appInfoNow } from "./_appInfo.js";
 import { lastSessionIst } from "./_session.js";
 import { crashRowProblem } from "./_crashGate.js";
 import { handleAuthEmailHook, handleAuthEmailFromDb } from "./_authEmail.js";
+import { opRestore, appAgentOf } from "./_restoreKey.js";
 import { withOps, opsSecretOk, opsCaught, opsDefer, opsForwardBrowser, opsSignupFlow, opsCanary, opsStatus } from "./_ops.js";
 import { scoreReportCard, benchmarkPl } from "../js/coach/reportCardCore.js";
 import { tradesWithFlags } from "../js/coach/biasLedger.js";
@@ -1985,6 +1986,9 @@ async function route(req) {
       case "auth-email-hook":         if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await handleAuthEmailHook(req);
       case "auth-code-attempt":       if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAuthCodeAttempt(req, origin);
       case "auth-login":              if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAuthLogin(req, origin);
+      case "restore-start":           if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opRestore(op, req, origin, { j, sbAdminFetch, supabaseAuthAdmin, supabaseUserId, goTrue });
+      case "restore-save":            if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opRestore(op, req, origin, { j, sbAdminFetch, supabaseAuthAdmin, supabaseUserId, goTrue });
+      case "restore-sign-in":         if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opRestore(op, req, origin, { j, sbAdminFetch, supabaseAuthAdmin, supabaseUserId, goTrue });
       case "auth-login-hint":         if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAuthLoginHint(req, origin);
       case "admin-auth-force-confirm": return await opAdminAuthForceConfirm(req, origin);
       case "admin-vercel-deployments": return await opAdminVercelDeployments(req, origin, url);
@@ -4114,11 +4118,12 @@ async function authAttempt(kind, email, event) {
 function lockedReply(st, origin) {
   return j(429, { error_code: "locked", left: 0, max: TRY_MAX, locked_until: st.locked_until }, origin);
 }
-async function goTrue(path, body) {
+// agent: the app's own name, so Supabase keeps it with the sign-in. Empty for the website.
+async function goTrue(path, body, agent = "") {
   const env = globalThis.process?.env || {};
   const r = await fetch(`${env.SUPABASE_URL.replace(/\/$/, "")}/auth/v1/${path}`, {
     method: "POST",
-    headers: { apikey: env.SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+    headers: { apikey: env.SUPABASE_ANON_KEY, "Content-Type": "application/json", ...(agent ? { "User-Agent": agent } : {}) },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(8000),
   });
@@ -4151,7 +4156,7 @@ async function opAuthLogin(req, origin) {
     }
     const st = await authAttempt("pw", email, "check");
     if (st?.locked) return lockedReply(st, origin);
-    const t = await goTrue("token?grant_type=password", { email, password });
+    const t = await goTrue("token?grant_type=password", { email, password }, appAgentOf(req));
     if (t.ok && t.data?.access_token && t.data?.refresh_token) {
       if (st && st.left < TRY_MAX) await authAttempt("pw", email, "clear");
       return j(200, { access_token: t.data.access_token, refresh_token: t.data.refresh_token }, origin);

@@ -25,10 +25,11 @@ const PUBLIC = {
   "human-check": {}, "signup-count": {}, "ev": {}, "search-snapshot": {},
   "card-page": {}, "card-og-svg": {},
   "auth-resolve-username": {}, "auth-login": {}, "auth-login-hint": {}, "auth-code-attempt": {},
+  "restore-start": {}, "restore-sign-in": {},   // the app on a new phone: a random text, and a signature for a sign-in
   "admin-path-check": {},   // answers only yes or no to a guessed page address
 };
 // Needs a signed-in student; acts on that student only.
-const SESSION = new Set(["report-card-week", "report-card-share"]);
+const SESSION = new Set(["restore-save", "report-card-week", "report-card-share"]);
 // Needs a server secret (cron, the watcher, the email hook).
 const SECRET = new Set(["ops-mail", "ops-ask", "ops-canary", "ach-draft", "logo-judge",
   "auth-email-send", "auth-email-hook"]);

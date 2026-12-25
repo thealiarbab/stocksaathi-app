@@ -142,6 +142,10 @@ jobs:
       - name: No native select
         run: node scripts/check-no-select.mjs
 
+      # Restore sign-in on a new phone: made-up keys, real signatures.
+      - name: Restore sign-in
+        run: node scripts/test-restore-key.mjs
+
       # Every stock either has a logo file or is on the no-logo list.
       - name: Logo files match the list
         run: node scripts/check-logos.mjs
