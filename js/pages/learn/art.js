@@ -88,5 +88,13 @@ const art = (slug) => `<svg class="n-art" viewBox="0 0 120 100" preserveAspectRa
 
 /** The drawing of a guide. small: on a small cover only big letters are drawn. */
 export const guideArt = (slug, isSmall = false) => (isSmall ? small(slug) : art(slug));
+/** A cover's drawing without the ground it stands on, to put on a hill. */
+export function guideObject(slug) {
+  tiny = true;
+  let s = ART[slug]();
+  tiny = false;
+  for (const y of [88, 90, 92]) s = s.replace(floor(y), "");
+  return `<svg class="n-art" viewBox="0 0 120 95" preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false">${s}</svg>`;
+}
 export const topicArt = (i) => TOPIC_ART[i];
 export const hasArt = (slug) => slug in ART;

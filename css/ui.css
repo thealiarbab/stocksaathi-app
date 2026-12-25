@@ -113,6 +113,25 @@ html[data-ui="2"] {
 
   /* The top bar on a phone (64 px from 900 px up, set further down) */
   --nav-h: 52px;
+  /* The page colours of a guide: Paper (--pa) and Night (--ni). */
+  --pa-bg-subtle: color-mix(in srgb, var(--pin-cream), var(--pin-umber) 10%);
+  --pa-surface: color-mix(in srgb, var(--pin-cream), var(--pin-white) 55%);
+  --pa-line: color-mix(in srgb, var(--pin-cream), var(--pin-umber) 18%);
+  --pa-border: color-mix(in srgb, var(--pin-cream), var(--pin-umber) 24%);
+  --pa-edge: color-mix(in srgb, var(--pin-cream), var(--pin-umber) 38%);
+  --pa-muted: color-mix(in srgb, var(--pin-navy), var(--pin-cream) 26%);
+  --pa-up-tint: color-mix(in srgb, var(--pin-cream), var(--pin-mint) 22%);
+  --pa-saathi-tint: color-mix(in srgb, var(--pin-cream), var(--pin-indigo) 14%);
+  --ni-bg-subtle: color-mix(in srgb, var(--pin-navy), var(--pin-white) 8%);
+  --ni-surface: color-mix(in srgb, var(--pin-navy), var(--pin-white) 6%);
+  --ni-raised: color-mix(in srgb, var(--pin-navy), var(--pin-white) 11%);
+  --ni-line: color-mix(in srgb, var(--pin-navy), var(--pin-white) 13%);
+  --ni-border: color-mix(in srgb, var(--pin-navy), var(--pin-white) 18%);
+  --ni-edge: color-mix(in srgb, var(--pin-navy), var(--pin-white) 26%);
+  --ni-text: color-mix(in srgb, var(--pin-cream), var(--pin-navy) 10%);
+  --ni-muted: color-mix(in srgb, var(--pin-cream), var(--pin-navy) 32%);
+  --ni-up-tint: color-mix(in srgb, var(--pin-navy), var(--pin-mint) 16%);
+  --ni-saathi-tint: color-mix(in srgb, var(--pin-navy), var(--pin-indigo) 24%);
 }
 
 html[data-ui="2"][data-theme="dark"] {
@@ -3120,7 +3139,7 @@ html[data-ui="2"] .f2-sheet dd { margin: 0; text-align: right; }
    ========================================================================== */
 html[data-ui="2"][data-u2page="guide"] .main { max-width: none; padding: 0 0 calc(8px + env(safe-area-inset-bottom)) !important; }
 /* The server's page waits for the booklet. Should the code not come, it shows after 2.5 seconds. */
-html[data-ui="2"] .main > article[data-static-page^="/learn"]:not([data-static-page="/learn"]) { animation: u2-gd-late 1ms linear 2500ms backwards; }
+html[data-ui="2"] .main > article[data-static-page^="/learn"] { animation: u2-gd-late 1ms linear 2500ms backwards; }
 @keyframes u2-gd-late { from { visibility: hidden; } }
 html[data-ui="2"] .gd { color: var(--text); font-size: var(--fs-15); line-height: 1.5; }
 html[data-ui="2"] .gd :where(h1, h2, h3, h4, p, ol, ul, dl, dt, dd, figure) { margin: 0; letter-spacing: 0; color: inherit; max-width: none; }
@@ -3175,10 +3194,6 @@ html[data-ui="2"] .gd.n-srcs li:last-child { border-bottom: 0; }
 html[data-ui="2"] .gd.n-srcs a { text-decoration: underline; text-underline-offset: 3px; }
 html[data-ui="2"] .gd.n-srcs small { display: block; margin-top: 2px; font-size: var(--fs-12); color: var(--muted); }
 html[data-ui="2"] .gd-flush.ps:not(.p2v) .ps-body { padding: 0; }
-/* The list of guides is still the server's page, with its headings as ways into a topic. */
-html[data-ui="2"] .gd-hub h2 a { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px; color: inherit; text-decoration: none; }
-html[data-ui="2"] .gd-hub h2 .ic { flex: none; color: var(--dim); }
-html[data-ui="2"] .gd-findbox { min-height: 48px; margin: 16px 0 8px; padding: 0 16px; display: flex; align-items: center; gap: 10px; border-radius: var(--rad-full); background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); color: var(--muted); text-decoration: none; }
 html[data-ui="2"] .gd .l-box input:focus { outline: 0; box-shadow: none; }
 html[data-ui="2"] .gd .n-go { margin-top: 10px; display: flex; align-items: center; gap: 6px; font-size: var(--fs-13); font-weight: 600; color: var(--up-ink); }
 html[data-ui="2"] .gd .n-wide { width: 100%; margin-top: 16px; }
@@ -3494,6 +3509,120 @@ html[data-ui="2"] .gd .n-meanbox h2 { font-size: var(--fs-20); font-weight: 800;
 html[data-ui="2"] .gd .n-meanbox p { margin-top: 6px; font-size: var(--fs-15); font-weight: 500; line-height: 1.45; }
 html[data-ui="2"] .gd .n-none .n-two { margin: 0 16px; }
 html[data-ui="2"] .gd .n-wait { display: grid; gap: 16px; }
+html[data-ui="2"] .gd .n-lie { position: relative; width: 100%; min-height: 104px; padding: 12px 12px 12px 18px; display: flex; align-items: center; gap: 12px; border-radius: var(--rad-s) var(--rad-l) var(--rad-l) var(--rad-s); background: var(--nf); color: var(--pin-navy); text-align: left; overflow: hidden; }
+html[data-ui="2"] .gd .n-lie::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 8px; background: var(--ns); }
+html[data-ui="2"] .gd .n-lie:active { transform: translateY(var(--press)); }
+html[data-ui="2"] .gd .n-liepic { width: 92px; min-height: 80px; flex: none; align-self: stretch; margin: -12px 0 -12px -10px; padding-top: 12px; overflow: hidden; }
+html[data-ui="2"] .gd .n-liet { flex: 1; min-width: 0; }
+html[data-ui="2"] .gd .n-liet .n-eye { display: block; }
+html[data-ui="2"] .gd .n-liet > b { display: block; margin-top: 2px; font-size: var(--fs-17); font-weight: 800; line-height: 1.18; letter-spacing: -0.02em; overflow-wrap: break-word; }
+html[data-ui="2"] .gd .n-liem { display: block; margin-top: 4px; font-size: var(--fs-13); font-weight: 500; line-height: 1.35; }
+html[data-ui="2"] .gd .n-ink i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--pin-navy); }
+html[data-ui="2"] .gd .n-ink .n-full { background: var(--pin-navy); }
+/* the road */
+html[data-ui="2"] .gd .n-rd { padding-top: 0; }
+html[data-ui="2"] .gd .n-sky { position: relative; padding: 18px 16px 0; background: var(--pin-sky); color: var(--pin-navy); overflow: hidden; }
+html[data-ui="2"] .gd .n-sky h1 { position: relative; max-width: 78%; font-size: var(--fs-32); font-weight: 800; line-height: 1.08; letter-spacing: -0.03em; text-wrap: balance; }
+html[data-ui="2"] .gd .n-sky p { position: relative; max-width: 74%; margin-top: 8px; font-size: var(--fs-15); font-weight: 500; line-height: 1.35; }
+html[data-ui="2"] .gd .n-sun { position: absolute; right: 22px; top: 20px; width: 52px; height: 52px; border-radius: 50%; background: var(--pin-mari); box-shadow: 0 0 0 4px var(--pin-mari2); }
+html[data-ui="2"] .gd .n-hills { display: block; max-width: none; width: calc(100% + 32px); height: 70px; margin: -8px -16px -1px; }
+html[data-ui="2"] .gd .n-whole { white-space: nowrap; }
+html[data-ui="2"] .gd .n-hl1 { fill: var(--pin-mint); }
+html[data-ui="2"] .gd .n-hl2 { fill: var(--pin-green); }
+html[data-ui="2"] .gd .n-hl3 { fill: var(--pin-deep); }
+html[data-ui="2"] .gd .n-town { position: relative; z-index: var(--z-raised); display: block; width: 104px; height: 88px; margin: -14px 28px -38px auto; --nm: var(--pin-mari2); --ns: var(--pin-deep); --nf: var(--pin-sky); }
+html[data-ui="2"] .gd .n-bill { position: relative; z-index: var(--z-raised); margin-top: 16px; padding-bottom: 26px; }
+html[data-ui="2"] .gd .n-bill::before, html[data-ui="2"] .gd .n-bill::after { content: ""; position: absolute; bottom: -4px; width: 9px; height: 40px; background: var(--pin-wood); box-shadow: 3px 0 0 var(--pin-umber); }
+html[data-ui="2"] .gd .n-bill::before { left: 22%; }
+html[data-ui="2"] .gd .n-bill::after { right: 22%; }
+html[data-ui="2"] .gd .n-bill .n-lie { z-index: var(--z-raised); box-shadow: 0 0 0 3px var(--pin-mari2), 0 5px 0 3px var(--pin-umber); }
+html[data-ui="2"] .gd .n-bill + .n-hills { margin-top: -52px; }
+html[data-ui="2"] .gd .n-land1 { padding-bottom: 20px; background: var(--pin-deep); color: var(--pin-white); }
+html[data-ui="2"] .gd .n-stops { list-style: none; margin: 0; padding: 0; }
+html[data-ui="2"] .gd .n-lane, html[data-ui="2"] .gd .n-stop { position: relative; }
+html[data-ui="2"] .gd .n-way { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+html[data-ui="2"] .gd .n-way path { fill: none; }
+html[data-ui="2"] .gd .n-way-e { stroke: var(--pin-mari2); stroke-width: 34; }
+html[data-ui="2"] .gd .n-way-f { stroke: var(--pin-navy); stroke-width: 28; }
+html[data-ui="2"] .gd .n-way-d { stroke: var(--pin-white); stroke-width: 2.5; stroke-dasharray: 10 12; }
+html[data-ui="2"] .gd .n-stop > a { position: relative; width: 100%; min-height: 148px; padding: 26px 0; display: flex; align-items: center; color: var(--pin-white); text-align: left; }
+html[data-ui="2"] .gd .n-stop:first-child > a { padding-top: 44px; }
+html[data-ui="2"] .gd .n-past > a { min-height: 104px; }
+html[data-ui="2"] .gd .n-odd > a { flex-direction: row-reverse; }
+html[data-ui="2"] .gd .n-at { width: 28%; flex: none; display: grid; place-items: center; }
+html[data-ui="2"] .gd .n-stone { width: 48px; height: 56px; }
+html[data-ui="2"] .gd .n-now { width: 60px; height: 70px; }
+html[data-ui="2"] .gd .n-stone text { font-size: var(--fs-20); font-weight: 800; fill: var(--pin-navy); }
+html[data-ui="2"] .gd .n-st-w { fill: var(--pin-umber); }
+html[data-ui="2"] .gd .n-st-f { fill: var(--pin-white); }
+html[data-ui="2"] .gd .n-st-h { fill: var(--pin-mari); }
+html[data-ui="2"] .gd .n-st-ok { fill: var(--pin-green); }
+html[data-ui="2"] .gd .n-st-t { fill: none; stroke: var(--pin-white); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+html[data-ui="2"] .gd .n-sight { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding-right: 16px; }
+html[data-ui="2"] .gd .n-odd .n-sight { padding: 0 0 0 16px; }
+/* the green booklets would melt into the ground with their own dark green spine */
+html[data-ui="2"] .gd .n-stop .n-t0 { --ns: var(--pin-cream); }
+html[data-ui="2"] .gd .n-stop .n-small { width: 72px; height: 86px; box-shadow: 0 4px 0 var(--ns); }
+html[data-ui="2"] .gd .n-stop > a:active .n-small { transform: translateY(3px); box-shadow: 0 1px 0 var(--ns); }
+html[data-ui="2"] .gd .n-sightt { flex: 1; min-width: 0; }
+html[data-ui="2"] .gd .n-sightt b { display: block; font-size: var(--fs-15); font-weight: 700; line-height: 1.25; overflow-wrap: break-word; }
+html[data-ui="2"] .gd .n-sightt > span { display: block; margin-top: 3px; font-size: var(--fs-13); line-height: 1.35; color: var(--pin-mint2); }
+html[data-ui="2"] .gd .n-flag { display: inline-block; margin-bottom: 5px; padding: 3px 9px; border-radius: var(--rad-s); background: var(--pin-mari); color: var(--pin-navy); font-size: var(--fs-12); font-style: normal; font-weight: 700; line-height: 1.35; }
+html[data-ui="2"] .gd .n-begun { background: var(--pin-cream); }
+html[data-ui="2"] .gd .n-post { position: relative; padding: 28px 16px 8px; }
+html[data-ui="2"] .gd .n-post::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 16px; margin-left: -8px; background: var(--pin-wood); box-shadow: 4px 0 0 var(--pin-umber); }
+html[data-ui="2"] .gd .n-lane + .n-post::before { top: 48px; }
+html[data-ui="2"] .gd .n-post h2 { position: relative; width: fit-content; margin: 0 auto 14px; padding: 8px 16px; border-radius: var(--rad-m); background: var(--pin-cream); box-shadow: 0 4px 0 var(--pin-umber); color: var(--pin-navy); font-size: var(--fs-17); font-weight: 700; line-height: 1.25; }
+html[data-ui="2"] .gd .n-post ul { position: relative; list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+html[data-ui="2"] .gd .n-board { width: 90%; display: block; padding: 3px 3px 7px; background: var(--pin-umber); clip-path: polygon(0 0, calc(100% - 26px) 0, 100% 50%, calc(100% - 26px) 100%, 0 100%); color: var(--pin-navy); text-align: left; }
+html[data-ui="2"] .gd .n-board.n-odd { margin-left: auto; clip-path: polygon(26px 0, 100% 0, 100% 100%, 26px 100%, 0 50%); }
+html[data-ui="2"] .gd .n-board:active { transform: translateY(var(--press)); }
+html[data-ui="2"] .gd .n-boardf { min-height: 66px; padding: 6px 32px 6px 10px; display: flex; align-items: center; gap: 12px; background: var(--nf); clip-path: polygon(0 0, calc(100% - 25px) 0, 100% 52%, calc(100% - 25px) 100%, 0 100%); }
+html[data-ui="2"] .gd .n-odd .n-boardf { padding: 6px 10px 6px 34px; clip-path: polygon(25px 0, 100% 0, 100% 100%, 25px 100%, 0 52%); }
+html[data-ui="2"] .gd .n-boardp { width: 56px; height: 48px; flex: none; overflow: hidden; border-radius: var(--rad-s); }
+html[data-ui="2"] .gd .n-boardt { flex: 1; min-width: 0; }
+html[data-ui="2"] .gd .n-boardt b { display: block; font-size: var(--fs-15); font-weight: 800; line-height: 1.2; letter-spacing: -0.01em; }
+html[data-ui="2"] .gd .n-boardt > span { display: block; margin-top: 2px; font-size: var(--fs-13); font-weight: 500; line-height: 1.35; }
+html[data-ui="2"] .gd .n-allof { width: calc(100% - 32px); min-height: 52px; margin: 14px 16px 0; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; border-radius: var(--rad-m); background: var(--pin-pine); color: var(--pin-white); font-size: var(--fs-15); font-weight: 600; text-align: left; }
+html[data-ui="2"] .gd .n-allof:active { transform: translateY(var(--press)); }
+/* more help while reading */
+html[data-ui="2"] .gd .n-here { margin: 4px 0 0; display: flex; align-items: center; gap: 10px; font-size: var(--fs-13); font-weight: 600; line-height: 1.4; color: var(--up-ink); }
+html[data-ui="2"] .gd .n-here span { flex: 1; display: flex; align-items: center; gap: 10px; }
+html[data-ui="2"] .gd .n-here span::after { content: ""; flex: 1; height: 2px; border-radius: var(--rad-s); background: var(--up); }
+html[data-ui="2"] .gd .n-here button { min-height: var(--tap); padding: 0 4px; font-size: inherit; font-weight: inherit; color: var(--muted); }
+html[data-ui="2"] .gd .n-named { padding-top: 32px; }
+html[data-ui="2"] .gd .n-named h2 { font-size: var(--fs-rd-h); font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
+html[data-ui="2"] .gd .n-chipset { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+html[data-ui="2"] .gd .n-share { min-height: var(--tap); max-width: 100%; padding: 6px 14px 6px 8px; display: flex; align-items: center; gap: 8px; border-radius: var(--rad-full); background: var(--surface); box-shadow: inset 0 0 0 1px var(--edge); font-size: var(--fs-13); font-weight: 600; line-height: 1.3; text-align: left; color: var(--text); }
+html[data-ui="2"] .gd .n-share .u-pin { width: 28px; height: 28px; border-radius: var(--rad-s); }
+html[data-ui="2"] .gd .n-share .u-pin.has-logo { border-radius: var(--rad-full); }
+html[data-ui="2"] .gd .n-share:active { background: var(--raised); }
+html[data-ui="2"] .gd.n-wrow { border-top: 1px solid var(--line); }
+html[data-ui="2"] .gd.n-gloss { margin: 0; }
+html[data-ui="2"] .gd.n-gloss dt { padding-left: 14px; box-shadow: inset 4px 0 0 var(--nf); font-size: var(--fs-17); font-weight: 700; line-height: 1.35; }
+html[data-ui="2"] .gd.n-gloss dd { margin: 0 0 20px; padding: 2px 0 0 14px; box-shadow: inset 4px 0 0 var(--nf); font-size: var(--fs-15); line-height: 1.5; color: var(--muted); }
+html[data-ui="2"] .gd .n-lab { margin: 18px 0 8px; font-size: var(--fs-13); font-weight: 600; line-height: 1.4; color: var(--muted); }
+html[data-ui="2"] .gd .n-papers { margin-bottom: 12px; display: flex; gap: 10px; }
+html[data-ui="2"] .gd .n-papers button { flex: 1; min-width: 0; min-height: 64px; padding: 8px; display: grid; justify-items: center; align-content: center; gap: 2px; border-radius: var(--rad-m); background: var(--bg); color: var(--text); box-shadow: inset 0 0 0 1px var(--edge); }
+html[data-ui="2"] .gd .n-papers [aria-pressed="true"] { box-shadow: inset 0 0 0 3px var(--up); }
+html[data-ui="2"] .gd .n-papers i { font-size: var(--fs-17); font-style: normal; font-weight: 700; line-height: 1.2; }
+html[data-ui="2"] .gd .n-papers span { font-size: var(--fs-13); font-weight: 600; line-height: 1.3; }
+/* the page's own colour while reading, also behind the phone's clock and the strip at the bottom; phoneBars() in learn.js gives those two their ink */
+html[data-ui="2"] .gd-read.n-paper,
+html[data-ui="2"] .gd .n-paper { --bg: var(--pin-cream); --bg-subtle: var(--pa-bg-subtle); --surface: var(--pa-surface); --raised: var(--surface); --line: var(--pa-line); --border: var(--pa-border); --edge: var(--pa-edge); --text: var(--pin-navy); --muted: var(--pa-muted); --dim: var(--muted); --up-ink: var(--pin-deep); --up-tint: var(--pa-up-tint); --saathi-ink: var(--pin-plum); --saathi-tint: var(--pa-saathi-tint); --amber-ink: var(--pin-rust); color: var(--text); }
+html[data-ui="2"] .gd-read.n-dusk,
+html[data-ui="2"] .gd .n-dusk { --bg: var(--pin-navy); --bg-subtle: var(--ni-bg-subtle); --surface: var(--ni-surface); --raised: var(--ni-raised); --line: var(--ni-line); --border: var(--ni-border); --edge: var(--ni-edge); --text: var(--ni-text); --muted: var(--ni-muted); --dim: var(--muted); --up-ink: var(--pin-mint); --up-tint: var(--ni-up-tint); --saathi-ink: var(--pin-sky); --saathi-tint: var(--ni-saathi-tint); --amber-ink: var(--pin-mari2); color: var(--text); }
+html[data-ui="2"] .gd .n-sample:is(.n-paper, .n-dusk) { padding: 12px; border-radius: var(--rad-m); background: var(--bg); }
+html[data-ui="2"] .gd .n-wallpart { padding: 16px 16px 12px; }
+html[data-ui="2"] .gd .n-wallpart header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 12px; }
+html[data-ui="2"] .gd .n-wallpart h2 { font-size: var(--fs-17); font-weight: 600; line-height: 1.3; }
+html[data-ui="2"] .gd .n-wallpart header span { flex: none; font-size: var(--fs-13); color: var(--muted); }
+/* The page round the guide takes the colour too; the site's bar at the top of a wide window keeps its own. */
+html[data-ui="2"][data-u2paper="n-paper"] body { background: var(--pin-cream); }
+html[data-ui="2"][data-u2paper="n-dusk"] body { background: var(--pin-navy); }
+html[data-ui="2"][data-u2paper="n-paper"] body > footer.disclaimer { background: var(--pin-cream); color: var(--pa-muted); border-color: var(--pa-line); }
+html[data-ui="2"][data-u2paper="n-dusk"] body > footer.disclaimer { background: var(--pin-navy); color: var(--ni-muted); border-color: var(--ni-line); }
+html[data-ui="2"] .toast .toast-act { min-height: var(--tap); margin: -8px -4px -8px auto; padding: 0 8px; border: 0; background: none; font-family: inherit; font-size: var(--fs-13); font-weight: 700; color: var(--up-ink); cursor: pointer; }
 html[data-ui="2"] .gd .n-in .n-hero .n-run { stroke-dasharray: 1; animation: u2-gd-run 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 @keyframes u2-gd-run { from { stroke-dashoffset: 1; } }
 @keyframes u2-gd-up { from { opacity: 0; transform: translateY(6px); } }
@@ -3501,8 +3630,8 @@ html[data-ui="2"] .gd .n-in .n-hero .n-run { stroke-dasharray: 1; animation: u2-
 /* 900 px and up: the site's top bar stays, the text keeps a width that reads well */
 @media (min-width: 900px) {
   html[data-ui="2"][data-u2page="guide"] #nav-root { display: block; }
-  html[data-ui="2"][data-u2page="guide"] .main { max-width: 760px; padding: 8px 16px 40px !important; }
-  html[data-ui="2"] .gd-top { top: 60px; padding-top: 0; }
+  html[data-ui="2"][data-u2page="guide"] .main { max-width: 47.5rem; padding: 8px 16px 40px !important; }
+  html[data-ui="2"] .gd-top { top: var(--nav-h); padding-top: 0; }
   html[data-ui="2"] .gd-bar { margin: 0 -4px; }
   html[data-ui="2"] .gd .n-title .n-pic { height: 200px; }
 }

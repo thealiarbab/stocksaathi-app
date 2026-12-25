@@ -19,7 +19,7 @@ export const big = (t, tag) => `<${tag} class="n-h${t.length > 38 ? " n-hl" : ""
 
 const ribbon = (g) => (isRead(g) ? `<i class="n-ribbon" aria-hidden="true">${icon("check", { size: 14 })}</i>` : half(g) ? `<i class="n-far" aria-hidden="true"><i data-fx="transform:scaleX(${place(g).toFixed(2)})"></i></i>` : "");
 const cover = (g) => `<span class="n-cover n-t${g.cat}${isRead(g) ? " n-got" : ""}"><b>${esc(halves(g.title)[0])}</b>${guideArt(g.slug)}${ribbon(g)}</span>`;
-const thumb = (g) => `<span class="n-cover n-small n-t${g.cat}" aria-hidden="true">${guideArt(g.slug, true)}${ribbon(g)}</span>`;
+export const thumb = (g) => `<span class="n-cover n-small n-t${g.cat}" aria-hidden="true">${guideArt(g.slug, true)}${ribbon(g)}</span>`;
 export const nowOf = (g) => (isRead(g) ? "Read" : half(g) ? `${left(g)} min left` : `${g.min} min`);
 export const aria = (g) => attr(`${g.title}. ${isRead(g) ? `Read, ${g.min} minutes` : half(g) ? `${left(g)} minutes left` : `${g.min} minutes`}`);
 /** One booklet standing on a shelf. */
@@ -38,8 +38,8 @@ export const pb = (kind, label, gd, data = "") => `<button type="button" class="
 export const bar = (title, right = "", late = false) => `<div class="gd-bar${late ? " gd-late" : ""}"><button type="button" class="u-tap" data-gd="back" aria-label="Back">${icon("back")}</button><div class="gd-name">${title}</div>${right}</div>`;
 export const findLink = `<a class="u-tap" href="/learn?find=" aria-label="Search guides" data-track="guide_find">${icon("search")}</a>`;
 
-/** Back inside the site when there is a page to go back to, else the list of guides. */
-export function goBack(go) { if (window.navigation?.canGoBack) history.back(); else go("/learn"); }
+/** Back inside the site when there is a page to go back to, else the guides (or the page it names). */
+export function goBack(go, to = "/learn") { if (window.navigation?.canGoBack) history.back(); else go(to); }
 
 // ---- ask Saathi -------------------------------------------------------------------------------------------
 const offline = () => navigator.onLine === false;
@@ -80,6 +80,14 @@ export async function questions(text, only = null) {
   return out;
 }
 export const askCard = (list) => (list.length ? sec("Ask yourself", `<div class="n-pad"><button type="button" class="n-quiz n-t${list[0].g.cat}" data-gd="asks" data-track="guide_quiz"><span class="n-from">${esc(halves(list[0].g.title)[0])}</span><b>${esc(list[0].q)}</b><span class="n-go">${plural(list.length, "question")} ready${icon("next", { size: 20 })}</span></button></div>`) : "");
+/** How far the Bookworm pin is; nothing for someone signed out. Drawn when the count is there. */
+export async function pinRow() {
+  if (!getState().isAuthed) return "";
+  const w = await (await import("../../achievements/ui.js")).familyNow("bookworm").catch(() => null);
+  if (!w) return "";
+  const { have, next, medal } = w, to = next ? Number(next.threshold) : 8;
+  return `<a class="n-pinrow" href="/report-card#achievements" data-track="guide_pin"><span class="n-pin" aria-hidden="true">${w.svg}</span><span class="n-item-t"><b>${have ? `${plural(have, "guide or explainer", "guides and explainers")} read` : "Nothing read yet"}</b><span class="n-line">${next ? `${have ? `${Math.max(1, to - have)} more` : "Read one"} for the ${medal} Bookworm pin` : "You have every Bookworm pin"}</span>${steps(Math.min(have, to), to)}</span>${icon("next", { size: 20 })}</a>`;
+}
 /** Think, open the answer, say if he knew it. Up to 5 at a time. */
 export function askSelf(all) {
   const list = all.slice(0, 5), got = { yes: 0, no: 0 };

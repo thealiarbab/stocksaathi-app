@@ -1782,7 +1782,7 @@ def new_look_guides(browser):
     print("\n-- new look: guides (topic, one guide, search, ask yourself)")
     guide = "/learn/what-is-a-market-correction"
     for w, h in ((320, 568), (360, 668), (384, 723), (1366, 641), (1920, 1000)):
-        for path, wait in ((guide, ".n-art1"), ("/learn?topic=2", ".n-items"), ("/learn?find=sip", ".n-items")):
+        for path, wait in ((guide, ".n-art1"), ("/learn", ".n-rd"), ("/learn?topic=2", ".n-items"), ("/learn?topic=all", ".n-wallpart"), ("/learn?find=sip", ".n-items")):
             ctx, page = _guide(browser, path, wait, w, h, light=w in (320, 1366))
             d = page.evaluate(GUIDE_FIT)
             check("%dx%d %s: one heading, nothing off the screen, no error" % (w, h, path), not d["out"] and d["h1"] == 1 and d["foot"] and d["wide"] and not page.errors, [d, page.errors])
@@ -1813,7 +1813,7 @@ def new_look_guides(browser):
     page.locator("[data-gd=parts]").click()
     page.locator(".n-jump [data-to='3']").click()
     page.wait_for_timeout(900)
-    check("In this guide leads to the part", page.locator("[data-no]").inner_text() == "Part 4 of 7", page.locator("[data-no]").inner_text())
+    check("In this guide leads to the part", page.locator("[data-no]").inner_text().startswith("Part 4 of 7, "), page.locator("[data-no]").inner_text())
     page.locator("[data-gd=size]").click()
     page.locator(".n-sizes button").nth(4).click()
     page.locator(".n-size .switch").click()
@@ -1888,26 +1888,115 @@ def new_look_guides(browser):
     page.route("**/js/pages/learn/*.js", lambda r: None)  # the code never answers
     shown = "getComputedStyle(document.querySelector('main > article h1')).visibility"
     page.goto(BASE + "/learn", wait_until="domcontentloaded")
-    check("the list of guides shows at once", page.evaluate(shown) == "visible")
+    check("the way in: the server's list does not flash first", page.evaluate(shown) == "hidden")
     page.goto(BASE + guide, wait_until="domcontentloaded")
     check("a guide opened directly: the server's page does not flash first", page.evaluate(shown) == "hidden")
     page.wait_for_timeout(3000)
     check("no code after 2.5 seconds: the server's page is there to read", page.evaluate(shown) == "visible")
     ctx.close()
 
-    ctx, page = _guide(browser, "/learn", ".gd-hub")
-    check("the list leads to each topic and to the search", page.locator(".gd-hub h2 a").count() == 6 and page.locator(".gd-findbox").count() == 1)
+    # The road: a new student, one who has begun, and one who has read all eight.
+    flags = "[...document.querySelectorAll('.n-stop')].map((li) => li.querySelector('.n-flag')?.innerText || (li.classList.contains('n-past') ? 'Read' : ''))"
+    ctx, page = _guide(browser, "/learn", ".n-rd")
+    check("the road, new: 8 stops, start at the first, six topics, all guides", page.evaluate(flags) == ["Start here"] + [""] * 7 and page.locator(".n-board").count() == 6 and page.locator(".n-allof").inner_text() == "See all 46 guides", page.evaluate(flags))
+    check("the road is one line past all stops, ending behind the sign", page.evaluate("""() => {
+      const p = document.querySelector('.n-way-f'), n = p.getTotalLength(), box = document.querySelector('.n-lane').getBoundingClientRect(), pts = Array.from({ length: 400 }, (_, i) => p.getPointAtLength((n * i) / 399));
+      const far = [...document.querySelectorAll('.n-stone')].map((s) => { const r = s.getBoundingClientRect(), x = r.x + r.width / 2 - box.x, y = r.y + r.height / 2 - box.y; return Math.min(...pts.map((q) => Math.hypot(q.x - x, q.y - y))); });
+      const sign = document.querySelector('.n-post h2').getBoundingClientRect(), end = pts[399]; return Math.max(...far) < 20 && end.y + box.y > sign.top && end.y + box.y < sign.bottom; }"""))
     ctx.set_offline(True)
-    page.locator(".gd-hub .learn-list a").nth(3).click()
+    page.locator(".n-stop a").nth(3).click()
     page.wait_for_selector(".n-note")
     check("without internet it says so", "No internet" in page.locator(".n-note").inner_text(), page.locator(".n-note").inner_text())
     ctx.set_offline(False)
     page.locator("[data-gd=again]").click()
     page.wait_for_selector(".n-art1")
     page.locator("[data-gd=back]").click()
-    page.wait_for_selector(".gd-hub")
-    check("back online the guide opens, and Back leads to the list", not page.errors, page.errors)
+    page.wait_for_selector(".n-rd")
+    check("back online the guide opens, and Back leads to the road", not page.errors, page.errors)
     ctx.close()
+
+    eight = ["learn-stock-market", "what-is-a-share", "nifty-sensex-explained", "market-limit-amo-orders", "what-is-a-demat-account", "panic-selling", "sip-explained-nifty-backtest", "mutual-funds-for-beginners-india"]
+    def knows(ctx, read, half=None):
+        seen = {g: {"place": 1, "done": 1, "t": 1000 + i} for i, g in enumerate(read)}
+        if half:
+            seen[half] = {"place": 0.4, "t": 5000, "part": 3, "of": 7}
+        ctx.add_init_script("try { if (!localStorage.getItem('ss.guides.v1')) localStorage.setItem('ss.guides.v1', %s) } catch (e) {}" % json.dumps(json.dumps({"seen": seen, "kept": []})))
+    tiers = [{"code": "bookworm_" + t, "family": "bookworm", "tier": i + 1, "tiers": 3, "category": "learning", "metric": "reads", "threshold": n, "rule": None, "sort": i, "source": "core", "status": "active",
+              "name_en": "Bookworm", "name_hi": "Bookworm", "desc_en": "", "desc_hi": "", "why_en": "", "why_hi": ""} for i, (t, n) in enumerate((("bronze", 1), ("silver", 3), ("gold", 8)))]
+    def pins(name, route):
+        if name != "my_achievements":
+            return False
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"enabled": True, "defs": tiers, "earned": [{"code": "bookworm_bronze", "earned_at": "2026-12-01T05:00:00Z", "evidence": {}, "seen": True}], "facts": {"m": {"reads": 2}, "ev": {}}, "calendar": {}}))
+        return True
+    def road(read, half=None):
+        ctx = ui_stub.new_context(browser, BASE, 360, 740, on_rpc=pins)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1') } catch (e) {}")
+        knows(ctx, read, half)
+        page = ctx.new_page()
+        page.errors = []
+        page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+        page.goto(BASE + "/learn", wait_until="domcontentloaded")
+        page.wait_for_selector(".n-rd", timeout=20000)
+        return ctx, page
+    ctx, page = road(eight[:2], eight[2])
+    check("the road, begun: read, read, here, next", page.evaluate(flags) == ["Read", "Read", "You are here", "Next"] + [""] * 4, page.evaluate(flags))
+    check("carry on reading says the part and the minutes", page.locator(".n-liem").inner_text() == "Part 3 of 7, 4 min left", page.locator(".n-liem").inner_text())
+    page.wait_for_selector(".n-pinrow", timeout=15000)
+    check("the Bookworm pin: how many are left", "2 guides and explainers read" in page.locator(".n-pinrow").inner_text() and "1 more for the silver Bookworm pin" in page.locator(".n-pinrow").inner_text(), page.locator(".n-pinrow").inner_text())
+    page.locator(".n-lie").click()
+    page.wait_for_selector(".n-art1")
+    page.wait_for_timeout(600)
+    why = page.locator(".n-nextup").first
+    check("the end of a guide follows the road", why.locator(".n-eye").inner_text() == "Next on the road, 4 of 8" and "/learn/market-limit-amo-orders" in why.get_attribute("href"), why.locator(".n-eye").inner_text())
+    check("no error on the page", not page.errors, page.errors)
+    ctx.close()
+    ctx, page = road(eight)
+    check("all eight read: the road goes on with a topic", page.locator(".n-sky h1").inner_text() == "Getting started" and page.locator(".n-stop").count() > 3 and page.evaluate(flags)[0] == "Next", page.locator(".n-sky").inner_text())
+    ctx.close()
+
+    # The extras inside a guide.
+    pe = "/learn/pe-ratio-explained"
+    first = "(() => { const e = document.querySelector('.gd-top').getBoundingClientRect().bottom + 8; return [...document.querySelectorAll('.n-p')].find((x) => x.getBoundingClientRect().top >= e).innerText.slice(0, 50) })()"
+    for w, h in ((360, 740), (1920, 1000)):
+        ctx, page = _guide(browser, pe, ".n-art1", w, h)
+        page.locator(".n-p").nth(9).evaluate("(p) => scrollTo({ top: p.getBoundingClientRect().top + scrollY - 260, behavior: 'instant' })")
+        page.wait_for_timeout(300)
+        was = page.evaluate(first)
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector(".n-here")
+        page.wait_for_timeout(400)
+        check("%d: opens at the same line, marked" % w, page.evaluate(first) == was and page.evaluate("document.querySelector('.n-here').nextElementSibling.innerText.slice(0, 50)") == was, [was, page.evaluate(first)])
+        y = page.evaluate("scrollY")
+        page.locator("[data-gd=parts]").click()
+        mins = page.locator(".n-jump small").all_inner_texts()
+        page.locator(".n-jump [data-to='1']").click()
+        page.wait_for_timeout(900)
+        over = page.evaluate("document.querySelectorAll('.n-part')[1].getBoundingClientRect().top - document.querySelector('.gd-top').getBoundingClientRect().bottom")
+        check("%d: minutes per part; a jump puts the part under the bar" % w, len([m for m in mins if m.endswith("min")]) >= 5 and "Here" in mins and 0 <= over < 40, [mins, over])
+        page.locator(".toast-act").click()
+        page.wait_for_timeout(300)
+        check("%d: Go back returns to the line" % w, abs(page.evaluate("scrollY") - y) < 3, [y, page.evaluate("scrollY")])
+        page.locator("[data-gd=parts]").click()
+        page.locator("[data-words]").click()
+        page.wait_for_selector(".n-gloss")
+        words = page.locator(".n-gloss dt").all_inner_texts()
+        check("%d: the words of this guide" % w, "P/E ratio" in words and "Benchmark" not in words, words)
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(400)
+        page.locator("[data-gd=size]").click()
+        page.locator("[data-paper=n-paper]").click()
+        page.keyboard.press("Escape")
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector(".n-art1")
+        ink = "[getComputedStyle(document.body).backgroundColor, getComputedStyle(document.querySelector('.gd-read')).backgroundColor, getComputedStyle(document.querySelector('.n-lede')).color]"
+        got = page.evaluate(ink)
+        check("%d: Paper stays, the page behind it too" % w, got[0] == "rgb(255, 244, 220)" and got[2] == "rgb(28, 35, 64)", got)
+        names = page.locator(".n-share").all_inner_texts()
+        check("%d: the shares it names" % w, "Infosys" in " ".join(names) and page.locator(".n-share").first.get_attribute("href") == "/stocks/SBIN", names)
+        page.locator("[data-gd=back]").click()
+        page.wait_for_timeout(700)
+        check("%d: outside the guide the page has its own colour again" % w, page.evaluate("getComputedStyle(document.body).backgroundColor") != got[0] and not page.errors, page.errors)
+        ctx.close()
 
     ctx = ui_stub.new_context(browser, BASE, 360, 668)
     page = ctx.new_page()

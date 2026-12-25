@@ -835,6 +835,17 @@ export async function pinCount() {
   return { have: earned.length, of: defs.size };
 }
 
+/** One family's count and its next pin, for a row on another page: { have, next, medal, svg } or null. */
+export async function familyNow(family) {
+  const d = await loadAchievements();
+  if (!d) return null;
+  const { defs, earnedSet } = view(d), list = [...defs.values()].filter((x) => x.family === family).sort((a, b) => a.tier - b.tier);
+  if (!list.length) return null;
+  ensureStyle();
+  const next = list.find((x) => !earnedSet.has(x.code)) || null, shown = next || list[list.length - 1];
+  return { have: Math.floor(Number(d.facts?.m?.[list[0].metric] ?? 0)), next, medal: TIERS[shown.tier]?.key || "bronze", svg: medal(shown, { size: "lg" }) };
+}
+
 /** The newest pins, one per family, for More: { have, of, pins: [{ name, why, at, svg }] } or null. */
 export async function newestPins(n = 3) {
   const d = await loadAchievements();

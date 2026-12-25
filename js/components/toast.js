@@ -18,12 +18,13 @@ const ICONS = {
   info: lineIcon("info", { size: 18 }),
 };
 
-export function toast({ kind = "info", message, duration = 3500 }) {
+/** action: { label, onTap } puts one button into the toast. */
+export function toast({ kind = "info", message, duration = 3500, action = null }) {
   const el = document.createElement("div");
   el.className = `toast ${kind}`;
   el.innerHTML = `
     <span class="toast-icon">${ICONS[kind] || ICONS.info}</span>
-    <span>${escapeHtml(message)}</span>
+    <span>${escapeHtml(message)}</span>${action ? `<button type="button" class="toast-act">${escapeHtml(action.label)}</button>` : ""}
   `;
   ensureRoot().appendChild(el);
   // A tap closes it. People tapped toasts and nothing happened (118 angry
@@ -35,6 +36,7 @@ export function toast({ kind = "info", message, duration = 3500 }) {
     el.classList.add("leaving");
     setTimeout(() => el.remove(), 280);
   };
+  if (action) el.querySelector(".toast-act").addEventListener("click", action.onTap);
   el.addEventListener("click", close);
   setTimeout(close, duration);
 }
