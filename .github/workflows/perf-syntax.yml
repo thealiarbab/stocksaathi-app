@@ -146,6 +146,10 @@ jobs:
       - name: Logo files match the list
         run: node scripts/check-logos.mjs
 
+      # App check: who gets a pass, and that nothing changes while it is off.
+      - name: App check
+        run: node scripts/test-app-check.mjs
+
       # The new look keeps to its named values, and the old look's count of
       # colours, text sizes, corners, gradients and inline styles only falls.
       - name: Design guard

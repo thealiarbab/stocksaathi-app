@@ -22,6 +22,8 @@
 // A broken guard must never take the coach down for real users.
 // -----------------------------------------------------------------------------
 
+import { passInstall } from "./_appCheck.js";
+
 const env = () => globalThis.process?.env || {};
 const enc = new TextEncoder();
 
@@ -127,7 +129,9 @@ export async function callerHashes(req) {
   try {
     const key = await dayKey();
     if (!key) return { ip_hash: null, dev_hash: null, acct_hash: null };
-    const ip = clientIp(req), dev = browserId(req);
+    // A phone with a trusted app pass counts as itself, not as whatever cookie it sends.
+    const inst = await passInstall(req);
+    const ip = clientIp(req), dev = inst ? `app:${inst}` : browserId(req);
     const uid = await verifyAccessToken(accessToken(req));
     const ak = uid ? await acctKey() : null;
     return {

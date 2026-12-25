@@ -21,6 +21,7 @@ const PUBLIC = {
   "cache-get": {}, "cache-put": {}, "explain": {}, "news-tldr": {}, "portfolio-digest": {},
   "stock-why": {}, "chat-title": {}, "trade-nudge": {}, "market-mood": {}, "market-search": {},
   "report-card": {}, "crash-suggestions": {}, "command": {}, "history": {}, "time": {},
+  "app-check-start": {}, "app-check": {},   // counts per day and a pass; nothing about a person
   "human-check": {}, "signup-count": {}, "ev": {}, "search-snapshot": {},
   "card-page": {}, "card-og-svg": {},
   "auth-resolve-username": {}, "auth-login": {}, "auth-login-hint": {}, "auth-code-attempt": {},

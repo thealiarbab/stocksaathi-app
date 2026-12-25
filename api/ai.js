@@ -71,6 +71,7 @@ import { computeTradeStats, returnSummary } from "../js/data/tradeStats.js";
 import { PART_KEYS, partsOf, partPlating, stickyGrade, smoothedPl, weekStartIso, cardPlating, bestPart } from "../js/coach/reportCardWeek.js";
 import { cardSvg, ogSvg, artDefs } from "../js/coach/reportCardArt.js";
 import { pinDefs } from "../js/achievements/pins.js";
+import { opAppCheck, hasAppPass } from "./_appCheck.js";
 
 export const config = { runtime: "edge" };
 
@@ -1841,7 +1842,7 @@ async function handlerInner(req) {
   // During an AI lockdown the op still runs, so saved answers are served;
   // callLlm refuses to start a new paid call.
   // Covers logged-out callers only; signed-in students are limited per account.
-  const lockdown = (await lockedOutBy(caller)) && !(await hasHumanPass(req, caller));
+  const lockdown = (await lockedOutBy(caller)) && !(await hasHumanPass(req, caller)) && !(await hasAppPass(req));
   const store = { ...caller, lockdown, refused: false };
   const res = await CALLER.run(store, () => guarded(req));
   // The op needed a fresh model call and the lockdown refused it: tell the
@@ -1913,6 +1914,8 @@ async function route(req) {
       case "history":             return await opHistory(req, origin, url);
       case "time":                return opTime(req, origin);
       case "human-check":         if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opHumanCheck(req, origin);
+      case "app-check-start":    if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAppCheck(op, req, origin, { j, sbAdminFetch });
+      case "app-check":          if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAppCheck(op, req, origin, { j, sbAdminFetch });
       case "ops-mail":            if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opOpsMail(req, origin);
       case "ops-ask":             if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opOpsAsk(req, origin);
       case "ops-canary":          return await opOpsCanary(req, origin);

@@ -34,6 +34,7 @@
 import { liveGeminiModel } from "./_models.js";
 import { recordUsage, featureOf, normUsage, tapOpenAiSse } from "./_usage.js";
 import { callerHashes, isBlocked, noteBlockedIp, lockedOutBy, hasHumanPass } from "./_guard.js";
+import { hasAppPass } from "./_appCheck.js";
 import { withOps, opsWatchStream } from "./_ops.js";
 import {
   messagesEnabled, vertexFallbackEnabled, messagesFetch, toMessagesBody, toChatCompletion, toChatSse, prevMsgIdOf,
@@ -568,7 +569,7 @@ async function chatHandler(req, ctx) {
   // AI lockdown during a detected attack (see _guard.js). Short, then lapses.
   // A caller that passed the Turnstile check (human pass cookie) is let through.
   // Covers logged-out callers only; signed-in students are limited per account.
-  if (await lockedOutBy(caller) && !(await hasHumanPass(req, caller))) {
+  if (await lockedOutBy(caller) && !(await hasHumanPass(req, caller)) && !(await hasAppPass(req))) {
     return jsonResponse(503, { error: "busy", challenge: true, message: "Saathi is very busy right now. Please try again in a few minutes." }, origin);
   }
 
