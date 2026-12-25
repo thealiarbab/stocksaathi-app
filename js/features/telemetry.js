@@ -130,6 +130,8 @@ function ev(kind, target = null, props = {}, path = location.pathname) {
   if (queue.length >= FLUSH_AT) flush();
 }
 
+// A shared chat's title is the first question in it.
+const pageTitle = () => (location.pathname.startsWith("/share/") ? "Shared chat" : document.title.slice(0, 120));
 function startSession() {
   const p = {
     ...source(),
@@ -147,7 +149,7 @@ function startSession() {
     touch: navigator.maxTouchPoints || 0,
     signed: currentUser() ? 1 : 0,
   };
-  queue.push([Date.now(), "session_start", location.pathname, document.title.slice(0, 120), p, sid]);
+  queue.push([Date.now(), "session_start", location.pathname, pageTitle(), p, sid]);
 }
 
 async function refreshToken() {
@@ -200,8 +202,7 @@ function openPage(from) {
   page = { path, start: Date.now(), visibleMs: 0, visibleSince: document.hidden ? 0 : Date.now(), maxScroll: scrollPct() };
   // Only the NAMES of query parameters: values can be secrets (reset links).
   const keys = [...new URLSearchParams(location.search).keys()].join(",").slice(0, 120);
-  // A shared chat's title is the first question in it.
-  ev("page", path.startsWith("/share/") ? "Shared chat" : document.title.slice(0, 120), { from: from || "", qk: keys, dev: DEV }, path);
+  ev("page", pageTitle(), { from: from || "", qk: keys, dev: DEV }, path);
 }
 function onRoute() {
   if (page && page.path === location.pathname) return;
