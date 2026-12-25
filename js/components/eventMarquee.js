@@ -149,11 +149,11 @@ function _refresh() {
   // Repeat only for the scrolling version; reduced-motion users get one
   // readable, static copy instead of a taller duplicate announcement.
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  const repeated = reducedMotion ? text : text + SEP + text;
+  const again = reducedMotion ? "" : `<span class="event-marquee-again">${escapeHtml(SEP + text)}</span>`;
   const severity = events.some(e => e.severity === "warning") ? "warning" : "info";
   _root.innerHTML = `
     <div class="event-marquee event-marquee--${severity}" role="status" aria-live="polite">
-      <div class="event-marquee-track">${escapeHtml(repeated)}</div>
+      <div class="event-marquee-track">${escapeHtml(text)}${again}</div>
     </div>
   `;
   _syncMarqueeHeight();

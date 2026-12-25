@@ -55,6 +55,9 @@ if (window.innerWidth < 1280 && getState().settings.coachPanelOpen) {
 // trusted clock within a second of first paint. Non-blocking.
 startServerTimeSync();
 
+// Christmas 2026 (25 to 28 December, 09:00 IST): snow, lights, hat, closed shops card. Remove after that.
+import("./features/snow.js").catch(() => {});
+
 // Kick the Tier-2 universe fetch (universeFull.json, ~2700 rows / ~90 KB
 // brotli'd). Non-blocking — pages can render curated-only immediately and
 // listen for the ss:universe-loaded event to re-render when Tier-2 lands.
