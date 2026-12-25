@@ -1,51 +1,40 @@
-# Digital Asset Links — Play Store TWA verification
+# Files that prove this site is ours
 
-`assetlinks.json` is served at `https://stocksaathi.co.in/.well-known/assetlinks.json`
-and binds the Android Play Store app to the domain. Google Play requires this
-for Trusted Web Activity (TWA) installations — without a valid, reachable
-assetlinks.json, the installed app would show the URL bar at the top (ugly)
-instead of launching full-screen like a native app.
+`assetlinks.json` is served at `https://stocksaathi.co.in/.well-known/assetlinks.json`.
+With it the site says which Android app is ours (`com.stocksaathi`), so links to
+stocksaathi.co.in open in the app on phones that have it. Android and Google read
+this file. The website itself does not use it. While it holds only
+`REPLACE_WITH_...` texts it does nothing.
 
-## What you need to do
+## Changing it
 
-The two `REPLACE_WITH_…` placeholders in `assetlinks.json` must be swapped with
-real SHA-256 fingerprints:
+Never by hand. `scripts/assetlinks.mjs` writes and checks it:
 
-1. **Upload key fingerprint** — the key Bubblewrap generates on your machine
-   and uses to sign the AAB you upload. Get it with:
-   ```bash
-   keytool -list -v -keystore android.keystore -alias android
-   ```
-   Look for the `SHA256:` line. Copy everything after the colon (remove spaces
-   and the leading `SHA256:`). Format:
-   `AB:CD:EF:12:34:...` (colon-separated 32 hex-byte pairs).
-
-2. **Play App Signing key fingerprint** — after you upload the first AAB to
-   Play Console, Google shows this in:
-   `Play Console → Release → Setup → App Integrity → App signing key certificate → SHA-256 certificate fingerprint`.
-   Copy that colon-separated string.
-
-Paste both into `assetlinks.json` replacing the two placeholders. Commit, push,
-Vercel redeploys, the file is live, Google verifies on next Play Console check.
-
-## Testing
-
-Once fingerprints are in and deployed, verify the file is reachable:
 ```bash
-curl https://stocksaathi.co.in/.well-known/assetlinks.json
+node scripts/assetlinks.mjs FINGERPRINT FINGERPRINT ...
+node scripts/assetlinks.mjs --check
 ```
-Should return the JSON (not a 404, not HTML). Then run Google's official
-tester:
+
+- List the SHA-256 fingerprint of every certificate an installed app can be
+  signed with: all the ones Play Console shows under "App signing key
+  certificate", and the upload key's only while people have an app that did not
+  come from Google Play.
+- The command replaces the whole list. Name the old ones that are still in use too.
+- Leaving out a fingerprint that is in use sends those phones to the browser.
+- Fingerprints are public. Keystores and passwords never go into this repo.
+
+## Checking it after a deploy
+
+```bash
+curl -i https://stocksaathi.co.in/.well-known/assetlinks.json
+```
+
+Must be 200, `application/json`, without a redirect. Then Google's own reader:
+
 ```
 https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://stocksaathi.co.in&relation=delegate_permission/common.handle_all_urls
 ```
-Should return your statement with no errors.
 
-## Why two fingerprints?
-
-- The upload key signs the AAB you actually upload. Play verifies during
-  upload.
-- Play App Signing re-signs the AAB with their own key before distributing
-  to users' devices. That's the key users' devices verify on install.
-- Both need to match entries in assetlinks.json for TWA verification to
-  succeed on debug builds AND production Play Store installs.
+On a phone with the app: `adb shell pm get-app-links com.stocksaathi` must say
+`stocksaathi.co.in: verified`. `www.stocksaathi.co.in` is not listed in the app:
+it answers with a redirect, and Android does not accept a redirect here.

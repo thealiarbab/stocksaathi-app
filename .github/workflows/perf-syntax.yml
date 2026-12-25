@@ -192,6 +192,11 @@ jobs:
       - name: Agent docs small and true
         run: node scripts/check-agents-md.mjs
 
+      # The file that lets links open the Android app: one typing mistake and
+      # every link goes to the browser, with no error anywhere.
+      - name: Android app — link file
+        run: node scripts/assetlinks.mjs --check
+
       # The report card score: edge cases (no trades, only buys, all evens,
       # one huge position, all cash, a split in the price history), the rules
       # it is built on, and every sentence in English and Hinglish.
