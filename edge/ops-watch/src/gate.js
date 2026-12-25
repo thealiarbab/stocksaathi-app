@@ -50,6 +50,8 @@ export function bandOf(x) {
   const four = FOUR.has(x.area), fail = FAIL.has(x.kind);
   const p = x.people || 0, h = x.hits || 0;
   if (x.sev === "critical") return "serious";
+  // A page that does not open: a look at the first student, a break at the second.
+  if (x.kind === "page") return p >= 2 ? "serious" : "middle";
   if (four && fail) {
     // Outage checks and failed jobs, reported by the watcher itself: no
     // second opinion needed. What browsers report (often a phone on a bad

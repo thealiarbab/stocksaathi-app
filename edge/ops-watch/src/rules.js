@@ -9,6 +9,7 @@ export const OPEN_AT = {
   timeout: { hits: 3 },
   slow: { hits: 10 },
   error: { people: 3 },
+  page: { hits: 1 },          // a page that does not open: the first student is enough
   api5: { people: 5 },
   api4: { people: 15 },
   apislow: { people: 15 },
@@ -25,7 +26,7 @@ export const OPEN_AT = {
 // opening one issue each (they exist already and would arrive as a flood).
 export const LEARN_KINDS = new Set(["api4", "apislow", "form", "slow"]);
 
-const SEVERITY = { exc: "high", http: "medium", timeout: "medium", slow: "low", error: "medium", api5: "high", api4: "low", apislow: "low", form: "low", cron_failed: "high", cron_failed_minutely: "high", cron_missed: "high", net: "medium", pulse: "critical", vital: "high" };
+const SEVERITY = { exc: "high", http: "medium", timeout: "medium", slow: "low", error: "medium", page: "high", api5: "high", api4: "low", apislow: "low", form: "low", cron_failed: "high", cron_failed_minutely: "high", cron_missed: "high", net: "medium", pulse: "critical", vital: "high" };
 export const severityOf = (kind) => SEVERITY[kind] || "medium";
 
 // The watcher's own "is not answering" alarms.

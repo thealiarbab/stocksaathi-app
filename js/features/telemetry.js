@@ -496,6 +496,17 @@ function shortUrl(u) {
 function onSheetLoad(e) {
   if (loadWatch.held && isSheetLink(e.target) && e.target.href) loadWatch.loaded(shortUrl(e.target.href));
 }
+// The router could not show a page and says "We logged the error" (25 Dec 2026:
+// that was not true, and Markets crashed for 19 hours unseen). The watcher opens
+// an issue on the first one (edge/ops-watch, kind "page"). Code that did not
+// arrive is a bad connection, not a broken page: that stays a normal error.
+export function logBrokenPage(page, err) {
+  try {
+    const msg = String(err?.message || err || "error").replace(/"[^]*" is not valid JSON/, "text is not valid JSON");
+    const net = err?.staleBuild || /dynamically imported module|module script failed|Failed to fetch|Load failed|NetworkError|Unable to preload|ChunkLoad/i.test(msg);
+    logError(`page ${page}: ${msg}`.slice(0, 200), { ...(net ? {} : { pg: page }), st: ourStack(err?.stack) });
+  } catch { /* the page's own message must still show */ }
+}
 function logError(msg, props) {
   const n = (errSeen.get(msg) || 0) + 1;
   errSeen.set(msg, n);

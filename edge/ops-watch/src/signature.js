@@ -80,6 +80,11 @@ function cleanRoute(r) {
 
 const short = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
+// The names in js/router.js; test/signature.test.mjs compares the two.
+export const PAGES = new Set(["home", "login", "register", "reset-req", "reset-password", "onboarding", "portfolio", "orders-redirect",
+  "stocks", "stock-detail", "crash-replay", "crash-replay-scenario", "report-card", "friends", "news", "chat", "shared-chat", "settings",
+  "privacy", "terms", "grievance", "learn", "for-students", "about", "contact", "learn-hub", "learn-guide", "vault", "404"]);
+
 // Returns null for reports that are not problems (a visitor leaving the page
 // mid-request, a phone that is offline).
 export function describe(src, e) {
@@ -113,6 +118,12 @@ export function describe(src, e) {
     if (kind === "error") {
       const msg = normalize(e.target || e.msg || "", 160);
       if (!msg) return null;
+      // A page that could not be shown at all. One issue per page, whatever the
+      // message: names in it change with every build. Only real page names, so
+      // nobody can open any number of issues through the public address.
+      if (PAGES.has(e.props?.pg)) {
+        return { sig: `br|page|${e.props.pg}`, src, kind: "page", route: cleanRoute(e.path), trusted: 0, title: short(`Page "${e.props.pg}" does not open: ${msg}`, 180) };
+      }
       const file = normalize(String(e.props?.src || "").replace(/:\d+:\d+$/, ""), 80);
       return {
         sig: `br|error|${msg}|${file}`, src, kind: "error", route: cleanRoute(e.path), trusted: 0,

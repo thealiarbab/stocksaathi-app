@@ -4,6 +4,7 @@
 // =============================================================================
 
 import { track, installTracking } from "./features/track.js";
+import { logBrokenPage } from "./features/telemetry.js";
 // Leaderboard fully removed Apr 24 2026 — no route, no nav, no helper.
 // /leaderboard URLs now fall through to the router's 404 handler, which
 // shows a "Page not found" with a link home.
@@ -397,6 +398,7 @@ export function mountRouter() {
       // themedSelect.js; Nov: coach.<hash>.css). One reload picks up the
       // new version.
       if (reloadForNewBuild(err)) return;
+      logBrokenPage(r.name, err);
       // Hotfix50b: surface the actual error message + stack in the UI
       // so we can debug without DevTools. Plain pre-formatted text in a
       // collapsible details element â€” doesn't break the existing layout

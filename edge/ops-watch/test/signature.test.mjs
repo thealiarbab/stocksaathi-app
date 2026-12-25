@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { scrub, scrubDeep, normalize, describe, fingerprint, sample } from "../src/signature.js";
+import { readFileSync } from "node:fs";
+import { scrub, scrubDeep, normalize, describe, fingerprint, sample, PAGES } from "../src/signature.js";
+import { crossed, severityOf } from "../src/rules.js";
+import { bandOf, areaOf } from "../src/gate.js";
 import { parseCron, cronMatches, prevRun } from "../src/cronexpr.js";
 
 test("private values never survive scrubbing", () => {
@@ -69,4 +72,26 @@ test("cron: when should a job last have run", () => {
   assert.equal(prevRun(odd, Date.UTC(2026, 10, 12, 5, 0)), Date.UTC(2026, 10, 12, 2, 43));
   assert.equal(parseCron("30 seconds"), null);
   assert.equal(parseCron("61 * * * *"), null);
+});
+
+test("a page that does not open: an issue at the first student, one per page", () => {
+  const ev = (pg, target) => ({ kind: "error", path: "/stocks", target, props: { pg } });
+  const a = describe("browser", ev("stocks", "page stocks: Cannot access 'ze' before initialization"));
+  const b = describe("browser", ev("stocks", "page stocks: Cannot access 'qa' before initialization"));
+  assert.equal(a.kind, "page");
+  assert.equal(a.sig, b.sig, "the next build has other short names, it is the same issue");
+  assert.ok(crossed(a.kind, { hits: 1, people: 1 }) && severityOf(a.kind) === "high");
+  const x = { area: areaOf(a), sev: "high", kind: "page", trusted: false, hits: 1 };
+  assert.equal(bandOf({ ...x, people: 1 }), "middle");
+  assert.equal(bandOf({ ...x, people: 2, hits: 2 }), "serious");
+  // An invented page name is an ordinary browser error, which needs three people.
+  const fake = describe("browser", ev("made-up-1", "x"));
+  assert.equal(fake.kind, "error");
+  assert.ok(!crossed(fake.kind, { hits: 9, people: 1 }));
+});
+
+test("the watcher knows every page of the site", () => {
+  const names = [...readFileSync(new URL("../../../js/router.js", import.meta.url), "utf8").matchAll(/\bname: "([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(names.length > 20);
+  for (const n of names) if (!/^admin/.test(n)) assert.ok(PAGES.has(n), `add "${n}" to PAGES in src/signature.js and deploy the watcher`);
 });

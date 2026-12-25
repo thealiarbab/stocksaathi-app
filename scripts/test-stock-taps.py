@@ -2131,6 +2131,56 @@ def share_and_records(browser):
     ctx.close()
 
 
+TWICE = ["/", "/portfolio", "/stocks", "/stocks?tab=mf", "/stocks/RELIANCE", "/news", "/chat", "/crash-replay", "/crash-replay/COVID_2020", "/report-card", "/settings", "/friends",
+         "/learn", "/learn/what-is-a-share", "/portfolio?view=more", "/for-students", "/about", "/contact", "/privacy", "/terms", "/grievance"]
+
+
+def pages_twice(browser):
+    """Every page opened, left and opened again with everything saved, in both
+    looks. The second visit takes other ways through the code: on 25 Dec 2026
+    Markets crashed on it while every first visit was fine."""
+    print("\n-- every page a second time, both looks; and a broken page is reported")
+    go = "(to) => { const a = document.createElement('a'); a.href = to; document.body.append(a); a.click(); a.remove(); }"
+    for ui2 in (True, False):
+        ctx = new_context(browser, BASE, 360, 668)
+        if ui2:
+            ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+        page = ctx.new_page()
+        errors, bad = [], []
+        page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        page.on("console", lambda m: errors.append(m.text[:200]) if m.type == "error" and "render failed" in m.text else None)
+        page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+        page.wait_for_timeout(4000)
+        for turn in (1, 2):
+            for path in TWICE:
+                errors.clear()
+                page.evaluate(go, path)
+                page.wait_for_timeout(400)
+                try:
+                    page.wait_for_function("(() => { const t = document.querySelector('#main').innerText.trim(); return t.length > 40 && !/^One moment/.test(t); })()", timeout=10000)
+                except Exception:
+                    pass
+                page.wait_for_timeout(150)
+                text = page.locator("#main").inner_text()
+                if errors or "Something broke" in text or len(text.strip()) <= 40 or text.strip().startswith("One moment"):
+                    bad.append((turn, path, page.url[-30:], errors[:1] or text[:60]))
+        check("%s: %d pages, each opened twice" % ("new look" if ui2 else "old look", len(TWICE)), not bad, bad[:4])
+        ctx.close()
+
+    # A page broken on purpose: the report leaves with the page's name. Code that did not arrive is no broken page.
+    for how, marked in (("throw new TypeError('t is not a function')", True), ("throw new TypeError('Failed to fetch')", False)):
+        ctx = new_context(browser, BASE, 360, 668)
+        ctx.add_init_script(HEAR)
+        page = ctx.new_page()
+        page.route("**/js/pages/friends.js", lambda route: route.fulfill(content_type="text/javascript", body="export function renderFriends() { %s; } export default renderFriends;" % how))
+        page.route("**/js/pages/news.js", lambda route: route.fulfill(content_type="text/javascript", body="export function renderNews() { %s; } export default renderNews;" % how))
+        page.goto(BASE + "/news", wait_until="domcontentloaded")
+        page.wait_for_function("document.querySelector('#main').innerText.includes('Something broke')", timeout=20000)
+        said = page.evaluate(SAID)
+        check("a broken page is reported%s" % ("" if marked else ", a bad connection as an ordinary error"), "page news:" in said and ('"pg":"news"' in said) == marked, said[-400:])
+        ctx.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -2139,7 +2189,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, markets_again, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, markets_again, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

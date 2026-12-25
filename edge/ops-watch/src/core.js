@@ -321,7 +321,7 @@ export async function record(env, deps, items, opts = {}) {
       out.queued++;
       // The main database could not take it. A trusted, serious problem
       // still has to reach the owner.
-      if (!opts.noMail && event !== "spread" && t.row.trusted && (payload.severity === "critical" || payload.severity === "high")) {
+      if (!opts.noMail && event !== "spread" && (t.row.trusted || t.row.kind === "page") && (payload.severity === "critical" || payload.severity === "high")) {
         await deps.mail(`StockSaathi issue (database unreachable): ${payload.title}`, mailBody(payload));
       }
     } else out.opened++;
