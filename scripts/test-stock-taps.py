@@ -427,6 +427,7 @@ def new_look_portfolio(browser):
     ctx = new_context(browser, BASE, 360, 668, log={})
     ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
     page = ctx.new_page()
+    page.route("**/features/snow.js*", lambda r: r.abort())   # the Christmas card takes room until 28 December 2026
     page.errors = []
     page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
     page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
@@ -460,6 +461,7 @@ def new_look_portfolio(browser):
     ctx = new_context(browser, BASE, 320, 640, log={})
     ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
     page = ctx.new_page()
+    page.route("**/features/snow.js*", lambda r: r.abort())   # the Christmas card takes room until 28 December 2026
     page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
     page.wait_for_selector('.p2-sec[aria-label="Holdings"] a.u-row', timeout=25000)
     page.wait_for_timeout(2500)
