@@ -107,7 +107,8 @@ function checkUiCss(rel) {
       if (prop.startsWith("--")) continue;
       if (PAINTS.test(prop) && NAMED_COLOUR.test(v)) bad(rule, `${prop}: ${v.slice(0, 40)}  use a named colour`);
       if (prop === "font") bad(rule, "font: set font-size, font-weight and line-height one by one");
-      if (prop === "font-size" && !/^(var\(--fs-\d+\)|inherit|1em|min\(var\(--fs-\d+\), .+\))$/.test(v)) bad(rule, `font-size: ${v}  use one of the 8 sizes, var(--fs-…)`);
+      // --fs-rd, -l, -h: the text of a guide, three of the sizes times the size the student picked.
+      if (prop === "font-size" && !/^(var\(--fs-\d+\)|var\(--fs-rd(-[lh])?\)|inherit|1em|min\(var\(--fs-\d+\), .+\))$/.test(v)) bad(rule, `font-size: ${v}  use one of the 8 sizes, var(--fs-…)`);
       if (/^border(-[a-z]+)*-radius$/.test(prop) && !splitTop(v.replace("/", " "), " ").every((t) => /^(var\(--rad-(s|m|l|xl|full)\)|0|50%|inherit)$/.test(t))) {
         bad(rule, `${prop}: ${v}  use one of the 5 corners, var(--rad-…)`);
       }

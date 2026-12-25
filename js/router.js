@@ -10,6 +10,7 @@ import { track, installTracking } from "./features/track.js";
 import { currentUser, refreshCurrentUser } from "./auth/accounts.js";
 import { getState, subscribe } from "./state.js";
 import { go, installNavigation, upgradeLegacyHash, NAV_EVENT } from "./navigation.js";
+import { isUi2 } from "./features/ui2.js";
 import { renderStaticPage, captureBootMain, bootTitleFor, syncBootCompanion, keepBootMain } from "./pages/staticPage.js";
 import { PAGE_TITLES } from "./pageTitles.js";
 import { getInstrument } from "./data/universe.js";
@@ -59,6 +60,9 @@ function titleFor(r) {
 // on a cold load (see syncBootCompanion in js/pages/staticPage.js).
 const COMPANION_ROUTES = new Set(["stocks", "stock-detail", "crash-replay", "crash-replay-scenario"]);
 let _routeRenderSeq = 0;
+
+// New look: the guides are drawn as booklets from the server's own page.
+const learn2 = () => import("./pages/learn/index.js").then(m => m.renderLearn);
 
 const ROUTES = [
   { name: "home",          match: /^$|^\/$/,                              load: () => import("./pages/landing.js").then(m => m.renderLanding), public: true },
@@ -110,12 +114,12 @@ const ROUTES = [
   { name: "grievance",     match: /^\/grievance\/?$/,                       render: renderStaticPage, public: true },
   // Pre-rendered content pages (scripts/prerender.py). The router keeps the
   // server's markup on a cold load and fetches it on in-app navigation.
-  { name: "learn",         match: /^\/learn-stock-market\/?$/,             render: renderStaticPage, public: true },
+  { name: "learn",         match: /^\/learn-stock-market\/?$/,             render: renderStaticPage, load2: learn2, public: true },
   { name: "for-students",  match: /^\/for-students\/?$/,                   render: renderStaticPage, public: true },
   { name: "about",         match: /^\/about\/?$/,                          render: renderStaticPage, public: true },
   { name: "contact",       match: /^\/contact\/?$/,                        render: renderStaticPage, public: true },
-  { name: "learn-hub",     match: /^\/learn\/?$/,                          render: renderStaticPage, public: true },
-  { name: "learn-guide",   match: /^\/learn\/[a-z0-9-]+\/?$/,              render: renderStaticPage, public: true },
+  { name: "learn-hub",     match: /^\/learn\/?$/,                          render: renderStaticPage, load2: learn2, public: true },
+  { name: "learn-guide",   match: /^\/learn\/[a-z0-9-]+\/?$/,              render: renderStaticPage, load2: learn2, public: true },
   // Admin path is NOT /admin — that 404s. Real path is /a/<slug> where
   // <slug> must match ADMIN_PATH env var on the server. The server returns
   // the same 404 shape for wrong slugs, so scanning the URL space gets you
@@ -373,7 +377,7 @@ export function mountRouter() {
     // retry button, and the error is logged to the console for debugging.
     try {
       document.title = titleFor(r);
-      const renderPage = r.load ? await r.load() : r.render;
+      const renderPage = r.load2 && isUi2() ? await r.load2() : r.load ? await r.load() : r.render;
       if (renderSeq !== _routeRenderSeq || location.pathname !== routePath) return;
       // Cold load of a pre-rendered content page: the server's markup is
       // already the page. Rebuilding it made the browser paint the largest

@@ -30,7 +30,7 @@ const accounts = await import("../js/auth/accounts.js");
 const state = await import("../js/state.js");
 
 const PERSONAL = ["ss.portfolioDigest.v1", "ss.reportCardAi.v2", "ss.rcWeeks.v2", "ss.rcSignals.v1", "ss.chatlog.v1",
-  "ss.chat.sessions.v1", "ss.chat.meta.v1", "ss.coachchat.v1", "ss.chat.owner.v1", "ss.chat.projects.v1", "ss.search.recent.v1"];
+  "ss.chat.sessions.v1", "ss.chat.meta.v1", "ss.coachchat.v1", "ss.chat.owner.v1", "ss.chat.projects.v1", "ss.search.recent.v1", "ss.guides.v1"];
 const MARK = "MARK-private";
 const signIn = (id) => {
   local.setItem("ss.accounts.v1", JSON.stringify([{ id, username: "test", displayName: "Test" }]));

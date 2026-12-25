@@ -1731,6 +1731,176 @@ def new_look_trades(browser):
     ctx.close()
 
 
+def _guide(browser, path, wait, w=360, h=740, **o):
+    ctx = ui_stub.new_context(browser, BASE, w, h, **o)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1') } catch (e) {}")
+    page = ctx.new_page()
+    page.errors = []
+    page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+    page.on("console", lambda m: page.errors.append(m.text[:200]) if m.type == "error" and "[router]" in m.text else None)
+    page.goto(BASE + path, wait_until="domcontentloaded")
+    page.wait_for_selector(wait, timeout=20000)
+    page.wait_for_timeout(500)
+    return ctx, page
+
+
+# Every guide: each sentence, question, table cell and key point of the server's page is in the booklet's pieces.
+GUIDE_TEXT = """async () => {
+  const [{ GUIDES }, { parseGuide }, { hrefOf }, { figure }, { hasArt }] = await Promise.all(["/js/data/guideList.js", "/js/pages/learn/parse.js", "/js/pages/learn/store.js", "/js/pages/learn/figures.js", "/js/pages/learn/art.js"].map((u) => import(u)));
+  const flat = (s) => String(s || "").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/\\s+/g, "");
+  const bad = [];
+  await Promise.all(GUIDES.map(async (m) => {
+    const doc = new DOMParser().parseFromString(await (await fetch(hrefOf(m.slug))).text(), "text/html"), g = parseGuide(doc.getElementById("main").innerHTML);
+    if (!g || !g.cta || !g.lede || !g.date || !hasArt(m.slug)) return void bad.push(m.slug + ": not read");
+    if (g.h1 !== doc.querySelector("article h1").textContent.replace(/\\s+/g, " ").trim()) bad.push(m.slug + ": name");
+    const all = flat([g.lede, ...g.take, ...g.faq.flatMap((x) => [x.q, x.a]), ...g.sources.map((s) => s.name), ...g.body.flatMap((b, i) => b.k === "t" ? [figure(b, i), ...b.head, ...b.rows.flat(), b.note] : b.k === "see" ? [] : b.list ? b.list.flat() : [b.text])].join(" "));
+    for (const el of doc.querySelectorAll("article :is(p, li, td, th, dt, dd, h2, h3, figcaption)")) {
+      if (el.closest("nav, .cta-line, .learn-try, .link-list, .byline, p.muted") || el.querySelector("p, li, td")) continue;
+      const t = flat(el.closest(".sources") ? el.querySelector("a").textContent : el.textContent.replace(/&/g, "&"));
+      if (t && !all.includes(t) && !["Frequentlyaskedquestions", "Sources", "Relatedguides", "Readnext", "TryitonStockSaathi", "Keytakeaways"].includes(t)) bad.push(m.slug + ": " + t.slice(0, 60));
+    }
+  }));
+  return { n: GUIDES.length, bad: bad.slice(0, 6) };
+}"""
+
+GUIDE_FIT = """() => {
+  const W = document.documentElement.clientWidth, out = [];
+  for (const e of document.querySelectorAll(".gd *")) {
+    if (e.closest(".l-tab, .n-shelf, .gd-chips, svg, .n-word, .gd-hid")) continue;
+    const b = e.getBoundingClientRect();
+    if (b.width && (b.right > W + 1 || b.left < -1)) out.push(e.className + " " + Math.round(b.right));
+  }
+  const foot = document.querySelector(".gd-foot")?.getBoundingClientRect();
+  return { out: out.slice(0, 4), h1: document.querySelectorAll("h1").length, foot: !foot || Math.abs(foot.bottom - innerHeight) < 2, wide: document.documentElement.scrollWidth <= W };
+}"""
+
+
+def new_look_guides(browser):
+    print("\n-- new look: guides (topic, one guide, search, ask yourself)")
+    guide = "/learn/what-is-a-market-correction"
+    for w, h in ((320, 568), (360, 668), (384, 723), (1366, 641), (1920, 1000)):
+        for path, wait in ((guide, ".n-art1"), ("/learn?topic=2", ".n-items"), ("/learn?find=sip", ".n-items")):
+            ctx, page = _guide(browser, path, wait, w, h, light=w in (320, 1366))
+            d = page.evaluate(GUIDE_FIT)
+            check("%dx%d %s: one heading, nothing off the screen, no error" % (w, h, path), not d["out"] and d["h1"] == 1 and d["foot"] and d["wide"] and not page.errors, [d, page.errors])
+            ctx.close()
+
+    ctx, page = _guide(browser, guide, ".n-art1")
+    d = page.evaluate(GUIDE_TEXT)
+    check("all guides: every sentence, table and question of the page is in the booklet", d["n"] >= 46 and not d["bad"], d)
+
+    page.locator("[data-gd=astable]").first.click()
+    check("a drawing turns into its table", page.locator("[data-tab]").first.is_visible() and not page.locator("[data-pic]").first.is_visible())
+    page.locator("[data-gd=astable]").first.click()
+    page.locator("[data-gd=col]", has_text="Peak close").first.click()
+    check("another column: the bars show its numbers", page.locator(".n-bv").first.inner_text() == "11,130.40", page.locator(".n-bv").first.inner_text())
+
+    page.locator(".n-word").first.click()
+    page.wait_for_selector(".n-mean")
+    check("a dotted word opens its meaning", len(page.locator(".n-mean p").first.inner_text()) > 30)
+    page.locator(".n-mean [data-ok]").click()
+
+    line = page.locator(".n-p").nth(1)
+    text = line.inner_text()[:60]
+    line.click(position={"x": 12, "y": 14})
+    check("a tapped paragraph shows Keep, Ask, Copy", page.locator("[data-gd=keep]").is_visible() and not page.locator("[data-gd=askpart]").is_visible())
+    page.locator("[data-gd=keep]").click()
+    check("Keep marks the line and puts the bar back", page.locator(".n-held").count() == 1 and page.locator("[data-gd=askpart]").is_visible())
+
+    page.locator("[data-gd=parts]").click()
+    page.locator(".n-jump [data-to='3']").click()
+    page.wait_for_timeout(900)
+    check("In this guide leads to the part", page.locator("[data-no]").inner_text() == "Part 4 of 7", page.locator("[data-no]").inner_text())
+    page.locator("[data-gd=size]").click()
+    page.locator(".n-sizes button").nth(4).click()
+    page.locator(".n-size .switch").click()
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_selector(".n-art1")
+    page.wait_for_timeout(700)
+    d = page.evaluate("({ y: scrollY, big: document.querySelector('.n-art1').classList.contains('n-s4'), words: document.querySelector('.n-art1').classList.contains('n-nowords'), held: document.querySelectorAll('.n-held').length, part: document.querySelector('[data-no]').textContent })")
+    check("opened again: same place, text size, words off, line kept", d["y"] > 500 and d["big"] and d["words"] and d["held"] == 1 and re.match(r"Part [345] of 7", d["part"]), d)
+
+    page.locator("[data-gd=askpart]").click()
+    page.locator("[data-q='0']").click()
+    page.wait_for_function("document.querySelector('#coach-embed #chat-input')?.value.includes('simpler words')", timeout=15000)
+    check("Ask puts the question in Saathi's box and does not send it", "What is a market correction?" in page.locator("#coach-embed #chat-input").input_value())
+    check("no error on the page", not page.errors, page.errors)
+    ctx.close()
+
+    ctx, page = _guide(browser, guide, ".n-art1")
+    fold = page.locator("[data-gd=fold]").first
+    fold.scroll_into_view_if_needed()
+    fold.click()
+    check("a question opens its answer", page.locator(".n-qa").first.is_visible())
+    page.locator("[data-gd=said][data-s=yes]").first.click()
+    page.locator("[data-cta]").scroll_into_view_if_needed()
+    page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+    page.wait_for_timeout(400)
+    page.locator(".n-p").first.evaluate("(p) => scrollTo({ top: p.getBoundingClientRect().top + scrollY - 200, behavior: 'instant' })")
+    page.wait_for_timeout(300)
+    page.locator(".n-p").first.click(position={"x": 12, "y": 14})
+    page.locator("[data-gd=keep]").click()
+    page.locator("a.n-eye").evaluate("(a) => a.click()")
+    page.wait_for_selector(".gd-topic .n-items")
+    page.wait_for_selector(".n-quiz")
+    check("the topic counts it as read", page.locator(".n-foot b").inner_text() == "1 of 13 read", page.locator(".n-foot b").inner_text())
+    page.locator("[data-gd=which][data-key=new]").click()
+    check("Not read leaves it out", page.locator("[data-list] .n-item").count() == 12, page.locator("[data-list] .n-item").count())
+    n = int(re.search(r"\d+", page.locator(".n-go").inner_text()).group())
+    page.locator("[data-gd=asks]").click()
+    for i in range(min(n, 5)):
+        page.locator("[data-show]").click()
+        page.locator("[data-said=%s]" % ("no" if i else "yes")).click()
+    check("Ask yourself: answers counted, a question said before is not asked again", "1 known." in page.locator(".n-ask-end p").inner_text() and n == 2, [n, page.locator(".n-ask-end p").inner_text()])
+    page.locator("[data-end]").click()
+    page.wait_for_timeout(300)
+    check("all answered: the card goes until they are due", page.locator(".n-quiz").count() == 0)
+    page.locator("[data-gd=kept]").click()
+    page.locator("[data-off='0']").click()
+    page.locator("[data-undo]").click()
+    page.locator("[data-to='0']").click()
+    page.wait_for_selector(".n-found")
+    check("a kept line leads back to its place", page.evaluate("(() => { const r = document.querySelector('.n-found').getBoundingClientRect(); return r.top > 40 && r.top < innerHeight })()"))
+
+    page.goto(BASE + "/learn?find=", wait_until="domcontentloaded")
+    box = page.locator(".l-box input")
+    for q, want in (("p/e", "What is the P/E ratio?"), ("whats a demat", "What is a demat account?"), ("panic", "anic")):
+        box.fill(q)
+        page.wait_for_timeout(350)
+        got = page.locator(".l-found .n-item b").all_inner_texts()
+        check("search '%s' finds the guide" % q, any(want in x for x in got[:3]), got[:4])
+    check("the meaning of the word stands first", page.locator(".n-meanbox h2").inner_text() == "Panic selling")
+    box.fill("divdend")
+    check("a wrong letter: the word he may have meant", "dividend" in page.locator(".n-none").inner_text().lower(), page.locator(".n-none").inner_text())
+    box.fill("zzqq <b>x</b>")
+    check("nothing found: no guide, and Saathi to ask", page.locator(".n-none [data-gd=ask]").count() == 1 and page.locator(".n-none b").count() == 0)
+    check("no error on the page", not page.errors, page.errors)
+    ctx.close()
+
+    ctx, page = _guide(browser, "/learn", ".gd-hub")
+    check("the list leads to each topic and to the search", page.locator(".gd-hub h2 a").count() == 6 and page.locator(".gd-findbox").count() == 1)
+    ctx.set_offline(True)
+    page.locator(".gd-hub .learn-list a").nth(3).click()
+    page.wait_for_selector(".n-note")
+    check("without internet it says so", "No internet" in page.locator(".n-note").inner_text(), page.locator(".n-note").inner_text())
+    ctx.set_offline(False)
+    page.locator("[data-gd=again]").click()
+    page.wait_for_selector(".n-art1")
+    page.locator("[data-gd=back]").click()
+    page.wait_for_selector(".gd-hub")
+    check("back online the guide opens, and Back leads to the list", not page.errors, page.errors)
+    ctx.close()
+
+    ctx = ui_stub.new_context(browser, BASE, 360, 668)
+    page = ctx.new_page()
+    page.goto(BASE + guide, wait_until="domcontentloaded")
+    page.wait_for_timeout(1500)
+    check("the old look keeps the server's page", page.locator("article.learn-article h1").is_visible() and page.locator(".gd").count() == 0)
+    ctx.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -1739,7 +1909,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

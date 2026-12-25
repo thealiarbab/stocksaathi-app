@@ -47,6 +47,23 @@ export function keepBootMain(main) {
   return true;
 }
 
+/** The page's own <main> content when it is already here, else null. */
+export function staticHtmlNow(path) {
+  if (boot && boot.path === path && boot.html.includes(`data-static-page="${path}"`)) return boot.html;
+  return cache.get(path) || null;
+}
+/** The same, fetched when it is not here yet. */
+export async function staticHtml(path) {
+  const now = staticHtmlNow(path);
+  if (now) return now;
+  const r = await fetch(path, { headers: { Accept: "text/html" } });
+  if (!r.ok) throw new Error("http_" + r.status);
+  const html = new DOMParser().parseFromString(await r.text(), "text/html").getElementById("main")?.innerHTML || "";
+  if (!html.includes("data-static-page")) throw new Error("not_a_static_page");
+  cache.set(path, html);
+  return html;
+}
+
 export function renderStaticPage(main) {
   const path = currentPath();
   if (boot && boot.path === path && boot.html.includes(`data-static-page="${path}"`)) {

@@ -146,6 +146,11 @@ jobs:
       - name: Design guard
         run: node scripts/check-design-tokens.mjs
 
+      # The new look's list of guides (names, topics, minutes) is written from
+      # partials/learn by scripts/build_guide_list.py.
+      - name: Guide list matches the guides
+        run: python3 scripts/build_guide_list.py --check
+
       # A price always shows both decimals (owner's rule).
       - name: Money — formatPrice
         run: node scripts/test-money.mjs
