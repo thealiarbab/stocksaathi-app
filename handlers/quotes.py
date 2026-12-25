@@ -43,13 +43,23 @@ def fetch_one(symbol):
     # BSE-only listing resolved to nothing. Try NSE first (unchanged for
     # the common case), then fall back to ".BO". Costs one extra request
     # only for symbols that were previously returning no price at all.
-    tickers = [symbol] if "." in symbol else [f"{symbol}.NS", f"{symbol}.BO"]
+    #
+    # NSE SME shares are at Yahoo as "GOLDSTAR-SM.NS", as in live-quote.py:
+    # asked only after Yahoo itself said ".NS" does not exist or is the old
+    # entry marked MUTUALFUND, whose price lags while the market is open.
+    ns, sm, bo = f"{symbol}.NS", f"{symbol}-SM.NS", f"{symbol}.BO"
+    tickers = [symbol] if "." in symbol else [ns, sm, bo]
+    not_found, old = 0, None
     # "Yahoo has no such symbol / no price" (None) is told apart from "Yahoo
     # did not answer" (FAILED: timeout, dropped connection, 429, 5xx), as in
     # quote.py. The browser asks the first kind again one by one and leaves
     # the second for its next poll.
     failed = False
     for ticker, base in ((t, b) for t in tickers for b in HOSTS):
+        if (ticker == ns and old) or (ticker == sm and not (old or not_found == len(HOSTS))):
+            continue
+        if ticker == bo and old:
+            break  # it has a price at NSE, so never the other exchange's
         try:
             url = f"{base}/{url_quote(ticker, safe='.')}?interval=1d&range=5d"
             req = urllib.request.Request(url, headers={
@@ -63,6 +73,7 @@ def fetch_one(symbol):
             if not result:
                 continue
             meta = result[0].get("meta") or {}
+            kind = meta.get("instrumentType")
             # pick_price, not meta.regularMarketPrice -- see _yahoo_price.py.
             price, picked_ts, _prev = pick_price(result[0])
             if price is None:
@@ -85,7 +96,7 @@ def fetch_one(symbol):
                     or prev_from_chart
                     or meta.get("chartPreviousClose")
                     or price)
-            return {
+            answer = {
                 "symbol": symbol, "ticker": ticker,
                 "price": float(price),
                 "prev_close": float(prev),
@@ -97,14 +108,20 @@ def fetch_one(symbol):
                 "currency": meta.get("currency") or "INR",
                 "source": "yahoo",
             }
+            if ticker == ns and kind == "MUTUALFUND":
+                old = answer
+                continue
+            return answer
         except urllib.error.HTTPError as e:
             if e.code != 404:
                 failed = True
+            elif ticker == ns:
+                not_found += 1
             continue
         except Exception:
             failed = True
             continue
-    return FAILED if failed else None
+    return FAILED if failed else old
 
 
 class handler(BaseHTTPRequestHandler):

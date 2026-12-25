@@ -45,7 +45,13 @@ def fetch_one(symbol):
     # BSE-only listing resolved to nothing. Try NSE first (unchanged for
     # the common case), then fall back to ".BO". Costs one extra request
     # only for symbols that were previously returning no price at all.
-    tickers = [symbol] if "." in symbol else [f"{symbol}.NS", f"{symbol}.BO"]
+    #
+    # NSE SME shares are at Yahoo as "GOLDSTAR-SM.NS", as in live-quote.py:
+    # asked only after Yahoo itself said ".NS" does not exist or is the old
+    # entry marked MUTUALFUND, whose price lags while the market is open.
+    ns, sm, bo = f"{symbol}.NS", f"{symbol}-SM.NS", f"{symbol}.BO"
+    tickers = [symbol] if "." in symbol else [ns, sm, bo]
+    not_found, old = 0, None
     # "Yahoo answered: no such symbol / no price" is not an outage. Count
     # the real failures (timeout, connection, 429, 5xx) apart so a symbol
     # Yahoo does not carry gets a 404, and only a real failure gets 502.
@@ -58,6 +64,10 @@ def fetch_one(symbol):
     for ticker, base in ((t, b) for t in tickers for b in HOSTS):
         if ticker in dead:
             continue
+        if (ticker == ns and old) or (ticker == sm and not (old or not_found == len(HOSTS))):
+            continue
+        if ticker == bo and old:
+            break  # it has a price at NSE, so never the other exchange's
         left = YAHOO_DEADLINE_S - (time.monotonic() - t0)
         if left < 0.5:
             failed = True
@@ -74,6 +84,7 @@ def fetch_one(symbol):
             if not result:
                 continue
             meta = result[0].get("meta") or {}
+            kind = meta.get("instrumentType")
             # pick_price, not meta.regularMarketPrice -- see _yahoo_price.py.
             price, picked_ts, _prev = pick_price(result[0])
             if price is None:
@@ -99,7 +110,7 @@ def fetch_one(symbol):
                     or prev_from_chart
                     or meta.get("chartPreviousClose")
                     or price)
-            return {
+            answer = {
                 "symbol": symbol,
                 "ticker": ticker,
                 "price": float(price),
@@ -114,14 +125,22 @@ def fetch_one(symbol):
                 "source": "yahoo",
                 "host": base.split("//")[1].split("/")[0],
             }
+            if ticker == ns and kind == "MUTUALFUND":
+                old = answer
+                continue
+            return answer
         except urllib.error.HTTPError as e:
             if e.code != 404:
                 failed = True
+            elif ticker == ns:
+                not_found += 1
             continue
         except Exception:
             failed = True
             dead.add(ticker)
             continue
+    if old and not failed:
+        return old
     return {"error": "yahoo_unreachable" if failed else "no_data", "symbol": symbol}
 
 
