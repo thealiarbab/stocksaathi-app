@@ -120,7 +120,7 @@ on a schedule. The user does **not** need the app open.
   cut-off 15:00 IST / 13:30 liquid; BUY is a rupee amount). Live fills need a
   live quote (`_quote_not_live_reason`): never an `nse_eod` row, never a quote
   from before today's open. `apply_nse_eod` then runs `admin_eod_sweep`, filling
-  LIMIT orders the session's real low/high reached, at the limit price.
+  LIMIT orders the session's real low/high reached, at the limit, but a buy never above the day's high and a sale never below its low (`2026-12-25c`).
 - **Expiry:** orders are valid 30 days (`expires_at`). pg_cron `order-expiry`
   (`admin_expire_orders`, 02:00 IST) warns 3 days ahead and then cancels with a
   refund; both steps write a `user_notices` row. A SELL for shares no longer
