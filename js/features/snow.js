@@ -404,6 +404,7 @@ function startSnow() {
         const taken = text.concat(knobs);
         for (const [el, x, y, w, rad, most, h] of found.slice(0, 60)) {
           if (text.some((q) => q[1] > y - 2 && q[1] < y + (h < 64 ? 5 : 9) && q[0] < x + w && q[2] > x)) continue;
+          if (cutOff(el, y, h)) continue;
           const p = slides(el);                        // half out of its list: no snow beside the list
           if (p) { const q = p.getBoundingClientRect(); if (x < q.left - 2 || x + w > q.right + 2) continue; }
           const e = rooms(el, x, y, w, most, taken, found, R0);
@@ -453,6 +454,17 @@ function startSnow() {
     }
     lists.set(el, list);
     return list;
+  }
+  // Is the upper edge of a box cut off by something around it, or all but that edge?
+  const cutters = new WeakMap();
+  function cutOff(el, y, h) {
+    let list = cutters.get(el);
+    if (!list) {
+      list = [];
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowY !== "visible") list.push(p);
+      cutters.set(el, list);
+    }
+    return list.some((p) => { const q = p.getBoundingClientRect(); return q.top + scrollY > y + 2 || q.bottom + scrollY < y + Math.min(14, h * .6); });
   }
   // Snow on one box: a height every 4 px, the shape it grows into, and what a rolled ball leaves behind.
   // wide: it can be rolled. thick: a card, not a button or a line. off: px from the top of the element to this ledge.
@@ -751,14 +763,24 @@ function startSnow() {
   }
   function flake(y) {
     const u = Math.random(), z = u < .4 ? 0 : u < .8 ? .6 : 1;          // 0 far away, 1 close: larger, faster, moved more by the wind
-    return { x: rnd(0, W), y: y + scrollY, z, r: rnd(.9, 1.3) + 2.1 * z, v: rnd(14, 20) + 22 * z, q: Math.random() < .5 ? rnd(.5, .8) : 1, w: rnd(-1, 1), p: rnd(0, 6.3), a: 0 };
+    return { x: rnd(0, W), y: y + scrollY, z, r: rnd(.9, 1.3) + 2.1 * z, v: rnd(14, 20) + 22 * z, q: Math.random() < .5 ? rnd(.5, .8) : 1, w: rnd(-1, 1), p: rnd(0, 6.3), a: 0, u: 0, n: 0 };
+  }
+  // The air near something that moves (vx, vy in px a second) goes along with it, and the flakes in it; u and n are what they got.
+  function gust(x, y, vx, vy, far) {
+    for (const f of flakes) {
+      const dx = f.x - x, dy = f.y - y;
+      if (Math.abs(dx) > far || Math.abs(dy) > far) continue;
+      const k = (1 - Math.min(1, Math.hypot(dx, dy) / far)) * (.75 - .25 * f.z);          // the large ones are slower to follow
+      f.u += (vx - f.u) * k; f.n += (vy - f.n) * k;
+    }
   }
   function moveFlakes(dt) {
-    const lo = scrollY - 40, hi = scrollY + VH + 40, wind = 5 * Math.sin(t / 19) + 3 * Math.sin(t / 7.3);
+    const lo = scrollY - 40, hi = scrollY + VH + 40, wind = 5 * Math.sin(t / 19) + 3 * Math.sin(t / 7.3) + 34 * Math.max(0, Math.sin(t / 9)) ** 8, still = Math.exp(-dt * 1.9);
     for (const f of flakes) {
       const y0 = f.y;
-      f.y += f.v * dt;
-      f.x += (wind * (.4 + f.z) + Math.sin(t * .7 + f.p) * (3 + 5 * f.z)) * dt;
+      f.u *= still; f.n *= still;
+      f.y += (f.v + f.n) * dt;
+      f.x += (f.u + wind * (.4 + f.z) + Math.sin(t * .7 + f.p) * (3 + 5 * f.z)) * dt;
       if (f.x < -4) { f.x += W + 8; f.a = 0; } else if (f.x > W + 4) { f.x -= W + 8; f.a = 0; }
       if (f.y > hi) { f.y -= hi - lo; f.x = rnd(0, W); f.a = 0; } else if (f.y < lo) { f.y += hi - lo; f.a = 0; }
       else if (f.z > .35) {
@@ -798,6 +820,7 @@ function startSnow() {
     const y = cy + scrollY, dt = Math.max(8, now - pt), vx = clamp((x - px) / dt * 1000, -900, 900), vy = clamp((y - py) / dt * 1000, -900, 900);
     const fresh = now - pt > 120;
     px = x; py = y; pt = now;
+    if (!fresh && !still) gust(x, y, vx * .4, vy * .35, 95);
     let hit = 0;
     const wipe = (e, yy) => {
       if (x < e.x - 8 || x > e.x + e.w + 8 || yy < e.y - e.max - 9 || yy > e.y + 9) return 0;
@@ -1016,7 +1039,7 @@ function startSnow() {
   const settle = () => { if (!blocked && !document.hidden && (follow() || stale())) draw(); };
   // What block B may ask for.
   s.world = {
-    edges: () => ledges, all: () => ledges, at, take, pour, crumb, slab, sail, words: () => words, orders: readOrders,
+    edges: () => ledges, all: () => ledges, at, take, pour, crumb, slab, gust, sail, words: () => words, orders: readOrders,
     owe(e, m) { if (m > 0) e.owed += m; },
     lim: (e, x) => { const g = span4(e), i = clamp((x - e.x) / g, 0, e.lim.length - 1); return Math.min(e.lim[Math.floor(i)], e.lim[Math.ceil(i)]); },
     free4: (e, x) => { const q = clamp((x - e.x) / span4(e), 0, e.words.length - 1); return Math.min(e.words[Math.floor(q)], e.words[Math.ceil(q)]); },      // px up to the next word, picture or button
@@ -1467,7 +1490,7 @@ function startPlay(s) {
   function settle(o, dt) {
     if (o.up && !o.man && !o.hold && Math.abs(o.vx) < 25) {                    // two that are no snowman: they come apart
       if ((o.tick = ((o.tick || 0) + 1) % 8)) return;
-      o.cov = stackOf(o).some((q) => covers(q)) ? o.cov + dt * 8 : 0;
+      o.cov = stackOf(o).some((q) => covers(q)) ? o.cov + dt * 8 * real : 0;
       if (o.cov > .7) { o.cov = 0; loosen(o.up, true); }
       return;
     }
@@ -1477,7 +1500,7 @@ function startPlay(s) {
     o.rests += dt;
     if (o.part && o.r < 8.5 && o.rests > .8) { o.part = false; if (!o.face) return burst(o, o.g, true); }      // a piece sinks into the snow
     else if (o.part && o.rests > .8) o.part = false;
-    if (o.cov) o.cov += dt;
+    if (o.cov) o.cov += dt * real;
     if (o.look > 0 || o.cov) {
       if ((o.tick = ((o.tick || 0) + 1) % 8) && o.look !== 2) return;
       o.look = 0;
@@ -1508,7 +1531,7 @@ function startPlay(s) {
   }
 
   // ---- in the air, and coming down ---------------------------------------------
-  const strong = (o, d) => (o.man ? 760 : clamp((400 + 9 * d) * Math.sqrt(16 / Math.max(5, o.r)), 330, 900));      // px a second it can take, falling on snow d deep
+  const strong = (o, d) => (o.man ? 760 : clamp((660 + 10 * d) * Math.sqrt(16 / Math.max(6, o.r)), 540, 1150));      // px a second it can take, falling on snow d deep
   function inAir(o, dt) {
     o.vy += FALL * dt;
     const v = Math.hypot(o.vx, o.vy);
@@ -1814,14 +1837,17 @@ function startPlay(s) {
     dressAll();
   }
   const quiet = () => !held.size && !bits.length && men.every((m) => m.rest) && all.every((o) => !o.born && !o.melt && (o.on ? Math.abs(o.om) < .03 && (o.man ? Math.abs(o.pulls || 0) < 1 : Math.abs(o.th) < .006) : !!o.g && Math.abs(o.vx) < 4 && Math.abs(o.vy) < 4 && o.goal === null && !o.cov && (!o.look || o.up || o.melt) && !o.sq && !o.part && Math.abs(o.tilt) < .02 && Math.abs(o.r - Math.sqrt(o.area / PI)) < .05));
+  let real = 1;                                             // seconds of the clock for a second of steps
   const run = guard((now) => {
     raf = 0;
     if (document.hidden || calm()) return;
     const gap = Math.max(0, now - last), t0 = performance.now();
     last = now;
     w.sail(); orders = w.orders();
+    for (const o of all) if (!o.on && Math.hypot(o.vx, o.vy) > 140) w.gust(o.x, o.y, o.vx * .35, o.vy * .35, o.r + 46);
     const dt = slow ? 2 * STEP : STEP;                       // a slow PC or phone gets half the steps
     owed = Math.min(owed + Math.min(gap, 70) / 1000, 9 * STEP);
+    real = owed >= dt ? clamp(gap / 1000 / (Math.floor(owed / dt + 1e-6) * dt), 1, 12) : 1;
     for (; owed >= dt; owed -= dt) step(dt);
     census();
     w.paint(); paint();
