@@ -99,7 +99,7 @@ if (sweepDeviceData) {
 
 // ---- Every key the site uses is on one of the two lists ------------------------
 const DEVICE = [
-  "ss.settings.v1", "ss.term.lang", "ss.ui2", "ss.coachfab.v1", "ss.coach.width.v1", "ss.chat.sideW.v1", "ss.stocks-view",            // choices
+  "ss.settings.v1", "ss.term.lang", "ss.ui2", "ss.coachfab.v1", "ss.coach.width.v1", "ss.chat.sideW.v1", "ss.stocks-view", "ss.bigchart", // choices
   "ss.quotes.v1", "ss.quotes.v2", "ss.quotes.v3", "ss.nifty50.v1", "ss.range52w.v1",                                            // market data
   "ss.customCrashes.v1", "ss.customCrashes.queryIndex.v1",                                                                    // replays made here
   "ss.memorial.buffett", "ss.notice.seen.", "ss.pushAsk.v1", "ss.pushBack.v1.", "ss.biasnote.v1", "ss.heard.backfill.v2", "ss.preview.headsup", "ss.static.reloaded", "ss.rm.owner.v1", "ss.instp.v1", // already shown
