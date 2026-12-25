@@ -1048,8 +1048,8 @@ function stopSnow() { if (snow) { const s = snow; snow = null; s.stop(); } }
 // While it moves a ball may pass in front of words. At rest it may not (covers, settle): it rolls to a
 // free place, drops to the next ledge or crumbles, within two seconds.
 // Taps never meet anything of ours but a ball itself, and that one hands them on. A finger is told
-// apart by the direction of its drag: the page lets the browser have up and down (touch-action), the
-// rest arrives here. The clock runs in fixed steps while something moves and stops when all is at
+// apart by the direction of its drag: only one that came down on snow and goes clearly sideways is
+// kept from the browser (ask), every other one scrolls the page as always. The clock runs in fixed steps while something moves and stops when all is at
 // rest. An error in here takes only this block off the page.
 const STEP = 1 / 120, FALL = 1350, FASTEST = 1900, PI = Math.PI;
 const SWIPE = 600;                     // faster along the snow: it sprays, no ball
@@ -1058,7 +1058,6 @@ const PUSH = 11000;                    // the most a hand can push; a ball of 10
 const ROLL = 125, PLOUGH = 540;        // px/s2 that brake a ball: on a cleared track, and more in snow as deep as its radius
 
 const PLAY_CSS = `
-#main,.mobile-bottom-nav,.bottom-nav{touch-action:pan-y pinch-zoom}
 #xmas-dock{position:fixed;left:0;top:0;width:100%;height:0;pointer-events:none;z-index:41}
 #xmas-play{position:absolute;left:0;top:0;width:100%;height:0;pointer-events:none;z-index:2}
 .xmas-b{--a:#EEF3FF;--b:#D9E2F5;--c:#D3DDF1}
@@ -1744,8 +1743,17 @@ function startPlay(s) {
   const still = () => reduced.matches || slow > 2;
   const calm = () => hidden || still() || !w.free();
   const there = (el) => el.isConnected && el.getClientRects().length > 0;
+  // The browser waits for our answer before it scrolls, and gets a no only for a finger that rolls snow.
+  const asked = new WeakSet();
+  function ask() {
+    if (!still()) for (const el of document.querySelectorAll("#main,.mobile-bottom-nav,.bottom-nav")) if (!asked.has(el)) {
+      asked.add(el);
+      on(el, "touchmove", (e) => { if (S?.roll && e.cancelable) e.preventDefault(); }, { passive: false });
+    }
+  }
   function check() {
     hidden = !w.shown();
+    ask();
     if (layer.parentNode !== s.host) { s.host.append(style, layer); document.body.append(dock); }
     for (const el of [layer, dock]) { el.style.display = hidden ? "none" : ""; el.classList.toggle("day", w.day()); el.classList.toggle("calm", calm()); }
     if (!w.free()) dock.style.display = "none";                      // a sheet or box is open: nothing on the bottom bar
@@ -2218,11 +2226,14 @@ function startPlay(s) {
       if (held.size) return drag(e);
       if (S && e.pointerId === S.id) {                       // a finger that came down on snow: sideways it rolls, up and down the browser scrolls
         const dx = e.clientX - S.x, dy = e.clientY - S.y;
-        if (!S.roll && Math.hypot(dx, dy) > 6) {
+        if (!S.roll && S.back === undefined && Math.hypot(dx, dy) > 6) {
           clearTimeout(S.wait);
-          if (Math.abs(dx) <= Math.abs(dy)) { S = null; return; }
+          if (Math.abs(dx) <= 2 * Math.abs(dy)) { S = null; return; }
           S.roll = true; leave(); sweep(S.x, 0, performance.now() - 16, S.e);
         }
+        S.far = Math.max(S.far || 0, Math.abs(dx));
+        if (S.roll && Math.abs(dy) > 20 && Math.abs(dy) > S.far) { S.roll = false; S.back = S.y; leave(); go(); }      // it was the bow of a thumb that scrolls
+        if (S.back !== undefined) { scrollBy(0, S.back - e.clientY); S.back = e.clientY; }       // until the browser takes over
         if (S.roll) fingerAt(e.clientX, e.clientY + scrollY);
         return;
       }
