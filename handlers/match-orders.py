@@ -328,12 +328,41 @@ def mf_prices(symbols, dates_out=None):
 # The matcher
 # ---------------------------------------------------------------------------
 
+def first_price_ms(created_at, open_ms):
+    """The earliest price time (ms) an order may fill on. A real order meets
+    only prices from after it: in a share that trades every few hours the last
+    price can be from long before the order. Orders from before 09:00 take
+    today's prices from the open on, those from 09:00 on not the opening
+    price, which was fixed before 09:15 (same rule as _order_lookback.py).
+    Price times are whole seconds, so the order's second is rounded up."""
+    m = re.match(r"(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d(?::?\d\d)?)$", str(created_at or ""))
+    if not m:
+        return open_ms
+    zone = "+00:00" if m[4] == "Z" else m[4] if len(m[4]) > 3 else m[4] + ":00"
+    placed = int(datetime.fromisoformat(f"{m[1]}T{m[2]}{zone}").timestamp() * 1000)
+    if (m[3] or "").strip(".0"):
+        placed += 1000
+    if placed < open_ms - 15 * 60_000:
+        return open_ms
+    return max(placed, open_ms + 60_000)
+
+
 def run_match(force=False, dry=False, backfill=False):
     started = time.time()
     state, reason = market_state()
     if state != "open" and not force:
-        return {"ok": True, "skipped": "market_closed", "reason": reason,
-                "checked": 0, "filled": 0}
+        out = {"ok": True, "skipped": "market_closed", "reason": reason,
+               "checked": 0, "filled": 0}
+        # After the close of a trading day: which of today's waiting orders
+        # did the price reach after they were placed? Fills nothing, see
+        # _order_lookback.py. The evening check uses the answer.
+        if reason == "outside_hours" and not dry:
+            try:
+                import _order_lookback
+                out["look_back"] = _order_lookback.look_back(_rpc, datetime.now(tz=_IST))
+            except Exception as e:
+                out["look_back"] = {"error": str(e)[:160]}
+        return out
 
     ok, orders = _rpc("admin_pending_orders", {})
     if not ok:
@@ -396,7 +425,7 @@ def run_match(force=False, dry=False, backfill=False):
                 if not have or (need and have < need):
                     no_price.append(o["symbol"])
                     continue
-            elif px_ts.get(o["symbol"], 0) < open_ms:
+            elif px_ts.get(o["symbol"], 0) < first_price_ms(o.get("created_at"), open_ms):
                 no_price.append(o["symbol"])
                 continue
         if dry:

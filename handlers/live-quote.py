@@ -272,14 +272,39 @@ def _indian_symbol(s):
     return bool(_SYMBOL_RE.match(s)) and ("." not in s or s.endswith(".BO"))
 
 
+# {symbol: (ticker, day)}, per instance: where Yahoo has a share that is not
+# under ".NS". "-SM.NS" is then asked alone for the rest of the day. ".BO" only
+# means "no -SM.NS here": ".NS" is still asked first every time, because one
+# false 404 must not put an NSE share on the other exchange's prices.
+_OTHER_TICKER = {}
+_SM_MAX_AGE_MS = 7 * 24 * 3600 * 1000
+
+
 def fetch_yahoo_one(symbol):
     # The universe ships 1,145 BSE rows and 542 NSE_SME rows alongside
     # 2,680 NSE ones, but this only ever asked Yahoo for ".NS", so every
     # BSE-only listing resolved to nothing. Try NSE first (unchanged for
     # the common case), then fall back to ".BO". Costs one extra request
     # only for symbols that were previously returning no price at all.
-    tickers = [symbol] if "." in symbol else [f"{symbol}.NS", f"{symbol}.BO"]
+    #
+    # NSE SME shares are at Yahoo as "GOLDSTAR-SM.NS" (24 Dec 2026: 30 of 30
+    # tried, high, low and volume as in NSE's own list). "GOLDSTAR.NS" does
+    # not exist or is an old entry marked MUTUALFUND without live prices.
+    # "-SM" is asked only after Yahoo itself said that about ".NS", never
+    # because of a timeout, and the old entry stays the last resort.
+    ns, sm = f"{symbol}.NS", f"{symbol}-SM.NS"
+    today = int(time.time() // 86400)  # a share can move from SME to the main list
+    known, day = _OTHER_TICKER.get(symbol, (None, 0))
+    known = known if day == today else None
+    bo = f"{symbol}.BO"
+    tickers = [symbol] if "." in symbol else [sm] if known == sm else [ns, bo] if known == bo else [ns, sm, bo]
+    missing, old = {ns: 0, sm: 0}, None  # how often Yahoo itself said "not found"
     for ticker, base in ((t, b) for t in tickers for b in YAHOO_HOSTS):
+        not_ns = old is not None or missing[ns] == len(YAHOO_HOSTS)
+        if (ticker == ns and old) or (ticker == sm and not (known or not_ns)):
+            continue
+        if ticker == bo and old:
+            break  # it has a price at NSE, so never the other exchange's
         try:
             url = f"{base}/{url_quote(ticker, safe='.')}?interval=1d&range=5d"
             data = json.loads(yahoo_get(url, {
@@ -308,8 +333,15 @@ def fetch_yahoo_one(symbol):
                         or prev_from_chart
                         or meta.get("chartPreviousClose")
                         or price)
-            ts_ms = int(picked_ts or 0) * 1000 or int(time.time() * 1000)
-            return {
+            if not picked_ts:
+                # No time: that of the last bar with a price, else 0. Never
+                # "now": orders fill only on a price from after them, and with
+                # 0 the matcher and the database both refuse.
+                bars = ((result[0].get("indicators") or {}).get("quote") or [None])[0] or {}
+                picked_ts = max((t for t, c in zip(result[0].get("timestamp") or [], bars.get("close") or [])
+                                 if t and c is not None), default=0)
+            ts_ms = int(picked_ts) * 1000
+            quote = {
                 "symbol": symbol,
                 "price": float(price),
                 "prev_close": float(prev),
@@ -321,9 +353,22 @@ def fetch_yahoo_one(symbol):
                 "source": "yahoo",
                 "currency": meta.get("currency") or "INR",
             }
+            if ticker == ns and meta.get("instrumentType") == "MUTUALFUND":
+                old = quote
+                continue
+            # An SME entry without a price for days may be what is left of a
+            # share that moved to the main list: ".NS" is asked again then.
+            if (ticker == sm and not_ns and ts_ms > time.time() * 1000 - _SM_MAX_AGE_MS) or (
+                    ticker == bo and not_ns and missing[sm] == len(YAHOO_HOSTS)):
+                _OTHER_TICKER[symbol] = (ticker, today)
+            return quote
+        except urllib.error.HTTPError as e:
+            if e.code == 404 and ticker in missing:
+                missing[ticker] += 1
         except Exception:
             continue
-    return None
+    _OTHER_TICKER.pop(symbol, None)
+    return old
 
 
 YAHOO_BATCH_TIMEOUT_S = 8

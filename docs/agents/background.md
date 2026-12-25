@@ -50,7 +50,9 @@ still needs his approval for a history rewrite.
   stock where Yahoo is >15% off the exchange close. Rows have `source='nse_eod'`.
 - **Yahoo trap:** for some NSE SME stocks Yahoo's `meta.regularMarketPrice` is
   frozen at 2024-07-23 while the bars keep trading. Always read prices via
-  `handlers/_yahoo_price.py::pick_price`, never the meta field directly.
+  `handlers/_yahoo_price.py::pick_price`, never the meta field directly. Yahoo's
+  right name for NSE SME shares is `SYMBOL-SM.NS`; `live-quote.py` and
+  `_order_lookback.py` ask it when `SYMBOL.NS` is missing or marked MUTUALFUND.
 - **Never show or trade an invented price.** `marketData.js`'s synthetic walk is
   for charts only; `place_limit_order` refuses symbols the server cannot price.
 - **LLM (live since 20 Oct 2026):** `api/_messages.js` puts a Messages-API
@@ -120,7 +122,10 @@ on a schedule. The user does **not** need the app open.
   cut-off 15:00 IST / 13:30 liquid; BUY is a rupee amount). Live fills need a
   live quote (`_quote_not_live_reason`): never an `nse_eod` row, never a quote
   from before today's open. `apply_nse_eod` then runs `admin_eod_sweep`, filling
-  LIMIT orders the session's real low/high reached, at the limit, but a buy never above the day's high and a sale never below its low (`2026-12-25c`).
+  waiting LIMIT orders at the opening price or the limit, whichever is better for
+  the student; orders placed from 09:00 on only on minute prices after the order
+  (`limit_order_touches`, `2026-12-25d`), without such prices they wait for the
+  next session.
 - **Expiry:** orders are valid 30 days (`expires_at`). pg_cron `order-expiry`
   (`admin_expire_orders`, 02:00 IST) warns 3 days ahead and then cancels with a
   refund; both steps write a `user_notices` row. A SELL for shares no longer
