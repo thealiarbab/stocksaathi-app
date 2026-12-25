@@ -4,32 +4,35 @@
 // on two canvases that let every tap through, adds one card to Home and one
 // small off switch, and changes nothing else on the page. Drawing: our own.
 //
+// Any of the snow can be rolled into a ball, thrown and stacked (block B).
+//
 // It shows from 25 December 2026 until 28 December 2026, 09:00 in India, by the
 // site's own server clock. After that it removes itself and does nothing.
 // If anything here throws, die() takes it all off the page.
 import { serverNow, syncServerTime } from "../data/serverTime.js";
 
 // Each part can be switched off here without touching the rest.
-// snowman: the snowman and the snowballs in the card (block B at the end); needs card and snow.
-// wideFlakes: falling flakes on wide windows too, where a measurement at the start allows it. Off: there the snow only lies.
+// snowman: rolling, the snowballs and the snowman (block B at the end); needs snow, the snowman also the card.
+// wideFlakes: falling flakes on wide windows too. Off: there the snow only lies.
 const PART = { card: true, hat: true, lights: true, snow: true, wideFlakes: false, snowman: true };
 
 const FROM = Date.parse("2026-12-25T00:00:00+05:30");
 const UNTIL = Date.parse("2026-12-28T09:00:00+05:30");
 const KEY = "xmas.snow.v1";            // { off }: a choice for this device, nothing about a person
 const GROWN = "xmas.snow.grown";       // seconds of snowfall in this tab
-const GROW_S = 240;                    // the pile is full after this many seconds
+const GROW_S = 30;                     // the pile is full after this many seconds
+const REACH = 76, LIM = 150;           // px above a card: the highest a heap may get, and how far the free room is measured
 const IDLE_MS = 120000;                // nobody touched anything: stop
 const MAX_PIXELS = 3e6;
 const PACE = "xmas.snow.pace";         // how far the snow has stepped down in this tab
 
 const root = document.documentElement;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-// Wide windows: half the flakes, drawn at 1x, in strips. Falling flakes cost a PC without a graphics card up to 40 % of the
-// page's speed, so there the snow only lies at first, and flakes fall only if a measurement shows the page stays fast.
+// Wide windows: the flakes are drawn at 1x, in strips that take turns.
 const wide = matchMedia("(min-width: 901px)");
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 // Boxes where a student buys or sells, in both looks: nothing falls or lies there.
+const PRESS = "a,button,input,select,textarea,label,summary,[role=button],[role=tab],[tabindex='0'],[onclick]";
 const ORDER = ".trade-box, .o2, .s2-side, .s2-sheet, .s2-dock, #event-marquee-root";
 const rnd = (a, b) => a + Math.random() * (b - a);
 const inTime = () => { const n = +serverNow(); return n >= FROM && n < UNTIL; };
@@ -71,6 +74,7 @@ html:not(.adm-on) .brand-logo .logo-mark::after{content:"";position:absolute;lef
 const LAYER_CSS = `
 #xmas-snow{position:absolute;left:0;top:0;width:100%;overflow:hidden;pointer-events:none;z-index:6}
 #xmas-snow canvas{position:absolute;left:0;top:0;pointer-events:none}
+#xmas-snow .air{z-index:1}
 #xmas-bar{position:fixed;left:0;pointer-events:none;z-index:41}
 #xmas-switch{position:absolute;z-index:7;width:40px;height:40px;padding:0;border:0;background:none;color:var(--text-muted);display:grid;place-items:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
 #xmas-switch svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round}
@@ -257,11 +261,11 @@ function startSnow() {
   let grown = Number(read(sessionStorage, GROWN)) || 0;
   let quality = (navigator.deviceMemory || 4) <= 2 || (navigator.hardwareConcurrency || 4) <= 2 || navigator.connection?.saveData ? .5 : 1;
   // How far the snow has stepped down in this visit: 1 half the flakes, 2 only the snow that lies. It never goes back up.
-  let step = Number(read(sessionStorage, PACE)) || 0, trial = PART.wideFlakes && wide.matches && step < 2 && read(sessionStorage, PACE) !== "ok" ? 1 : 0;
+  let step = Number(read(sessionStorage, PACE)) || 0;
   // The air: one canvas, on wide screens four strips that take turns, so that one frame never repaints the whole window.
   const lies = () => reduced.matches || step > 1 || (wide.matches && !PART.wideFlakes);
   let air = [], strip = 0, turn = 0;
-  let paceT = 0, paceN = 0, pace = 0, free = 0, lapAt = 0, hold = false, probe = false, strikes = 0, span = 3000, idle = 0;
+  let paceT = 0, paceN = 0, pace = 0, lapAt = 0, hold = false, probe = false, strikes = 0, span = 3000, idle = 0;
   const born = performance.now();
   let barY = 0;
   let still = lies(), blocked = false, typing = false, fade = 0;
@@ -269,7 +273,7 @@ function startSnow() {
   let work = 0, n = 0, pathSeen = "";
   const known = new WeakMap();                    // element -> its snow, so a redraw keeps it
 
-  const level = () => (reduced.matches ? .75 : Math.max(wide.matches ? .75 : 0, .28 + .72 * Math.min(1, grown / GROW_S)));
+  const level = () => (reduced.matches ? .75 : .45 + .55 * Math.min(1, grown / GROW_S));
 
   function size() {
     W = root.clientWidth; VH = innerHeight;
@@ -282,13 +286,14 @@ function startSnow() {
     const k = wide.matches && PART.wideFlakes ? 4 : 1, sc = k > 1 ? Math.min(1, scale) : scale;
     strip = Math.ceil(H / k);
     while (air.length > k) { const a = air.pop(); a.el.remove(); a.el.width = a.el.height = 0; }
-    while (air.length < k) { const el = document.createElement("canvas"); air.push({ el, g: el.getContext("2d"), sc: 1, full: false }); host.append(el); }
+    while (air.length < k) { const el = document.createElement("canvas"); el.className = "air"; air.push({ el, g: el.getContext("2d"), sc: 1, full: false }); host.append(el); }
     air.forEach((a, i) => {
       const w = Math.round(W * sc), h = Math.round(strip * sc);
       if (a.el.width !== w || a.el.height !== h) { a.el.width = w; a.el.height = h; }
       a.sc = sc; a.el.style.width = W + "px"; a.el.style.height = strip + "px"; a.el.style.top = i * strip + "px";
     });
     dark = root.dataset.theme === "dark";
+    for (const h of [...hots]) cool(h);
     place(true);
     draw();                                       // a new size empties the canvas: fill it in the same moment
   }
@@ -297,7 +302,7 @@ function startSnow() {
     const seen = scrollY >= top - .5 && scrollY + VH <= top + H + .5;
     if (!force && (seen || want === top)) return;
     top = want;
-    for (const el of host.children) el.style.transform = `translateY(${top}px)`;
+    for (const el of [cv, ...air.map((q) => q.el)]) el.style.transform = `translateY(${top}px)`;
     dirty = true;
     soonScan(0);
   }
@@ -341,11 +346,13 @@ function startSnow() {
         const tag = el.localName;
         if (tag === "xmas-shops") {
           const q = el.shadowRoot.querySelector(".scene").getBoundingClientRect();
-          shop = { x: q.left, y: q.top + sy, w: q.width, h: q.height };
+          shop = { x: q.left, y: q.top + sy, w: q.width, h: q.height, el: el.shadowRoot.querySelector(".scene") };
+          text.push([q.left + q.width / 2 - 58, shop.y + SCENE_H - 58, q.left + q.width / 2 + 58, shop.y + SCENE_H - 20]);
           text.push([r.left, shop.y + shop.h, r.right, y1]);
           mark(r.left, shop.y + shop.h, r.right, y1);
           mark(q.left + q.width / 2 - 56, shop.y + SCENE_H - 58, q.left + q.width / 2 + 56, shop.y + SCENE_H - 20);
-          found.push([el, r.left, y0, r.width, 16, 11]);
+          found.push([el, r.left, y0, r.width, 16, 15, r.height]);
+          for (const k of el.shadowRoot.querySelectorAll("button")) { const z = k.getBoundingClientRect(); knobs.push([z.left, z.top + sy, z.right, z.bottom + sy]); }
           continue;
         }
         if (el.matches(ORDER)) { moves.push([el, y0, true]); text.push([r.left, y0, r.right, y1]); mark(r.left - 6, y0 - 6, r.right + 6, y1 + 6); continue; }
@@ -363,7 +370,7 @@ function startSnow() {
           if (st.position === "fixed" || st.position === "sticky" || st.visibility === "hidden" || +st.opacity < .3) inside = true;
           else if (rad >= 4 && (!/^(transparent|rgba\(.*, 0\))$/.test(st.backgroundColor) || parseFloat(st.borderTopWidth) > 0 || st.boxShadow !== "none" || st.backgroundImage !== "none")) {
             inside = true;
-            found.push([el, r.left, y0, r.width, Math.min(rad, r.height / 2), r.height < 70 ? 5 : 11]);
+            found.push([el, r.left, y0, r.width, Math.min(rad, r.height / 2), r.height < 64 || r.width < 140 ? 5 : 15, r.height]);
           }
         }
         for (let k = el.firstChild; k; k = k.nextSibling) {
@@ -380,14 +387,13 @@ function startSnow() {
       cost = spent + performance.now() - t0;
       edges = [];
       if (mode === "full") {
+        const taken = text.concat(knobs);
         for (const [el, x, y, w, rad, most] of found.slice(0, 40)) {
-          let room = y - R0;                        // what is right above decides how high it may grow
-          for (const q of text) if (q[1] < y && q[0] < x + w - 4 && q[2] > x + 4) room = Math.min(room, y - q[3]);
-          for (const q of found) if (q[0] !== el && q[2] < y - 1 && q[1] < x + w - 4 && q[1] + q[3] > x + 4) room = Math.min(room, y - q[2] - q[0].offsetHeight);
-          const max = Math.min(most, room - 2);
-          const tight = text.some((q) => q[1] > y - 2 && q[1] < y + 11 && q[0] < x + w && q[2] > x);
-          if (max >= 2 && !tight) edges.push(edge(el, x, y, w, rad, max));
+          if (text.some((q) => q[1] > y - 2 && q[1] < y + 11 && q[0] < x + w && q[2] > x)) continue;
+          const e = rooms(el, x, y, w, most, taken, found, R0);
+          if (e.max >= 2) edges.push(edge(el, x, y, w, rad, e));
         }
+        if (shop && shop.y + shop.h < R1 && PART.snowman) edges.push(edge(shop.el, shop.x, shop.y + SCENE_H - 2, shop.w, 0, rooms(shop.el, shop.x, shop.y + SCENE_H - 2, shop.w, 12, taken, [], R0), true));
       }
       hangLights(main, text.concat(knobs), found);
       scanFixed();
@@ -398,23 +404,56 @@ function startSnow() {
     };
     slice();
   }
-  // Snow on one box: a height every 6 px, and the shape it grows into.
-  function edge(el, x, y, w, rad, max) {
+  // What is right above a box decides how high its snow may lie (cap) and how high a ball may stand (lim), place by place.
+  // Snow stays in the gap to the box above; a ball may stand before that box, but never before a word, a picture or a button.
+  function rooms(el, x, y, w, most, taken, found, R0) {
+    const wide = most > 5, k = Math.max(3, Math.round(w / (wide ? 4 : 6)) + 1), g = w / (k - 1), cap = new Float32Array(k).fill(most), lim = new Float32Array(k).fill(LIM);
+    const cut = (list, x0, x1, v) => { for (let i = Math.max(0, Math.floor((x0 - 5 - x) / g)), z = Math.min(k - 1, Math.ceil((x1 + 5 - x) / g)); i <= z; i++) if (list[i] > v) list[i] = Math.max(0, v); };
+    for (const q of taken) if (q[1] < y - .5 && q[3] > y - LIM && q[0] < x + w + 5 && q[2] > x - 5) { cut(lim, q[0], q[2], y - q[3] - 2); cut(cap, q[0], q[2], y - q[3] - 2); }
+    for (const q of found) if (q[0] !== el && q[2] < y - 1 && q[2] + q[6] > y - 40 && q[1] < x + w - 4 && q[1] + q[3] > x + 4) cut(cap, q[1], q[1] + q[3], (y - q[2] - q[6]) * (wide ? .8 : 1) - (wide ? 0 : 2));
+    const ease = (list, by) => { for (let i = 1; i < k; i++) list[i] = Math.min(list[i], list[i - 1] + by); for (let i = k - 2; i >= 0; i--) list[i] = Math.min(list[i], list[i + 1] + by); };
+    ease(cap, .16 * g); ease(lim, .8 * g);
+    const words = lim.slice();                      // the free room up to what is written, also where the canvas ends
+    for (let i = 0; i < k; i++) lim[i] = Math.min(lim[i], clamp(y - R0, 0, LIM));
+    let under = 9;                                 // px below the edge until the box has something to press
+    for (const q of taken) if (q[1] > y - 1 && q[1] < y + 9 && q[0] < x + w && q[2] > x) under = Math.min(under, q[1] - y);
+    if (!wide) cap.fill(Math.min(...cap));         // a button: one height all along
+    return { cap, lim, words, under, max: Math.max(...cap), wide: wide && Math.max(...cap) >= 5 && Math.max(...lim) >= 12 };
+  }
+  // Inside a list that scrolls by itself a finger is for the list.
+  function slides(el) {
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const st = getComputedStyle(p);
+      if ((/auto|scroll/.test(st.overflowX) && p.scrollWidth > p.clientWidth + 2) || (/auto|scroll/.test(st.overflowY) && p.scrollHeight > p.clientHeight + 2)) return true;
+    }
+    return false;
+  }
+  // Snow on one box: a height every 4 px (6 on buttons), the shape it grows into, and what a rolled ball leaves behind.
+  function edge(el, x, y, w, rad, { cap, lim, words = lim, max, wide, under }, scene) {
     let e = known.get(el);
-    const k = Math.max(3, Math.round(w / 6) + 1);
+    const k = cap.length, fresh = !e;
     if (!e || e.h.length !== k) {
-      const a = rnd(0, 9), bb = rnd(0, 9), q = rnd(0, 9);
-      e = { shape: new Float32Array(k), h: new Float32Array(k), lip: new Float32Array(k), path: null };
+      const a = rnd(0, 9), bb = rnd(0, 9), q = rnd(0, 9), gap = w / (k - 1), was = e;
+      e = e || { owed: 0, path: null, hot: null };
+      Object.assign(e, { shape: new Float32Array(k), h: new Float32Array(k), lip: new Float32Array(k), rest: new Float32Array(k), path: null });
       for (let i = 0; i < k; i++) {
-        const X = i * 6;
-        e.shape[i] = .62 + .2 * Math.sin(X / 47 + a) + .12 * Math.sin(X / 19 + bb) + .06 * Math.sin(X / 9 + q);
+        const X = i * gap, bump = Math.sin(X / 13 + a) * Math.sin(X / 5.3 + bb);
+        e.shape[i] = wide ? .86 + .09 * Math.sin(X / 61 + a) + .04 * Math.sin(X / 23 + bb) + .01 * Math.sin(X / 9 + q) : .62 + .2 * Math.sin(X / 47 + a) + .12 * Math.sin(X / 19 + bb) + .06 * Math.sin(X / 9 + q);
         e.lip[i] = 2.2 + 1.1 * Math.sin(X / 21 + bb) + .7 * Math.sin(X / 9.5 + a);
-        e.h[i] = e.shape[i] * max * level();
+        e.rest[i] = .55 + (bump > .5 ? (bump - .5) * 5 : 0);
+        e.h[i] = e.shape[i] * cap[i] * level();
       }
+      if (was && was.w) e.w = was.w;
       known.set(el, e);
     }
     if (e.max !== max || e.w !== w || e.rad !== rad || e.x !== x || e.y !== y) e.path = null;
-    e.el = el; e.x = x; e.y = y; e.w = w; e.rad = rad; e.max = max;
+    if (!fresh && s.play && (Math.abs(e.x - x) > .01 || Math.abs(e.y - y) > .01 || Math.abs(e.w - w) > .5)) s.play.moved(e, x - e.x, y - e.y, w / e.w);
+    if (e.slides === undefined) { e.slides = wide && slides(el); e.press = !!el.closest(PRESS); }
+    e.gone = false; e.el = el; e.x = x; e.y = y; e.w = w; e.rad = rad; e.max = max; e.cap = cap; e.lim = lim; e.below = clamp((under || 0) - 3, 0, 6); e.wide = wide; e.scene = !!scene; e.off = scene ? SCENE_H - 2 : 0;
+    // Words that have just come above the box: the snow makes room at once.
+    for (let i = 0, g = w / (k - 1); i < k; i++) if (e.h[i] > words[i]) { e.owed += (e.h[i] - words[i]) * g; e.h[i] = words[i]; e.path = null; if (e.hot) e.hot.stale = true; }
+    // 1 px of rolling gives 3.6 px of ball, however thick the snow is here. The largest ball: up to 65 px across.
+    e.pack = Math.max(1, .86 * max / 3.64); e.big = Math.min(65, 22 + w * .11);
     return e;
   }
   // When the page moves its boxes (a price arrives, a list opens), the snow goes with them in the same frame.
@@ -422,9 +461,9 @@ function startSnow() {
     let hit = false;
     for (const e of edges) {
       if (e.y < scrollY - 200 || e.y > scrollY + VH + 200) continue;
-      const q = e.el.getBoundingClientRect(), y = q.top + scrollY;
+      const q = e.el.getBoundingClientRect(), y = q.top + scrollY + e.off;
       if (!e.el.isConnected || Math.abs(q.width - e.w) > 1) { soonScan(0); if (!e.el.isConnected) e.gone = true; continue; }
-      if (Math.abs(y - e.y) > .4 || Math.abs(q.left - e.x) > .4) { e.y = y; e.x = q.left; e.path = null; soonScan(90); }
+      if (Math.abs(y - e.y) > .4 || Math.abs(q.left - e.x) > .4) { const dx = q.left - e.x, dy = y - e.y; s.play?.moved(e, dx, dy); e.y = y; e.x = q.left; e.path = null; soonScan(90); }
     }
     if (edges.some((e) => e.gone)) { edges = edges.filter((e) => !e.gone); dirty = true; }
     if (clearLive()) hit = true;
@@ -444,27 +483,100 @@ function startSnow() {
     return hit;
   }
   function grow(e, dt) {
-    const l = level(), step = e.max / 45 * dt;
-    let moved = e.landed;                           // what fell since then shows once a second
+    const l = level(), up = e.max / (e.wide ? 20 : 45) * dt, g = e.w / (e.h.length - 1);
+    let moved = e.landed, low = 0;                  // what fell since then shows once a second
     e.landed = false;
+    const want = (i) => Math.max(e.shape[i] * e.cap[i] * l, e.rest[i] * Math.min(1, e.cap[i])) - e.h[i];
+    for (let i = 0; i < e.h.length; i++) if (want(i) > .3) low++;
+    // Snow that came back from a ball fills the low places first. What finds none stays a second or two and settles.
+    const back = low ? Math.min(1.5 * dt, e.owed * .4 / (low * g)) : 0;
+    e.owed = low ? e.owed - back * low * g : e.owed * .7;
     for (let i = 0; i < e.h.length; i++) {
-      const d = e.shape[i] * e.max * l - e.h[i];
-      if (d > .03) { e.h[i] += Math.min(d, step); moved = true; } else if (d < -.6) { e.h[i] -= Math.min(-d, step); moved = true; }
+      const d = want(i);
+      if (d > .03) { e.h[i] += Math.min(d, up + (d > .3 ? back : 0)); moved = true; } else if (d < -.6) { const q = Math.min(-d, Math.max(up * .35, -d * .035 * dt)); e.h[i] -= q; e.owed += q * g; moved = true; }
     }
-    if (moved) e.path = null;
+    if (moved) { e.path = null; if (e.hot) e.hot.stale = true; }
+  }
+  // ---- what block B does with the snow: every px it takes comes back -------
+  const span4 = (e) => e.w / (e.h.length - 1);
+  function at(e, x) {
+    const q = clamp((x - e.x) / span4(e), 0, e.h.length - 1), i = Math.min(e.h.length - 2, Math.floor(q));
+    return e.h[i] + (e.h[i + 1] - e.h[i]) * (q - i);
+  }
+  function touch(e) { e.path = null; heat(e).stale = true; }
+  // Snow off the pile between two places, down to a thin line. m: px of pile, a: what it is in a ball.
+  function take(e, x0, x1, keep) {
+    const g = span4(e);
+    let m = 0;
+    for (let i = Math.max(0, Math.ceil((x0 - e.x) / g)), z = Math.min(e.h.length - 1, Math.floor((x1 - e.x) / g)); i <= z; i++) {
+      const to = keep ? Math.max(e.rest[i], e.h[i] * keep) : e.rest[i];
+      if (e.h[i] > to) { m += (e.h[i] - to) * g; e.h[i] = to; }
+    }
+    if (m) touch(e);
+    return { m, a: m / e.pack };
+  }
+  // A round heap of this size. Where there is no room above, it gets wider. Gives back what found no place at all.
+  function pour(e, x, area, least = e.wide ? 14 : 0) {
+    const g = span4(e), z = e.h.length - 1, roof = (i) => Math.max(e.cap[i], e.wide ? Math.min(e.lim[i] - 3, REACH - 8) : 0);
+    x = clamp(x, e.x, e.x + e.w);
+    for (let n = 0, w = Math.max(least, 1.6 * Math.sqrt(area / 3.14) + 3); n < 9 && area > .5; n++, w *= 1.3) {
+      const a = Math.max(0, Math.ceil((x - w - e.x) / g)), b = Math.min(z, Math.floor((x + w - e.x) / g)), f = (i) => Math.sqrt(Math.max(0, 1 - ((e.x + i * g - x) / w) ** 2));
+      let sum = 0;
+      for (let i = a; i <= b; i++) sum += f(i);
+      if (!sum) continue;
+      const k = area / (sum * g), mid = clamp(Math.round((x - e.x) / g), 0, z);
+      if (n < 7 && k > roof(mid) - e.h[mid] + .5) continue;          // too steep for the room here: a wider one stays round
+      for (let i = a; i <= b; i++) { const q = clamp(k * f(i), 0, Math.max(0, roof(i) - e.h[i])); e.h[i] += q; area -= q * g; }
+      // steep places slip a little: from place to place, so that no snow is lost
+      if (least <= 14) for (let m = 0; m < 10; m++) for (let i = Math.max(0, a - 4) + m % 2; i < Math.min(z, b + 4); i += 2) { const d = (e.h[i + 1] - e.h[i]) * .3, to = d > 0 ? i : i + 1, q = Math.sign(d) * Math.min(Math.abs(d), Math.max(0, roof(to) - e.h[to])); e.h[i] += q; e.h[i + 1] -= q; }
+    }
+    touch(e);
+    return Math.max(0, area);
+  }
+  // A box whose snow is being played with gets a small canvas of its own, so that the big one is not painted at every step.
+  const hots = [], spare = [];
+  function heat(e) {
+    let h = e.hot;
+    if (!h) {
+      if (hots.length > 3) cool(hots.reduce((p, q) => (p.t < q.t ? p : q)));
+      h = spare.pop();
+      if (!h) { const el = document.createElement("canvas"); h = { el, g: el.getContext("2d") }; host.insertBefore(el, air[0].el); }
+      h.e = e; h.stale = true; e.hot = h; hots.push(h);
+      h.el.style.display = "";
+      if (!dirty) drawGround(e);
+      h.now = true;
+    }
+    h.t = performance.now();
+    return h;
+  }
+  function cool(h) {
+    hots.splice(hots.indexOf(h), 1); spare.push(h);
+    h.e.hot = null; h.e.path = null; h.el.style.display = "none";
+    if (!dirty) drawGround(h.e);
+  }
+  function drawHots() {
+    for (const h of hots) {
+      const e = h.e, sc = Math.min(devicePixelRatio || 1, 2), x = Math.round(e.x) - 12, y = Math.round(e.y) - REACH, w = Math.round((Math.ceil(e.w) + 24) * sc), k = Math.round((REACH + 18) * sc);
+      if (!h.stale && e.path && h.x === x && h.y === y) continue;
+      if (h.el.width !== w || h.el.height !== k) { h.el.width = w; h.el.height = k; h.el.style.width = w / sc + "px"; h.el.style.height = k / sc + "px"; }
+      if (h.x !== x || h.y !== y) h.el.style.transform = `translate(${x}px,${y}px)`;
+      h.x = x; h.y = y; h.stale = false;
+      h.g.setTransform(sc, 0, 0, sc, 0, 0); h.g.clearRect(0, 0, w, k);
+      outline(e, -x, -y); e.at = NaN; paintEdge(h.g, e);
+    }
   }
   // The outline: round ends that hug the corner of the box, a soft top, and a
   // wavy lip that hangs a little over the edge.
   function outline(e, ox, oy) {
     const cut = Math.min(e.rad * .5, 9), rad = e.rad;
     const inset = rad ? rad - Math.sqrt(rad * rad - (rad - cut) ** 2) : 0;
-    const x0 = e.x + inset - 1.5, x1 = e.x + e.w - inset + 1.5, last = e.h.length - 1, gap = e.w / last;
+    const over = e.scene ? 0 : e.wide ? 2.5 : 1.5, x0 = e.x + inset - over, x1 = e.x + e.w - inset + over, last = e.h.length - 1, gap = e.w / last;
     const drop = (x) => { const d = Math.min(x - e.x, e.x + e.w - x); return d >= rad ? 0 : Math.min(cut, rad - Math.sqrt(Math.max(0, rad * rad - (rad - Math.max(0, d)) ** 2))); };
     const at = (list, x) => { const q = clamp((x - e.x) / gap, 0, last), i = Math.min(last - 1, Math.floor(q)); return list[i] + (list[i + 1] - list[i]) * (q - i); };
-    const top = (x) => { const d = Math.min(x - x0, x1 - x), h = at(e.h, x), m = Math.max(3, h * 1.1); return e.y + drop(x) - h * (d >= m ? 1 : Math.sqrt(Math.max(0, 1 - (1 - d / m) ** 2))); };
+    const top = (x) => { const d = Math.min(x - x0, x1 - x), h = at(e.h, x), m = e.scene ? .1 : Math.max(3, h * 1.1); return e.y + drop(x) - h * (d >= m ? 1 : Math.sqrt(Math.max(0, 1 - (1 - d / m) ** 2))); };
     const low = (x, more) => { const d = Math.min(x - x0, x1 - x); return e.y + drop(x) + (at(e.lip, x) + more) * Math.min(1, (at(e.h, x) + .3) / 2.5) * Math.min(1, .35 + d / 9); };
     const xs = [x0, x0 + .7, x0 + 2.2, x0 + 4.5];
-    for (let x = x0 + 9; x < x1 - 8; x += 6) xs.push(x);
+    for (let x = x0 + 9; x < x1 - 8; x += e.wide ? 4 : 6) xs.push(x);
     xs.push(x1 - 4.5, x1 - 2.2, x1 - .7, x1);
     const p = new Path2D(), under = new Path2D(), line = new Path2D(), n = xs.length;
     const curve = (paths, y, from, to, step, start) => {
@@ -486,7 +598,23 @@ function startSnow() {
   function paintEdge(g, e) {
     g.fillStyle = dark ? "#A9B9DC" : "#A9BDE4"; g.fill(e.under);
     g.fillStyle = dark ? "#EEF3FF" : "#E4ECFB"; g.fill(e.path);
+    if (e.wide) { g.fillStyle = grain(g); g.fill(e.path); }
     if (!dark) { g.strokeStyle = "#B7C8E9"; g.lineWidth = 1; g.stroke(e.line); }
+  }
+
+  // Fine grain: a few hundred specks on a small tile.
+  let speck = null;
+  function grain(g) {
+    if (speck?.dark === dark && speck.on.has(g)) return speck.on.get(g);
+    if (speck?.dark !== dark) {
+      const el = document.createElement("canvas"), q = el.getContext("2d");
+      el.width = el.height = 120;
+      for (let i = 0; i < 620; i++) { q.fillStyle = i % 3 ? (dark ? "#8FA3CC" : "#8AA2D2") : "#FFFFFF"; q.globalAlpha = i % 3 ? rnd(.1, .3) : rnd(.3, .8); const d = rnd(.6, 1.5); q.fillRect(rnd(0, 119), rnd(0, 119), d, d); }
+      speck = { dark, el, on: new Map() };
+    }
+    const p = g.createPattern(speck.el, "repeat");
+    speck.on.set(g, p);
+    return p;
   }
 
   // ---- lights from one end of the page to the other, under the top bar -----
@@ -547,7 +675,7 @@ function startSnow() {
         if (fab && location.pathname.startsWith("/stocks/")) continue;                                      // the order button is close there
         if (fab && (el.classList.contains("is-dragging") || el.classList.contains("is-placed"))) continue;      // moved by hand it hangs from the top
         if (!fab) foot = r.bottom;
-        fixed.push(edge(el, r.left, r.top, r.width, fab ? Math.min(parseFloat(st.borderTopLeftRadius) || 0, r.width / 2) : 0, 4));                  // low: headings may stand right above the bar
+        fixed.push(edge(el, r.left, r.top, r.width, fab ? Math.min(parseFloat(st.borderTopLeftRadius) || 0, r.width / 2) : 0, even(r.width, 4)));                  // low: headings may stand right above the bar
       }
     }
     const y0 = Math.min(...fixed.map((e) => e.y - 14)), y1 = Math.max(...fixed.map((e) => e.y + (e.rad ? 12 : 6)));
@@ -559,6 +687,7 @@ function startSnow() {
     bar.style.display = ""; bar.style.bottom = Math.round((foot - y0 - h) * 100) / 100 + "px";
     drawFixed();
   }
+  const even = (w, h) => { const k = Math.max(3, Math.round(w / 6) + 1), cap = new Float32Array(k).fill(h); return { cap, lim: cap, max: h, wide: false }; };
   function drawFixed() {
     if (!fixed.length) return;
     const sc = bar.width / W, y0 = barY;
@@ -568,13 +697,13 @@ function startSnow() {
 
   // ---- flakes -------------------------------------------------------------
   function fill() {
-    const want = mode !== "full" ? 0 : Math.round(clamp(W * VH / 3300, 50, 230) * quality * (wide.matches ? .5 : 1) * (step ? .5 : 1) * (1 - .3 * Math.min(1, busyText)));
+    const want = mode !== "full" ? 0 : Math.round(clamp((wide.matches ? 54 : 46) / (1 - .5 * Math.min(1, busyText)), 40, 84) * quality * (step ? .5 : 1));       // about 50 in sight, the ones over text are not
     while (flakes.length < want) flakes.push(flake(rnd(-40, VH + 40)));
     flakes.length = Math.min(flakes.length, want);
   }
   function flake(y) {
-    const z = Math.random() ** 1.5;                 // 0 far away, 1 close
-    return { x: rnd(0, W), y: y + scrollY, z, r: .9 + z * 1.9, v: 9 + z * 19 + rnd(0, 5), p: rnd(0, 6.3), a: 0 };
+    const z = Math.random() < .55 ? 0 : 1;          // 0 far away, 1 close
+    return { x: rnd(0, W), y: y + scrollY, z, r: z ? rnd(1.05, 1.6) : rnd(.6, .95), v: z ? rnd(24, 34) : rnd(12, 18), q: Math.random() < .5 ? rnd(.5, .8) : 1, w: rnd(-1, 1), p: rnd(0, 6.3), a: 0 };
   }
   function moveFlakes(dt) {
     const lo = scrollY - 40, hi = scrollY + VH + 40, wind = 5 * Math.sin(t / 19) + 3 * Math.sin(t / 7.3);
@@ -589,7 +718,7 @@ function startSnow() {
           if (f.x < e.x || f.x > e.x + e.w || f.y < e.y - 14 || y0 > e.y + 2) continue;
           const i = clamp(Math.round((f.x - e.x) / e.w * (e.h.length - 1)), 0, e.h.length - 1), at = e.y - e.h[i];
           if (y0 <= at + 1 && f.y > at) {
-            if (e.h[i] < e.max * .95) { e.h[i] += .5; e.landed = true; }
+            if (e.h[i] < e.cap[i] * .95) { e.h[i] += .5; e.landed = true; }
             f.y = lo - rnd(0, 30); f.x = rnd(0, W); f.a = 0;
             break;
           }
@@ -608,7 +737,7 @@ function startSnow() {
       const night = dark || inScene(f.x, f.y);
       g.globalAlpha = a * (night ? .5 + .45 * f.z : .55 + .4 * f.z);
       g.fillStyle = night ? "#F4F7FF" : "#9FB3DB";
-      disc(g, f.x, y, f.r);
+      g.beginPath(); g.ellipse(f.x, y, f.r, f.r * f.q, f.p + t * f.w, 0, 6.2832); g.fill();
     }
     g.globalAlpha = 1;
   }
@@ -616,6 +745,7 @@ function startSnow() {
   // ---- brushing it away -----------------------------------------------------
   let px = 0, py = 0, pt = 0;
   function brush(x, cy, now) {
+    const rolls = s.play && !s.play.calm();        // on wide cards the snow rolls (block B); here it is only brushed off buttons
     const y = cy + scrollY, dt = Math.max(8, now - pt), vx = clamp((x - px) / dt * 1000, -900, 900), vy = clamp((y - py) / dt * 1000, -900, 900);
     const fresh = now - pt > 120;
     px = x; py = y; pt = now;
@@ -625,12 +755,13 @@ function startSnow() {
       let gone = 0;
       for (let i = 0; i < e.h.length; i++) {
         const d = Math.abs(e.x + i / (e.h.length - 1) * e.w - x);
-        if (d < 26) { const keep = d < 14 ? .08 : .08 + .92 * (d - 14) / 12, was = e.h[i]; e.h[i] = Math.min(was, e.shape[i] * e.max * keep); gone += was - e.h[i]; }
+        if (d < 26) { const keep = d < 14 ? .08 : .08 + .92 * (d - 14) / 12, was = e.h[i]; e.h[i] = Math.min(was, e.shape[i] * e.cap[i] * keep); gone += was - e.h[i]; }
       }
       if (gone > .5) e.path = null;
       return gone;
     };
     for (const e of edges) {
+      if (e.wide && rolls) continue;
       const g = wipe(e, y);
       if (g > 2) { hit += g; for (let k = Math.min(7, Math.ceil(g / 5)); k--;) puff(x + rnd(-14, 14), e.y - rnd(0, e.max), fresh ? 0 : vx * .3, fresh ? 0 : vy * .2); }
     }
@@ -639,27 +770,47 @@ function startSnow() {
     if (low > .5) drawFixed();
     if (hit) { dirty = true; wake(); if (!s.raf) draw(); }
   }
-  function puff(x, y, vx, vy, ball) {
-    if ((still && !(ball && !reduced.matches)) || puffs.length > 70) return;
+  function puff(x, y, vx, vy) {
+    if (still || puffs.length > 70) return;
     puffs.push({ x, y, vx: vx + rnd(-40, 40), vy: vy - rnd(20, 90), r: rnd(1, 2.6), l: rnd(.35, .8) });
   }
+  // A crumb of snow from block B: it falls back, and what is in it goes into the pile where it lands.
+  function crumb(x, y, vx, vy, r, area, m) {
+    if (puffs.length > 110) { const e = edges.find((q) => q.wide && x > q.x && x < q.x + q.w && Math.abs(q.y - y) < 90); if (e) e.owed += m; return; }
+    puffs.push({ x, y, vx, vy, r, l: 3, area, m, real: true });
+    wake();
+  }
   function movePuffs(dt) {
-    for (const p of puffs) { p.vy += 420 * dt; p.vx *= 1 - 1.5 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.l -= dt; }
+    for (const p of puffs) {
+      const y0 = p.y;
+      p.vy += (p.real ? 1350 : 420) * dt; p.vx *= 1 - 1.5 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.l -= dt;
+      if (!p.real || p.vy < 0) continue;
+      for (const e of edges) {
+        if (p.x < e.x - 2 || p.x > e.x + e.w + 2) continue;
+        const s0 = e.y - at(e, p.x);
+        if (y0 > s0 + 2 || p.y < s0) continue;
+        p.l = 0;
+        if (p.m) e.owed += p.m - p.area + pour(e, p.x, p.area);
+        break;
+      }
+    }
     puffs = puffs.filter((p) => p.l > 0);
   }
 
   // ---- drawing --------------------------------------------------------------
   // The snow that lies: painted only when it has changed.
-  const stale = () => dirty || edges.some((e) => (!e.path || e.at !== top) && e.y > top - 20 && e.y < top + H + 20);
-  function drawGround() {
+  const lying = () => dirty || edges.some((e) => !e.hot && (!e.path || e.at !== top) && e.y > top - 20 && e.y < top + H + 20);
+  const stale = () => lying() || hots.some((h) => h.stale || !h.e.path);
+  function drawGround(only) {                       // all of it, or the place of one box
     c.setTransform(scale, 0, 0, scale, 0, 0);
+    if (only) { c.save(); c.beginPath(); c.rect(only.x - 12, only.y - top - REACH, only.w + 24, REACH + 18); c.clip(); }
     c.clearRect(0, 0, W, H);
     for (const e of edges) {
-      if (e.y - top > H + 20 || e.y - top < -20) continue;
+      if (e.hot || e.y - top > H + 20 || e.y - top < -20 || (only && (Math.abs(e.y - only.y) > REACH + 20 || e.x > only.x + only.w + 14 || e.x + e.w < only.x - 14))) continue;
       if (!e.path || e.at !== top) { outline(e, 0, -top); e.at = top; }
       paintEdge(c, e);
     }
-    dirty = false;
+    if (only) c.restore(); else dirty = false;
   }
   // What moves: lights, flakes, brushed snow. A strip out of sight is only emptied.
   function drawAir(i) {
@@ -679,38 +830,36 @@ function startSnow() {
     g.globalAlpha = 1;
     return true;
   }
+  function ground() { if (lying()) drawGround(); drawHots(); }
+  // Strips with crumbs in them are drawn at every frame, the others take turns.
+  function crumbs() {
+    const here = new Set(puffs.map((p) => clamp(Math.floor((p.y - top) / strip), 0, air.length - 1)));
+    for (let i = 0; i < air.length; i++) if (here.has(i) || air[i].fx) { drawAir(i); air[i].fx = here.has(i); }
+  }
   function draw() {
-    if (stale()) drawGround();
+    ground();
     for (let i = 0; i < air.length; i++) drawAir(i);
   }
   // One step down, kept for this visit: half the flakes, then none and no frames asked for.
-  function down(far) {
-    step = far ? 2 : step + 1;
+  function down() {
+    step++;
     write(sessionStorage, PACE, step);
     fill();
   }
-  // Does the snow slow the page down? Wide windows start without flakes: a second without, two with, a moment without again.
-  // Later, and on phones from the start, its pace is looked at every few seconds; if it is slow, the snow holds its breath
+  // Does the snow slow the page down? Its pace is looked at every few seconds; if it is slow, the snow holds its breath
   // for a moment, and if the page is then clearly faster, the snow was the reason. True: do not draw now.
   function slows(lap, now, quiet) {
-    const off = trial === 1 || probe;
     if (step > 1) return false;
-    if (quiet || lap > 400 || now < warm || puffs.length || (trial === 1 && now < born + 3500)) { paceT = paceN = 0; return off; }
+    if (quiet || lap > 400 || now < warm || puffs.length || s.play?.busy()) { paceT = paceN = 0; return probe = false; }
     paceT += lap; paceN++;
-    if (paceT < (trial === 1 ? 1000 : probe ? 700 : trial === 2 ? 2200 : span)) return off;
-    let mean = paceT / paceN;
-    const much = (k) => pace - Math.max(mean, 17) * k;      // 60 a second is as fast as it needs to be
+    if (paceT < (probe ? 700 : span)) return probe;
+    const mean = paceT / paceN, much = (k) => pace - Math.max(mean, 17) * k;      // 60 a second is as fast as it needs to be
     paceT = paceN = 0;
-    if (trial === 1) { free = mean; trial = 2; return false; }
-    if (trial === 2) { trial = 3; pace = mean; mean = free; probe = true; if (much(1.4) < 0) return probe; }
-    else if (!probe) { pace = mean; return probe = trial === 3 || mean > 19; }
+    if (!probe) { pace = mean; return probe = mean > 19; }
     probe = false;
     // Twice in a row a tenth slower, or once much slower: the snow steps down.
-    if (much(1.4) > 0 || (much(1.1) > 0 && ++strikes > 1)) { trial = 0; down(wide.matches || much(1.4) > 0); }
-    else if (much(1.1) < 0) {
-      strikes = 0;
-      if (trial) { trial = 0; write(sessionStorage, PACE, "ok"); } else span = Math.min(60000, span * 2);
-    }
+    if (much(1.4) > 0 || (much(1.1) > 0 && ++strikes > 1)) { strikes = 0; down(); }
+    else if (much(1.1) < 0) { strikes = 0; span = Math.min(60000, span * 2); }
     return false;
   }
   function frame(now) {
@@ -734,8 +883,9 @@ function startSnow() {
       fade = clamp(fade + (quiet ? -dt * 2 : dt), 0, 1);
       if (fade > 0) moveFlakes(dt);
       movePuffs(dt);
-      if (hit || puffs.length || air.length === 1 || stale()) draw();
-      else for (let k = 0; k < air.length; k++) { turn = (turn + 1) % air.length; if (drawAir(turn)) break; }
+      if (hit || air.length === 1) draw();
+      else { ground(); crumbs(); }
+      if (air.length > 1 && !hit) for (let k = 0; k < air.length; k++) { turn = (turn + 1) % air.length; if (drawAir(turn)) break; }
       // Our own part takes too long: a step down as well.
       if (now > warm && gap < 400 && step < 2) {
         work += performance.now() - t0;
@@ -748,7 +898,7 @@ function startSnow() {
   const tick = safe(frame);
   function wake() {
     if (s.raf || document.hidden || blocked || (still && !puffs.length)) return;
-    lapAt = performance.now(); last = lapAt - 33; warm = last + 1200; n = work = paceT = paceN = 0; probe = trial === 3;
+    lapAt = performance.now(); last = lapAt - 33; warm = last + 1200; n = work = paceT = paceN = 0; probe = false;
     s.raf = requestAnimationFrame(tick);
   }
   function rest() { cancelAnimationFrame(s.raf); s.raf = 0; }
@@ -778,6 +928,7 @@ function startSnow() {
       // Things move when a page loads or a list opens. A cheap look, once a second.
       if (performance.now() - scanAt > 5000) soonScan(0); else if (fixed.length) scanFixed();
     }
+    for (const h of [...hots]) if (performance.now() - h.t > 1600 && !s.play?.busy()) cool(h);
     if (!s.raf && !still && !resting && !typing) wake();
     if ((still || !s.raf) && (follow() || stale())) draw();
   };
@@ -803,30 +954,26 @@ function startSnow() {
   on(document, "visibilitychange", () => { if (document.hidden) { rest(); write(sessionStorage, GROWN, grown); } else active(); });
   for (const q of [reduced, wide]) if (q.addEventListener) on(q, "change", () => {
     still = lies();
-    if (q === wide) trial = PART.wideFlakes && wide.matches && step < 2 && read(sessionStorage, PACE) !== "ok" ? 1 : 0;
     if (still) { rest(); puffs = []; } else wake(); fade = 0; dirty = true; draw(); });
 
   // The snow moves with its box in the very frame in which the page moves.
   const settle = () => { if (!blocked && !document.hidden && (follow() || stale())) draw(); };
   // What block B may ask for.
   s.world = {
-    edges: () => edges,
-    free: () => pageMode() === "full" && !blocked && !typing,
-    spray(x, y, k, vx, vy) { for (; k--;) puff(x + rnd(-6, 6), y + rnd(-6, 6), vx, vy, true); dirty = true; wake(); },
-    // A hard hit leaves a hollow with a rim, a soft one a little heap. Never higher than the limit of this box.
-    dent(e, x, hard) {
-      for (let i = 0; i < e.h.length; i++) {
-        const d = Math.abs(e.x + i / (e.h.length - 1) * e.w - x);
-        if (d < 30) e.h[i] = clamp(hard ? (d < 11 ? e.h[i] * .3 : e.h[i] + 3 * (1 - (d - 11) / 19)) : e.h[i] + 6 * (1 - d / 30), 0, e.max);
-      }
-      e.path = null; dirty = true;
-      wake(); if (!s.raf) draw();
-    },
+    edges: () => edges, at, take, pour, crumb,
+    owe(e, m) { if (m > 0) e.owed += m; },
+    lim: (e, x) => { const g = span4(e), i = clamp((x - e.x) / g, 0, e.lim.length - 1); return Math.min(e.lim[Math.floor(i)], e.lim[Math.ceil(i)]); },
+    shown: () => pageMode() === "full",
+    free: () => !blocked && !typing,
+    day: () => !dark,
+    end: () => docH,
+    read: (e) => { const y = e.el.getBoundingClientRect().top + scrollY + e.off; return y > top + 4 && y < top + H - 4 && !walk; },
+    paint: ground,
   };
 
   const ro = new ResizeObserver(safe(() => { soonScan(120); settle(); }));
   ro.observe(document.body);
-  s.stop = () => { s.play?.stop(); ac.abort(); ro.disconnect(); rest(); cancelAnimationFrame(s.peek); clearTimeout(scanTimer); clearTimeout(walk); clearTimeout(s.late); host.remove(); bar.remove(); for (const a of air) a.el.width = a.el.height = 0; cv.width = cv.height = bar.width = bar.height = 0; };
+  s.stop = () => { s.play?.stop(); ac.abort(); ro.disconnect(); rest(); cancelAnimationFrame(s.peek); clearTimeout(scanTimer); clearTimeout(walk); clearTimeout(s.late); host.remove(); bar.remove(); for (const a of [...air, ...hots, ...spare]) a.el.width = a.el.height = 0; cv.width = cv.height = bar.width = bar.height = 0; };
 
   size();
   scan();
@@ -836,59 +983,76 @@ function startSnow() {
 }
 function stopSnow() { if (snow) { const s = snow; snow = null; s.stop(); } }
 
-// ==== block B: the snowman and the snowballs ====================================
-// They live in the picture of the closed shops: its snow is their floor, so they never
-// stand on a word or a button of the page, and they come, go and scroll with the card.
-// The sign with the opening time stays free: the ground rises there a little, whatever
-// lands in front of it rolls to one side. A thrown ball may leave the picture; it bursts
-// on the next box that carries snow or falls out of sight. Every ball is one small element
-// that takes the finger only on itself, so scrolling and buttons work as before. The clock
-// runs in fixed steps while something moves and stops when all is at rest. An error here
-// takes only this block off the page.
-const MAN = "xmas.man.v1";             // where the three parts are, for this device
-const STEP = 1 / 120, FALL = 1500, FASTEST = 1900;
+// ==== block B: rolling, snowballs and the snowman ====================================
+// Any snow on a wide card can be rolled into a ball: a mouse that moves along it (no button),
+// a finger that drags sideways on it. Balls are taken, thrown, stacked; they land on the snow
+// of any card below, softly whole, hard as a heap. The snowman in the picture on Home is made
+// of the same balls and stands on the same kind of snow.
+//
+// Nothing of the page is ever covered: a ball grows only as far as the free room above its card,
+// where there is no text, button or field (edge.lim). Over the page itself it only flies or is held.
+// Every ball is one small element that takes the finger only on itself. For fingers there are thin
+// strips over the snow, only where the page has nothing to press; they let the browser scroll up and
+// down as always (touch-action). The clock runs in fixed steps while something moves and stops when
+// all is at rest. An error in here takes only this block off the page.
+const MAN = "xmas.man.v1";             // where the snowman's three parts are, for this device
+const STEP = 1 / 120, FALL = 1350, FASTEST = 1900, PI = Math.PI;
+const HARD = 470;                      // px a second: above it a ball bursts, below it stays whole
+const SWIPE = 600;                     // faster along the snow: it sprays, no ball
+const START = 50;                      // px of rolling before there is a ball
 
 const PLAY_CSS = `
-:host{position:relative}
-#xmas-play{position:absolute;left:1px;right:1px;top:1px;height:${SCENE_H}px;pointer-events:none;z-index:6;--a:#EEF3FF;--b:#C6D2EC;--c:#A3B6DE}
-#xmas-play b{position:absolute;left:0;top:0;border-radius:50%;pointer-events:auto;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;transition:opacity .2s}
+#xmas-play{position:absolute;left:0;top:0;width:100%;height:0;pointer-events:none;z-index:2;--a:#EEF3FF;--b:#D9E2F5;--c:#D3DDF1}
+#xmas-play.day{--a:#E4ECFB;--b:#CFDBF2;--c:#A9BDE4}
+#xmas-play b{position:absolute;left:0;top:0;border-radius:50%;pointer-events:auto;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#xmas-play.busy b{will-change:transform}
 #xmas-play b.held{cursor:grabbing}
-#xmas-play b.gone,#xmas-play.calm b{pointer-events:none}
-#xmas-play b.gone{opacity:0}
-#xmas-play svg{position:absolute;inset:0;margin:0;width:100%;height:100%;overflow:visible;pointer-events:none}`;
+#xmas-play i{position:absolute;display:block;pointer-events:auto;touch-action:pan-y pinch-zoom;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#xmas-play.calm b,#xmas-play.calm i{pointer-events:none}
+#xmas-play svg{position:absolute;overflow:visible;pointer-events:none}`;
 
 // Drawn in a circle of radius 40. The shade stays below, the rest turns with the ball.
-const BALL = `<circle r="39" fill="var(--a)" stroke="var(--c)" stroke-width="2.500"/><path d="M36 9A37 37 0 0 1-30 22Q8 34 36 9Z" fill="var(--b)"/>`;
+const lump = () => {
+  const p = rnd(0, 6), q = rnd(0, 6), n = 18, at = (i) => { const a = i / n * 2 * PI, r = 39 * (1 + .03 * Math.sin(2 * a + p) + .022 * Math.sin(5 * a + q)); return [r * Math.cos(a), r * Math.sin(a)]; };
+  let d = "";
+  for (let i = 0; i < n; i++) { const [x, y] = at(i), [u, v] = at(i + 1); d += `${i ? "Q" : "M"}${i ? `${x.toFixed(1)} ${y.toFixed(1)} ` : ""}${((x + u) / 2).toFixed(1)} ${((y + v) / 2).toFixed(1)}`; }
+  const [x, y] = at(0), [u, v] = at(1);
+  return `<path d="${d}Q${x.toFixed(1)} ${y.toFixed(1)} ${((x + u) / 2).toFixed(1)} ${((y + v) / 2).toFixed(1)}Z" fill="var(--a)" stroke="var(--c)" stroke-width="2"/>`;
+};
+const SHADE = `<path d="M36 9A37 37 0 0 1-30 22Q8 34 36 9Z" fill="var(--b)" opacity=".75"/>`;
 const LOOKS = {
-  ball: `<path d="M-20-12q5-6 11-4M10-20q6 1 7 6M-4 10q6 4 11 0" fill="none" stroke="var(--b)" stroke-width="4" stroke-linecap="round"/>`,
+  ball: `<g fill="var(--b)"><path d="M-22-10q5-6 11-3l-2 3q-5-1-8 2z M10-22q6 1 7 7l-3 0q-1-4-5-5z M-6 12q6 4 12 0l1 3q-7 4-14 0z"/><circle cx="-24" cy="6" r="2"/><circle cx="18" cy="2" r="1.800"/><circle cx="4" cy="-6" r="1.600"/><circle cx="-8" cy="25" r="2"/><circle cx="22" cy="20" r="1.600"/><circle cx="-4" cy="-28" r="1.800"/><circle cx="-14" cy="-22" r="1.400"/><circle cx="28" cy="-10" r="1.500"/></g>`,
   base: `<g fill="#1C2340"><circle cy="-16" r="4"/><circle cy="3" r="4"/></g>`,
   body: `<g fill="none" stroke="#7A5230" stroke-width="4.500" stroke-linecap="round"><path d="M-34-4L-66-24M-54-17l-3-13M-57-19l-13 1"/><path d="M34-4L66-20M55-15l4-12M58-16l12 3"/></g><g fill="#1C2340"><circle cy="-6" r="5"/><circle cy="14" r="5"/></g>`,
   head: `<path d="M-33 24Q0 44 33 24L36 35Q0 56-36 35Z" fill="#00B386"/><path d="M14 38l14-4 5 27-14 3z" fill="#00B386"/><g fill="#1C2340"><circle cx="-13" cy="-8" r="4.600"/><circle cx="13" cy="-8" r="4.600"/><circle cx="-14" cy="15" r="2.400"/><circle cx="-6" cy="19" r="2.400"/><circle cx="4" cy="20" r="2.400"/><circle cx="13" cy="16" r="2.400"/></g><path d="M-2-2L27 7L-1 9Z" fill="#F28A2E"/><path d="M-30-24C-26-56-6-74 14-72C30-70 38-58 40-44L27-41C26-48 23-52 19-53C24-44 28-34 30-24Z" fill="#E5484D"/><g fill="#fff" stroke="#C3CDE0" stroke-width="2"><rect x="-37" y="-32" width="74" height="16" rx="8"/><circle cx="34" cy="-39" r="9"/></g>`,
 };
-const PARTS = [["base", 18.5], ["body", 14], ["head", 11.5]];
+const PARTS = [["base", 18.5], ["body", 14], ["head", 11.5]], U = .95;
 
 function startPlay(s) {
+  const w = s.world;
   const guard = (fn) => (...a) => { if (!s.play) return; try { return fn(...a); } catch (e) { drop(e); } };
   const ac = new AbortController(), on = (t, type, fn, o) => t.addEventListener(type, guard(fn), { signal: ac.signal, ...o });
   const layer = document.createElement("div"), style = document.createElement("style");
-  let raf = 0, all = [];
+  const coarse = matchMedia("(any-pointer: coarse)"), weak = (navigator.deviceMemory || 4) <= 2 || (navigator.hardwareConcurrency || 4) <= 2;
+  let raf = 0, all = [], sc = null, hidden = true, busy = false;
   function stop() {
     if (!s.play) return;
-    s.play = null; ac.abort(); cancelAnimationFrame(raf); layer.remove(); style.remove();
+    s.play = null; ac.abort(); cancelAnimationFrame(raf); if (S) clearTimeout(S.wait); layer.remove(); style.remove();
   }
-  function drop(e) { stop(); console.warn("[snow] snowman switched itself off:", e); }
+  function drop(e) { stop(); console.warn("[snow] snowballs switched themselves off:", e); }
 
-  const U = .95, floor = SCENE_H - 2, SIGN = 45;               // half the width of the sign's words, and a little
-  let W = 0, X = 0, Y = 0, end = 0, hidden = true;                                  // the picture: its width, its place in the window
   let last = 0, owed = 0, restFor = 0, lastBurst = 0, slow = 0, swallow = -99, touched = 0, front = 0, work = 0, gaps = 0, n = 0;
+  let R = null, S = null;                // the rolling that goes on; the finger on a strip
   const held = new Map();                // pointer id -> what it holds
   const ofEl = new WeakMap(), hers = (e) => ofEl.get(e.target.closest?.("b"));
 
   // ---- balls ----------------------------------------------------------------
-  function make(kind, r, x, y) {
+  // area is what the eye sees, m the snow in it, counted in px of pile. Pressed into a ball, snow takes less room.
+  function make(kind, r, x, y, m) {
     const el = document.createElement("b");
-    el.innerHTML = `<svg viewBox="-40 -40 80 80">${BALL}<g>${LOOKS[kind]}</g></svg>`;
-    const o = { kind, r, x, y, px: x, py: y, vx: 0, vy: 0, rot: 0, spin: 0, up: null, on: null, th: 0, om: 0, ax: 0, hold: null, placed: false, over: false, born: 0, at: performance.now(), el, svg: el.firstChild, turn: el.firstChild.lastElementChild, slip: 0, tilt: 0, tapped: false, hops: 0 };
+    el.innerHTML = `<svg viewBox="-40 -40 80 80"><g>${kind === "ball" ? lump() : `<circle r="39" fill="var(--a)" stroke="var(--c)" stroke-width="2.500"/>`}</g>${SHADE}<g>${LOOKS[kind]}</g></svg>`;
+    const g = el.firstChild.children;
+    const o = { kind, r, x, y, py: y, vx: 0, vy: 0, rot: 0, spin: 0, up: null, on: null, th: 0, om: 0, ax: 0, hold: null, roll: null, g: null, lift: 0, area: PI * r * r, m: m ?? PI * r * r * 3, melt: 0, melted: 0, placed: false, ready: false, born: 0, at: performance.now(), el, svg: el.firstChild, turn: [g[0], g[2]], slip: 0, tilt: 0, tapped: false, seen: 0 };
     ofEl.set(el, o);
     size(o);
     layer.appendChild(el);
@@ -896,36 +1060,54 @@ function startPlay(s) {
     return o;
   }
   function size(o) {                     // the finger gets a few pixels more than the eye sees
-    const pad = o.kind === "ball" ? 7 : 3, d = 2 * (o.r + pad);
-    o.d = d; o.el.style.width = o.el.style.height = d + "px"; o.svg.style.inset = pad + "px"; o.svg.style.width = o.svg.style.height = 2 * o.r + "px";
+    const pad = isBall(o) ? (coarse.matches ? 6 : 3) : 3, d = 2 * (o.r + pad);
+    o.d = d; o.seen = o.r; o.el.style.width = o.el.style.height = d.toFixed(2) + "px"; o.svg.style.left = o.svg.style.top = pad + "px"; o.svg.style.width = o.svg.style.height = (2 * o.r).toFixed(2) + "px";
   }
   const mass = (o) => o.r ** 3;
-  const isBall = (o) => o.kind === "ball";
+  function isBall(o) { return o.kind === "ball"; }
   const root0 = (o) => { while (o.on) o = o.on; return o; };
+  const top0 = (o) => { while (o.up) o = o.up; return o; };
   const balls = () => all.filter(isBall);
-  function remove(o) { loosen(o); if (o.up) loosen(o.up); all = all.filter((q) => q !== o); o.el.remove(); }
+  function remove(o) { if (R?.ball === o) R.ball = null; loosen(o); if (o.up) loosen(o.up); all = all.filter((q) => q !== o); o.el.remove(); }
+  function snow(o, got) {                // more snow on the ball
+    if (!got.m) return;
+    o.m += got.m; o.area += got.a; o.at = performance.now(); o.ready = false;
+  }
+  // A new ball needs a place among the others: the one that lay longest sinks into its pile.
+  function makeRoom() {
+    const cap = slow || weak ? 4 : 8, now = balls().filter((o) => !o.hold && !o.melt && !o.roll);
+    if (balls().length > cap + 1) { const o = balls().filter((q) => q.melt).sort((p, q) => q.melted - p.melted)[0]; if (o) { w.owe(o.g, o.m); remove(o); } }
+    if (now.length >= cap) { const o = now.sort((a, b) => (a.up || a.on ? 1 : 0) - (b.up || b.on ? 1 : 0) || a.at - b.at)[0]; if (o.g && !o.up) o.melt = 1.5; else remove(o); }
+  }
+  // Free room: how high a ball may stand here without touching a word or a button.
+  const height = (o) => o.g ? o.g.y - (top0(o).y - top0(o).r) : 0;
+  const fits = (o) => !o.g || height(o) <= w.lim(o.g, o.x) + .6;
+  function limit(o, e) {
+    const most = w.lim(e, o.x) - Math.max(0, o.lift);
+    if (2 * Math.sqrt(o.area / PI) > most) o.area = PI * (Math.max(0, most) / 2) ** 2;
+  }
 
   // ---- one on the other: a joint that bends, wobbles and gives way ----------
-  const reach = (a, o) => (a.r + o.r) * .84;
-  function stick(o, a) { o.on = a; a.up = o; o.th = Math.asin(clamp((o.x - a.x) / reach(a, o), -.5, .5)) - lean(a); o.om = 0; o.placed = false; o.spin = 0; o.slip = Math.hypot(o.x - a.x, o.y - a.y) - reach(a, o); }
+  const reach = (a, o) => (a.r + o.r) * (isBall(a) && isBall(o) ? .9 : .84);
+  function stick(o, a) { o.on = a; a.up = o; o.g = null; o.roll = null; o.th = Math.asin(clamp((o.x - a.x) / reach(a, o), -.5, .5)) - lean(a); o.om = 0; o.placed = false; o.spin = 0; o.slip = Math.hypot(o.x - a.x, o.y - a.y) - reach(a, o); }
   function loosen(o, kick) {
     const a = o.on;
     if (!a) return;
-    const R = reach(a, o);
-    o.vx = a.vx + o.om * R * .8; o.vy = Math.min(0, a.vy) - (kick ? 60 : 0); o.spin = o.om;
+    const L = reach(a, o);
+    o.vx = a.vx + o.om * L * .8; o.vy = Math.min(0, a.vy) - (kick ? 60 : 0); o.spin = o.om;
     a.up = null; o.on = null; o.th = o.om = 0;
     if (o.up) loosen(o.up, kick);
   }
   const lean = (o) => { let t = 0; for (; o.on; o = o.on) t += o.th; return t; };
   function follow(o, dt) {               // the ones on top go where the one below goes
     for (let a = o, q = o.up; q; a = q, q = q.up) {
-      const R = reach(a, q) + q.slip, t = lean(q);
+      const L = reach(a, q) + q.slip, t = lean(q);
       q.slip *= 1 - 16 * dt;
-      q.om += (-150 * q.th - 5.5 * q.om + 34 * Math.sin(t) - .26 * a.ax / R) * dt;
+      q.om += (-150 * q.th - 5.5 * q.om + 34 * Math.sin(t) - .26 * a.ax / L) * dt;
       q.th += q.om * dt;
-      const x = a.x + Math.sin(t) * R, y = a.y - Math.cos(t) * R;
+      const x = a.x + Math.sin(t) * L, y = a.y - Math.cos(t) * L;
       q.ax = a.ax * .7; q.vx = clamp((x - q.x) / dt, -FASTEST, FASTEST); q.vy = clamp((y - q.y) / dt, -FASTEST, FASTEST); q.x = x; q.y = y;
-      q.rot += (turnTo(q.rot, t) - q.rot) * Math.min(1, dt * 14);
+      if (!isBall(q)) q.rot += (turnTo(q.rot, t) - q.rot) * Math.min(1, dt * 14); else q.rot += q.om * dt;
       if (Math.abs(q.th) > .62) { q.vx = clamp(q.vx, -500, 500); loosen(q, false); return; }
     }
   }
@@ -934,18 +1116,27 @@ function startPlay(s) {
   function seat(o, loose) {
     let best = null;
     for (const a of all) {
-      if (a === o || a.up || a.kind === "head" || a.hold || root0(a) === root0(o) || a.r < o.r * .75 || !(a.on || a.y + a.r > floor - 3)) continue;
-      const R = reach(a, o), dx = Math.abs(o.x - a.x), dy = a.y - o.y;
-      if (dx < R * (loose ? .75 : .45) && dy > R * .3 && dy < R * (loose ? 1.8 : 1.25)) if (!best || a.y < best.y) best = a;
+      if (a === o || a.up || a.kind === "head" || a.hold || a.melt || root0(a) === root0(o) || a.r < o.r * .7 || !root0(a).g) continue;
+      const L = reach(a, o), dx = Math.abs(o.x - a.x), dy = a.y - o.y, e = root0(a).g;
+      if (dx < L * (loose ? .75 : .45) && dy > L * .3 && dy < L * (loose ? 1.8 : 1.25) && e.y - (a.y - L - o.r) <= w.lim(e, a.x) + .6) if (!best || a.y < best.y) best = a;
     }
     return best;
   }
 
-  // ---- hits -----------------------------------------------------------------
-  function burst(o, vx, vy) {
+  // ---- falling apart ----------------------------------------------------------
+  // On snow most of it stays there as a round heap, the rest jumps up as crumbs and falls back.
+  function burst(o, e, soft) {
     if (!isBall(o) || o.dead) return;
     o.dead = true; lastBurst = performance.now();
-    if (!slow) s.world.spray(o.x + X, o.y + Y + scrollY, Math.round(8 + o.r * .7), vx * .16, vy * .1);
+    if (R?.ball === o) { R.ball = null; R.run = 0; }
+    const small = o.r < 8, k = slow ? 4 : small ? 4 : Math.round(rnd(10, 15)), part = small ? .1 : .16;
+    let a = o.area, m = o.m;
+    if (e) { const left = w.pour(e, o.x, o.area * (1 - part)); a = o.area * part + left; m -= o.area * (1 - part) - left; }
+    const y = e ? e.y - w.at(e, o.x) - 1 : o.y;
+    for (let i = 0; i < k; i++) {
+      const u = rnd(-1, 1) * o.r;
+      w.crumb(o.x + u * (e ? 1.1 : .8), e ? e.y - w.at(e, o.x + u) - 2 : y + rnd(-.8, .8) * o.r, e ? rnd(-70, 70) + o.vx * .1 : rnd(-110, 110) + o.vx * .35, e ? -rnd(soft ? 60 : 110, soft ? 130 : 205) : rnd(-150, 60) + o.vy * .2, rnd(1, small ? 1.6 : 2.5), a / k, m / k);
+    }
   }
   function hit(a, b) {
     const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || .01, sum = (a.r + b.r) * (a.on || b.on || a.up || b.up ? .96 : 1);
@@ -956,10 +1147,10 @@ function startPlay(s) {
       // a hand that moves slowly may bring a ball near without pushing anything
       if ((a.hold || b.hold) && vn > (isBall(a.hold ? a : b) ? -160 : -650)) return;      // a head in the hand must not knock the body over
       // laid on top by hand and slow enough: it stays there. What was knocked off falls to the floor.
-      for (const [o, q] of [[b, a], [a, b]]) if (!o.hold && !o.on && o.placed && vn > -420 && seat(o) === q) { stick(o, q); o.om = clamp(o.vx / 60, -3, 3); return; }
+      for (const [o, q] of [[b, a], [a, b]]) if (!o.hold && !o.on && !o.g && o.placed && vn > -420 && seat(o) === q) { stick(o, q); o.om = clamp(o.vx / 60, -3, 3); return; }
       const ma = a.hold ? 1e9 : mass(a), mb = b.hold ? 1e9 : mass(b), j = -1.15 * vn / (1 / ma + 1 / mb);
       push(a, -j / ma * nx, -j / ma * ny); push(b, j / mb * nx, j / mb * ny);
-      if (vn < -300) { if (!a.hold && (!isBall(b) || a.r <= b.r)) burst(a, a.vx - b.vx, a.vy); if (!b.hold && !a.dead) burst(b, b.vx, b.vy); }
+      if (vn < -400) { if (!a.hold && (!isBall(b) || a.r <= b.r)) burst(a); if (!b.hold && !a.dead) burst(b); }
       // friction where they touch: snow does not slide
       if (!fixedA && !fixedB) { const t = ((b.vx - a.vx) * -ny + (b.vy - a.vy) * nx) * .12; a.vx += t * -ny; a.vy += t * nx; b.vx -= t * -ny; b.vy -= t * nx; }
     }
@@ -972,116 +1163,215 @@ function startPlay(s) {
   }
   function push(o, dvx, dvy) {
     if (o.hold) return;
-    if (!o.on) { o.vx += dvx; o.vy += o.up ? Math.min(0, dvy) * .3 : dvy; if (o.up) o.ax += dvx * 9; return; }
-    const R = reach(o.on, o), v = Math.hypot(dvx, dvy);
-    o.om += dvx / R * .5;
+    if (!o.on) { o.vx += dvx; if (!o.g) o.vy += dvy; else if (dvy < -120 && !o.roll) { o.g = null; o.vy = dvy * (o.up ? .3 : 1); } if (o.up) o.ax += dvx * 9; return; }
+    const L = reach(o.on, o), v = Math.hypot(dvx, dvy);
+    o.om += dvx / L * .5;
     if (v > 150) { const vx = dvx, vy = Math.min(dvy, -v * .25); loosen(o, true); o.vx += vx; o.vy += vy; o.spin = vx / o.r * .6; } else { const b = root0(o); b.vx += dvx * mass(o) / mass(b) * .4; }
   }
 
   // ---- one step of the clock --------------------------------------------------
   function step(dt) {
     for (const o of all) {
-      if (o.on) continue;
+      if (o.on || o.dead) continue;
       const vx0 = o.vx;
-      if (o.hold) {
-        // The hand pulls with a stiff, damped spring: the ball has weight but does not trail behind.
-        const h = o.hold, quick = isBall(o) && !slow, k = quick ? 4000 : 1800, c = quick ? 120 : slow ? 66 : 80;
-        o.vx += ((h.x - o.x) * k - o.vx * c) * dt; o.vy += ((h.y - o.y) * k - o.vy * c) * dt;
-        o.x = room(o, o.x + o.vx * dt); o.y = o.y + o.vy * dt;
-        const y = floor - o.r + 1;
-        if (o.y >= y) {
-          o.y = y; if (o.vy > 0) o.vy = 0;
-          o.rot += o.vx / o.r * dt;
-          // rolled through the snow it picks some up
-          if (isBall(o) && o.r < 15 * U && o.x > 0 && o.x < W) { o.r = Math.min(15 * U, o.r + Math.abs(o.vx) * dt * .012); o.grew = true; }
-        } else o.rot += (turnTo(o.rot, 0) - o.rot) * Math.min(1, dt * 10);
-      } else {
-        o.vy += FALL * dt;
-        o.vx *= 1 - .12 * dt; o.px = o.x; o.py = o.y;
-        const v = Math.hypot(o.vx, o.vy);
-        const most = slow ? 1150 : FASTEST;
-        if (v > most) { o.vx *= most / v; o.vy *= most / v; }
-        o.x += o.vx * dt; o.y += o.vy * dt;
-        // The picture's sides hold the snowman always, a ball while it is inside; outside, the window's sides do.
-        const inside = !isBall(o) || (o.px > 0 && o.px < W && o.y > 0), x0 = inside ? o.r : o.r - X, x1 = inside ? W - o.r : root.clientWidth - X - o.r - 8;
-        if (o.x < x0 || o.x > x1) {
-          const sp = Math.abs(o.vx);
-          o.x = clamp(o.x, x0, x1); o.vx *= -.42; o.spin *= .5;
-          if (sp > 720) burst(o, -o.vx, o.vy);
-        }
-        if (o.y < -900) { o.y = -900; o.vy = 0; }
-        if (isBall(o) && !o.over && o.vy > 0) land(o);
-        if (isBall(o) && o.y + Y > end) o.dead = true;                    // out of sight
-        const y = floor - o.r + 1;
-        if (o.y >= y && (!isBall(o) || (o.x > 0 && o.x < W && o.py <= y + 3))) {
-          const sp = o.vy;
-          o.y = y;
-          if (sp > 640 && isBall(o)) { burst(o, o.vx, -sp); }
-          else if (sp > 330) { if (!slow && sp > 420) s.world.spray(o.x + X, floor - 3 + Y + scrollY, 5, o.vx * .1, -40); }
-          if (o.up && sp > 90) { if (sp > 760) loosen(o.up, true); else o.up.om += (o.x > W / 2 ? 1 : -1) * sp / 260; }
-          o.vy = sp > 70 ? -sp * (isBall(o) ? .3 : .2) : 0;
-          o.over = false; if (sp < 200) o.placed = false;
-          const still = o.up ? 1500 : isBall(o) ? 150 : 210, was = o.vx;
-          o.vx -= clamp(o.vx, -still * dt, still * dt);
-          if (o.up) o.rot += (turnTo(o.rot, 0) - o.rot) * Math.min(1, dt * 14);
-          else {
-            o.spin = o.vx / o.r; o.tilt = 0;
-            if (!isBall(o) && Math.abs(o.vx) < 70) {          // lying still, a part turns its face up again, like a weighted toy
-              const up = turnTo(o.rot, 0); o.tilt = clamp(o.rot, up - .6, up + .6) - o.rot; o.rot += o.tilt * Math.min(1, dt * 7);
-            }
-          }
-          const c = o.x - W / 2;
-          if (Math.abs(c) < SIGN + o.r) { const v = o.up ? 60 : 170; o.vx = clamp(was + (c < 0 ? -1 : 1) * v * 4 * dt, -v, v); }      // off the rise under the sign
-          else if (Math.abs(was) < 3) o.vx = 0;
-        }
-        if (!o.up) o.rot += o.spin * dt;
-      }
+      o.py = o.y;
+      if (o.hold) inHand(o, dt); else if (o.g) onSnow(o, dt); else inAir(o, dt);
+      if (isBall(o)) { const r = Math.sqrt(o.area / PI); o.r += (r - o.r) * Math.min(1, dt * (r < o.r ? 30 : 16)); if (Math.abs(r - o.r) < .02) o.r = r; }
       o.ax = o.ax * .5 + (o.vx - vx0) / dt * .5;
       if (o.up) follow(o, dt);
     }
     for (let i = 0; i < all.length; i++) for (let k = i + 1; k < all.length; k++) if (!all[i].dead && !all[k].dead) hit(all[i], all[k]);
+    // a part of the snowman never leaves the picture through its floor
+    if (sc) for (const o of all) if (!isBall(o) && !o.hold && !o.on && o.y > sc.y - o.r + 1) { o.y = sc.y - o.r + 1; if (o.vy > 0) o.vy = 0; }
+    for (const o of [...all]) if (!Number.isFinite(o.x + o.y + o.r + o.vx + o.vy + o.m)) { if (!isBall(o)) { stand(); break; } remove(o); }      // should never happen
     if (all.some((o) => o.dead)) for (const o of all.filter((q) => q.dead)) remove(o);
   }
-  // Cards catch a ball that comes down on them. It never stays there whole: fast it
-  // bursts, slow it hops once and turns into a little heap. So nothing ever covers a card.
-  function land(o) {
-    const y1 = o.y + o.r * .6, y0 = o.py + o.r * .6;
-    for (const e of s.world.edges()) {
-      const y = e.y - scrollY - Y, x = e.x - X;
-      if (e.el === card || y + Y < 60 || y0 > y || y1 < y || o.x < x + 2 || o.x > x + e.w - 2) continue;
-      const sp = o.vy;
-      if (sp > 300 || o.hops) { burst(o, o.vx, -sp * .6); s.world.dent(e, o.x + X, sp > 300); } else { o.hops = 1; o.y = y - o.r * .6 - .1; o.vy = -Math.max(90, sp * .45); o.vx *= .6; }
+  // The hand pulls the point where it took the ball, with a soft delay; the ball hangs and swings below that point.
+  function inHand(o, dt) {
+    const h = o.hold, x0 = o.x, y0 = o.y;
+    if (!h.moved) return;
+    const ax = clamp((h.x - h.px) * 1111 - h.vx * 66, -9000, 9000), ay = clamp((h.y + scrollY - h.py) * 1111 - h.vy * 66, -9000, 9000);
+    h.vx += ax * dt; h.vy += ay * dt; h.px += h.vx * dt; h.py += h.vy * dt;
+    if (h.L > 1) {
+      const I = o.r * o.r * .5 + h.L * h.L;
+      h.om += (h.L * (-clamp(ax, -2500, 2500) * Math.cos(h.a) - (FALL - clamp(ay, -2500, 1000)) * Math.sin(h.a)) / I - 5 * h.om) * dt;
+      h.a += h.om * dt; o.rot = h.rot - (h.a - h.a0);
+    }
+    if (!isBall(o)) o.rot += (turnTo(o.rot, 0) - o.rot) * Math.min(1, dt * 10);
+    o.x = room(o, h.px + Math.sin(h.a) * h.L); o.y = h.py + Math.cos(h.a) * h.L;
+    if (!isBall(o) && sc && o.y > sc.y - o.r + 1) o.y = sc.y - o.r + 1;
+    o.vx = (o.x - x0) / dt; o.vy = (o.y - y0) / dt;
+    // pulled through snow it picks some up
+    if (isBall(o) && Math.hypot(o.vx, o.vy) > 40) for (const e of w.edges()) {
+      if (!e.wide || o.x < e.x - o.r || o.x > e.x + e.w + o.r || o.y - o.r > e.y || o.y + o.r < e.y - 1 - w.at(e, o.x)) continue;
+      if (o.area < PI * (e.big / 2) ** 2) snow(o, w.take(e, o.x - o.r * .7, o.x + o.r * .7));
+    }
+  }
+  function onSnow(o, dt) {
+    const e = o.g, x0 = o.x;
+    if (o.roll) o.vx = clamp((o.roll.x - o.x) * 26, -1300, 1300);
+    else { const F = (o.up ? 1500 : isBall(o) ? 620 : 210) * dt; o.vx -= clamp(o.vx, -F, F); }
+    o.x += o.vx * dt; o.vy = 0;
+    if (!isBall(o)) {
+      const a = e.x + o.r, z = e.x + e.w - o.r;
+      if (o.x < a || o.x > z) { o.x = clamp(o.x, a, z); o.vx *= -.42; }
+      o.tilt = 0;
+      if (o.up) o.rot += (turnTo(o.rot, 0) - o.rot) * Math.min(1, dt * 14);
+      else {
+        o.rot += o.vx / o.r * dt;
+        if (Math.abs(o.vx) < 70) { const up = turnTo(o.rot, 0); o.tilt = clamp(o.rot, up - .6, up + .6) - o.rot; o.rot += o.tilt * Math.min(1, dt * 7); }      // lying still, a part turns its face up again, like a weighted toy
+      }
+    } else {
+      o.rot += o.vx * dt / Math.max(4, o.r);
+      if (Math.abs(o.vx) > 6 && e.wide) {        // it takes the snow it rolls over, down to the ground
+        const got = w.take(e, Math.min(x0, o.x) - o.r * .3, Math.max(x0, o.x) + o.r * .3);
+        snow(o, got);
+        if (!o.roll) o.vx *= 1 - Math.min(.3, got.a / Math.max(1, o.area) * .5);
+        o.lift += (0 - o.lift) * Math.min(1, dt * 14);
+        if (o.area >= PI * (e.big / 2) ** 2) { if (w.lim(e, o.x) > e.big) { o.r = e.big / 2; o.area = PI * o.r * o.r; o.vx *= .5; burst(o, e, true); return; } o.area = PI * (e.big / 2) ** 2; }
+      }
+      if (o.melt) {                              // it sinks back into the pile
+        o.melted = Math.min(1, o.melted + dt * o.melt);
+        const a = o.area * Math.min(1, dt * o.melt / Math.max(.01, 1 - o.melted + dt * o.melt)), m = o.m * a / o.area;
+        w.owe(e, m - a + w.pour(e, o.x, a, o.r + 15)); o.area -= a; o.m -= m;
+        if (o.melted >= 1 || o.area < 9) { w.owe(e, o.m); o.dead = true; return; }
+      }
+      if (o.x < e.x - 1 || o.x > e.x + e.w + 1) { o.g = null; o.vy = 30; o.spin = o.vx / o.r; if (R?.ball === o) { R.ball = null; R.run = 0; } o.roll = null; return; }      // off the end: it falls
+      o.lift += (Math.min(o.lift, w.at(e, o.x) * .55, Math.max(0, w.lim(e, o.x) - 2 * o.r)) - o.lift) * Math.min(1, dt * 9);
+    }
+    o.y = e.y - o.r - o.lift;
+    if (!fits(o)) {
+      if (e.scene) { const c = o.x - (e.x + e.w / 2); if (!o.roll) o.vx = clamp(o.vx + (c < 0 ? -1 : 1) * 900 * dt, -170, 170); else { limit(o, e); if (o.area < 60) burst(o, e, true); } }      // away from the sign
+      else if (o.up) loosen(o.up, true);
+      else { limit(o, e); if (o.area < 60) burst(o, e, true); }
+    }
+  }
+  function inAir(o, dt) {
+    o.vy += FALL * dt;
+    const v = Math.hypot(o.vx, o.vy);
+    if (v > FASTEST) { o.vx *= FASTEST / v; o.vy *= FASTEST / v; }
+    o.x += o.vx * dt; o.y += o.vy * dt; o.rot += o.spin * dt;
+    // caught between others: it settles on one of them, or they make room
+    if (v > 60) o.hung = 0;
+    else if ((o.hung = (o.hung || 0) + dt) > .5) {
+      const q = seat(o, true);
+      o.hung = 0;
+      if (q) { stick(o, q); return; }
+      for (const a of all) if (a !== o && !a.hold && Math.hypot(a.x - o.x, a.y - o.y) < a.r + o.r + 2) push(a, a.x < o.x ? -90 : 90, 0);
+    }
+    const ball = isBall(o);
+    if (!ball && !sc) return;
+    const x0 = ball ? o.r : sc.x + o.r, x1 = ball ? root.clientWidth - o.r - 1 : sc.x + sc.w - o.r;
+    if (o.x < x0 || o.x > x1) { const sp = Math.abs(o.vx); o.x = clamp(o.x, x0, x1); o.vx *= -.35; o.spin *= .5; if (sp > 720 && ball) return burst(o); }
+    if (o.y < scrollY - 1200) { o.y = scrollY - 1200; o.vy = 0; }
+    if (ball && o.y - o.r > Math.min(scrollY + innerHeight + 80, w.end())) { o.dead = true; return; }              // out of sight
+    if (o.vy <= 0) return;
+    let e = null, at = 1e9;
+    for (const q of ball ? w.edges() : [sc]) {
+      if (q.x - 1 > o.x || q.x + q.w + 1 < o.x || (ball && q.el === card && o.inside)) continue;           // a ball that was let go in the picture falls back into it
+      const y = q.y - w.at(q, o.x) * (ball ? .8 : 0);
+      if (o.py + o.r <= (ball ? q.y : y) + 3 && o.y + o.r >= y && y < at) { e = q; at = o.py + o.r <= y + 3 ? y : Math.min(q.y, o.y + o.r); }        // from above, or from a bare place into the side of the pile
+    }
+    if (e) land(o, e, at);
+  }
+  function land(o, e, y) {
+    const sp = o.vy;
+    o.y = y - o.r;
+    if (isBall(o)) {
+      const spare = w.lim(e, o.x) - 2 * o.r;               // with little room above it sinks in deeper, with none it is a heap
+      if (o.r < 7.5 || Math.hypot(sp, o.vx * .55) > HARD || !e.wide || (!e.scene && spare < 0)) return burst(o, e, sp < 330);
+      o.lift = clamp(spare, 0, e.y - y); o.g = e; o.vy = 0; o.y = e.y - o.r - o.lift;
+      o.vx *= .6; o.placed = false; o.at = performance.now();
+      if (sp > 250 && !slow) for (let i = 0; i < 3; i++) w.crumb(o.x + (i - 1) * o.r, e.y - w.at(e, o.x) - 1, (i - 1) * 40, -rnd(40, 90), rnd(.8, 1.5), 0, 0);
       return;
     }
+    if (o.up && sp > 90) { if (sp > 760) loosen(o.up, true); else o.up.om += (o.x > e.x + e.w / 2 ? 1 : -1) * sp / 260; }
+    if (sp > 90) o.vy = -sp * .2; else { o.vy = 0; o.g = e; o.lift = -1; }
+    if (sp < 200) o.placed = false;
+  }
+
+  // ---- rolling along the snow -----------------------------------------------
+  const lead = (o) => o.r * .75 + (R?.finger ? 12 : 2);         // the ball stands a little ahead of the hand
+  const near = (e, x, y) => x > e.x - 12 && x < e.x + e.w + 12 && y < e.y + 9 && y > e.y - 8 - Math.max(6, w.at(e, x), R?.e === e && R.ball ? 2 * R.ball.r : 0);
+  function leave() {
+    const q = R;
+    R = null;
+    if (!q) return;
+    if (q.ball) { q.ball.roll = null; q.ball.vx *= .25; q.ball.at = performance.now(); } else w.owe(q.e, q.m);
+  }
+  function sweep(x, y, now, only) {
+    let e = only || null, best = 99;
+    if (!e) for (const q of w.edges()) if (q.wide && near(q, x, y) && Math.abs(q.y - y) < best) { e = q; best = Math.abs(q.y - y); }
+    if (R && R.e !== e) leave();
+    if (!e) return;
+    if (!R) { R = { e, x, t: now, dir: 0, run: 0, a: 0, m: 0, v: 0, ball: null, turn: 0, finger: !!only }; return; }
+    const dx = x - R.x, dt = Math.max(1, now - R.t), dir = Math.sign(dx);
+    if (!dir) return;
+    R.v += (Math.abs(dx) / dt * 1000 - R.v) * (1 - Math.exp(-dt / 45));
+    if (dir !== R.dir) {
+      if (R.dir && R.ball && (R.turn += Math.abs(dx)) < 6) return;                // a hand shakes a little
+      if (R.ball) { R.ball.roll = null; R.ball.vx = 0; R.ball.at = now; R.ball = null; }
+      R.dir = dir; R.run = 0;
+    }
+    R.turn = 0; R.run += Math.abs(dx);
+    const lo = Math.min(R.x, x + dir * 6), hi = Math.max(R.x, x + dir * 6);
+    if (R.v > (R.finger ? SWIPE * 1.5 : SWIPE)) {                                  // a quick swipe: it sprays
+      const got = w.take(e, lo, hi, .22), k = Math.min(slow ? 4 : 10, Math.ceil(got.m / 24));
+      if (R.ball) { const o = R.ball; o.roll = null; o.vx = dir * Math.min(R.v, 600); o.at = now; R.ball = null; }
+      for (let i = 0; i < k; i++) { const u = x + dir * rnd(-4, 14) - dx * Math.random(); w.crumb(u, e.y - rnd(2, 4 + w.at(e, u)), dir * Math.min(R.v, 1500) * rnd(.15, .6), -rnd(30, 200), rnd(1, 2.5), (got.a + R.a) / k, (got.m + R.m) / k); }
+      if (k) R.a = R.m = 0;
+      R.run = 0;
+    } else {
+      if (!R.ball) {
+        const o = balls().find((q) => q.g === e && !q.up && !q.roll && !q.melt && dir * (q.x - x) > -q.r * .3 && dir * (q.x - x) < q.r * .75 + Math.abs(dx) + 3);      // one that lies in the way goes along
+        if (o) { R.ball = o; o.ready = false; if (R.m) { snow(o, R); R.a = R.m = 0; } }
+      }
+      if (!R.ball) {
+        const got = w.take(e, lo, hi);
+        R.a += got.a; R.m += got.m;
+        if (R.run >= START && R.a > 60) {
+          makeRoom();
+          const o = make("ball", 4, x + dir * 6, e.y - 5, R.m);
+          o.area = R.a; o.g = e; o.vx = 0; R.ball = o; R.a = R.m = 0;
+          limit(o, e);
+          if (o.area < 40) { R.ball = null; burst(o, e, true); remove(o); R.run = 0; }
+        }
+      }
+    }
+    if (R.ball) R.ball.roll = { x: x + dir * lead(R.ball) };
+    R.x = x; R.t = now;
+    go();
   }
 
   // ---- the hand -------------------------------------------------------------
   function grab(o, e) {
     if (o.hold || o.dead || hidden || still() || (e.pointerType === "mouse" && e.button !== 0)) return;
+    leave();
     const r = root0(o);
-    if (o.on) { const up = o.up; o.on.up = null; o.on = null; o.th = o.om = 0; o.up = up; }
+    if (o.on) { o.on.up = null; o.on = null; o.th = o.om = 0; }
     if (r !== o && !r.up) r.ax = 0;
-    take(o, e.pointerId, e.clientX, e.clientY, o.el);
+    take(o, e.pointerId, e.clientX, e.clientY);
     try { o.el.setPointerCapture(e.pointerId); } catch {}
   }
-  function take(o, id, x, y, el) {
+  function take(o, id, x, y) {
     if (held.has(id)) letGo({ pointerId: id }, true);        // its end got lost
-    o.hold = { x: o.x, y: o.y, dx: o.x + X - x, dy: o.y + Y - y, sx: x, sy: y, moved: false, trail: [[performance.now(), x, y]], el };
-    o.vx = o.vy = o.spin = 0; o.hops = 0; o.placed = false; o.over = false; o.at = performance.now();
+    const dx = o.x - x, dy = o.y - scrollY - y, L = Math.min(Math.hypot(dx, dy), o.r), a = Math.atan2(dx, dy);
+    o.hold = { x, y, sx: x, sy: y, px: x, py: y + scrollY, vx: 0, vy: 0, L, a, a0: a, om: 0, rot: o.rot, moved: false, trail: [[performance.now(), x, y]] };
+    o.vx = o.vy = o.spin = 0; o.g = null; o.roll = null; o.melt = o.melted = 0; o.lift = 0; o.placed = false; o.ready = false; o.at = performance.now();
     touched = performance.now(); held.set(id, o); o.el.classList.add("held");
     for (let q = o; q; q = q.up) q.el.style.zIndex = ++front;             // the one in the hand is in front
     go();
   }
-  const room = (o, x) => isBall(o) ? clamp(x, o.r - X, root.clientWidth - X - o.r - 8) : clamp(x, o.r, W - o.r);
+  const room = (o, x) => isBall(o) || !sc ? clamp(x, o.r, root.clientWidth - o.r - 1) : clamp(x, sc.x + o.r, sc.x + sc.w - o.r);
   function drag(e) {
     const o = held.get(e.pointerId);
     if (!o) return;
     if (e.pointerType === "mouse" && !e.buttons) return letGo(e, true);
     const h = o.hold, now = performance.now();
     touched = now;
-    if (!h.moved && Math.hypot(e.clientX - h.sx, e.clientY - h.sy) > 5) h.moved = true;
+    if (!h.moved && Math.hypot(e.clientX - h.sx, e.clientY - h.sy) > 4) h.moved = true;
     if (!h.moved) return;
-    h.x = room(o, e.clientX - X + h.dx); h.y = Math.min(e.clientY - Y + h.dy, floor - o.r + 1);
+    h.x = e.clientX; h.y = e.clientY;
     h.trail.push([now, e.clientX, e.clientY]);
     while (h.trail.length > 2 && now - h.trail[0][0] > 90) h.trail.shift();
     go();
@@ -1091,111 +1381,145 @@ function startPlay(s) {
     if (!o) return;
     held.delete(e.pointerId);
     const h = o.hold, now = performance.now(), a = h.trail[0], z = h.trail[h.trail.length - 1], t = clamp(z[0] - a[0], 16, 90);
-    o.hold = null; o.el.classList.remove("held"); o.at = now;
-    // The throw is the finger's own speed over its last tenth of a second. A finger that stopped first just lets go.
+    o.hold = null; o.el.classList.remove("held"); o.at = now; o.py = o.y;
+    // The throw is the hand's own speed over its last tenth of a second. A hand that stopped first just lets go.
     const live = h.moved && !lost && now - z[0] < 70 && h.trail.length > 1;
     o.vx = live ? clamp((z[1] - a[1]) / t * 1000, -FASTEST, FASTEST) : 0;
     o.vy = live ? clamp((z[2] - a[2]) / t * 1000, -FASTEST, FASTEST) : 0;
+    o.spin = clamp(h.om * -.6 + o.vx * .006, -9, 9);
     o.placed = Math.hypot(o.vx, o.vy) < 420;
-    if (h.moved && o.placed) { const q = seat(o, true); if (q) { stick(o, q); o.om = clamp((o.vx || rnd(-1, 1) * 30) / 45, -3, 3); } }
+    if (o.placed) { const q = seat(o, true); if (q) { stick(o, q); if (h.moved) o.om = clamp((o.vx || rnd(-1, 1) * 30) / 45, -3, 3); } }
+    // put down on a pile, or never lifted off it
+    if (!o.on && o.placed) for (const g of isBall(o) ? w.edges() : sc ? [sc] : []) {
+      if ((g.wide || g.scene) && o.x > g.x && o.x < g.x + g.w && o.y < g.y + 4 && o.y + o.r > g.y - w.at(g, o.x) - 2) { o.g = g; o.vy = 0; o.lift = isBall(o) ? Math.max(0, Math.min(w.at(g, o.x) * .8, g.y - o.y - o.r)) : -1; if (isBall(o) && o.r < 7.5) burst(o, g, true); break; }
+    }
+    // thrown low out of a pile: it starts on top of the snow, not in it
+    if (isBall(o) && !o.on && !o.g) for (const g of w.edges()) if (g.wide && o.x > g.x && o.x < g.x + g.w && o.y < g.y + 4 && o.y + o.r > g.y - w.at(g, o.x) - 1) { o.y = o.py = g.y - w.at(g, o.x) - o.r - 1; break; }
+    o.inside = !!sc && o.x > sc.x && o.x < sc.x + sc.w && o.y < sc.y && o.y > sc.y - SCENE_H;
     o.tapped = !h.moved && !lost;
-    if (h.scoop) { if (h.moved) swallow = now; else o.over = true; }
-    if (o.tapped) { const q = seat(o, true); if (q) stick(o, q); }
+    if (h.scoop && Math.hypot(z[1] - h.sx, z[2] - h.sy) > 4) swallow = now;             // a plain click on snow is still a click for the page
     go();
   }
   // A tap is for the page: it goes to whatever is under the ball. If that is nothing to press, the snowman wobbles.
-  function tapThrough(o, e) {
-    if (!o.tapped) return;
-    o.tapped = false;
+  function tapThrough(e, o) {
     layer.classList.add("calm");                          // for a moment nothing here takes the pointer
     let el = document.elementFromPoint(e.clientX, e.clientY);
     for (let q; el?.shadowRoot && (q = el.shadowRoot.elementFromPoint(e.clientX, e.clientY)) && q !== el;) el = q;
-    layer.classList.toggle("calm", still());
-    if (el && el !== document.body && el !== root) {
+    layer.classList.toggle("calm", calm());
+    if (el && el !== document.body && el !== root && (o || el.closest(PRESS))) {
       if (el.matches("input,textarea,select")) el.focus();
       el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: window, clientX: e.clientX, clientY: e.clientY, detail: 1 }));
       if (el.closest(PRESS)) return;
     }
+    if (!o) return;
     for (let q = root0(o).up; q; q = q.up) q.om += 2.4;
-    if (!o.on && !o.up) { o.vy = -170; o.vx = rnd(-30, 30); }
+    if (!o.on && !o.up && o.g) { o.g = null; o.vy = -170; o.vx = rnd(-30, 30); }
     go();
   }
-  const PRESS = "a,button,input,select,textarea,label,summary,[role=button],[role=tab],[tabindex='0'],[onclick]";
-  // Snow can be picked up: with the mouse straight from a pile, with a finger by a tap on it (a finger that moves is scrolling).
-  function snowAt(x, y) {
-    if (x > X && x < X + W && y > Y + floor - 14 && y < Y + SCENE_H) return true;
-    y += scrollY;
-    return s.world.edges().find((e) => e.el !== card && x > e.x && x < e.x + e.w && y > e.y - e.max - 5 && y < e.y + 5);
-  }
-  function scoop(e, x, y) {
-    if (hidden || still() || !e.target?.closest || e.target.closest(PRESS) || e.composedPath()[0].localName === "button") return null;
-    place();
-    const pile = snowAt(x, y);
-    if (!pile) return null;
-    const cap = slow ? 3 : 8, now = balls().filter((o) => !o.hold);
-    if (now.length >= cap) remove(now.sort((a, b) => a.at - b.at)[0]);
-    if (pile !== true) s.world.dent(pile, x, true);
-    return make("ball", 10 * U, x - X, Math.min(y - Y, floor - 10 * U));
+  // A press on snow: a small ball is in the hand at once.
+  function scoop(id, x, y) {
+    if (hidden || still()) return null;
+    const Y = y + scrollY;
+    leave();
+    let e = null;
+    for (const q of w.edges()) if (q.wide && near(q, x, Y) && w.at(q, x) > 1.5) e = q;
+    if (!e) return null;
+    const got = w.take(e, x - 9, x + 9);
+    if (got.m < 30) { w.owe(e, got.m); return null; }
+    makeRoom();
+    const o = make("ball", 5, x, Y, got.m);
+    take(o, id, x, y); o.hold.moved = o.hold.scoop = true;
+    return o;
   }
 
   // ---- when and where it shows --------------------------------------------------
   const still = () => reduced.matches || slow > 2;
-  function place() {
-    const q = card.shadowRoot.querySelector(".scene").getBoundingClientRect();
-    X = q.left; Y = q.top; end = Math.min(innerHeight + 80, s.host.offsetHeight - scrollY - 20);
-    if (!q.width || Math.abs(q.width - W) < .5) return;
-    const k = W ? q.width / W : 1;
-    W = q.width;
-    for (const o of all) if (!o.on) o.x = isBall(o) ? o.x * k : clamp(o.x * k, o.r, W - o.r);
-    if (all.length) go();
+  const calm = () => hidden || still() || !w.free();
+  // Thin strips over the snow, for fingers only, and only where the page has nothing to press.
+  function lay() {
+    const want = [];
+    if (coarse.matches && !calm()) for (const e of w.edges()) {
+      if (!e.wide || e.slides) continue;
+      const g = e.w / (e.h.length - 1);
+      for (let i = 0, a = -1; i <= e.h.length; i++) {
+        const ok = i < e.h.length && e.lim[i] >= 11;
+        if (ok && a < 0) a = i;
+        if (!ok && a >= 0) { if ((i - a) * g > 40) { let up = 24; for (let k = a; k < i; k++) up = Math.min(up, e.lim[k]); want.push([e, e.x + a * g, (i - 1 - a) * g, up, e.press ? 0 : e.below]); } a = -1; }
+      }
+    }
+    const have = [...layer.querySelectorAll("i")];
+    while (have.length > want.length) have.pop().remove();
+    want.forEach(([e, x, wd, up, down], i) => {
+      let el = have[i];
+      if (!el) { el = document.createElement("i"); layer.prepend(el); el.addEventListener("touchmove", guard((ev) => { if (S?.hand && ev.cancelable) ev.preventDefault(); }), { passive: false, signal: ac.signal }); }
+      ofEl.set(el, e);
+      const box = [x, e.y - up, wd, up + down].map((v) => v.toFixed(1) + "px").join();
+      if (el.box !== box) { el.box = box; [el.style.left, el.style.top, el.style.width, el.style.height] = box.split(","); }
+    });
   }
   function check() {
-    const off = !card?.isConnected || !s.world.free();
-    if (!off && layer.parentNode !== card.shadowRoot) card.shadowRoot.append(style, layer);
-    if (off !== hidden) {
-      hidden = off;
-      layer.style.display = off ? "none" : "";
-      if (off) { for (const [id] of held) letGo({ pointerId: id }, true); cancelAnimationFrame(raf); raf = 0; }
+    hidden = !w.shown();
+    if (layer.parentNode !== s.host) s.host.append(style, layer);
+    layer.style.display = hidden ? "none" : "";
+    layer.classList.toggle("day", w.day());
+    if (calm()) { for (const [id] of held) letGo({ pointerId: id }, true); leave(); if (S) { clearTimeout(S.wait); S = null; } cancelAnimationFrame(raf); raf = 0; }
+    layer.classList.toggle("calm", calm());
+    const edges = w.edges();
+    sc = edges.find((e) => e.scene) || (sc?.el.isConnected ? sc : null);
+    const parts = all.filter((o) => !isBall(o));
+    if (!sc && parts.length) for (const o of parts) remove(o);
+    if (sc && !parts.length) build();
+    for (const o of balls()) {
+      const g = root0(o).g;
+      if (!g) continue;
+      if (!g.el.isConnected) remove(o);
+      else if (!edges.includes(g) && w.read(g)) o.dead = true;                          // its snow is gone from the page
     }
-    if (off) return;
-    place();
-    if (!all.length && W) { build(); paint(); if (!reduced.matches) for (let i = 0; i < 2; i++) { lastBurst = -1e9; supply(); } }
-    layer.classList.toggle("calm", still());
-    if (!quiet()) go();
+    for (const o of all.filter((q) => q.dead)) remove(o);
+    lay();
+    paint();
+    if (!hidden && w.free() && (!quiet() || all.some((o) => o.g && !fits(o)))) go();
+  }
+  // The page moved a box: what lies on it goes along.
+  function moved(e, dx, dy, k) {
+    for (const o of all) { if (root0(o).g !== e) continue; o.x = k && k !== 1 ? e.x + dx + (o.x - e.x) * k : o.x + dx; o.y += dy; o.py += dy; if (o.roll) o.roll.x += dx; }
+    if (!raf) paint();
+    lay();
   }
 
   // ---- drawing and the clock ------------------------------------------------------
   function paint() {
     for (const o of all) {
-      if (o.grew) { o.grew = false; size(o); }
+      if (Math.abs(o.r - o.seen) > .12) size(o);
       const grow = o.born ? Math.min(1, (performance.now() - o.born) / 350) : 1;
       o.el.style.transform = `translate(${(o.x - o.d / 2).toFixed(2)}px,${(o.y - o.d / 2).toFixed(2)}px)${grow < 1 ? ` scale(${grow.toFixed(3)})` : ""}`;
       if (grow >= 1) o.born = 0;
-      o.turn.style.transform = `rotate(${o.rot.toFixed(3)}rad)`;
+      const t = o.rot.toFixed(2);
+      if (o.turned !== t) { o.turned = t; for (const g of o.turn) g.style.transform = `rotate(${t}rad)`; }
     }
   }
-  const quiet = () => !held.size && all.every((o) => !o.born && (o.on ? Math.abs(o.om) < .03 && Math.abs(o.th) < .006 : Math.abs(o.vx) < 4 && Math.abs(o.vy) < 14 && (o.up || Math.abs(o.tilt) < .02) && o.y > floor - o.r - 40 * U));
+  const quiet = () => !held.size && all.every((o) => !o.born && !o.melt && (o.on ? Math.abs(o.om) < .03 && Math.abs(o.th) < .006 : !!o.g && Math.abs(o.vx) < 4 && (!o.roll || Math.abs(o.roll.x - o.x) < .4) && Math.abs(o.tilt) < .02 && Math.abs(o.r - Math.sqrt(o.area / PI)) < .05));
   const run = guard((now) => {
     raf = 0;
-    if (hidden || document.hidden) return;
-    const gap = now - last, t0 = performance.now();
+    if (document.hidden || calm()) return;
+    const gap = Math.max(0, now - last), t0 = performance.now();
     last = now;
-    if (!card?.isConnected) return check();
-    place();
     const dt = slow ? 2 * STEP : STEP;                       // a slow PC or phone gets half the steps
     owed = Math.min(owed + Math.min(gap, 70) / 1000, 9 * STEP);
     for (; owed >= dt; owed -= dt) step(dt);
-    paint();
+    w.paint(); paint();
     if (gap < 400) {
       work += performance.now() - t0; gaps += gap;
-      if (++n === 40) { if (work / n > 9 || (gaps / n > 58 && !slow)) { slow++; layer.classList.toggle("calm", still()); if (slow > 2) stand(); } n = work = gaps = 0; }
+      if (++n === 40) { if (work / n > 9 || (gaps / n > 58 && !slow)) { slow++; if (slow > 2) stand(); } n = work = gaps = 0; }
     }
-    if (quiet() || (!held.size && now - touched > 10000 && all.every((o) => o.on || o.y > floor - 60 * U))) restFor++; else restFor = 0;     // nothing rolls about for ever
-    if (restFor < 14) raf = requestAnimationFrame(run); else { for (const o of all) { o.vx = o.vy = o.spin = o.om = o.ax = 0; } keep(); }
+    if (quiet() || (!held.size && now - touched > 10000 && all.every((o) => o.on || o.g) && !all.some((o) => o.melt || o.roll))) restFor++; else restFor = 0;     // nothing rolls about for ever
+    if (restFor < 14) raf = requestAnimationFrame(run);
+    else { for (const o of all) { o.vx = o.vy = o.spin = o.om = o.ax = 0; } layer.classList.toggle("busy", busy = false); keep(); }
   });
   function go() {
-    restFor = 0;
-    if (raf || hidden || document.hidden) return;
+    restFor = 0; touched = Math.max(touched, R ? R.t : 0);
+    if (raf || document.hidden || calm()) return;
+    if (!busy) layer.classList.toggle("busy", busy = true);
     last = performance.now() - 16; owed = 0;
     raf = requestAnimationFrame(run);
   }
@@ -1203,61 +1527,90 @@ function startPlay(s) {
   // ---- the snowman: put up, kept, found again ----------------------------------------
   function keep() {
     const p = all.filter((o) => !isBall(o)).sort((a, b) => b.r - a.r);
-    write(localStorage, MAN, p.map((o) => [+(o.x / W).toFixed(4), o.on ? p.indexOf(o.on) : -1]));
+    if (sc && p.length === 3) write(localStorage, MAN, p.map((o) => [+((o.x - sc.x) / sc.w).toFixed(4), o.on ? p.indexOf(o.on) : -1]));
   }
   function build() {
-    const had = read(localStorage, MAN), fine = Array.isArray(had) && had.length === 3 && had.every((q) => Array.isArray(q) && q[0] >= 0 && q[0] <= 1 && Number.isInteger(q[1]) && q[1] < 3);
-    const p = PARTS.map(([kind, r], i) => make(kind, r * U, fine && !reduced.matches ? had[i][0] * W : 34 * U, floor - r * U + 1));
-    p.forEach((o, i) => { const a = fine && !reduced.matches ? p[had[i][1]] : p[i - 1]; if (a && a !== o && !a.up && a.r > o.r) { o.x = a.x; stick(o, a); } });
-    for (let i = 0; i < 90; i++) step(STEP);                // everything finds its place before it is seen
-    for (const o of p) { o.vx = o.vy = o.om = o.spin = 0; if (o.on) o.th = 0; }
+    const had = read(localStorage, MAN), fine = !reduced.matches && Array.isArray(had) && had.length === 3 && had.every((q) => Array.isArray(q) && q[0] >= 0 && q[0] <= 1 && Number.isInteger(q[1]) && q[1] < 3);
+    const p = [];
+    PARTS.forEach(([kind, r], i) => {
+      const o = make(kind, r * U, sc.x + clamp(fine ? had[i][0] * sc.w : 34 * U, r, sc.w - r), sc.y - r * U + 1), a = fine ? p[had[i][1]] : p[i - 1];
+      if (a && !a.up && a.r > o.r) { o.x = a.x; o.y = a.y - reach(a, o); stick(o, a); o.slip = 0; o.th = 0; } else { o.g = sc; o.lift = -1; }
+      p.push(o);
+    });
+    if (!still()) for (let i = 0; i < 2; i++) { lastBurst = -1e9; supply(true); }
   }
-  function stand() { for (const o of balls()) remove(o); for (const o of [...all]) remove(o); build(); for (let i = 0; i < 90; i++) step(STEP); paint(); }
-  function supply() {                                      // a few snowballs lie ready beside the snowman
-    const want = W < 700 ? 2 : 3, have = balls().filter((o) => o.x > 0 && o.x < W);
-    if (!all.length || still() || held.size) return;
-    const now = performance.now();
-    if (have.length > want) for (const o of have) if (now - o.at > 60000 && !o.on && !o.up && balls().length > want) remove(o);
-    if (have.length >= want || now - lastBurst < 1500) return;
-    const b0 = all.find((o) => o.kind === "base"), r = 10 * U, from = b0 ? b0.x : 34 * U;
+  function stand() { for (const o of [...all]) remove(o); if (sc) build(); paint(); }
+  function supply(first) {                                      // a few snowballs lie ready beside the snowman
+    if (!sc || still() || held.size || !w.edges().includes(sc)) return;
+    const want = sc.w < 700 ? 2 : 3, have = balls().filter((o) => root0(o).g === sc), now = performance.now(), r = 10 * U;
+    if (have.length >= want || balls().length > 5 || now - lastBurst < 1500) return;
+    const b0 = all.find((o) => o.kind === "base"), from = b0 ? b0.x : sc.x + 34 * U;
     for (let k = 0; k < 12; k++) {
-      const x = from + (from > W * .6 ? -1 : 1) * (44 + k * 25) * U;
-      if (x < r + 2 || x > W - r - 2 || Math.abs(x - W / 2) < SIGN + r + 1 || all.some((o) => Math.abs(o.x - x) < o.r + r + 2 && o.y > floor - 90 * U)) continue;
-      const o = make("ball", r, x, floor - r + 1); o.rot = rnd(0, 6); o.born = now; go();
+      const x = from + (from > sc.x + sc.w * .6 ? -1 : 1) * (44 + k * 25) * U;
+      if (x < sc.x + r + 2 || x > sc.x + sc.w - r - 2 || w.lim(sc, x) < 2 * r + 8 || all.some((o) => Math.abs(o.x - x) < o.r + r + 2 && o.y > sc.y - 90 * U)) continue;
+      const o = make("ball", r, x, sc.y - r); o.inside = true; o.g = sc; o.lift = Math.min(3, w.at(sc, x) * .5); o.y -= o.lift; o.rot = rnd(0, 6); o.ready = true; if (!first) { o.born = now; go(); }
       return;
     }
   }
+  function second() {
+    if (calm() || document.hidden) return;
+    const now = performance.now();
+    if (R && now - R.t > 4000 && !R.finger) leave();
+    for (const o of balls()) if (o.g && !o.ready && !o.up && !o.roll && !o.melt && now - o.at > 30000) { o.melt = .4; go(); }
+    supply();
+  }
 
-  s.play = { stop, check: guard(check), second: guard(() => { check(); if (!hidden && !document.hidden) supply(); }) };
+  s.play = { stop, moved, check: guard(check), second: guard(second), calm, busy: () => busy };
   guard(() => {
     style.textContent = PLAY_CSS;
     layer.id = "xmas-play"; layer.setAttribute("aria-hidden", "true");
     check();
-    on(layer, "pointerdown", (e) => { const o = hers(e); if (o) grab(o, e); });
-    on(layer, "click", (e) => { const o = hers(e); e.stopPropagation(); if (o && e.isTrusted) tapThrough(o, e); });
+    on(layer, "pointerdown", (e) => {
+      const o = hers(e);
+      if (o) return grab(o, e);
+      const g = e.target.localName === "i" && ofEl.get(e.target);
+      if (!g || e.pointerType === "mouse" || S || held.size || calm()) return;
+      const x = e.clientX, y = e.clientY, id = e.pointerId;
+      S = { id, x, y, e: g, roll: false, hand: false, wait: setTimeout(guard(() => { if (S && !S.roll && scoop(id, x, y)) S.hand = true; }), 500) };
+    });
+    on(layer, "click", (e) => {
+      const o = hers(e);
+      if (!e.isTrusted || (!o && e.target !== layer && e.target.localName !== "i")) return;
+      if (o) { e.stopPropagation(); if (!o.tapped) return; o.tapped = false; }
+      if (performance.now() - swallow > 60) tapThrough(e, o);
+    });
     on(layer, "contextmenu", (e) => e.preventDefault());
-    on(window, "pointermove", drag, { passive: true });
-    on(window, "pointerup", (e) => letGo(e));
-    on(window, "pointercancel", (e) => letGo(e, true));
+    on(document, "pointermove", (e) => {
+      if (held.size) return drag(e);
+      if (S && e.pointerId === S.id) {                       // a finger on a strip: sideways it rolls, up and down the browser scrolls
+        const dx = e.clientX - S.x, dy = e.clientY - S.y;
+        if (!S.roll && Math.hypot(dx, dy) > 8) {
+          clearTimeout(S.wait);
+          if (Math.abs(dx) > Math.abs(dy)) { S.roll = true; leave(); sweep(S.x, 0, performance.now() - 16, S.e); }
+        }
+        if (S.roll) sweep(e.clientX, 0, performance.now(), S.e);
+        return;
+      }
+      if (e.pointerType === "mouse" && !e.buttons && !calm()) sweep(e.clientX, e.clientY + scrollY, performance.now());
+    }, { passive: true });
+    const end = (e, lost) => { if (S && e.pointerId === S.id) { clearTimeout(S.wait); if (S.roll) { leave(); go(); } S = null; } letGo(e, lost); };
+    on(window, "pointerup", (e) => end(e));
+    on(window, "pointercancel", (e) => end(e, true));
     on(layer, "lostpointercapture", (e) => letGo(e, true));
     on(window, "blur", () => { for (const [id] of held) letGo({ pointerId: id }, true); });
     on(document, "selectstart", (e) => { if (held.size) e.preventDefault(); });
     on(document, "dragstart", (e) => { if (held.size) e.preventDefault(); });
     on(document, "pointerdown", (e) => {
-      if (e.pointerType !== "mouse" || e.button !== 0 || held.size || e.composedPath().includes(layer)) return;
-      const o = scoop(e, e.clientX, e.clientY);
-      if (o) { take(o, e.pointerId, e.clientX, e.clientY); o.hold.scoop = true; }
+      if (e.pointerType !== "mouse" || e.button !== 0 || held.size || calm() || hers(e) || !e.target?.closest || e.target.closest(PRESS) || e.composedPath()[0].localName === "button") return;
+      scoop(e.pointerId, e.clientX, e.clientY);
     });
     on(document, "click", (e) => {
-      if (performance.now() - swallow < 60 && e.isTrusted) { swallow = 0; e.stopPropagation(); e.preventDefault(); return; }   // the end of a drag is no click
-      if (!e.isTrusted || e.composedPath().includes(layer) || matchMedia("(pointer: fine)").matches) return;
-      const o = scoop(e, e.clientX, e.clientY);
-      if (o) { o.y -= 6; o.over = true; o.vy = -230; o.vx = rnd(-40, 40); go(); }
+      if (performance.now() - swallow < 60 && e.isTrusted) { swallow = 0; e.stopPropagation(); e.preventDefault(); }   // the end of a drag is no click
     }, { capture: true });
     on(document, "focusin", () => setTimeout(guard(check), 30));
     on(document, "focusout", () => setTimeout(guard(check), 60));
-    on(document, "visibilitychange", () => { if (document.hidden) { for (const [id] of held) letGo({ pointerId: id }, true); cancelAnimationFrame(raf); raf = 0; } else go(); });
-    if (reduced.addEventListener) on(reduced, "change", () => { for (const o of balls()) remove(o); if (reduced.matches) stand(); check(); });
+    on(document, "visibilitychange", () => { if (document.hidden) { for (const [id] of held) letGo({ pointerId: id }, true); leave(); cancelAnimationFrame(raf); raf = 0; } else go(); });
+    if (reduced.addEventListener) on(reduced, "change", () => { leave(); for (const o of balls()) remove(o); if (reduced.matches) stand(); check(); });
   })();
 }
 
