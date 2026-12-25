@@ -4,7 +4,8 @@
 // on two canvases that let every tap through, adds one card to Home and one
 // small off switch, and changes nothing else on the page. Drawing: our own.
 //
-// Any of the snow can be rolled into a ball, thrown and stacked (block B).
+// Any of the snow can be rolled into a ball, thrown and stacked; two or three balls on one another
+// are a snowman (block B).
 //
 // It shows from 25 December 2026 until 28 December 2026, 09:00 in India, by the
 // site's own server clock. After that it removes itself and does nothing.
@@ -449,7 +450,7 @@ function startSnow() {
     if (e.max !== max || e.w !== w || e.rad !== rad || e.x !== x || e.y !== y) e.path = null;
     if (!fresh && s.play && (Math.abs(e.x - x) > .01 || Math.abs(e.y - y) > .01 || Math.abs(e.w - w) > .5)) s.play.moved(e, x - e.x, y - e.y, w / e.w);
     if (e.slides === undefined) { e.slides = wide && slides(el); e.press = !!el.closest(PRESS); }
-    e.gone = false; e.el = el; e.x = x; e.y = y; e.w = w; e.rad = rad; e.max = max; e.cap = cap; e.lim = lim; e.below = clamp((under || 0) - 3, 0, 6); e.wide = wide; e.scene = !!scene; e.off = scene ? SCENE_H - 2 : 0;
+    e.gone = false; e.el = el; e.x = x; e.y = y; e.w = w; e.rad = rad; e.max = max; e.cap = cap; e.lim = lim; e.words = words; e.below = clamp((under || 0) - 3, 0, 6); e.wide = wide; e.scene = !!scene; e.off = scene ? SCENE_H - 2 : 0;
     // Words that have just come above the box: the snow makes room at once.
     for (let i = 0, g = w / (k - 1); i < k; i++) if (e.h[i] > words[i]) { e.owed += (e.h[i] - words[i]) * g; e.h[i] = words[i]; e.path = null; if (e.hot) e.hot.stale = true; }
     // 1 px of rolling gives 3.6 px of ball, however thick the snow is here. The largest ball: up to 65 px across.
@@ -963,6 +964,7 @@ function startSnow() {
     edges: () => edges, at, take, pour, crumb,
     owe(e, m) { if (m > 0) e.owed += m; },
     lim: (e, x) => { const g = span4(e), i = clamp((x - e.x) / g, 0, e.lim.length - 1); return Math.min(e.lim[Math.floor(i)], e.lim[Math.ceil(i)]); },
+    free4: (e, x) => { const q = clamp((x - e.x) / span4(e), 0, e.words.length - 1); return Math.min(e.words[Math.floor(q)], e.words[Math.ceil(q)]); },      // px up to the next word, picture or button
     shown: () => pageMode() === "full",
     free: () => !blocked && !typing,
     day: () => !dark,
@@ -986,8 +988,7 @@ function stopSnow() { if (snow) { const s = snow; snow = null; s.stop(); } }
 // ==== block B: rolling, snowballs and the snowman ====================================
 // Any snow on a wide card can be rolled into a ball: a mouse that moves along it (no button),
 // a finger that drags sideways on it. Balls are taken, thrown, stacked; they land on the snow
-// of any card below, softly whole, hard as a heap. The snowman in the picture on Home is made
-// of the same balls and stands on the same kind of snow.
+// of any card below, softly whole, hard as a heap. Two or three that rest on one another become a snowman.
 //
 // Nothing of the page is ever covered: a ball grows only as far as the free room above its card,
 // where there is no text, button or field (edge.lim). Over the page itself it only flies or is held.
@@ -995,7 +996,6 @@ function stopSnow() { if (snow) { const s = snow; snow = null; s.stop(); } }
 // strips over the snow, only where the page has nothing to press; they let the browser scroll up and
 // down as always (touch-action). The clock runs in fixed steps while something moves and stops when
 // all is at rest. An error in here takes only this block off the page.
-const MAN = "xmas.man.v1";             // where the snowman's three parts are, for this device
 const STEP = 1 / 120, FALL = 1350, FASTEST = 1900, PI = Math.PI;
 const HARD = 470;                      // px a second: above it a ball bursts, below it stays whole
 const SWIPE = 600;                     // faster along the snow: it sprays, no ball
@@ -1009,7 +1009,12 @@ const PLAY_CSS = `
 #xmas-play b.held{cursor:grabbing}
 #xmas-play i{position:absolute;display:block;pointer-events:auto;touch-action:pan-y pinch-zoom;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 #xmas-play.calm b,#xmas-play.calm i{pointer-events:none}
-#xmas-play svg{position:absolute;overflow:visible;pointer-events:none}`;
+#xmas-play svg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+#xmas-play .zz,#xmas-play .sq,#xmas-play .oh,#xmas-play .gasp .sm{opacity:0}
+#xmas-play .op,#xmas-play .zz{transition:opacity .18s}
+#xmas-play .op{transform-box:fill-box;transform-origin:50% 50%}
+#xmas-play .naps .op,#xmas-play .ouch .op{opacity:0}
+#xmas-play .naps .zz,#xmas-play .ouch .sq,#xmas-play .gasp .oh{opacity:1}`;
 
 // Drawn in a circle of radius 40. The shade stays below, the rest turns with the ball.
 const lump = () => {
@@ -1022,11 +1027,25 @@ const lump = () => {
 const SHADE = `<path d="M36 9A37 37 0 0 1-30 22Q8 34 36 9Z" fill="var(--b)" opacity=".75"/>`;
 const LOOKS = {
   ball: `<g fill="var(--b)"><path d="M-22-10q5-6 11-3l-2 3q-5-1-8 2z M10-22q6 1 7 7l-3 0q-1-4-5-5z M-6 12q6 4 12 0l1 3q-7 4-14 0z"/><circle cx="-24" cy="6" r="2"/><circle cx="18" cy="2" r="1.800"/><circle cx="4" cy="-6" r="1.600"/><circle cx="-8" cy="25" r="2"/><circle cx="22" cy="20" r="1.600"/><circle cx="-4" cy="-28" r="1.800"/><circle cx="-14" cy="-22" r="1.400"/><circle cx="28" cy="-10" r="1.500"/></g>`,
-  base: `<g fill="#1C2340"><circle cy="-16" r="4"/><circle cy="3" r="4"/></g>`,
-  body: `<g fill="none" stroke="#7A5230" stroke-width="4.500" stroke-linecap="round"><path d="M-34-4L-66-24M-54-17l-3-13M-57-19l-13 1"/><path d="M34-4L66-20M55-15l4-12M58-16l12 3"/></g><g fill="#1C2340"><circle cy="-6" r="5"/><circle cy="14" r="5"/></g>`,
-  head: `<path d="M-33 24Q0 44 33 24L36 35Q0 56-36 35Z" fill="#00B386"/><path d="M14 38l14-4 5 27-14 3z" fill="#00B386"/><g fill="#1C2340"><circle cx="-13" cy="-8" r="4.600"/><circle cx="13" cy="-8" r="4.600"/><circle cx="-14" cy="15" r="2.400"/><circle cx="-6" cy="19" r="2.400"/><circle cx="4" cy="20" r="2.400"/><circle cx="13" cy="16" r="2.400"/></g><path d="M-2-2L27 7L-1 9Z" fill="#F28A2E"/><path d="M-30-24C-26-56-6-74 14-72C30-70 38-58 40-44L27-41C26-48 23-52 19-53C24-44 28-34 30-24Z" fill="#E5484D"/><g fill="#fff" stroke="#C3CDE0" stroke-width="2"><rect x="-37" y="-32" width="74" height="16" rx="8"/><circle cx="34" cy="-39" r="9"/></g>`,
 };
-const PARTS = [["base", 18.5], ["body", 14], ["head", 11.5]], U = .95;
+// What a snowman wears. All of it is drawn around a circle of radius 40, by hand, in flat colours.
+const COAL = "#1C2340", WOOD = "#94683F", CARROT = "#F28A2E";
+const WOOLS = [["#00B386", "#008A68"], ["#E5484D", "#BC3439"], ["#FFC93C", "#DDA31F"], ["#FF7EB6", "#DB5C95"]];
+const HATS = [
+  () => `<path d="M-30-24C-27-55-7-75 14-73C30-71 39-59 41-45L28-42C27-49 23-52 19-53C25-44 29-34 30-24Z" fill="#E5484D"/><path d="M19-53C25-44 29-34 30-24L17-24C17-38 14-48 5-59Q13-58 19-53Z" fill="#BC3439"/><path d="M-36-27C-37-34-31-36-26-34C-10-38 12-38 27-33C34-35 39-31 37-24C36-18 31-17 27-19C10-23-10-23-26-19C-32-16-36-21-36-27Z" fill="#fff" stroke="#C3CDE0" stroke-width="2"/><path d="M27-41C27-48 34-50 39-47C45-45 45-36 40-33C34-30 27-34 27-41Z" fill="#fff" stroke="#C3CDE0" stroke-width="2"/>`,
+  (c) => `<path d="M-31-22C-35-50-17-65 1-65C19-65 34-49 31-22Z" fill="${c[0]}"/><path d="M-18-30Q-17-50-7-62M-1-30Q0-46 1-63M16-30Q17-49 9-62" fill="none" stroke="${c[1]}" stroke-width="3.500" stroke-linecap="round"/><path d="M-35-27C-35-34-30-36-24-34Q0-40 25-34C32-36 35-32 35-26C35-19 31-17 26-19Q0-25-26-19C-32-17-35-20-35-27Z" fill="${c[1]}"/><path d="M-9-66l-3-6l7 1l2-7l5 6l7-4l0 8l6 4l-7 3l-1 6l-7-3l-7 3l0-7z" fill="#FFF4DC" stroke="#E3D3AC" stroke-width="1.500" stroke-linejoin="round"/>`,
+  (c) => `<path d="M-24-30L-28-70C-12-76 13-75 28-69L25-29C9-25-9-25-24-30Z" fill="#46538A" stroke="#6472AE" stroke-width="2"/><path d="M-26-44C-9-39 10-39 27-43L25-29C9-25-9-25-24-30Z" fill="${c[0]}"/><path d="M-43-29C-43-35-36-35-32-32C-12-26 13-26 33-32C38-35 44-34 43-28C40-21 19-19 0-19C-20-19-40-22-43-29Z" fill="#46538A" stroke="#6472AE" stroke-width="2"/><path d="M-27-70C-18-78 16-77 27-69C21-64 14-69 8-66C1-63-5-70-12-67C-18-64-23-66-27-70Z" fill="#fff"/>`,
+  () => `<path d="M-23-67C-9-71 10-71 24-66L33-27C13-20-14-20-32-28Z" fill="#8F9FC8"/><path d="M8-69Q17-68 24-66L33-27Q25-24 15-23Z" fill="#7486B6"/><path d="M-27-51Q0-45 28-50M-30-39Q0-32 31-38" fill="none" stroke="#66779F" stroke-width="2"/><path d="M-34-29C-14-20 13-20 35-28L35-22C14-14-14-14-34-23Z" fill="#B4C1E0"/><path d="M-23-67C-9-71 10-71 24-66C10-62-10-62-23-67Z" fill="#66779F"/><path d="M-28-46C-46-44-46-20-33-25" fill="none" stroke="#66779F" stroke-width="3" stroke-linecap="round"/>`,
+];
+const TWIGS = ["M0 0Q16-5 40-4M26-5l9-11M31-4l11 6", "M0 0Q14 5 25-2T42-8M27-3l12 7M23-1l5-12", "M0 0L20-2L41-9M20-2l10 9M31-6l1-12"];
+const pebble = (x, y, r) => { let d = ""; for (let i = 0, p = rnd(0, 6); i < 7; i++) { const a = i / 7 * 6.28319, q = r * (1 + .13 * Math.sin(3 * a + p)); d += `${i ? "L" : "M"}${(x + q * Math.cos(a)).toFixed(1)} ${(y + q * Math.sin(a)).toFixed(1)}`; } return `<path d="${d}Z" stroke-linejoin="round" stroke-width="${(r * .5).toFixed(1)}"/>`; };
+const COALS = `fill="${COAL}" stroke="${COAL}"`;
+const NOSE = `<path d="M0-6C9-6 20-1 31 6C19 9 9 9 1 7C-6 5-6-5 0-6Z" fill="${CARROT}"/><path d="M9-4.500l-1.500 5M17-1l-1.500 5" stroke="#CF6A17" stroke-width="2" stroke-linecap="round"/>`;
+const MITT = (c) => `<path d="M1-7C11-10 21-6 20 1C19 9 9 9 1 7Z" fill="${c[0]}"/><path d="M4-6C2-14 11-17 12-9L12-4Z" fill="${c[0]}"/><path d="M-5-8Q-1-9 3-8L3 8Q-1 9-5 8Z" fill="#FFF4DC"/>`;
+const TAIL = (c) => `<path d="M-5-3L8-5L13 25L-1 28Z" fill="${c[0]}"/><path d="M-1 28L-2 33M4 27L4 32M9 26L10 31" stroke="${c[1]}" stroke-width="3" stroke-linecap="round"/><path d="M-3 9L10 7M-2 17L11 15" stroke="${c[1]}" stroke-width="3.500"/>`;
+// k scales and turns all of it; what blinks, looks about, swings and pops on has a group of its own.
+const headArt = (t) => `<g class="k"><g class="s"><g class="tl">${TAIL(t.wool)}</g><path d="M-32 21C-19 33 19 33 32 21L36 32C23 47-23 47-36 32Z" fill="${t.wool[0]}"/><path d="M-22 28l-4 11M-10 31l-2 12M3 31l1 12M27 25l4 10" stroke="${t.wool[1]}" stroke-width="3.500"/><path d="M10 31C14 27 23 27 24 33C25 41 14 44 10 40Z" fill="${t.wool[1]}"/></g><g class="c" fill="#F9B4BE"><ellipse cx="-24" cy="8" rx="6" ry="4"/><ellipse cx="24" cy="8" rx="6" ry="4"/></g><g class="m"><g class="sm" ${COALS}>${t.mouth.map(([x, y]) => pebble(x, y, 2.300)).join("")}</g><path class="oh" d="M-5 17C-5 11 6 11 6 17C6 25-5 25-5 17Z" fill="${COAL}"/></g><g class="e"><g class="op"><g fill="${COAL}"><path d="M-19-9C-19-17-8-18-7.500-9C-7-0-18 1-19-9Z"/><path d="M7.500-9C8-18 19-17 19-9C19 1 7-0 7.500-9Z"/></g><g fill="#fff"><circle cx="-15" cy="-12" r="2.200"/><circle cx="11.500" cy="-12" r="2.200"/></g></g><path class="zz" d="M-19-8Q-13-1-7-8M7-8Q13-1 19-8" fill="none" stroke="${COAL}" stroke-width="3.500" stroke-linecap="round"/><path class="sq" d="M-19-14L-9-8L-19-3M19-14L9-8L19-3" fill="none" stroke="${COAL}" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round"/></g><g class="n">${NOSE}</g><g class="h"></g></g>`;
+const bodyArt = (t) => `<g class="k"><path d="M-27-25Q0-3 27-25Q0-17-27-25Z" fill="var(--b)"/><g class="b1" ${COALS}>${pebble(0, -2, 3.600)}${pebble(1, 14, 3.600)}</g><g class="b2" ${COALS}>${pebble(0, -12, 3.600)}${pebble(1, 6, 3.600)}</g>${["L", "R"].map((s, i) => `<g transform="translate(${i ? 33 : -33},-5) scale(${i ? 1 : -1},1)"><g class="${s}"><path d="${TWIGS[(t.arm + i) % 3]}" fill="none" stroke="${WOOD}" stroke-width="4.600" stroke-linecap="round" stroke-linejoin="round"/><g class="mt" transform="translate(37,-5) rotate(-8)">${MITT(t.wool)}</g></g></g>`).join("")}</g>`;
 
 function startPlay(s) {
   const w = s.world;
@@ -1048,11 +1067,11 @@ function startPlay(s) {
 
   // ---- balls ----------------------------------------------------------------
   // area is what the eye sees, m the snow in it, counted in px of pile. Pressed into a ball, snow takes less room.
-  function make(kind, r, x, y, m) {
+  function make(kind, r, x, y, m, art) {
     const el = document.createElement("b");
-    el.innerHTML = `<svg viewBox="-40 -40 80 80"><g>${kind === "ball" ? lump() : `<circle r="39" fill="var(--a)" stroke="var(--c)" stroke-width="2.500"/>`}</g>${SHADE}<g>${LOOKS[kind]}</g></svg>`;
+    el.innerHTML = kind === "ball" ? `<svg viewBox="-40 -40 80 80"><g>${lump()}</g>${SHADE}<g>${LOOKS.ball}</g></svg>` : `<svg viewBox="-32 -32 64 64"><g><g transform="translate(0,46)">${art}</g></g></svg>`;
     const g = el.firstChild.children;
-    const o = { kind, r, x, y, py: y, vx: 0, vy: 0, rot: 0, spin: 0, up: null, on: null, th: 0, om: 0, ax: 0, hold: null, roll: null, g: null, lift: 0, area: PI * r * r, m: m ?? PI * r * r * 3, melt: 0, melted: 0, placed: false, ready: false, born: 0, at: performance.now(), el, svg: el.firstChild, turn: [g[0], g[2]], slip: 0, tilt: 0, tapped: false, seen: 0 };
+    const o = { kind, r, x, y, py: y, vx: 0, vy: 0, rot: 0, spin: 0, up: null, on: null, th: 0, om: 0, ax: 0, hold: null, roll: null, g: null, lift: 0, area: PI * r * r, m: m ?? PI * r * r * 3, melt: 0, melted: 0, placed: false, ready: false, born: 0, at: performance.now(), el, svg: el.firstChild, turn: art ? [g[0]] : [g[0], g[2]], art, man: null, face: null, no: false, knocked: 0, slip: 0, tilt: 0, tapped: false, seen: 0 };
     ofEl.set(el, o);
     size(o);
     layer.appendChild(el);
@@ -1068,57 +1087,64 @@ function startPlay(s) {
   const root0 = (o) => { while (o.on) o = o.on; return o; };
   const top0 = (o) => { while (o.up) o = o.up; return o; };
   const balls = () => all.filter(isBall);
-  function remove(o) { if (R?.ball === o) R.ball = null; loosen(o); if (o.up) loosen(o.up); all = all.filter((q) => q !== o); o.el.remove(); }
+  function remove(o) { if (R?.ball === o) R.ball = null; if (o.face) undress(o.face); loosen(o); if (o.up) loosen(o.up); all = all.filter((q) => q !== o); o.el.remove(); }
   function snow(o, got) {                // more snow on the ball
     if (!got.m) return;
     o.m += got.m; o.area += got.a; o.at = performance.now(); o.ready = false;
   }
   // A new ball needs a place among the others: the one that lay longest sinks into its pile.
   function makeRoom() {
-    const cap = slow || weak ? 4 : 8, now = balls().filter((o) => !o.hold && !o.melt && !o.roll);
-    if (balls().length > cap + 1) { const o = balls().filter((q) => q.melt).sort((p, q) => q.melted - p.melted)[0]; if (o) { w.owe(o.g, o.m); remove(o); } }
+    const cap = slow || weak ? 4 : 8, free = balls().filter((o) => !o.man), now = free.filter((o) => !o.hold && !o.melt && !o.roll);
+    if (free.length > cap + 1) { const o = free.filter((q) => q.melt).sort((p, q) => q.melted - p.melted)[0]; if (o) { w.owe(o.g, o.m); remove(o); } }
     if (now.length >= cap) { const o = now.sort((a, b) => (a.up || a.on ? 1 : 0) - (b.up || b.on ? 1 : 0) || a.at - b.at)[0]; if (o.g && !o.up) o.melt = 1.5; else remove(o); }
   }
   // Free room: how high a ball may stand here without touching a word or a button.
   const height = (o) => o.g ? o.g.y - (top0(o).y - top0(o).r) : 0;
-  const fits = (o) => !o.g || height(o) <= w.lim(o.g, o.x) + .6;
+  const fits = (o) => !o.g || (o.up && o.man ? tall(o.man.parts) <= roomAt(o.g, o.x) + 1 : height(o) <= Math.max(w.lim(o.g, o.x), o.up ? roomAt(o.g, o.x) : 0) + .6);
   function limit(o, e) {
     const most = w.lim(e, o.x) - Math.max(0, o.lift);
     if (2 * Math.sqrt(o.area / PI) > most) o.area = PI * (Math.max(0, most) / 2) ** 2;
   }
 
   // ---- one on the other: a joint that bends, wobbles and gives way ----------
-  const reach = (a, o) => (a.r + o.r) * (isBall(a) && isBall(o) ? .9 : .84);
-  function stick(o, a) { o.on = a; a.up = o; o.g = null; o.roll = null; o.th = Math.asin(clamp((o.x - a.x) / reach(a, o), -.5, .5)) - lean(a); o.om = 0; o.placed = false; o.spin = 0; o.slip = Math.hypot(o.x - a.x, o.y - a.y) - reach(a, o); }
+  const reach = (a, o) => (a.r + o.r) * (a.man && a.man === o.man ? PRESSED : .9);
+  function stick(o, a) { o.on = a; a.up = o; for (const q of stackOf(a)) q.no = false; o.g = null; o.roll = null; o.th = Math.asin(clamp((o.x - a.x) / reach(a, o), -.5, .5)) - lean(a); o.om = 0; o.placed = false; o.spin = 0; o.slip = Math.hypot(o.x - a.x, o.y - a.y) - reach(a, o); }
   function loosen(o, kick) {
     const a = o.on;
     if (!a) return;
     const L = reach(a, o);
     o.vx = a.vx + o.om * L * .8; o.vy = Math.min(0, a.vy) - (kick ? 60 : 0); o.spin = o.om;
-    a.up = null; o.on = null; o.th = o.om = 0;
+    a.up = null; o.on = null; o.th = o.om = 0; o.at = performance.now();
+    if (kick) o.knocked = o.at;
+    const e = root0(a).g;                          // it starts on top of the snow, not in it: else it would fall through the card
+    if (e && o.x > e.x && o.x < e.x + e.w && o.y < e.y + 9 && o.y + o.r > e.y - w.at(e, o.x) - 1) o.y = o.py = e.y - w.at(e, o.x) - o.r - 1;
     if (o.up) loosen(o.up, kick);
   }
   const lean = (o) => { let t = 0; for (; o.on; o = o.on) t += o.th; return t; };
+  function swell(o, dt) { const r = Math.sqrt(o.area / PI); o.r += (r - o.r) * Math.min(1, dt * (o.man ? 9 : r < o.r ? 30 : 16)); if (Math.abs(r - o.r) < .02) o.r = r; }
   function follow(o, dt) {               // the ones on top go where the one below goes
     for (let a = o, q = o.up; q; a = q, q = q.up) {
+      swell(q, dt);
       const L = reach(a, q) + q.slip, t = lean(q);
-      q.slip *= 1 - 16 * dt;
-      q.om += (-150 * q.th - 5.5 * q.om + 34 * Math.sin(t) - .26 * a.ax / L) * dt;
+      const m = q.man, bends = -150 * (q.th - (m ? m.bend : 0)) - (m ? 4 : 5.5) * q.om + 34 * Math.sin(t);
+      q.slip *= 1 - (m ? 10 : 16) * dt; q.pulls = bends;
+      q.om += (bends - (m ? clamp(.26 * a.ax / L, -90, 90) : .26 * a.ax / L)) * dt;
       q.th += q.om * dt;
       const x = a.x + Math.sin(t) * L, y = a.y - Math.cos(t) * L;
       q.ax = a.ax * .7; q.vx = clamp((x - q.x) / dt, -FASTEST, FASTEST); q.vy = clamp((y - q.y) / dt, -FASTEST, FASTEST); q.x = x; q.y = y;
-      if (!isBall(q)) q.rot += (turnTo(q.rot, t) - q.rot) * Math.min(1, dt * 14); else q.rot += q.om * dt;
-      if (Math.abs(q.th) > .62) { q.vx = clamp(q.vx, -500, 500); loosen(q, false); return; }
+      q.rot += q.om * dt;
+      if (Math.abs(q.th) > (m ? .95 : .62)) { q.vx = clamp(q.vx, -500, 500); loosen(q, false); return; }
     }
   }
   const turnTo = (rot, want) => want + Math.round((rot - want) / 6.28319) * 6.28319;
-  // Is there something under this ball that it may stand on?
+  // Is there something under this ball that it may stand on? Three balls at most, and a snowman only where he has room.
   function seat(o, loose) {
     let best = null;
     for (const a of all) {
-      if (a === o || a.up || a.kind === "head" || a.hold || a.melt || root0(a) === root0(o) || a.r < o.r * .7 || !root0(a).g) continue;
-      const L = reach(a, o), dx = Math.abs(o.x - a.x), dy = a.y - o.y, e = root0(a).g;
-      if (dx < L * (loose ? .75 : .45) && dy > L * .3 && dy < L * (loose ? 1.8 : 1.25) && e.y - (a.y - L - o.r) <= w.lim(e, a.x) + .6) if (!best || a.y < best.y) best = a;
+      if (a === o || !isBall(a) || a.up || a.hold || a.melt || root0(a) === root0(o) || a.r < o.r * .6 || !root0(a).g || (a.face && (!a.on || stackOf(o).some((q) => q.man)))) continue;
+      const L = reach(a, o), dx = Math.abs(o.x - a.x), dy = a.y - o.y, e = root0(a).g, n = stackOf(a).length + stackOf(o).length;
+      if (n > 3) continue;
+      if (dx < L * (loose ? .85 : .55) && dy > L * .25 && dy < L * (loose ? 2.3 : 1.25) && (roomAt(e, a.x) >= MIN[n] || (!a.man && !o.man && e.y - (a.y - L - o.r) <= w.lim(e, a.x) + .6))) if (!best || a.y < best.y) best = a;
     }
     return best;
   }
@@ -1139,18 +1165,19 @@ function startPlay(s) {
     }
   }
   function hit(a, b) {
+    if (!isBall(a) || !isBall(b)) return;                     // a hat is light
     const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || .01, sum = (a.r + b.r) * (a.on || b.on || a.up || b.up ? .96 : 1);
     if (d >= sum || root0(a) === root0(b)) return;
     const nx = dx / d, ny = dy / d, vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
     const fixedA = a.hold || a.on || a.up, fixedB = b.hold || b.on || b.up;
     if (vn < 0) {
       // a hand that moves slowly may bring a ball near without pushing anything
-      if ((a.hold || b.hold) && vn > (isBall(a.hold ? a : b) ? -160 : -650)) return;      // a head in the hand must not knock the body over
+      if ((a.hold || b.hold) && vn > (a.man || b.man ? -700 : -160)) return;      // a head in the hand must not knock the body over
       // laid on top by hand and slow enough: it stays there. What was knocked off falls to the floor.
-      for (const [o, q] of [[b, a], [a, b]]) if (!o.hold && !o.on && !o.g && o.placed && vn > -420 && seat(o) === q) { stick(o, q); o.om = clamp(o.vx / 60, -3, 3); return; }
-      const ma = a.hold ? 1e9 : mass(a), mb = b.hold ? 1e9 : mass(b), j = -1.15 * vn / (1 / ma + 1 / mb);
+      for (const [o, q] of [[b, a], [a, b]]) if (!o.hold && !o.on && !o.g && vn > (o.placed ? -420 : -500) && performance.now() - o.knocked > 900 && seat(o) === q) { stick(o, q); o.om = clamp(o.vx / 60, -3, 3); return; }
+      const ma = a.hold ? 1e9 : mass(a), mb = b.hold ? 1e9 : mass(b), j = ((a.hold || b.hold) && (a.man || b.man) ? -.6 : -1.15) * vn / (1 / ma + 1 / mb);
       push(a, -j / ma * nx, -j / ma * ny); push(b, j / mb * nx, j / mb * ny);
-      if (vn < -400) { if (!a.hold && (!isBall(b) || a.r <= b.r)) burst(a); if (!b.hold && !a.dead) burst(b); }
+      if (vn < -400) { const whole = (o) => o.man && (o.on || o.up || performance.now() - o.knocked < 150), A = whole(a), B = whole(b); if (!a.hold && !A && (B || a.r <= b.r)) burst(a); if (!b.hold && !B && !a.dead) burst(b); }
       // friction where they touch: snow does not slide
       if (!fixedA && !fixedB) { const t = ((b.vx - a.vx) * -ny + (b.vy - a.vy) * nx) * .12; a.vx += t * -ny; a.vy += t * nx; b.vx -= t * -ny; b.vy -= t * nx; }
     }
@@ -1163,6 +1190,7 @@ function startPlay(s) {
   }
   function push(o, dvx, dvy) {
     if (o.hold) return;
+    if (o.man && (o.on || o.up)) return struck(o, dvx, dvy);
     if (!o.on) { o.vx += dvx; if (!o.g) o.vy += dvy; else if (dvy < -120 && !o.roll) { o.g = null; o.vy = dvy * (o.up ? .3 : 1); } if (o.up) o.ax += dvx * 9; return; }
     const L = reach(o.on, o), v = Math.hypot(dvx, dvy);
     o.om += dvx / L * .5;
@@ -1176,14 +1204,14 @@ function startPlay(s) {
       const vx0 = o.vx;
       o.py = o.y;
       if (o.hold) inHand(o, dt); else if (o.g) onSnow(o, dt); else inAir(o, dt);
-      if (isBall(o)) { const r = Math.sqrt(o.area / PI); o.r += (r - o.r) * Math.min(1, dt * (r < o.r ? 30 : 16)); if (Math.abs(r - o.r) < .02) o.r = r; }
+      if (isBall(o)) swell(o, dt);
       o.ax = o.ax * .5 + (o.vx - vx0) / dt * .5;
       if (o.up) follow(o, dt);
     }
     for (let i = 0; i < all.length; i++) for (let k = i + 1; k < all.length; k++) if (!all[i].dead && !all[k].dead) hit(all[i], all[k]);
-    // a part of the snowman never leaves the picture through its floor
-    if (sc) for (const o of all) if (!isBall(o) && !o.hold && !o.on && o.y > sc.y - o.r + 1) { o.y = sc.y - o.r + 1; if (o.vy > 0) o.vy = 0; }
-    for (const o of [...all]) if (!Number.isFinite(o.x + o.y + o.r + o.vx + o.vy + o.m)) { if (!isBall(o)) { stand(); break; } remove(o); }      // should never happen
+    for (const o of [...all]) if (!Number.isFinite(o.x + o.y + o.r + o.vx + o.vy + o.m)) remove(o);      // should never happen
+    for (const m of men) { if (Number.isFinite(m.a + m.look[0] + m.sq.a + m.L.a + m.R.a + m.tail.a + m.cap.a + m.hy)) alive(m, dt); else undress(m, true); }
+    if (bits.length) moveBits(dt);
     if (all.some((o) => o.dead)) for (const o of all.filter((q) => q.dead)) remove(o);
   }
   // The hand pulls the point where it took the ball, with a soft delay; the ball hangs and swings below that point.
@@ -1199,10 +1227,9 @@ function startPlay(s) {
     }
     if (!isBall(o)) o.rot += (turnTo(o.rot, 0) - o.rot) * Math.min(1, dt * 10);
     o.x = room(o, h.px + Math.sin(h.a) * h.L); o.y = h.py + Math.cos(h.a) * h.L;
-    if (!isBall(o) && sc && o.y > sc.y - o.r + 1) o.y = sc.y - o.r + 1;
     o.vx = (o.x - x0) / dt; o.vy = (o.y - y0) / dt;
     // pulled through snow it picks some up
-    if (isBall(o) && Math.hypot(o.vx, o.vy) > 40) for (const e of w.edges()) {
+    if (isBall(o) && !o.man && Math.hypot(o.vx, o.vy) > 40) for (const e of w.edges()) {
       if (!e.wide || o.x < e.x - o.r || o.x > e.x + e.w + o.r || o.y - o.r > e.y || o.y + o.r < e.y - 1 - w.at(e, o.x)) continue;
       if (o.area < PI * (e.big / 2) ** 2) snow(o, w.take(e, o.x - o.r * .7, o.x + o.r * .7));
     }
@@ -1210,22 +1237,19 @@ function startPlay(s) {
   function onSnow(o, dt) {
     const e = o.g, x0 = o.x;
     if (o.roll) o.vx = clamp((o.roll.x - o.x) * 26, -1300, 1300);
-    else { const F = (o.up ? 1500 : isBall(o) ? 620 : 210) * dt; o.vx -= clamp(o.vx, -F, F); }
+    else { const F = (o.up ? 1500 : 620) * dt; o.vx -= clamp(o.vx, -F, F); }
     o.x += o.vx * dt; o.vy = 0;
-    if (!isBall(o)) {
-      const a = e.x + o.r, z = e.x + e.w - o.r;
-      if (o.x < a || o.x > z) { o.x = clamp(o.x, a, z); o.vx *= -.42; }
-      o.tilt = 0;
-      if (o.up) o.rot += (turnTo(o.rot, 0) - o.rot) * Math.min(1, dt * 14);
-      else {
-        o.rot += o.vx / o.r * dt;
-        if (Math.abs(o.vx) < 70) { const up = turnTo(o.rot, 0); o.tilt = clamp(o.rot, up - .6, up + .6) - o.rot; o.rot += o.tilt * Math.min(1, dt * 7); }      // lying still, a part turns its face up again, like a weighted toy
-      }
+    if (!isBall(o)) {                          // the hat lies on the snow
+      o.tilt = (turnTo(o.rot, .18) - o.rot); o.rot += o.tilt * Math.min(1, dt * 9);
+      if (o.x < e.x - 1 || o.x > e.x + e.w + 1 || !(e.wide || e.scene)) { o.g = null; o.vy = 30; return; }
+      o.y = e.y - w.at(e, o.x) * .7 - o.r * .75; o.lift = 0;
+      if (!e.scene && w.free4(e, o.x) < o.r * 1.6) o.dead = true;
+      return;
     } else {
       o.rot += o.vx * dt / Math.max(4, o.r);
-      if (Math.abs(o.vx) > 6 && e.wide) {        // it takes the snow it rolls over, down to the ground
+      if (Math.abs(o.vx) > 6 && e.wide && !o.up) {        // it takes the snow it rolls over, down to the ground
         const got = w.take(e, Math.min(x0, o.x) - o.r * .3, Math.max(x0, o.x) + o.r * .3);
-        snow(o, got);
+        if (o.face) o.m += got.m; else snow(o, got);        // a head does not grow, its face would grow with it
         if (!o.roll) o.vx *= 1 - Math.min(.3, got.a / Math.max(1, o.area) * .5);
         o.lift += (0 - o.lift) * Math.min(1, dt * 14);
         if (o.area >= PI * (e.big / 2) ** 2) { if (w.lim(e, o.x) > e.big) { o.r = e.big / 2; o.area = PI * o.r * o.r; o.vx *= .5; burst(o, e, true); return; } o.area = PI * (e.big / 2) ** 2; }
@@ -1241,7 +1265,9 @@ function startPlay(s) {
     }
     o.y = e.y - o.r - o.lift;
     if (!fits(o)) {
-      if (e.scene) { const c = o.x - (e.x + e.w / 2); if (!o.roll) o.vx = clamp(o.vx + (c < 0 ? -1 : 1) * 900 * dt, -170, 170); else { limit(o, e); if (o.area < 60) burst(o, e, true); } }      // away from the sign
+      const m = o.up && o.man;
+      if (m && roomAt(e, o.x) >= MIN[m.parts.length]) shape(m);                                                        // pressed a little smaller
+      else if (e.scene) { const c = o.x - (e.x + e.w / 2); if (!o.roll) o.vx = clamp(o.vx + (c < 0 ? -1 : 1) * (o.up ? 3000 : 900) * dt, -170, 170); else { limit(o, e); if (o.area < 60) burst(o, e, true); } }      // away from the sign
       else if (o.up) loosen(o.up, true);
       else { limit(o, e); if (o.area < 60) burst(o, e, true); }
     }
@@ -1254,23 +1280,22 @@ function startPlay(s) {
     // caught between others: it settles on one of them, or they make room
     if (v > 60) o.hung = 0;
     else if ((o.hung = (o.hung || 0) + dt) > .5) {
-      const q = seat(o, true);
+      const q = isBall(o) && seat(o, true);
       o.hung = 0;
       if (q) { stick(o, q); return; }
-      for (const a of all) if (a !== o && !a.hold && Math.hypot(a.x - o.x, a.y - o.y) < a.r + o.r + 2) push(a, a.x < o.x ? -90 : 90, 0);
+      for (const a of all) if (a !== o && isBall(a) && !a.hold && Math.hypot(a.x - o.x, a.y - o.y) < a.r + o.r + 2) push(a, a.x < o.x ? -90 : 90, 0);
     }
     const ball = isBall(o);
-    if (!ball && !sc) return;
-    const x0 = ball ? o.r : sc.x + o.r, x1 = ball ? root.clientWidth - o.r - 1 : sc.x + sc.w - o.r;
-    if (o.x < x0 || o.x > x1) { const sp = Math.abs(o.vx); o.x = clamp(o.x, x0, x1); o.vx *= -.35; o.spin *= .5; if (sp > 720 && ball) return burst(o); }
+    const x0 = o.r, x1 = root.clientWidth - o.r - 1;
+    if (o.x < x0 || o.x > x1) { const sp = Math.abs(o.vx); o.x = clamp(o.x, x0, x1); o.vx *= -.35; o.spin *= .5; if (sp > 720 && ball && !o.man) return burst(o); }
     if (o.y < scrollY - 1200) { o.y = scrollY - 1200; o.vy = 0; }
-    if (ball && o.y - o.r > Math.min(scrollY + innerHeight + 80, w.end())) { o.dead = true; return; }              // out of sight
-    if (o.vy <= 0) return;
+    if (o.y - o.r > Math.min(scrollY + innerHeight + 80, w.end())) { o.dead = true; return; }              // out of sight
+    if (o.vy <= 0 || (!ball && wear(o))) return;
     let e = null, at = 1e9;
-    for (const q of ball ? w.edges() : [sc]) {
-      if (q.x - 1 > o.x || q.x + q.w + 1 < o.x || (ball && q.el === card && o.inside)) continue;           // a ball that was let go in the picture falls back into it
-      const y = q.y - w.at(q, o.x) * (ball ? .8 : 0);
-      if (o.py + o.r <= (ball ? q.y : y) + 3 && o.y + o.r >= y && y < at) { e = q; at = o.py + o.r <= y + 3 ? y : Math.min(q.y, o.y + o.r); }        // from above, or from a bare place into the side of the pile
+    for (const q of w.edges()) {
+      if (q.x - 1 > o.x || q.x + q.w + 1 < o.x || (q.el === card && o.inside) || (!ball && !q.wide && !q.scene)) continue;           // a ball that was let go in the picture falls back into it
+      const y = q.y - w.at(q, o.x) * .8;
+      if ((o.py + o.r <= q.y + 3 || o.py < q.y - 1) && o.y + o.r >= y && y < at) { e = q; at = o.py + o.r <= y + 3 ? y : Math.min(q.y, o.y + o.r); }        // from above, or from a bare place into the side of the pile
     }
     if (e) land(o, e, at);
   }
@@ -1279,15 +1304,17 @@ function startPlay(s) {
     o.y = y - o.r;
     if (isBall(o)) {
       const spare = w.lim(e, o.x) - 2 * o.r;               // with little room above it sinks in deeper, with none it is a heap
-      if (o.r < 7.5 || Math.hypot(sp, o.vx * .55) > HARD || !e.wide || (!e.scene && spare < 0)) return burst(o, e, sp < 330);
+      if (o.up && o.man && sp > 760) loosen(o.up, true);                    // he falls apart; what is left bursts or lies
+      const m = o.man, tough = m ? 760 : HARD;                              // his parts are pressed harder than a fresh ball
+      if ((o.r < 7.5 && !m) || Math.hypot(sp, o.vx * .55) > tough || !e.wide || (!e.scene && spare < 0)) return burst(o, e, sp < 330);
+      if (m) { m.sq.v += Math.min(4, sp / 130); m.rest = false; if (o.up) o.up.om += clamp(o.vx / 90, -3, 3); }
       o.lift = clamp(spare, 0, e.y - y); o.g = e; o.vy = 0; o.y = e.y - o.r - o.lift;
       o.vx *= .6; o.placed = false; o.at = performance.now();
       if (sp > 250 && !slow) for (let i = 0; i < 3; i++) w.crumb(o.x + (i - 1) * o.r, e.y - w.at(e, o.x) - 1, (i - 1) * 40, -rnd(40, 90), rnd(.8, 1.5), 0, 0);
       return;
     }
-    if (o.up && sp > 90) { if (sp > 760) loosen(o.up, true); else o.up.om += (o.x > e.x + e.w / 2 ? 1 : -1) * sp / 260; }
-    if (sp > 90) o.vy = -sp * .2; else { o.vy = 0; o.g = e; o.lift = -1; }
-    if (sp < 200) o.placed = false;
+    if (sp > 120) { o.vy = -sp * .25; o.vx *= .7; o.spin *= .5; } else { o.vy = 0; o.g = e; }
+    o.placed = false; o.at = performance.now();
   }
 
   // ---- rolling along the snow -----------------------------------------------
@@ -1347,9 +1374,6 @@ function startPlay(s) {
   function grab(o, e) {
     if (o.hold || o.dead || hidden || still() || (e.pointerType === "mouse" && e.button !== 0)) return;
     leave();
-    const r = root0(o);
-    if (o.on) { o.on.up = null; o.on = null; o.th = o.om = 0; }
-    if (r !== o && !r.up) r.ax = 0;
     take(o, e.pointerId, e.clientX, e.clientY);
     try { o.el.setPointerCapture(e.pointerId); } catch {}
   }
@@ -1360,16 +1384,20 @@ function startPlay(s) {
     o.vx = o.vy = o.spin = 0; o.g = null; o.roll = null; o.melt = o.melted = 0; o.lift = 0; o.placed = false; o.ready = false; o.at = performance.now();
     touched = performance.now(); held.set(id, o); o.el.classList.add("held");
     for (let q = o; q; q = q.up) q.el.style.zIndex = ++front;             // the one in the hand is in front
+    if (o.man) { order(o.man); o.man.rest = false; o.man.awake = true; o.man.near = touched; }
     go();
   }
-  const room = (o, x) => isBall(o) || !sc ? clamp(x, o.r, root.clientWidth - o.r - 1) : clamp(x, sc.x + o.r, sc.x + sc.w - o.r);
+  const room = (o, x) => clamp(x, o.r, root.clientWidth - o.r - 1);
   function drag(e) {
     const o = held.get(e.pointerId);
     if (!o) return;
     if (e.pointerType === "mouse" && !e.buttons) return letGo(e, true);
     const h = o.hold, now = performance.now();
     touched = now;
-    if (!h.moved && Math.hypot(e.clientX - h.sx, e.clientY - h.sy) > 4) h.moved = true;
+    if (!h.moved && Math.hypot(e.clientX - h.sx, e.clientY - h.sy) > 4) {
+      h.moved = true;
+      if (o.on) { const r = root0(o); o.on.up = null; o.on = null; o.th = o.om = 0; h.py = e.clientY + scrollY; if (!r.up) r.ax = 0; }      // pulled off the one below; a tap leaves it there
+    }
     if (!h.moved) return;
     h.x = e.clientX; h.y = e.clientY;
     h.trail.push([now, e.clientX, e.clientY]);
@@ -1381,17 +1409,19 @@ function startPlay(s) {
     if (!o) return;
     held.delete(e.pointerId);
     const h = o.hold, now = performance.now(), a = h.trail[0], z = h.trail[h.trail.length - 1], t = clamp(z[0] - a[0], 16, 90);
-    o.hold = null; o.el.classList.remove("held"); o.at = now; o.py = o.y;
+    o.hold = null; o.el.classList.remove("held"); o.at = now; o.py = o.y; o.knocked = 0;
+    if (o.on) { o.tapped = !lost; return go(); }
     // The throw is the hand's own speed over its last tenth of a second. A hand that stopped first just lets go.
     const live = h.moved && !lost && now - z[0] < 70 && h.trail.length > 1;
     o.vx = live ? clamp((z[1] - a[1]) / t * 1000, -FASTEST, FASTEST) : 0;
     o.vy = live ? clamp((z[2] - a[2]) / t * 1000, -FASTEST, FASTEST) : 0;
     o.spin = clamp(h.om * -.6 + o.vx * .006, -9, 9);
     o.placed = Math.hypot(o.vx, o.vy) < 420;
-    if (o.placed) { const q = seat(o, true); if (q) { stick(o, q); if (h.moved) o.om = clamp((o.vx || rnd(-1, 1) * 30) / 45, -3, 3); } }
+    if (!isBall(o)) { if (wear(o)) { remove(o); return go(); } }
+    else if (o.placed) { const q = seat(o, true); if (q) { stick(o, q); if (h.moved) o.om = clamp((o.vx || rnd(-1, 1) * 30) / 45, -3, 3); } }
     // put down on a pile, or never lifted off it
-    if (!o.on && o.placed) for (const g of isBall(o) ? w.edges() : sc ? [sc] : []) {
-      if ((g.wide || g.scene) && o.x > g.x && o.x < g.x + g.w && o.y < g.y + 4 && o.y + o.r > g.y - w.at(g, o.x) - 2) { o.g = g; o.vy = 0; o.lift = isBall(o) ? Math.max(0, Math.min(w.at(g, o.x) * .8, g.y - o.y - o.r)) : -1; if (isBall(o) && o.r < 7.5) burst(o, g, true); break; }
+    if (!o.on && o.placed) for (const g of w.edges()) {
+      if ((g.wide || g.scene) && o.x > g.x && o.x < g.x + g.w && o.y < g.y + 4 && o.y + o.r > g.y - w.at(g, o.x) - 2) { o.g = g; o.vy = 0; o.lift = isBall(o) ? Math.max(0, Math.min(w.at(g, o.x) * .8, g.y - o.y - o.r)) : 0; if (isBall(o) && o.r < 7.5 && !o.man) burst(o, g, true); break; }
     }
     // thrown low out of a pile: it starts on top of the snow, not in it
     if (isBall(o) && !o.on && !o.g) for (const g of w.edges()) if (g.wide && o.x > g.x && o.x < g.x + g.w && o.y < g.y + 4 && o.y + o.r > g.y - w.at(g, o.x) - 1) { o.y = o.py = g.y - w.at(g, o.x) - o.r - 1; break; }
@@ -1400,7 +1430,7 @@ function startPlay(s) {
     if (h.scoop && Math.hypot(z[1] - h.sx, z[2] - h.sy) > 4) swallow = now;             // a plain click on snow is still a click for the page
     go();
   }
-  // A tap is for the page: it goes to whatever is under the ball. If that is nothing to press, the snowman wobbles.
+  // A tap is for the page: it goes to whatever is under the ball. If that is nothing to press, the snowman hops.
   function tapThrough(e, o) {
     layer.classList.add("calm");                          // for a moment nothing here takes the pointer
     let el = document.elementFromPoint(e.clientX, e.clientY);
@@ -1412,6 +1442,7 @@ function startPlay(s) {
       if (el.closest(PRESS)) return;
     }
     if (!o) return;
+    if (o.man) return hop(o.man);
     for (let q = root0(o).up; q; q = q.up) q.om += 2.4;
     if (!o.on && !o.up && o.g) { o.g = null; o.vy = -170; o.vx = rnd(-30, 30); }
     go();
@@ -1466,14 +1497,24 @@ function startPlay(s) {
     layer.classList.toggle("calm", calm());
     const edges = w.edges();
     sc = edges.find((e) => e.scene) || (sc?.el.isConnected ? sc : null);
-    const parts = all.filter((o) => !isBall(o));
-    if (!sc && parts.length) for (const o of parts) remove(o);
-    if (sc && !parts.length) build();
-    for (const o of balls()) {
+    if (path !== location.pathname) {                        // another page: he stays behind
+      path = location.pathname;
+      for (const m of [...men]) undress(m, true);
+      for (const p of bits.splice(0)) p.el.remove();
+      for (const o of [...all]) remove(o);
+      gone = 0;
+    }
+    floor0 = (document.getElementById("main")?.getBoundingClientRect().top ?? 0) + scrollY;
+    if (!sc) { for (const m of men.filter((q) => q.home)) { const st = m.parts; undress(m, true); for (const o of st) remove(o); } gone = 0; }
+    else if (!gone && !men.some((m) => m.home)) build();
+    for (const o of [...all]) {
       const g = root0(o).g;
-      if (!g) continue;
-      if (!g.el.isConnected) remove(o);
-      else if (!edges.includes(g) && w.read(g)) o.dead = true;                          // its snow is gone from the page
+      if (!g || o.on) continue;
+      if (!g.el.isConnected) {                              // Home draws its cards anew now and then: he stands on the new one
+        const e = edges.find((q) => Math.abs(q.x - g.x) < 3 && Math.abs(q.y - g.y) < 6 && Math.abs(q.w - g.w) < 3);
+        if (e) { o.g = e; if (o.roll) leave(); } else if (performance.now() - (g.lost = g.lost || performance.now()) > 1500) for (const q of stackOf(o)) { if (q.face) undress(q.face, true); remove(q); }
+      }
+      else if (!edges.includes(g) && w.read(g)) for (const q of stackOf(o)) { if (q.face) undress(q.face, true); q.dead = true; }      // its snow is gone from the page
     }
     for (const o of all.filter((q) => q.dead)) remove(o);
     lay();
@@ -1492,13 +1533,16 @@ function startPlay(s) {
     for (const o of all) {
       if (Math.abs(o.r - o.seen) > .12) size(o);
       const grow = o.born ? Math.min(1, (performance.now() - o.born) / 350) : 1;
-      o.el.style.transform = `translate(${(o.x - o.d / 2).toFixed(2)}px,${(o.y - o.d / 2).toFixed(2)}px)${grow < 1 ? ` scale(${grow.toFixed(3)})` : ""}`;
+      const sq = o.man ? o.man.sq.a : 0, foot = sq ? o.man.parts[0].y + o.man.parts[0].r : 0;      // pressed flat and up again
+      const at = `translate(${(o.x - o.d / 2).toFixed(2)}px,${(o.y + (foot - o.y) * sq - o.d / 2).toFixed(2)}px)${grow < 1 ? ` scale(${grow.toFixed(3)})` : sq ? ` scale(${(1 + sq * .6).toFixed(3)},${(1 - sq).toFixed(3)})` : ""}`;
+      if (o.at0 !== at) o.el.style.transform = o.at0 = at;
       if (grow >= 1) o.born = 0;
       const t = o.rot.toFixed(2);
       if (o.turned !== t) { o.turned = t; for (const g of o.turn) g.style.transform = `rotate(${t}rad)`; }
     }
+    dressAll();
   }
-  const quiet = () => !held.size && all.every((o) => !o.born && !o.melt && (o.on ? Math.abs(o.om) < .03 && Math.abs(o.th) < .006 : !!o.g && Math.abs(o.vx) < 4 && (!o.roll || Math.abs(o.roll.x - o.x) < .4) && Math.abs(o.tilt) < .02 && Math.abs(o.r - Math.sqrt(o.area / PI)) < .05));
+  const quiet = () => !held.size && !bits.length && men.every((m) => m.rest) && all.every((o) => !o.born && !o.melt && (o.on ? Math.abs(o.om) < .03 && (o.man ? Math.abs(o.pulls || 0) < 1 : Math.abs(o.th) < .006) : !!o.g && Math.abs(o.vx) < 4 && (!o.roll || Math.abs(o.roll.x - o.x) < .4) && Math.abs(o.tilt) < .02 && Math.abs(o.r - Math.sqrt(o.area / PI)) < .05));
   const run = guard((now) => {
     raf = 0;
     if (document.hidden || calm()) return;
@@ -1507,14 +1551,15 @@ function startPlay(s) {
     const dt = slow ? 2 * STEP : STEP;                       // a slow PC or phone gets half the steps
     owed = Math.min(owed + Math.min(gap, 70) / 1000, 9 * STEP);
     for (; owed >= dt; owed -= dt) step(dt);
+    census();
     w.paint(); paint();
     if (gap < 400) {
       work += performance.now() - t0; gaps += gap;
       if (++n === 40) { if (work / n > 9 || (gaps / n > 58 && !slow)) { slow++; if (slow > 2) stand(); } n = work = gaps = 0; }
     }
-    if (quiet() || (!held.size && now - touched > 10000 && all.every((o) => o.on || o.g) && !all.some((o) => o.melt || o.roll))) restFor++; else restFor = 0;     // nothing rolls about for ever
+    if (quiet() || (!held.size && now - Math.max(touched, lively) > 10000 && all.every((o) => o.on || o.g) && !all.some((o) => o.melt || o.roll))) restFor++; else restFor = 0;     // nothing rolls about for ever
     if (restFor < 14) raf = requestAnimationFrame(run);
-    else { for (const o of all) { o.vx = o.vy = o.spin = o.om = o.ax = 0; } layer.classList.toggle("busy", busy = false); keep(); }
+    else { for (const o of all) { o.vx = o.vy = o.spin = o.om = o.ax = 0; } for (const m of men) m.rest = true; layer.classList.toggle("busy", busy = false); }
   });
   function go() {
     restFor = 0; touched = Math.max(touched, R ? R.t : 0);
@@ -1524,30 +1569,351 @@ function startPlay(s) {
     raf = requestAnimationFrame(run);
   }
 
-  // ---- the snowman: put up, kept, found again ----------------------------------------
-  function keep() {
-    const p = all.filter((o) => !isBall(o)).sort((a, b) => b.r - a.r);
-    if (sc && p.length === 3) write(localStorage, MAN, p.map((o) => [+((o.x - sc.x) / sc.w).toFixed(4), o.on ? p.indexOf(o.on) : -1]));
+  // ---- snowmen ------------------------------------------------------------------
+  // Two or three balls that rest on one another are a snowman. He is no new body: his balls keep their weight, their
+  // joints and their snow. m holds who belongs to him, what he wears and what he is up to; who is on whom is read
+  // from the balls themselves once a frame (census), so nothing that happens to a ball can leave him half there.
+  let men = [], bits = [], path = location.pathname, floor0 = 0, lively = 0, gone = 0;
+  const P = { x: -9999, y: -9999, t: -1e9 };                      // the mouse or finger, for his eyes
+  const MIN = [0, 0, 38, 54], NEAR = 230;                         // px he needs above him, with two balls and with three
+  const HAT_H = 1.02, PRESSED = .8;
+  const spring = (a = 0) => ({ a, v: 0 }), pull = (s, want, k, c, dt, kick = 0) => { s.v += ((want - s.a) * k - s.v * c + kick) * dt; s.a += s.v * dt; };
+  const pop = (t) => (t <= 0 ? 0 : t > .8 ? 1 : 1 - Math.exp(-7 * t) * Math.cos(17 * t));
+  const put = (o, key, el, v) => { if (o.was[key] !== v) { o.was[key] = v; el.setAttribute("transform", v); } };
+  const svgOf = (html) => { const q = document.createElement("div"); q.innerHTML = `<svg width="1" height="1">${html}</svg>`; return q.firstChild; };
+  const stackOf = (o) => { const st = []; for (let q = root0(o); q; q = q.up) st.push(q); return st; };
+  const seen = (o) => o.y > scrollY - 40 && o.y < scrollY + innerHeight + 40;
+  // Free height for a snowman at this place. In the picture he may stand before the shops, but not before the sign.
+  function roomAt(e, x) {
+    if (e.scene) { const d = Math.abs(x - e.x - e.w / 2) - 60; return d < 14 ? 0 : Math.min(118, d * 1.9); }
+    return e.wide ? Math.min(w.free4(e, x - 9), w.free4(e, x), w.free4(e, x + 9), e.y - floor0 - 6) : 0;
   }
-  function build() {
-    const had = read(localStorage, MAN), fine = !reduced.matches && Array.isArray(had) && had.length === 3 && had.every((q) => Array.isArray(q) && q[0] >= 0 && q[0] <= 1 && Number.isInteger(q[1]) && q[1] < 3);
-    const p = [];
-    PARTS.forEach(([kind, r], i) => {
-      const o = make(kind, r * U, sc.x + clamp(fine ? had[i][0] * sc.w : 34 * U, r, sc.w - r), sc.y - r * U + 1), a = fine ? p[had[i][1]] : p[i - 1];
-      if (a && !a.up && a.r > o.r) { o.x = a.x; o.y = a.y - reach(a, o); stick(o, a); o.slip = 0; o.th = 0; } else { o.g = sc; o.lift = -1; }
-      p.push(o);
-    });
-    if (!still()) for (let i = 0; i < 2; i++) { lastBurst = -1e9; supply(true); }
+  const tallR = (r) => { let h = r[0] + r[r.length - 1] * (1 + HAT_H); for (let i = 1; i < r.length; i++) h += PRESSED * (r[i - 1] + r[i]); return h; };
+  const tall = (st) => tallR(st.map((o) => Math.sqrt(o.area / PI)));
+  const joints = (st) => { for (const q of st) if (q.on) q.slip = Math.hypot(q.x - q.on.x, q.y - q.on.y) - reach(q.on, q); };
+  // His measures: as much snow as was there, in good proportion, and never higher than the room.
+  function shape(m) {
+    const st = m.parts, n = st.length, b = st[0];
+    if (n < 2) return;
+    const q = [1, ...m.t.slim.slice(0, n - 1)], rel = q.map((_, i) => q.slice(0, i + 1).reduce((a, v) => a * v, 1));
+    let r = Math.sqrt(st.reduce((a, o) => a + o.area, 0) / PI / rel.reduce((a, v) => a + v * v, 0));
+    const per = tallR(rel), room = b.g ? roomAt(b.g, b.x) : 200;
+    r = Math.min(Math.max(r, (MIN[n] + 3) / per), Math.max(room, MIN[n]) / per);
+    st.forEach((o, i) => { o.area = PI * (r * rel[i]) ** 2; o.ready = false; });
   }
-  function stand() { for (const o of [...all]) remove(o); if (sc) build(); paint(); }
-  function supply(first) {                                      // a few snowballs lie ready beside the snowman
+  function order(m) { for (const o of m.parts) { o.el.style.zIndex = ++front; if (o === m.torso) m.bd.style.zIndex = ++front; } m.hd.style.zIndex = ++front; }
+  function newMan(home) {
+    const used = men.map((q) => q.t.wool), pickOf = (l) => { const f = l.filter((c) => !used.includes(c)), g = f.length ? f : l; return g[Math.floor(Math.random() * g.length)]; };
+    const curve = rnd(-1.5, 2.5), t = { wool: home ? WOOLS[0] : pickOf(WOOLS), hat: home ? 0 : men.some((q) => q.t.hat === 0) ? 1 + Math.floor(Math.random() * 3) : Math.floor(Math.random() * 4), arm: Math.floor(Math.random() * 3), tilt: rnd(-.07, .07), hatTilt: rnd(-.16, .12), slim: [rnd(.74, .82), rnd(.76, .84)], rest: [rnd(-.5, -.1), rnd(-.5, -.1)], nose: Math.random() < .5 ? -1 : 1, mouth: [-13, -6.500, 0, 6.500, 13].map((x, i) => [x, 19 - Math.abs(x) ** 1.5 / 9 + (i - 2) * curve * .6]) };
+    const m = { t, home, parts: [], head: null, torso: null, left: null, age: home ? 99 : 0, tB: home ? 0 : 1.15, tG: 99, hat: t.hat, hatTop: 0, hy: home ? 0 : 26, hv: 0, noseAt: .6, bend: 0, a: 0, va: 0, look: [0, 0], sq: spring(), L: spring(t.rest[0]), R: spring(t.rest[1]), tail: spring(), cap: spring(), hurt: 0, fear: 0, act: null, gaze: null, lift: null, awake: true, near: performance.now(), rest: !!home, was: {}, puffed: !!home, greeted: !!home };
+    m.hd = svgOf(headArt(t)); m.bd = svgOf(bodyArt(t));
+    m.q = {}; for (const el of [m.hd, m.bd]) for (const g of el.querySelectorAll("[class]")) m.q[g.getAttribute("class")] = g;
+    m.hk = m.hd.firstChild; m.bk = m.bd.firstChild;
+    m.q.h.innerHTML = HATS[t.hat](t.wool);
+    layer.append(m.bd, m.hd);
+    men.push(m);
+    return m;
+  }
+  function birth(st) {
+    const cap = slow || weak ? 2 : 3, own = men.filter((m) => !m.home);
+    if (own.length >= cap) { const old = own.filter((m) => !held.size || !m.parts.some((o) => o.hold)).sort((a, b) => (seen(a.head) ? 1 : 0) - (seen(b.head) ? 1 : 0) || a.near - b.near)[0]; if (!old) return; crumble(old); }
+    const m = newMan(false);
+    adopt(m, st);
+    m.hy = Math.min(26, Math.max(0, spare(m) - 2));                 // the hat falls from no higher than the free room
+    m.low = m.hy < 8;
+    m.sq.v = 2.4; lively = performance.now();
+  }
+  // He falls to snow, whole.
+  function crumble(m) { const st = m.parts; undress(m, true); for (const o of [...st].reverse()) { const e = root0(o).g; loosen(o); if (e) burst(o, e, true); else o.dead = true; } }
+  function adopt(m, st) {
+    const same = st.length === m.parts.length && st.every((o, i) => o === m.parts[i]);
+    if (same) return;
+    const had = m.parts;
+    m.parts = [...st]; m.head = st[st.length - 1]; m.head.face = m;
+    for (const o of had) if (!st.includes(o)) { o.man = null; o.no = true; }
+    for (const o of st) { o.man = m; o.no = false; o.melt = o.melted = 0; }
+    if (st.length > 1) {
+      const b = st[st.length - 2];
+      if (m.torso !== b) { if (m.left?.o !== b && had.length) m.tB = m.age + (m.lift ? .5 : 0); m.torso = b; }
+      m.left = null;
+      if (st.length === 3 && m.tG === 99) m.tG = m.age < .5 ? 1.9 : m.age + .85;
+      if (st.length < 3) m.tG = 99;
+      shape(m); joints(st);
+      m.near = performance.now();
+      if (had.length === 1) { m.act = { k: "cheer", t: -.3 }; m.sq.v = 1.6; }
+    } else { if (m.torso) m.left = { o: m.torso, t: 0 }; m.torso = null; m.act = null; m.lift = null; }
+    m.rest = false;
+    order(m);
+  }
+  function census() {
+    const roots = all.filter((o) => isBall(o) && !o.on && !o.dead).map(stackOf);
+    for (const st of roots) {                      // first those who are somebody, then new ones
+      const f = st.find((q) => q.face), top = st[st.length - 1];
+      if (f) {
+        const m = f.face;
+        if (f !== top && f.up === top) { f.face = null; m.lift = { o: f, t: 0 }; top.face = m; lively = performance.now(); for (let i = 0; i < 6; i++) w.crumb(f.x + rnd(-1, 1) * f.r, f.y - f.r, rnd(-80, 80), -rnd(40, 120), rnd(.8, 1.8), 0, 0); }
+        adopt(m, st);
+      }
+    }
+    for (const st of roots) {
+      const o = st[0];
+      if (st.length > 1 && !o.hold && o.g && !st.some((q) => q.no || q.man) && !still() && st.every((q) => !q.on || Math.abs(q.om) < 4) && roomAt(o.g, o.x) >= MIN[st.length]) birth(st);
+    }
+  }
+  // His things come off: small pieces that fall and are gone after two seconds. The hat stays.
+  function shed(html, x, y, s, vx = rnd(-90, 90), vy = -rnd(60, 190)) {
+    if (still() || bits.length > 16) return;
+    const el = svgOf(`<g>${html}</g>`);
+    el.style.zIndex = ++front; layer.append(el);
+    bits.push({ el, g: el.firstChild, x, y, s, vx, vy, a: rnd(-.5, .5), spin: rnd(-9, 9), t: 0, on: false });
+  }
+  function arms(m, o) {
+    const s = o.r / 40;
+    for (const i of [-1, 1]) shed(`<path d="${TWIGS[(m.t.arm + (i > 0)) % 3]}" transform="scale(${i},1)" fill="none" stroke="${WOOD}" stroke-width="4.600" stroke-linecap="round"/>`, o.x + i * o.r, o.y, s, i * rnd(30, 90));
+    for (const y of [-2, 14]) shed(`<g ${COALS}>${pebble(0, 0, 3.600)}</g>`, o.x, o.y + y * s, s);
+    m.left = null;
+  }
+  function undress(m, quietly) {
+    const h = m.head, s = h.r / 40;
+    if (!quietly) {
+      if (m.torso || m.left) arms(m, m.torso || m.left.o);
+      if (m.hat !== null) doff(m, h.vx * .5 + rnd(-60, 60), -rnd(150, 230));
+      if (m.age > 1) { shed(NOSE, h.x, h.y, s); for (const x of [-13, 13]) shed(`<g ${COALS}>${pebble(0, 0, 5)}</g>`, h.x + x * s, h.y - 6 * s, s); shed(TAIL(m.t.wool), h.x, h.y + h.r, s); }
+    }
+    for (const o of m.parts) { o.man = null; o.no = true; }
+    h.face = null; m.hd.remove(); m.bd.remove();
+    if (m.home) gone = performance.now();
+    men = men.filter((q) => q !== m);
+  }
+  // The hat is a thing of its own: it falls, lies about, can be taken and put on any head that has none.
+  function doff(m, vx, vy) {
+    const h = m.head, o = make("hat", Math.max(6, h.r * .8), h.x, h.y - h.r * 1.1 - m.hy, 0, m.q.h.innerHTML);
+    o.hat = m.hat; o.wool = m.t.wool; o.vx = vx; o.vy = vy; o.spin = clamp(vx * .03, -7, 7); o.rot = m.a; o.inside = !!(root0(h).g?.scene || h.inside); o.off = performance.now(); o.el.style.zIndex = ++front;
+    m.hat = null; m.q.h.innerHTML = "";
+  }
+  function wear(o) {
+    for (const m of men) {
+      const h = m.head;
+      if (m.hat !== null || m.lift || performance.now() - o.off < 500 || Math.abs(o.x - h.x) > h.r * (o.placed ? 1.3 : .8) || o.y < h.y - h.r * 3 || o.y > h.y - h.r * .5) continue;
+      m.hat = o.hat; m.q.h.innerHTML = o.art; m.hatTop = -99; m.hy = Math.max(0, h.y - h.r * 1.1 - o.y); m.hv = 0; o.dead = true; m.rest = false;
+      if (h.on) m.act = { k: "cheer", t: 0 };
+      wakeUp(m); return true;
+    }
+  }
+
+  // ---- what he feels and does -------------------------------------------------
+  function wakeUp(m) {
+    const now = performance.now(), away = now - m.near;
+    m.near = now;
+    if (m.awake && away < 6000) return;
+    m.awake = true; m.rest = false; lively = now;
+    if (!m.act && m.torso && m.age > 3 && away > 5000) { m.act = { k: "wave", t: 0 }; const o = other(m); if (o && Math.random() < .6) greet(m, o); }
+    go();
+  }
+  const other = (m) => men.filter((o) => o !== m && o.torso && seen(o.head) && Math.abs(o.head.x - m.head.x) < 900 && Math.abs(o.head.y - m.head.y) < 420).sort((a, b) => Math.abs(a.head.x - m.head.x) - Math.abs(b.head.x - m.head.x))[0];
+  function greet(a, b) {
+    for (const [p, q, t] of [[a, b, 0], [b, a, -.55]]) { p.gaze = { m: q, t: 2.8 }; if (!p.act && p.age > 2) p.act = { k: "wave", t, side: q.head.x > p.head.x ? "R" : "L" }; p.awake = true; p.near = performance.now(); p.rest = false; }
+    lively = performance.now(); go();
+  }
+  function nearby(x, y) {                     // the hand moved: who sees it?
+    const now = performance.now();
+    P.x = x; P.y = y + scrollY; P.t = now;
+    for (const m of men) if (Math.hypot(m.head.x - x, m.head.y - P.y) < NEAR && seen(m.head)) { wakeUp(m); if (m.rest) { const [a, b] = aim(m); if (Math.hypot(a - m.look[0], b - m.look[1]) > .06) { m.rest = false; lively = now; go(); } } }
+  }
+  const toward = (m, x, y) => { const dx = x - m.head.x, dy = y - m.head.y, d = Math.hypot(dx, dy) + 36; return [dx / d, dy / d]; };
+  function aim(m) {
+    if (m.threat) return toward(m, m.threat.x, m.threat.y);
+    if (m.act?.k === "sneeze" && m.act.t > .95 && m.act.nose) return toward(m, m.act.nose.x, m.act.nose.y);
+    if (m.gaze) return toward(m, m.gaze.m.head.x, m.gaze.m.head.y);
+    if (m.age < 1.7) return m.age < .75 ? [-.75, .1] : m.age < 1.15 ? [.75, .1] : [0, -.2];
+    if (m.awake && performance.now() - P.t < 7000 && Math.hypot(m.head.x - P.x, m.head.y - P.y) < NEAR * 1.4) return toward(m, P.x, P.y);
+    return [0, 0];
+  }
+  const spare = (m) => { const b = m.parts[0]; return b.g && m.torso ? Math.max(0, roomAt(b.g, b.x) - tall(m.parts)) : 99; };
+  function hop(m) {
+    const b = m.parts[0];
+    if (!b.g || m.age < 1.6) return;
+    m.pokes = (m.pokes || 0) + 1; m.near = lively = performance.now(); m.awake = true; m.rest = false;
+    if (m.torso && m.age > 4 && !m.act && (m.pokes % 6 === 0 || Math.random() < .08)) { m.act = { k: "sneeze", t: 0, dir: m.look[0] < 0 ? -1 : 1 }; return go(); }
+    b.lift = Math.max(0, b.lift); b.vy = -Math.sqrt(2 * FALL * clamp(spare(m), 4, 15)); b.y -= 1; b.g0 = b.g; b.g = null; b.vx = rnd(-14, 14);
+    m.sq.v = -2.2; m.hv = 60; for (let q = b.up; q; q = q.up) q.om += rnd(-1, 1) * 1.6;
+    flakesOff(m, 7);
+    go();
+  }
+  const flakesOff = (m, k) => { if (slow) k = 3; for (let i = 0; i < k; i++) { const o = m.parts[i % m.parts.length], a = rnd(-2.8, -.35); w.crumb(o.x + Math.cos(a) * o.r, o.y + Math.sin(a) * o.r, Math.cos(a) * rnd(40, 120), -rnd(30, 130), rnd(.8, 1.9), 0, 0); } };
+  // A ball hits one of his parts. Light: he wobbles. Harder: the hat. Hardest: the head.
+  function struck(o, dvx, dvy) {
+    const m = o.man, h = m.head, v = Math.hypot(dvx, dvy);
+    if (v < 25) return;
+    m.rest = false; m.awake = true; m.near = lively = performance.now();
+    if (v > 90) { m.hurt = .55; m.act = null; m.hv = Math.max(m.hv, Math.min(110, v * .25)); m.sq.v += v * .003; flakesOff(m, 4); }
+    if (o === h) {
+      if (m.hat !== null && v > 230) doff(m, clamp(dvx * .55, -330, 330), -rnd(150, 230));
+      if (v > 430 && h.on) { loosen(h, true); h.vx = clamp(dvx * .45, -300, 300); h.vy = -rnd(90, 150); h.spin = h.vx / h.r; h.knocked = performance.now(); return; }
+    } else if (v > 640 && h.on) { loosen(h, true); h.vx = clamp(-dvx * .15, -120, 120); h.vy = -120; h.knocked = performance.now(); }
+    if (o.on) o.om = clamp(o.om + dvx / reach(o.on, o) * .5, -7.5, 7.5); else { o.vx += dvx * .35; if (o.up) o.ax += dvx * 9; }
+    if (o !== h && h.on) h.om = clamp(h.om - dvx / 60, -6, 6);
+  }
+  function alive(m, dt) {
+    const h = m.head, b = m.torso, base = m.parts[0], held0 = !!base.hold && base.hold.moved, up = !!b;
+    m.age += dt;
+    if (m.hurt > 0) m.hurt -= dt;
+    if (m.gaze && ((m.gaze.t -= dt) < 0 || !men.includes(m.gaze.m))) m.gaze = null;
+    // a ball in somebody's hand comes close
+    let f = 0, over = 0;
+    m.threat = null;
+    if (m.age > 1.2) for (const o of held.values()) {
+      if (o.man === m || !isBall(o) || !o.hold.moved) continue;
+      const dx = o.x - h.x, dy = o.y - h.y, d = Math.hypot(dx, dy * (dy < 0 ? .8 : 1.6)), q = clamp(1.25 - d / 165, 0, 1);
+      if (q > f) { f = q; m.threat = o; over = dx; m.near = performance.now(); m.awake = true; }
+    }
+    m.fear += (f - m.fear) * Math.min(1, dt * 8);
+    if (m.fear < .004 && !f) m.fear = 0;
+    let bend = m.t.tilt / Math.max(1, m.parts.length - 1) + (m.awake ? 0 : .05 * m.t.nose), nod = m.t.tilt * .6 + (m.awake ? 0 : .12 * m.t.nose);
+    const shy = m.parts.length === 2 && Math.abs(over) < h.r * 2.4 && m.threat && m.threat.y < h.y - h.r * .5 ? 0 : Math.abs(over) < h.r * .6 ? .35 * m.t.nose : Math.sign(over), J = Math.max(1, m.parts.length - 1);
+    bend -= m.fear * .27 / J * shy; nod -= m.fear * .1 * shy;
+    if (m.fear > .5 && !slow) for (const q of m.parts) if (q.on) q.om += rnd(-1, 1) * m.fear * 26 * dt * 6;
+    // what he is up to
+    const A = [m.t.rest[0], m.t.rest[1]], a = m.act;
+    if (!m.awake) A[0] = A[1] = .55;
+    if (a) {
+      a.t += dt;
+      if (a.k === "wave" && a.t > 0) { const i = (a.side || (m.t.nose > 0 ? "R" : "L")) === "R" ? 1 : 0; A[i] = -1.05 + .42 * Math.sin(a.t * 12.5); nod += (i ? 1 : -1) * .09; if (a.t > 1.6) m.act = null; }
+      else if (a.k === "cheer" && a.t > 0) { A[0] = -1.15 + .22 * Math.sin(a.t * 14); A[1] = -1.15 + .22 * Math.sin(a.t * 14 + 1.4); if (a.t > 1.15) m.act = null; }
+      else if (a.k === "sneeze") {
+        if (a.t < .95) { bend -= a.dir * .24 / J * Math.min(1, a.t * 1.6) * (a.t % .4 < .27 ? 1 : .72); A[0] = A[1] = -.9 * a.t; }
+        else if (!a.done) {
+          a.done = true; m.sq.v = 2; m.hv = 130; m.hurt = .3;
+          for (let q = base.up; q; q = q.up) q.om += a.dir * 6.5;
+          for (let i = 0; i < 9; i++) w.crumb(h.x + a.dir * h.r, h.y + rnd(-3, 5), a.dir * rnd(90, 330), rnd(-130, 30), rnd(.8, 2), 0, 0);
+          shed(NOSE, h.x + a.dir * h.r * .6, h.y, h.r / 40, a.dir * rnd(190, 260), -rnd(150, 200)); a.nose = bits[bits.length - 1]; m.noseAt = 1e9;
+        } else if (a.t > 2.7) { m.act = null; m.noseAt = m.age; }
+      }
+    }
+    if (m.fear > .05) { const q = Math.min(1, m.fear * 1.4); A[0] += (-1.2 - A[0]) * q; A[1] += (-1.2 - A[1]) * q; }
+    if (held0 || m.left || (up && !base.g)) { A[0] = -.75 + .75 * Math.sin(m.age * 19); A[1] = -.75 + .75 * Math.sin(m.age * 21 + 2); }
+    m.bend = bend;
+    const src = b || h, kick = clamp(src.ax || 0, -5000, 5000) * .012;
+    pull(m.L, A[0], 190, 13, dt, kick); pull(m.R, A[1], 190, 13, dt, -kick);
+    for (const s of [m.L, m.R]) if (s.a < -1.5 || s.a > .9) { s.a = clamp(s.a, -1.5, .9); s.v *= -.3; }
+    const la = lean(h);
+    pull(m.tail, -.8 * m.a, 90, 5, dt, -(h.on ? h.om * 14 : 0) - kick * 1.5); m.tail.a = clamp(m.tail.a, -1.1, 1.1);
+    pull(m.cap, 0, 210, 10, dt, (h.on ? h.om * 16 : 0)); m.cap.a = clamp(m.cap.a, -.35, .35);
+    pull(m.sq, 0, 420, 15, dt); m.sq.a = clamp(m.sq.a, -.16, .16);
+    // the hat flies a little and falls back
+    if (m.age > 1 && (m.hy > 0 || m.hv > 0)) { m.hv -= 1000 * dt; m.hy += m.hv * dt; if (m.hy <= 0) { m.hy = 0; if (m.hv < -70) { m.hv *= -.28; m.sq.v += .5; } else m.hv = 0; } if (h.on && m.hv > 0 && m.age > 2) { const top = Math.max(3, spare(m)); if (m.hy > top) { m.hy = top; m.hv = 0; } } }
+    // the face: upright on his shoulders; alone it swings, flies and rolls with the head
+    if (h.on) { const want = turnTo(m.a, la + nod + m.t.tilt); m.va += ((want - m.a) * 230 - m.va * 17) * dt; }
+    else if (h.hold) { const want = turnTo(m.a, clamp(-h.hold.a, -.8, .8)); m.va += ((want - m.a) * 90 - m.va * 9) * dt; }
+    else if (h.g) { if (Math.abs(h.vx) > 55) m.va = h.vx / h.r; else { const want = turnTo(m.a, .16 * m.t.nose); m.va += ((want - m.a) * 60 - m.va * 7) * dt; h.vx = clamp(h.vx + (want - m.a) * -30 * dt, -55, 55); } }
+    else m.va += (h.spin - m.va) * Math.min(1, dt * 20);
+    m.a += m.va * dt;
+    const [gx, gy] = m.awake ? aim(m) : [0, .25], k = Math.min(1, dt * (m.threat ? 14 : 9));
+    m.look[0] += (gx - m.look[0]) * k; m.look[1] += (gy - m.look[1]) * k;
+    if (m.lift && (m.lift.t += dt) > .62) { m.lift = null; m.act = { k: "cheer", t: -.5 }; m.sq.v = 1.5; }
+    if (m.left && ((m.left.t += dt) > 2.3 || m.left.o.dead || m.left.o.hold)) arms(m, m.left.o);
+    if (!m.puffed && m.age > .16) {
+      m.puffed = true;
+      for (const o of m.parts) for (let i = 0, n = slow ? 3 : 6; i < n; i++) { const s = i % 2 ? 1 : -1; w.crumb(o.x + s * o.r * rnd(.6, 1), o.y + o.r * rnd(.2, .8), s * rnd(50, 190), -rnd(20, 150), rnd(.9, 2.3), 0, 0); }
+    }
+    if (!m.greeted && m.age > 1.75) { m.greeted = true; m.act = { k: "cheer", t: 0 }; }
+    if (m.greeted === true && m.age > 3.1 && m.age < 90 && !m.act) { m.greeted = 2; const o = other(m); if (o) greet(m, o); else m.act = { k: "wave", t: 0 }; }
+    const calmed = (s, x) => Math.abs(s.v) < .05 && Math.abs(s.a - x) < .02;
+    m.rest = m.age > Math.max(3.2, m.tB + 1.5, m.tG === 99 ? 0 : m.tG + 1) && (m.noseAt > 1e8 || m.age > m.noseAt + 1) && !m.act && !m.gaze && !m.lift && !m.left && !m.hy && !m.hv && m.hurt <= 0 && !m.fear && calmed(m.L, A[0]) && calmed(m.R, A[1]) && Math.abs(m.sq.a) < .003 && Math.abs(m.sq.v) < .05 && Math.abs(m.va) < .03 && Math.abs(gx - m.look[0]) + Math.abs(gy - m.look[1]) < .03 && Math.abs(m.tail.v) < .06 && Math.abs(m.cap.v) < .06;
+  }
+  function moveBits(dt) {
+    for (const p of bits) {
+      p.t += dt;
+      if (p.on) continue;
+      const y0 = p.y;
+      p.vy += FALL * dt; p.vx *= 1 - .8 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.a += p.spin * dt;
+      if (p.vy > 0) for (const e of w.edges()) { if (!e.wide || p.x < e.x || p.x > e.x + e.w) continue; const s0 = e.y - w.at(e, p.x) * .8 - 2; if (y0 <= s0 + 3 && p.y >= s0) { p.y = s0; p.on = true; break; } }
+    }
+    if (bits.some((p) => p.t > 2.6)) bits = bits.filter((p) => p.t <= 2.6 || p.el.remove());
+  }
+  function dress(m) {
+    const h = m.head, q = m.q, s = m.sq.a, b = m.torso || m.left?.o, foot = m.parts[0].y + m.parts[0].r;
+    let x = h.x, y = h.y, r = h.r;
+    if (m.lift) { const t = m.lift.t / .62, u = t * t * (3 - 2 * t), o = m.lift.o; x = o.x + (h.x - o.x) * u; y = o.y + (h.y - o.y) * u - Math.sin(t * PI) * 5; r = o.r + (h.r - o.r) * u; }
+    y += (foot - y) * s;
+    const at = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`, lx = m.look[0], ly = m.look[1], T = m.age, big = r < 12 ? 1.22 : 1.06, wide = 1 + .22 * m.fear;
+    if (m.was.hd !== at) m.hd.style.transform = m.was.hd = at;
+    put(m, "hk", m.hk, `rotate(${(m.a * 57.3).toFixed(1)}) scale(${(r / 40 * (1 + s * .6)).toFixed(3)} ${(r / 40 * (1 - s * .6)).toFixed(3)})`);
+    put(m, "e", q.e, `translate(${(lx * 8).toFixed(1)} ${(ly * 6 - 6 * (big - 1)).toFixed(1)}) scale(${(pop(T - .36) * big * wide).toFixed(2)})`);
+    put(m, "c", q.c, `translate(${(lx * 6).toFixed(1)} ${(ly * 4).toFixed(1)}) scale(${pop(T - .5).toFixed(2)})`);
+    m.nx = m.nx ?? m.t.nose; m.nx += ((Math.abs(lx) > .12 ? Math.sign(lx) : m.nx < 0 ? -1 : 1) * (.62 + .38 * Math.abs(lx)) - m.nx) * .3;
+    const np = pop(T - m.noseAt);
+    put(m, "n", q.n, `translate(${(lx * 11).toFixed(1)} ${(ly * 7 - 2).toFixed(1)}) rotate(${(ly * 24 * Math.sign(m.nx)).toFixed(1)}) scale(${(np * .92 * big * m.nx).toFixed(2)} ${(np * .92 * big).toFixed(2)})`);
+    put(m, "m", q.m, `translate(${(lx * 7).toFixed(1)} ${(ly * 4).toFixed(1)}) scale(${(pop(T - .76) * (big * .5 + .5)).toFixed(2)})`);
+    const sp = pop(T - .92);
+    put(m, "s", q.s, `translate(0 ${(29 - 29 * sp).toFixed(1)}) scale(${sp.toFixed(2)})`);
+    put(m, "tl", q.tl, `translate(16,37) rotate(${(m.tail.a * 57.3).toFixed(1)}) scale(1 ${m.parts.length > 2 ? 1.35 : 1})`);
+    if (m.hat !== null) put(m, "h", q.h, `translate(${(-lx * 1.5).toFixed(1)} ${(-m.hy * 40 / r).toFixed(1)}) rotate(${((m.t.hatTilt + m.cap.a + Math.min(.2, m.hy * .008)) * 57.3).toFixed(1)} 0 -26) translate(0 -3) scale(${T < 1 ? 0 : m.low ? Math.min(1, .3 + (m.age - 1) * 5).toFixed(2) : 1})`);
+    if (b) {
+      const bt = `translate(${b.x.toFixed(1)}px,${(b.y + (foot - b.y) * s).toFixed(1)}px)`, tb = T - m.tB, low = m.parts.length > 2 ? m.parts[m.parts.length - 3] : null;
+      if (m.was.bd !== bt) m.bd.style.transform = m.was.bd = bt;
+      put(m, "bk", m.bk, `rotate(${((b.on ? lean(b) : 0) * 57.3).toFixed(1)}) scale(${(b.r / 40).toFixed(3)})`);
+      put(m, "L", q.L, `rotate(${(m.L.a * 57.3).toFixed(1)}) scale(${pop(tb).toFixed(2)})`);
+      put(m, "R", q.R, `rotate(${(m.R.a * 57.3).toFixed(1)}) scale(${pop(tb - .13).toFixed(2)})`);
+      put(m, "b1", q.b1, `scale(${pop(tb - .3).toFixed(2)})`);
+      put(m, "b2", q.b2, low ? `translate(${((low.x - b.x) * 40 / b.r).toFixed(1)} ${((low.y - b.y) * 40 / b.r).toFixed(1)}) scale(${(pop(T - m.tG - .2) * low.r / b.r).toFixed(2)})` : "scale(0)");
+      const g = pop(T - m.tG).toFixed(2);
+      if (m.was.mt !== g) { m.was.mt = g; for (const el of m.bd.querySelectorAll(".mt")) el.setAttribute("transform", `translate(37,-5) rotate(-8) scale(${g})`); }
+    }
+    const bs = b ? "" : "none";
+    if (m.was.bs !== bs) m.bd.style.display = m.was.bs = bs;
+    const pre = m.act?.k === "sneeze" && m.act.t < .95, face = `${m.hurt > 0 || pre ? "ouch" : m.awake ? "" : "naps"}${m.hurt > 0 || m.fear > .3 || pre || (m.left && T % .6 < .4) || (m.torso && !m.parts[0].g) ? " gasp" : ""}`;
+    if (m.was.face !== face) m.hd.setAttribute("class", m.was.face = face);
+  }
+  function dressAll() {
+    for (const m of men) dress(m);
+    for (const p of bits) { p.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`; p.g.setAttribute("transform", `rotate(${(p.a * 57.3).toFixed(0)}) scale(${p.s.toFixed(3)})`); if (p.t > 2.1) p.el.style.opacity = Math.max(0, (2.6 - p.t) * 2).toFixed(2); }
+  }
+  const blink = (m) => { if (m.awake && !reduced.matches) m.q.op.animate?.([{ transform: "scaleY(1)" }, { transform: "scaleY(.08)" }, { transform: "scaleY(1)" }], { duration: 190, iterations: Math.random() < .25 ? 2 : 1 }); };
+  function manSecond(now) {
+    for (const m of men) {
+      if (!seen(m.head)) { if (m.awake && now - m.near > 7000) m.awake = false; continue; }
+      if (m.awake && now - m.near > 7000 && !m.act && m.age > 3) { m.awake = false; m.rest = false; lively = now; go(); }
+      else if (m.awake && m.age > 2) {
+        if (Math.random() < .34) blink(m);
+        if (m.rest && m.torso && Math.random() < .012) { m.act = { k: "sneeze", t: 0, dir: m.t.nose }; m.rest = false; lively = now; go(); }
+        else if (m.rest && m.torso && Math.random() < .05) { const o = other(m); if (o?.awake) greet(m, o); }
+      }
+    }
+    // the one in the picture was taken apart and left alone: after a while there is a new one
+    if (sc && !men.some((m) => m.home) && men.length < (slow || weak ? 2 : 3) && now - gone > 45000 && now - touched > 20000 && !held.size && !men.some((m) => m.parts[0].g === sc) && w.edges().includes(sc) && !all.some((o) => root0(o).g === sc && Math.abs(o.x - homeX()) < 44)) { build(true); go(); }
+  }
+
+  // ---- the one in the picture on Home, and what lies ready there ---------------------
+  const homeX = () => sc.x + 36;
+  function build(born) {
+    const now = performance.now(), st = [];
+    for (const r of [17.5, 13.6, 11]) {
+      const a = st[st.length - 1], o = make("ball", r, homeX(), 0);
+      o.inside = true; o.rot = rnd(0, 6); o.y = a ? a.y - reach(a, o) : sc.y - r - 1;
+      if (a) { stick(o, a); o.slip = 0; } else { o.g = sc; o.lift = 1; }
+      if (born) o.born = now;
+      st.push(o);
+    }
+    if (born) return;                                          // the clock makes him, like any other
+    const m = newMan(true);
+    adopt(m, st);
+    for (const o of st) { o.r = Math.sqrt(o.area / PI); if (o.on) { o.y = o.on.y - reach(o.on, o); o.slip = 0; } else o.y = sc.y - o.r - 1; }
+    m.a = m.t.tilt; m.near = now; m.tB = m.tG = 0;
+    if (!still()) { for (let i = 0; i < 3; i++) { lastBurst = -1e9; supply(true); } setTimeout(guard(() => { if (men.includes(m) && m.torso && !m.act && !calm() && seen(m.head)) { m.near = lively = performance.now(); m.awake = true; m.act = { k: "wave", t: 0 }; m.rest = false; go(); } }), 1500); }
+  }
+  function stand() { for (const m of [...men]) undress(m, true); for (const p of bits.splice(0)) p.el.remove(); for (const o of [...all]) remove(o); gone = 0; if (sc) build(); paint(); }
+  // Balls lie ready beside him, big, middle and small: put one on the other and there are two of him.
+  const READY = [15.5, 12.5, 10];
+  function supply(first) {
     if (!sc || still() || held.size || !w.edges().includes(sc)) return;
-    const want = sc.w < 700 ? 2 : 3, have = balls().filter((o) => root0(o).g === sc), now = performance.now(), r = 10 * U;
-    if (have.length >= want || balls().length > 5 || now - lastBurst < 1500) return;
-    const b0 = all.find((o) => o.kind === "base"), from = b0 ? b0.x : sc.x + 34 * U;
-    for (let k = 0; k < 12; k++) {
-      const x = from + (from > sc.x + sc.w * .6 ? -1 : 1) * (44 + k * 25) * U;
-      if (x < sc.x + r + 2 || x > sc.x + sc.w - r - 2 || w.lim(sc, x) < 2 * r + 8 || all.some((o) => Math.abs(o.x - x) < o.r + r + 2 && o.y > sc.y - 90 * U)) continue;
+    const want = sc.w < 700 ? 2 : 3, free = balls().filter((o) => !o.man), have = free.filter((o) => root0(o).g === sc), now = performance.now();
+    if (have.length >= want || free.length > 5 || now - lastBurst < 1500) return;
+    const r = READY.slice(0, want).find((v) => !have.some((o) => Math.abs(o.r - v) < 1.4)) || READY[1], x0 = homeX();
+    for (let k = 0; k < 40; k++) {
+      const x = x0 + 82 + k * 13;
+      if (x > sc.x + sc.w - r - 3) break;
+      if (w.lim(sc, x) < 2 * r + 4 || all.some((o) => Math.abs(o.x - x) < (o.man ? o.r * 1.9 : o.r) + r + 3 && o.y > sc.y - 130 && o.y < sc.y + 9)) continue;
       const o = make("ball", r, x, sc.y - r); o.inside = true; o.g = sc; o.lift = Math.min(3, w.at(sc, x) * .5); o.y -= o.lift; o.rot = rnd(0, 6); o.ready = true; if (!first) { o.born = now; go(); }
       return;
     }
@@ -1556,7 +1922,10 @@ function startPlay(s) {
     if (calm() || document.hidden) return;
     const now = performance.now();
     if (R && now - R.t > 4000 && !R.finger) leave();
-    for (const o of balls()) if (o.g && !o.ready && !o.up && !o.roll && !o.melt && now - o.at > 30000) { o.melt = .4; go(); }
+    for (const o of balls()) if (o.g && !o.ready && !o.man && !o.roll && !o.melt && now - o.at > 30000) { if (o.up) { if (o.no) loosen(o.up, true); } else o.melt = .4; go(); }
+    for (const m of [...men]) if (!m.torso && m.head.g && !m.head.roll && now - m.head.at > 60000) { m.head.at = now; undress(m); go(); }      // a head nobody puts back
+    for (const o of all) if (!isBall(o) && o.g && !o.hold && now - o.at > 40000) { o.at = now; o.el.style.transition = "opacity .6s"; o.el.style.opacity = 0; setTimeout(guard(() => { if (all.includes(o) && !o.hold) remove(o); }), 700); }
+    manSecond(now);
     supply();
   }
 
@@ -1564,6 +1933,7 @@ function startPlay(s) {
   guard(() => {
     style.textContent = PLAY_CSS;
     layer.id = "xmas-play"; layer.setAttribute("aria-hidden", "true");
+    try { localStorage.removeItem("xmas.man.v1"); } catch {}      // kept by the version before
     check();
     on(layer, "pointerdown", (e) => {
       const o = hers(e);
@@ -1581,6 +1951,7 @@ function startPlay(s) {
     });
     on(layer, "contextmenu", (e) => e.preventDefault());
     on(document, "pointermove", (e) => {
+      if (men.length && !calm()) nearby(e.clientX, e.clientY);
       if (held.size) return drag(e);
       if (S && e.pointerId === S.id) {                       // a finger on a strip: sideways it rolls, up and down the browser scrolls
         const dx = e.clientX - S.x, dy = e.clientY - S.y;
@@ -1601,6 +1972,7 @@ function startPlay(s) {
     on(document, "selectstart", (e) => { if (held.size) e.preventDefault(); });
     on(document, "dragstart", (e) => { if (held.size) e.preventDefault(); });
     on(document, "pointerdown", (e) => {
+      if (men.length && !calm()) nearby(e.clientX, e.clientY);
       if (e.pointerType !== "mouse" || e.button !== 0 || held.size || calm() || hers(e) || !e.target?.closest || e.target.closest(PRESS) || e.composedPath()[0].localName === "button") return;
       scoop(e.pointerId, e.clientX, e.clientY);
     });
@@ -1610,7 +1982,7 @@ function startPlay(s) {
     on(document, "focusin", () => setTimeout(guard(check), 30));
     on(document, "focusout", () => setTimeout(guard(check), 60));
     on(document, "visibilitychange", () => { if (document.hidden) { for (const [id] of held) letGo({ pointerId: id }, true); leave(); cancelAnimationFrame(raf); raf = 0; } else go(); });
-    if (reduced.addEventListener) on(reduced, "change", () => { leave(); for (const o of balls()) remove(o); if (reduced.matches) stand(); check(); });
+    if (reduced.addEventListener) on(reduced, "change", () => { leave(); stand(); check(); });
   })();
 }
 
