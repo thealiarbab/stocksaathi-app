@@ -588,8 +588,10 @@ export function renderStocks(main) {
   }
   // Already-loaded path: if universeFull was loaded by another page or
   // earlier this session, the ss:universe-loaded event won't fire for
-  // this mount. Kick the preheat immediately in that case.
-  if (_universeLoaded) kickViewportPreheat();
+  // this mount. Kick the preheat right after the set-up in that case, still
+  // before the first paint. Not at once: with every visible price saved it calls
+  // render(), which needs fundsOn, _wordTab and others that are set further down.
+  if (_universeLoaded) queueMicrotask(kickViewportPreheat);
   const onUniverseLoaded = () => {
     if (cancelled) return;
     // Same wasReady guard as the cold-start + preheat callbacks. If
