@@ -32,7 +32,7 @@ const istDay = (ms) => new Date(ms + 19_800_000).toISOString().slice(0, 10);
 const clock = (ms) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
 const dayYear = (ms) => new Date(ms).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" });
 const pct = (n) => formatPct(n, { sign: true });
-const spare = (inst, sym) => { const n = shortName(inst, sym); return n.length > 12 && sym.length < n.length && !sym.startsWith("MF_") ? sym : n; };
+const spare = (inst, sym) => { const n = shortName(inst, sym); return n.length > 14 && sym.length < n.length && !sym.startsWith("MF_") ? sym : n; };
 const real = (q) => (q && q.source !== "synthetic" && q.pricePaise > 0 ? q : null);
 const quoteOf = (sym) => real(getCachedQuotes([sym])[sym]) || real(pfDay.quotes[sym]);
 

@@ -2343,6 +2343,7 @@ html[data-ui="2"] .nav-title {
   flex: 1; min-width: 0; font-size: var(--fs-20); font-weight: 700; letter-spacing: -0.01em;
   color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+html[data-ui="2"] .nav-title.long { font-size: var(--fs-17); }
 /* The Beta tag: opens what the new look is and the way back to the old one. */
 html[data-ui="2"] .nav-beta {
   position: relative; flex-shrink: 0; height: 22px; padding: 0 8px; border: 0; border-radius: var(--rad-full);

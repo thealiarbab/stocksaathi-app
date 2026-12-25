@@ -1338,6 +1338,11 @@ def new_look_more(browser):
     check("leaving the page sends the mark, once, with its id", len(sent) == 1 and "n1" in sent[0], sent)
     check("Back lands on More", page.url.endswith("view=more"), page.url)
     check("the page is no wider than the phone", page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+    page.set_viewport_size({"width": 320, "height": 640})
+    page.goto(BASE + "/crash-replay", wait_until="domcontentloaded")
+    page.wait_for_selector("[data-nav-title]", timeout=15000)
+    page.wait_for_timeout(1500)
+    check("the page's name is not cut at 320", page.evaluate("(e => e.scrollWidth <= e.clientWidth + 1)(document.querySelector('[data-nav-title]'))"))
     check("no script errors", not errs, errs[:3])
     ctx.close()
 

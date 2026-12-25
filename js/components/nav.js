@@ -82,6 +82,15 @@ export function mountNav() {
     return inner.scrollWidth > inner.clientWidth + 1 ||
       (links && links.offsetParent !== null && links.scrollWidth > links.clientWidth + 1);
   };
+  // A narrow phone shows the page's whole name: the Beta tag gives way, then the letters.
+  function fitTitle() {
+    const title = root.querySelector("[data-nav-title]"), tag = root.querySelector(".nav-head .nav-beta");
+    if (!title || !tag) return;
+    const cut = () => title.scrollWidth > title.clientWidth + 1;
+    tag.hidden = false; title.classList.remove("long");
+    if (cut()) tag.hidden = true;
+    if (cut()) title.classList.add("long");
+  }
   function fitNav() {
     const inner = root.querySelector(".nav-inner");
     if (!inner) return;
@@ -96,6 +105,7 @@ export function mountNav() {
     // (the account menu has a theme item), 3 the Ask button goes.
     let tight = 0;
     while (tight < 3 && overflowing(inner)) inner.dataset.tight = String(++tight);
+    fitTitle();
   }
   let fitQueued = false;
   const queueFit = () => {
@@ -406,7 +416,7 @@ export function mountNav() {
       else link.removeAttribute("aria-current");
     }
     const title = root.querySelector("[data-nav-title]");
-    if (title) title.textContent = pageTitle(seg);
+    if (title) { title.textContent = pageTitle(seg); fitTitle(); }
     const mobileRoot = document.getElementById("mobile-nav-root");
     for (const link of mobileRoot?.querySelectorAll(".mbn-link[href]") || []) {
       const linkSeg = new URL(link.href, location.origin).pathname.replace(/^\/+/, "").split("/")[0];
