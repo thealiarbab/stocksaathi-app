@@ -10,6 +10,7 @@ export const SIZES = 6;
 export const PAPERS = [["", "App"], ["n-paper", "Paper"], ["n-dusk", "Night"]];
 const DAY = 864e5, WAIT = { yes: 7, no: 1 };
 let held = null;
+globalThis.addEventListener?.("ss:device-cleared", () => { held = null; });     // logged out: the next one starts empty
 
 export function own() {
   if (held) return held;

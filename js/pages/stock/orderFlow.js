@@ -100,6 +100,7 @@ async function placeMfOrder(inst, side, units, navPaise, amountPaise) {
 // The call itself, for the old box and for the order steps. tell(message)
 // says it went in, each look in its own way. Throws when it did not.
 async function sendMfOrder(inst, side, units, navPaise, amountPaise, tell) {
+  const from = location.pathname;
   const res = await withRequestTimeout(
     () => placeLimitOrder({ symbol: inst.symbol, side, qty: units, limitPricePaise: navPaise, orderType: "MF" }),
     { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
@@ -115,7 +116,7 @@ async function sendMfOrder(inst, side, units, navPaise, amountPaise, tell) {
     ? `Order placed: ${formatPrice(amountPaise)} into ${inst.name}. Units are allotted at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`
     : `Redemption placed: ${formatQty(units, "MF")} units. Paid out at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`);
   await reloadAfterOrder();
-  go("/portfolio");
+  if (location.pathname === from) go("/portfolio");       // not if the student went on reading elsewhere
   offerPushLater({ symbol: inst.symbol, path: "mf" });
 }
 
@@ -510,6 +511,7 @@ async function sendOrder(inst, symbol, plan, o = {}) {
 
   if (plan.path === "amo") {
     const { atOpen, limitPaise } = plan;
+    const from = location.pathname;
     // The button says what is happening while the order is sent. reviewTrade
     // clears it when this returns, whichever way it ends.
     if (!o.quiet) setTradeBusy("Queuing your order…");
@@ -542,8 +544,9 @@ async function sendOrder(inst, symbol, plan, o = {}) {
       await reloadAfterOrder();
       // Navigate to portfolio so the queued order is visible in the
       // "Pending limit orders" card — gives the user concrete evidence
-      // the AMO landed, not just a toast.
-      go("/portfolio");
+      // the AMO landed, not just a toast. Not if the
+      // student went on reading elsewhere.
+      if (location.pathname === from) go("/portfolio");
       if (!await noteAfterOrder({ symbol, side, qty, pricePaise: atOpen ? plan.pricePaise : limitPaise }))
         offerPushLater({ symbol, path: "amo", when: plan.when });
     } catch (e) {

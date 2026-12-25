@@ -607,6 +607,8 @@ export function mountOrderSteps(el, first) {
     st.done = true;
     const b = plan.side === "BUY";
     const n = formatQty(plan.qty, c.inst.kind);
+    // Another stock was opened meanwhile and this box is empty: still say it went in.
+    if (!$(".o2-status")) { toast({ kind: "success", message, duration: 4500 }); return Promise.resolve(); }
     $(".o2-status").textContent = plan.path === "mf" ? "Order placed" : plan.path === "market"
       ? `${b ? "Bought" : "Sold"} ${n} at ${formatPrice(res?.pricePaise || plan.pricePaise)}`
       : plan.path === "limit" ? `Placed at ${formatPrice(plan.limitPaise)}` : `Queued for ${clock24(plan.when)}`;
@@ -625,6 +627,7 @@ export function mountOrderSteps(el, first) {
     st.sending = false;
     slide.classList.remove("is-sending");
     const err = $(".o2-err");
+    if (!err) { toast({ kind: "error", message, duration: 6000 }); return; }
     err.textContent = message;
     err.hidden = false;
     if (!ui.sheet && !window.matchMedia?.("(min-width: 900px)").matches) toast({ kind: "error", message, duration: 6000 });

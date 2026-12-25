@@ -88,6 +88,7 @@ export async function bootSync() {
           const { switchUser } = await import("../state.js");
           switchUser();
           _pushBackFor = null;
+          if (wasSignedIn && !session) window.dispatchEvent(new Event("ss:signed-out"));     // router.js: to the login page
         }
       } catch (e) { console.warn("[sync] auth change handling failed:", e?.message || e); }
     }, 0);

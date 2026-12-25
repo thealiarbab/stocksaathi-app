@@ -442,5 +442,7 @@ export function mountRouter() {
   upgradeLegacyHash();
   installNavigation(isAppPath);
   window.addEventListener(NAV_EVENT, route);
+  // Logged out in another tab, or the session ran out: a page that needs an account asks for the login.
+  window.addEventListener("ss:signed-out", () => { if (currentRoute().needsAuth) route(); });
   route();
 }

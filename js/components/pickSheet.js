@@ -49,10 +49,15 @@ export function openSheet({ title = "", html = "", onMount, className = "" } = {
     e.preventDefault();
     f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length]?.focus();
   };
+  // Another page (Back on a phone): the sheet belongs to the one that is gone.
+  const from = location.pathname, search = location.search;
+  const onLeave = (e) => { if (location.pathname !== from || (e.type === "popstate" && location.search !== search)) close(null); };
   function close(result) {
     if (done) return;
     done = true;
     document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("popstate", onLeave);
+    window.removeEventListener("ss:navigate", onLeave);
     el.remove();
     if (!document.querySelector(".term-pop-overlay")) {
       document.documentElement.classList.remove("term-pop-open");
@@ -69,6 +74,8 @@ export function openSheet({ title = "", html = "", onMount, className = "" } = {
   document.documentElement.classList.add("term-pop-open");
   document.body.appendChild(el);
   document.addEventListener("keydown", onKey, true);
+  window.addEventListener("popstate", onLeave);
+  window.addEventListener("ss:navigate", onLeave);
   card.focus({ preventScroll: true });
   try { onMount?.(card, close); } catch (e) { console.warn("[sheet] mount:", e); }
   return { card, close, closed };

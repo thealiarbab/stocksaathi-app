@@ -52,6 +52,7 @@ export function clearDeviceData({ eraseId = null } = {}) {
     if (eraseId && k.includes(eraseId)) drop(localStorage, k);
     else if (k.startsWith(STATE_PREFIX)) reduceState(k);
   }
+  globalThis.dispatchEvent?.(new Event("ss:device-cleared"));      // for what a page still holds in memory
 }
 
 /** At start-up: clear what earlier students left here. `currentId`: who is signed in, or null. */

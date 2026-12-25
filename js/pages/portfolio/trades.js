@@ -104,6 +104,8 @@ const seriesKey = (sym, near) => `${sym}|${near ? "near" : "year"}`;
 export const seriesOf = (sym, near) => series.get(seriesKey(sym, near));
 
 /** Real prices only. Resolves to [{t, c}] oldest first, or null. */
+/** A share whose prices did not load is asked again when the list is opened again. */
+const forgetFailed = () => { for (const [k, bars] of series) if (!bars) series.delete(k); };
 export function loadSeries(sym, near) {
   const key = seriesKey(sym, near);
   if (series.has(key)) return Promise.resolve(series.get(key));
@@ -271,6 +273,7 @@ const SKELETON = `<div class="t2-wait" role="status" aria-label="Loading your tr
 export function renderTrades(main) {
   let gone = false;
   let mode = "";
+  forgetFailed();
   const params = new URLSearchParams(location.search);
   if (!history.state?.t2) {
     clearFilters();

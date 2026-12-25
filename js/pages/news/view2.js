@@ -281,7 +281,12 @@ export function renderNews2(main) {
   ensureUniverseLoaded()?.then?.(() => { draw(); prices(); }).catch?.(() => {});
 
   draw();
-  if (stories.length && places.get(entry)) window.scrollTo(0, places.get(entry));
+  // Now, so nothing jumps, and once more: the router ends every page change with a scroll to the top.
+  const back = stories.length ? places.get(entry) : 0;
+  if (back) {
+    window.scrollTo(0, back);
+    setTimeout(() => { if (!gone) window.scrollTo({ top: back, behavior: "instant" }); }, 60);
+  }
   load(false).then(prices);
   window.addEventListener("ss:navigate", () => {
     gone = true;
