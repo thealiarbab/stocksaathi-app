@@ -880,7 +880,9 @@ function renderStockNotFound(main, symbol) {
 function render(inst, symbol) {
   // Timers and button handlers can still hold the record from before the fund
   // list loaded: no NAV day, no versions. Always draw a fund from the list.
-  if (symbol.startsWith("MF_")) inst = getInstrument(symbol) || inst;
+  // The same for a share: a late chart or quote answer put "RELIANCE, Unknown"
+  // back over the real name until the next price poll.
+  if (symbol.startsWith("MF_") || inst?._stub) inst = getInstrument(symbol) || inst;
   if (_notFoundSym && _notFoundSym === symbol) {
     const m = document.getElementById("main");
     document.documentElement.removeAttribute("data-u2page");

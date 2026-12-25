@@ -193,6 +193,28 @@ def order_button(browser):
     ctx.close()
 
 
+def late_name(browser):
+    print("\n-- the company list arrives after the page, the chart data after that")
+    for look in ("0", "1"):
+        ctx = new_context(browser, BASE, 360, 668)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%s') } catch (e) {}" % look)
+        page = ctx.new_page()
+        held = []
+        page.route("**/universeFull.*.json", lambda r: held.append(("list", r)) if "meta" not in r.request.url else r.continue_())
+        page.route(re.compile(r"/api/[a-z-]*(history|fundamentals)"), lambda r: held.append(("late", r)))
+        page.goto(BASE + "/stocks/RELIANCE", wait_until="domcontentloaded")
+        page.wait_for_timeout(2500)
+        for kind in ("list", "late"):
+            for k, r in [h for h in held if h[0] == kind]:
+                try: r.continue_()
+                except Exception: pass
+            held[:] = [h for h in held if h[0] != kind]
+            page.wait_for_timeout(1800)
+        s = page.evaluate("(document.querySelector('#main').innerText || '').slice(0, 260)")
+        check("look %s: the real name stays" % look, "Reliance Industries" in s and "Unknown" not in s, s)
+        ctx.close()
+
+
 def refresh_button(browser):
     print("\n-- refresh price")
     ctx = new_context(browser, BASE, 360, 668)
@@ -1465,7 +1487,7 @@ def main():
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
-            for part in (quantity_box, order_button, refresh_button, no_cash, cancel_button, order_paths, new_look,
+            for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
                          new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
