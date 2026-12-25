@@ -1917,6 +1917,89 @@ def new_look_guides(browser):
     ctx.close()
 
 
+def share_and_records(browser):
+    print("\n-- sharing a chat: username or Anonymous; what the tap records keep to themselves")
+    secret = "Should I sell my grandmother's shares"
+    chat = {"activeId": "c1", "sessions": [{"id": "c1", "title": secret, "createdAt": 1766640000000, "updatedAt": 1766640000000, "messages": [
+        {"role": "user", "text": secret + " today?", "ts": 1766640000000}, {"role": "assistant", "text": "Your grandmother's shares fell 4%. Here is what that means.", "ts": 1766640001000}]}]}
+    for look in ("1", "2"):
+        ctx = new_context(browser, BASE, 360, 740)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%s'); localStorage.setItem('ss.chat.sessions.v1', %s) } catch (e) {}\nObject.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });" % ("1" if look == "2" else "0", json.dumps(json.dumps(chat))))
+        page = ctx.new_page()
+        sent, rows, said = [], [], []
+
+        def shares(route):
+            req = route.request
+            if req.method == "OPTIONS":
+                return route.fulfill(status=204, headers=ui_stub.CORS)
+            if req.method in ("POST", "PATCH"):
+                sent.append((req.method, req.post_data_json))
+                body = req.post_data_json[0] if isinstance(req.post_data_json, list) else req.post_data_json
+                if req.method == "POST":
+                    rows.append(dict(body, id="abc123", revoked=False, views=0, created_at="2026-12-25T06:00:00Z"))
+                else:
+                    rows[0].update(body)
+                one = "object" in (req.headers.get("accept") or "")
+                return json_route(route, rows[0] if one else rows)
+            json_route(route, rows)
+
+        page.route("**/rest/v1/chat_shares*", shares)
+        page.route("**/api/ai?op=ev", lambda route: (said.append(route.request.post_data or ""), route.fulfill(status=200, content_type="application/json", body="{}")))
+        page.goto(BASE + "/chat", wait_until="domcontentloaded")
+        page.wait_for_selector(".cc-bubble.cc-bot", timeout=20000)
+        page.wait_for_timeout(1200)
+        check("look %s: the page is in that look" % look, (page.evaluate("document.documentElement.dataset.ui") == "2") == (look == "2"))
+        page.locator(".cc-bubble.cc-bot").first.click(position={"x": 20, "y": 14})
+        page.locator(".cc-bubble.cc-user").first.click(position={"x": 20, "y": 14})
+        page.evaluate("document.querySelector('.cc-title')?.click()")
+        page.evaluate("document.querySelector('.cc-item-open')?.click()")
+        page.wait_for_timeout(600)
+        page.evaluate("document.querySelector('#cc-share').click()")
+        page.wait_for_selector("#cc-show-name", state="attached")
+        d = page.evaluate("({ on: document.querySelector('#cc-show-name').checked, text: document.querySelector('.cc-modal').innerText, fits: document.querySelector('.cc-modal').scrollWidth <= document.querySelector('.cc-modal').clientWidth })")
+        check("look %s: the name is off at first, the box says username and Anonymous, never the full name" % look, not d["on"] and "aarav" in d["text"] and "Anonymous" in d["text"] and "Mehta" not in d["text"] and d["fits"], d)
+        page.locator("#cc-make-link").click()
+        page.wait_for_selector(".cc-link-row:not([hidden])")
+        check("look %s: a new link is made without a name" % look, sent and sent[0][1]["show_username"] is False, sent[:1])
+        page.evaluate("document.querySelector('#cc-show-name').click()")
+        page.wait_for_timeout(400)
+        check("look %s: switched on later, only that is changed on the same link" % look, sent[-1] == ("PATCH", {"show_username": True}), sent[-1])
+        if os.environ.get("TAPS_PICS"):
+            page.screenshot(path=os.path.join(os.environ["TAPS_PICS"], "share%s.png" % look))
+        page.keyboard.press("Escape")
+        page.goto(BASE + "/share/none", wait_until="domcontentloaded")
+        page.wait_for_timeout(1500)
+        text = " ".join(said)
+        check("look %s: taps are recorded under names of ours, no words of the chat" % look, "chat_words" in text and "grandmother" not in text, [text[:300], "chat_words" in text])
+        ctx.close()
+
+    for name, want in ((None, "from Anonymous"), ("aarav", "from aarav")):
+        ctx = new_context(browser, BASE, 360, 740)
+        page = ctx.new_page()
+        page.route("**/rpc/get_shared_chat", lambda route: json_route(route, {"id": "x", "title": "What is a share?", "messages": [{"role": "user", "text": "What is a share?"}], "created_at": "2026-12-25T06:00:00Z", "updated_at": "2026-12-25T06:00:00Z", "author": name}))
+        page.goto(BASE + "/share/x", wait_until="domcontentloaded")
+        page.wait_for_selector(".share-kicker", timeout=20000)
+        check("the shared page says '%s'" % want, want in page.locator(".share-kicker").inner_text(), page.locator(".share-kicker").inner_text())
+        ctx.close()
+
+    # An alert and a tap with an address in them: the address stays out, the sentence stays in.
+    ctx = new_context(browser, BASE, 360, 740)
+    ctx.add_init_script("Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });")
+    page = ctx.new_page()
+    said = []
+    page.route("**/api/ai?op=ev", lambda route: (said.append(route.request.post_data or ""), route.fulfill(status=200, content_type="application/json", body="{}")))
+    page.goto(BASE + "/about", wait_until="domcontentloaded")
+    page.wait_for_timeout(2500)
+    page.evaluate("""() => { const a = document.createElement("div"); a.setAttribute("role", "alert"); a.id = "t-alert"; document.querySelector("main").prepend(a); a.textContent = "An account with asha.k+1@school.edu.in is already registered."; }""")
+    page.wait_for_timeout(300)
+    page.locator("#t-alert").click()
+    page.goto(BASE + "/news", wait_until="domcontentloaded")
+    page.wait_for_timeout(1000)
+    text = " ".join(said)
+    check("an email address never gets into the records", "asha" not in text and "An account with [email] is already registered" in text and "form_error" in text, text[:400])
+    ctx.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -1925,7 +2008,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

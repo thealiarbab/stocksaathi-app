@@ -113,6 +113,11 @@ function source() {
 }
 
 // ---------------------------------------------------------------------------
+// An email address belongs to the account and nowhere else: "An account with
+// asha@… is already registered" stood in these records (25 Dec 2026). Our own
+// addresses in the footer stay readable.
+const EMAIL = /[^\s@<>()"',;:]+@[^\s@<>()"',;:]+\.[a-z]{2,}/gi;
+const noEmail = (v) => (typeof v === "string" && v.includes("@") ? v.replace(EMAIL, (m) => (/@stocksaathi\.co\.in$/i.test(m) ? m : "[email]")) : v);
 function ev(kind, target = null, props = {}, path = location.pathname) {
   if (!started || isAdminPath(path)) return;
   const isErr = kind === "error";
@@ -120,7 +125,8 @@ function ev(kind, target = null, props = {}, path = location.pathname) {
   if (BUILD && BROKE.has(kind)) props = { ...props, b: BUILD };
   else if (sent + queue.length >= SESSION_CAP) return;
   if (session()) startSession();
-  queue.push([Date.now(), kind, path, target == null ? null : String(target).slice(0, 300), props, sid]);
+  for (const k in props) if (noEmail(props[k]) !== props[k]) props = { ...props, [k]: noEmail(props[k]) };
+  queue.push([Date.now(), kind, path, target == null ? null : noEmail(String(target)).slice(0, 300), props, sid]);
   if (queue.length >= FLUSH_AT) flush();
 }
 
@@ -194,7 +200,8 @@ function openPage(from) {
   page = { path, start: Date.now(), visibleMs: 0, visibleSince: document.hidden ? 0 : Date.now(), maxScroll: scrollPct() };
   // Only the NAMES of query parameters: values can be secrets (reset links).
   const keys = [...new URLSearchParams(location.search).keys()].join(",").slice(0, 120);
-  ev("page", document.title.slice(0, 120), { from: from || "", qk: keys, dev: DEV }, path);
+  // A shared chat's title is the first question in it.
+  ev("page", path.startsWith("/share/") ? "Shared chat" : document.title.slice(0, 120), { from: from || "", qk: keys, dev: DEV }, path);
 }
 function onRoute() {
   if (page && page.path === location.pathname) return;
@@ -211,15 +218,39 @@ function onRoute() {
 // click" on /portfolio read as the page header (found 25 Nov 2026). Those taps
 // are now named after what was touched and marked dead.
 const ACTIONABLE = "a,button,[role=button],[role=tab],[role=menuitem],[role=option],input,select,textarea,label,summary,[data-track],[onclick],[tabindex]:not([tabindex='-1'])";
+/**
+ * What a student and Saathi wrote is in the chat and stays there. A tap or a
+ * copy on a message, on a chat's title or on a project's name gets a name of
+ * ours. "" where the usual name is fine, null for a box with chats inside it.
+ */
+function chatPlace(el) {
+  const at = (s) => el.closest?.(s);
+  if (at("[data-move]")) return /^(__new)?$/.test(at("[data-move]").dataset.move) ? "" : "chat_move";
+  if (at(".cc-item-menu")) return "";
+  if (at("[data-proj-more]")) return "project_options";
+  if (at(".cc-proj-newchat")) return "project_new_chat";
+  if (at(".cc-proj-head")) return "project_open";
+  if (at(".cc-item")) return at(".cc-item-more") ? "chat_options" : "chat_open";
+  if (at(".cc-title")) return "chat_title";
+  if (at(".cc-quote-chip")) return "chat_quote";
+  if (at(".cc-share-list a, .share-head h1")) return "shared_chat";
+  if (at(".cc-row")) {
+    if (el.getAttribute?.("data-track") || el.getAttribute?.("aria-label")) return "";
+    return /^(BUTTON|A|LABEL|SUMMARY)$/.test(el.tagName) ? `chat_${el.tagName.toLowerCase()}${el.classList[0] ? "." + el.classList[0] : ""}` : "chat_words";
+  }
+  return el.querySelector?.(".cc-row, .cc-item, .cc-share-list, .share-head") ? null : "";
+}
 function labelOf(el) {
   if (!el) return "";
+  const ours = chatPlace(el);
+  if (ours) return ours;
   const d = el.getAttribute?.("data-track") || el.getAttribute?.("aria-label") || el.getAttribute?.("title");
   if (d) return d.trim().slice(0, 80);
   const tag = el.tagName?.toLowerCase();
   if (tag === "input" || tag === "textarea" || tag === "select") {
     return `${tag}:${el.name || el.id || el.getAttribute("placeholder") || el.type || ""}`.slice(0, 80);
   }
-  const t = (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
+  const t = ours === null ? "" : (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
   if (t) return t.slice(0, 80);
   const img = el.querySelector?.("img[alt]");
   if (img) return `img:${img.alt}`.slice(0, 80);
