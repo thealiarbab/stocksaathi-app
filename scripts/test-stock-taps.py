@@ -526,6 +526,41 @@ XP2 = r"""() => {
 }"""
 
 
+def markets_again(browser):
+    """Markets opened a second time, with every price on the first screens already
+    saved. The page then draws itself while it is still being set up."""
+    print("\n-- Markets opened again with all prices saved, both looks")
+    for ui2 in (True, False):
+        look = "new look" if ui2 else "old look"
+        ctx = new_context(browser, BASE, 360, 668)
+        if ui2:
+            ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        page.on("console", lambda m: errors.append(m.text[:200]) if m.type == "error" and "initialization" in m.text else None)
+        there = "#m2-explore .m2-card .px" if ui2 else ".stock-card[data-sym]"
+        go = "(to) => { const a = document.createElement('a'); a.href = to; document.body.append(a); a.click(); a.remove(); }"
+        page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+        page.wait_for_selector(there, timeout=45000)
+        # Every share of the full list gets a price, as after a long visit.
+        page.evaluate("""async () => {
+          const { getAllInstruments } = await import("/js/data/universeLoader.js"), { getQuoteBatch } = await import("/js/data/marketData.js");
+          const all = getAllInstruments().filter((i) => i.kind !== "MF").map((i) => i.symbol).slice(0, 600);
+          for (let i = 0; i < all.length; i += 60) await getQuoteBatch(all.slice(i, i + 60));
+        }""")
+        for path in ("/portfolio", "/stocks", "/news", "/stocks"):
+            page.evaluate(go, path)
+            page.wait_for_function("(p) => location.pathname === p", arg=path)
+            page.wait_for_timeout(1500)
+        broke = "Something broke" in page.locator("#main").inner_text()
+        check("%s: the page is there, no crash" % look, not broke and not errors and page.locator(there).count() > 0, [broke, errors[:3], page.locator(there).count()])
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_timeout(4000)
+        check("%s: and after a reload" % look, "Something broke" not in page.locator("#main").inner_text() and not errors and page.locator(there).count() > 0, errors[:3])
+        ctx.close()
+
+
 def new_look_markets(browser):
     print("\n-- new look: Markets (Explore, then the list)")
     ctx = new_context(browser, BASE, 360, 668, log={})
@@ -2015,7 +2050,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, markets_again, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()
