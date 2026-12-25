@@ -134,7 +134,8 @@ export function bigChart(el, o) {
       if (m.i < i0 || m.i > i1) continue; const mx = x(m.i), my = Math.max(Math.max(T, room[0]) + pr, Math.min(B - pr, y(m.v))), same = tops.find((p) => p.side === m.side && Math.hypot(p.x - mx, p.y - my) < pr * 1.6);
       if (same) same.all.push(m); else { const lies = tops.find((p) => p.side !== m.side && Math.hypot(p.x - mx, p.y - my) < pr * 2); tops.push({ side: m.side, x: mx, y: lies ? lies.y + (my > lies.y ? 1 : -1) * Math.sqrt(Math.max(0, 4 * pr * pr - (lies.x - mx) ** 2)) : my, i: m.i, all: [m] }); }
     }
-    const boxes = tops.map((p) => [p.x - pr - 2, p.y - pr - 2, p.x + pr + 2, p.y + pr + 2]); if (room[0]) boxes.push([W - f * 6.2 - 58, H - f * 2.5 - 50, W - f * 6.2 - 6, H]);      // the turn button
+    const gap = 9 + pr + 3, boxes = tops.map((p) => [p.x - pr - 2, p.y - pr - 2 - (two ? 2 * gap : 0), p.x + pr + 2, p.y + pr + 2]);      // while measuring a mark may step up, that place stays free of words
+    if (room[0]) boxes.push([W - f * 6.2 - 58, H - f * 2.5 - 50, W - f * 6.2 - 6, H]);      // the turn button
     const corner = o.corner?.() || null; if (corner) boxes.push([0, corner.top - 4, corner.right + 4, H]);      // the switch in the other corner
     const hits = (q) => boxes.some((p) => q[0] < p[2] && q[2] > p[0] && q[1] < p[3] && q[3] > p[1]);
     // the highest and the lowest price on screen, written where they were
@@ -144,22 +145,45 @@ export function bigChart(el, o) {
       g.fillStyle = css("--text"); g.textAlign = "center";
       for (const [i, v, word, off] of [[hp, hv(hp), "High ", -1], [lp, lv(lp), "Low ", 1]]) { const t = word + fmt.price(v), w = g.measureText(t).width / 2; const lx = Math.max(L + side + w, Math.min(R - side - w, x(i))); let ly = y(v) + off * f * 1.15; if (hits([lx - w, ly - f * 0.6, lx + w, ly + f * 0.6])) ly += off * pr * 2; if (ly - f * 0.6 < Math.max(T, room[0]) || ly + f * 0.6 > B) continue; boxes.push([lx - w, ly - f * 0.6, lx + w, ly + f * 0.6]); g.fillText(t, lx, ly); }
     }
-    for (const p of tops) { if (ends.some((e) => Math.abs(e.x - p.x) < pr + 10)) continue; g.fillStyle = css("--bg"); g.beginPath(); g.arc(p.x, p.y, pr + 2, 0, 7); g.fill(); g.fillStyle = css(p.side === "BUY" ? "--up" : "--down"); g.beginPath(); g.arc(p.x, p.y, pr, 0, 7); g.fill(); g.fillStyle = css("--on-face"); g.textAlign = "center"; g.font = "700 " + f + "px " + getComputedStyle(el).fontFamily; g.fillText(p.side === "BUY" ? "B" : "S", p.x, p.y + 0.5); g.font = "500 " + f + "px " + getComputedStyle(el).fontFamily; }
+    const badge = (p, py) => { g.fillStyle = css("--bg"); g.beginPath(); g.arc(p.x, py, pr + 2, 0, 7); g.fill(); g.fillStyle = css(p.side === "BUY" ? "--up" : "--down"); g.beginPath(); g.arc(p.x, py, pr, 0, 7); g.fill(); g.fillStyle = css("--on-face"); g.textAlign = "center"; g.font = "700 " + f + "px " + getComputedStyle(el).fontFamily; g.fillText(p.side === "BUY" ? "B" : "S", p.x, py + 0.5); g.font = "500 " + f + "px " + getComputedStyle(el).fontFamily; };
+    if (!two) for (const p of tops) badge(p, p.y);
     // small words on the ground colour, where the line leaves the most room
     const plate = (t, px, py, ink1) => { const w = g.measureText(t).width; g.fillStyle = css("--bg"); g.fillRect(px - 3, py - f * 0.65, w + 6, f * 1.3); g.fillStyle = ink1; g.textAlign = "left"; g.fillText(t, px, py); };
-    if (avgY != null && !on && !two && k === 1) {
-      // beside its line where the price leaves room for it, else at the foot of the chart
-      const t = "Your average " + fmt.price(over.avg), low = avgY >= B - 4, tt = avgIn ? t : (low ? "\u2193 " : "\u2191 ") + t, w = g.measureText(tt).width, free1 = R - side - w - (L + side); let best = null;
+    const avgWords = () => {
+      // Beside its line where the price leaves room for it, else at the foot of the chart, behind a short piece of that line as in a legend.
+      // While measuring the foot comes first: there the words keep their place, wherever the two lines are dragged.
+      const t = "Your average " + fmt.price(over.avg), low = avgY >= B - 4, tt = avgIn ? t : (low ? "\u2193 " : "\u2191 ") + t, dash = avgIn ? 24 : 0, w1 = g.measureText(tt).width;
+      let w = w1, free1 = R - side - w - (L + side), best = null, far1 = false;
       const clear = (px, py) => { if (hits([px, py - f * 0.6, px + w, py + f * 0.6]) || py > B - f * 0.6 || py < Math.max(T, room[0]) + f * 0.6) return -1; let far = 1e9; for (let i = i0; i <= i1; i++) { if ((bars || i > i0) && x(i) >= px - 8 && x(bars ? i : i - 1) <= px + w + 8) { const v0 = y(bars ? bars[i].h : data.p[i - 1]), v1 = y(bars ? bars[i].l : data.p[i]), hi1 = Math.min(v0, v1), lo1 = Math.max(v0, v1); far = Math.min(far, py < hi1 ? hi1 - py : py > lo1 ? py - lo1 : 0); } } return far; };
-      if (avgIn) for (const off of [1, 2.1]) for (const up1 of [-1, 1]) for (let j = 0; j <= 6; j++) { const px = L + side + (free1 * j) / 6, py = avgY + up1 * off * f, c = Math.min(clear(px, py), f * 1.1) - off; if (c > f * 0.7 - off && (!best || c > best[0])) best = [c, px, py]; }
-      if (!best) { const top = Math.max(T, room[0]) + f; for (const [px, py] of [avgIn || low ? [L + side, (corner ? Math.min(B, corner.top - 6) : B) - f] : [L + side, top], [L + side, top], [R - side - w, top]]) if (!best && (!avgIn || clear(px, py) > f * 0.7)) best = [0, px, py]; }
-      if (best) { plate(tt, best[1], best[2], css("--amber-text")); boxes.push([best[1], best[2] - f * 0.6, best[1] + w, best[2] + f * 0.6]); }
-    }
+      const wide = (lead) => { w = w1 + lead; free1 = R - side - w - (L + side); far1 = lead > 0; };
+      const foot1 = () => { wide(dash); if (corner && (avgIn || low)) { const py = Math.min(B, corner.top - 4) - f * 0.8; for (let j = 0; j <= 6 && !best; j++) { const px = L + side + (free1 * j) / 6, c = clear(px, py); if (c > f * 0.7) best = [c, px, py]; } } };      // just above the switch
+      if (two) { foot1(); if (!best) wide(0); }
+      if (avgIn && !best) for (const off of [1, 2.1]) for (const up1 of [-1, 1]) for (let j = 0; j <= 6; j++) { const px = L + side + (free1 * j) / 6, py = avgY + up1 * off * f, c = Math.min(clear(px, py), f * 1.1) - off; if (c > f * 0.7 - off && (!best || c > best[0])) best = [c, px, py]; }
+      if (!best) foot1();
+      if (!best) { const top = Math.max(T, room[0]) + f; for (const [px, py] of [avgIn || low ? [L + side, B - f] : [L + side, top], [L + side, top], [R - side - w, top]]) if (!best && clear(px, py) > f * 0.7) best = [0, px, py]; }
+      if (!best) return;
+      const lead = far1 ? dash : 0, amber = css("--amber-text");
+      if (lead) { g.fillStyle = css("--bg"); g.fillRect(best[1] - 3, best[2] - f * 0.65, lead + 3, f * 1.3); }
+      plate(tt, best[1] + lead, best[2], amber);
+      if (lead) { g.save(); g.strokeStyle = amber; g.lineWidth = 2; g.setLineDash([7, 4]); line(best[1], Math.round(best[2]), best[1] + 18, Math.round(best[2])); g.restore(); }
+      boxes.push([best[1], best[2] - f * 0.6, best[1] + w, best[2] + f * 0.6]);
+    };
+    if (avgY != null && !on && !two && k === 1) avgWords();
     if (!on && !two && k === 1) for (const c of cuts) if (c.i >= i0 && c.i <= i1 && c.word) { const w = g.measureText(c.word).width, px = Math.max(L + side, Math.min(R - side - w, x(c.i) - w / 2)); const py = room[0] ? Math.max(T, room[0]) + f : B - f * 1.05; if (!hits([px, py - f * 0.6, px + w, py + f * 0.6])) plate(c.word, px, py, css("--muted")); }
     if (two) {
       const [p, q] = ends, v0 = val(Math.min(two.a, two.b)), v1 = val(Math.max(two.a, two.b)), hue = css(v1 >= v0 ? "--up-text" : "--down-text"), y0 = Math.max(T, room[0]);
       g.fillStyle = hue; g.globalAlpha = 0.12; g.fillRect(p.x, y0, q.x - p.x, B - y0); g.globalAlpha = 1; g.strokeStyle = css("--text");
-      for (const e of [p, q]) { g.globalAlpha = 0.75; line(Math.round(e.x) + 0.5, y0, Math.round(e.x) + 0.5, B); g.globalAlpha = 1; if (e.i >= i0 && e.i <= i1) { const py = y(u(val(e.i))); g.fillStyle = css("--text"); g.beginPath(); g.arc(e.x, py, 9, 0, 7); g.fill(); g.fillStyle = css("--bg"); g.beginPath(); g.arc(e.x, py, 7, 0, 7); g.fill(); g.fillStyle = hue; g.beginPath(); g.arc(e.x, py, 4, 0, 7); g.fill(); } tag(time.dayYear(when(e.i)), e.c, B + f * 1.2, css("--text"), css("--bg"), e.w); }
+      g.globalAlpha = 0.75; for (const e of [p, q]) line(Math.round(e.x) + 0.5, y0, Math.round(e.x) + 0.5, B); g.globalAlpha = 1;
+      if (avgY != null && k === 1) avgWords();
+      for (const e of [p, q]) { if (e.i >= i0 && e.i <= i1) { const py = y(u(val(e.i))); g.fillStyle = css("--text"); g.beginPath(); g.arc(e.x, py, 9, 0, 7); g.fill(); g.fillStyle = css("--bg"); g.beginPath(); g.arc(e.x, py, 7, 0, 7); g.fill(); g.fillStyle = hue; g.beginPath(); g.arc(e.x, py, 4, 0, 7); g.fill(); } tag(time.dayYear(when(e.i)), e.c, B + f * 1.2, css("--text"), css("--bg"), e.w); }
+      // A buy or a sell under a dot steps up along the line until both are seen; down where there is no room above.
+      const dots = ends.filter((e) => e.i >= i0 && e.i <= i1).map((e) => [e.x, y(u(val(e.i)))]), touch = (px, py) => dots.some((d) => Math.hypot(d[0] - px, d[1] - py) < gap - 0.5), put = [];
+      for (const m of tops) {
+        const taken = (v) => v < y0 + pr || v > B - pr || touch(m.x, v) || put.some((o1) => Math.hypot(o1[0] - m.x, o1[1] - v) < 2 * pr);
+        let py = m.y;
+        if (touch(m.x, py)) { const tries = [-1, 1].flatMap((way) => dots.filter((d) => Math.abs(d[0] - m.x) < gap).map((d) => d[1] + way * Math.sqrt(gap * gap - (d[0] - m.x) ** 2))); py = tries.find((v) => !taken(v)) ?? tries[0]; }
+        put.push([m.x, py]); badge(m, py);
+      }
     }
     // the last price, on its own colour, when the newest point is on screen
     if (vsY != null && !(on && Math.abs(vsY - onY) < high)) tag(says(vsAt), mid, vsY, css("--c2"), css("--on-face"), scaleW - 2);
