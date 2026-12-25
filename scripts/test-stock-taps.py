@@ -59,8 +59,14 @@ def check(name, ok, detail=""):
         fails.append(name)
 
 
+def exchange_open_on(day):
+    """A weekday that is not on the site's own list of exchange holidays."""
+    listed = (Path(ROOT) / "js/data/nseCalendar.js").read_text(encoding="utf-8")
+    return day.weekday() <= 4 and '"%s"' % day.strftime("%Y-%m-%d") not in listed
+
+
 def last_weekday_at(hour, minute=0):
-    """The most recent Mon-Fri at this IST time that has already passed.
+    """The most recent trading day at this IST time that has already passed.
 
     Never a time later today: the sample prices are stamped with the real
     time, so a clock set ahead of them made every price look hours old and
@@ -71,10 +77,10 @@ def last_weekday_at(hour, minute=0):
     # are today's, and a clock set to yesterday made the page refuse a market
     # order ("has not traded yet today"), so the test failed from 9:15 to 11:00.
     in_session = lambda t: datetime.time(9, 20) <= t <= datetime.time(15, 25)
-    if now.weekday() <= 4 and in_session(now.time()) and in_session(datetime.time(hour, minute)):
+    if exchange_open_on(now) and in_session(now.time()) and in_session(datetime.time(hour, minute)):
         return now.replace(second=0, microsecond=0)
     d = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    while d > now or d.weekday() > 4:
+    while d > now or not exchange_open_on(d):
         d -= datetime.timedelta(days=1)
     return d
 
