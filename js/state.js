@@ -242,6 +242,14 @@ export function getState() {
   };
 }
 
+/**
+ * Is this the student's own account, or still the default every state starts
+ * from (₹1,00,000, nothing held)? Only the server's row carries realityMode
+ * (db/sync.js), and it is saved on the device with the rest.
+ */
+export const accountKnown = (s) => typeof s.portfolio?.realityMode === "boolean"
+  || Object.keys(s.holdings || {}).length > 0 || (s.transactions || []).length > 0;
+
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 function emit(prev) { for (const fn of listeners) fn(getState(), prev); }
 

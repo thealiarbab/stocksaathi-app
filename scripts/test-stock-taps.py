@@ -1334,6 +1334,44 @@ def new_look_search(browser):
     ctx.close()
 
 
+def new_look_home_wait(browser):
+    print("\n-- new look: Home before the account is in, and without internet")
+    look = """() => ({ text: document.getElementById("main").innerText, bar: document.querySelector("[data-nav-sub]")?.innerText || "",
+      shapes: document.querySelectorAll(".p2-wait .r").length, left: document.querySelector(".p2-wait .big")?.getBoundingClientRect().left ?? 0, again: !!document.querySelector("[data-pf-again]"), side: document.documentElement.scrollWidth - innerWidth })"""
+    for w, h in ((320, 640), (360, 668), (1366, 641)):
+        ctx = ui_stub.new_context(browser, BASE, w, h)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+        held = []
+        ctx.route(re.compile("/rest/v1/(portfolios|holdings|transactions)"), lambda r: held.append(r) if held is not None and not go else r.fallback())
+        go = []
+        page = ctx.new_page()
+        page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+        page.wait_for_selector(".p2-wait", timeout=15000)
+        page.wait_for_timeout(1200)
+        d = page.evaluate(look)
+        check("%d: grey shapes, no ₹1,00,000 and no 'No holdings yet' while the account loads" % w, d["shapes"] == 5 and d["left"] >= 16 and "1,00,000" not in d["text"] + d["bar"] and "No holdings" not in d["text"] and d["side"] <= 0, d)
+        if w == 360:
+            page.wait_for_selector("[data-pf-again]", timeout=15000)
+            check("after 12 seconds it says that the portfolio did not load", "did not load" in page.evaluate(look)["text"])
+        go.append(1)
+        for r in held:
+            r.fallback()
+        page.wait_for_selector(".p2-hold", timeout=15000)
+        d = page.evaluate(look)
+        check("%d: the real numbers take the place of the shapes" % w, not d["shapes"] and not d["again"] and "since you started" in d["text"], d["text"][:120])
+        page.wait_for_timeout(2500)
+        before = page.evaluate("document.querySelector('.p2-total .day')?.innerText || ''")
+        ctx.set_offline(True)
+        page.wait_for_timeout(2500)
+        page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        page.wait_for_timeout(1500)
+        o = page.evaluate("""() => ({ strip: document.querySelector(".n2-off")?.innerText || "", icon: !!document.querySelector(".n2-off .ic"), day: document.querySelector(".p2-total .day")?.innerText || "",
+          moves: document.querySelectorAll(".p2-hold .now i").length, rows: document.querySelectorAll(".p2-hold").length })""")
+        check("%d: without internet the strip shows and the day's move stays" % w, "No internet" in o["strip"] and o["icon"] and o["day"] == before and before and o["moves"] == o["rows"], (before, o))
+        ctx.set_offline(False)
+        ctx.close()
+
+
 def new_look_foot(browser):
     print("\n-- new look: what hangs under the page")
     look = """() => {
@@ -1551,7 +1589,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

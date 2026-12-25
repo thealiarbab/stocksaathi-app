@@ -3,6 +3,7 @@
 import { onQuotesUpdated } from "../data/marketData.js";
 import { NAV_EVENT } from "../navigation.js";
 import { u2View } from "../features/ui2.js";
+import { icon } from "./icons.js";
 
 let _at = 0;        // when the last price arrived in this visit
 let _strip = null;
@@ -19,7 +20,7 @@ function draw() {
     _strip.setAttribute("role", "status");
     document.getElementById("main")?.before(_strip);
   }
-  _strip.textContent = `No internet. ${_at ? `Prices are from ${clock(_at)}.` : "Prices are the last ones saved here."} Orders cannot be placed or cancelled.`;
+  _strip.innerHTML = `${icon("info", { size: 16 })}<span>No internet. ${_at ? `Prices are from ${clock(_at)}.` : "Prices are the last ones saved here."} Orders cannot be placed or cancelled.</span>`;
 }
 
 export function startOffStrip() {

@@ -213,7 +213,7 @@ export function renderNews2(main) {
     if (gone) return;
     const off = navigator.onLine === false && stories.length;
     q("[data-off]").hidden = !off;
-    if (off) q("[data-off]").textContent = `No internet. This is the list saved at ${new Date(savedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}.`;
+    if (off) q("[data-off]").innerHTML = `${icon("info", { size: 16 })}<span>No internet. This is the list saved at ${new Date(savedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}.</span>`;
     patch(q("[data-rail]"), railHtml());
     patch(q("[data-one]"), oneHtml());
     const list = q("[data-list]");

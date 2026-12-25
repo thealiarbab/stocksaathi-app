@@ -108,7 +108,7 @@ export const dangerCard2 = () => `<section class="e2-card e2-danger" id="danger"
 export const page2 = ({ chips, cards, aboutHtml }) => `<div class="e2">
     <header class="t2-bar"><a class="u-tap" href="/portfolio" data-back aria-label="Back">${icon("back")}</a><h1>Settings</h1></header>
     <nav class="e2-chips" data-secnav aria-label="Settings sections">${chips.map(([id, l]) => `<a class="u-chip" href="#${id}" data-sec="${id}">${l}</a>`).join("")}</nav>
-    <p class="n2-off" data-off role="status" hidden>No internet. The theme, Saathi's language and signing out still work.</p>
+    <p class="n2-off" data-off role="status" hidden>${icon("info", { size: 16 })}<span>No internet. The theme, Saathi's language and signing out still work.</span></p>
     <div class="e2-body">${cards}<section class="e2-card e2-about" id="about">${aboutHtml}</section></div>
   </div>`;
 

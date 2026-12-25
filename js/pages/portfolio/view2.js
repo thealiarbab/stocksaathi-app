@@ -241,6 +241,24 @@ function tradesBlock(c) {
     </section>`;
 }
 
+/** Before the first answer about this account: shapes, never the ₹1,00,000 every state starts from. */
+export function portfolioWait2(late) {
+  if (late) {
+    return `
+    <div class="p2 wait"><div class="i2-mid" role="alert"><b>Your portfolio did not load</b><p>Check your connection, then try again.</p><button type="button" class="u-pb line" data-pf-again data-track="p2_load_again">Try again</button></div></div>`;
+  }
+  const row = (w) => `<div class="r"><i class="dot"></i><span><i class="w${w}"></i><i class="s"></i></span><span class="e"><i></i><i class="s"></i></span></div>`;
+  return `
+    <div class="p2 wait" role="status" aria-label="Loading your portfolio">
+      <div class="p2-main p2-wait" aria-hidden="true">
+        <i class="big"></i><i class="line"></i>
+        <div class="two"><i></i><i></i></div><div class="two tall"><i></i><i></i></div>
+        <i class="head"></i>
+        ${[2, 1, 3, 1, 2].map(row).join("")}
+      </div>
+    </div>`;
+}
+
 export function portfolioView2(c) {
   return `
     <div class="p2">

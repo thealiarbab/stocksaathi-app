@@ -29,6 +29,7 @@ html[data-ui="2"] {
   --up: #00B386;
   --up-wall: #007A5C;
   --up-tint: #E6F7F1;
+  --amber-tint: #FDF1DD;
   --down: #EB5757;
   --down-wall: #A83838;
   --down-tint: #FDEBEB;
@@ -116,6 +117,7 @@ html[data-ui="2"] {
 
 html[data-ui="2"][data-theme="dark"] {
   --up-tint: #0C2A24;
+  --amber-tint: #2A1F0C;
   --down-tint: #2B1516;
   --saathi: #6C7BFF;
   --saathi-wall: #434FB3;
@@ -1063,6 +1065,28 @@ html[data-ui="2"] .p2-tile .v { display: block; font-size: var(--fs-17); font-we
 html[data-ui="2"] .p2-tile .v.long { font-size: var(--fs-15); line-height: 1.6; }
 html[data-ui="2"] .p2-tile .n { display: block; margin-top: 1px; font-size: var(--fs-12); color: var(--muted); }
 
+/* Home before the first answer about the account: still shapes, no numbers */
+html[data-ui="2"] .p2-wait { display: block; padding: 12px 16px 24px; }
+html[data-ui="2"] .p2-wait i { display: block; border-radius: var(--rad-s); background: var(--bg-subtle); }
+html[data-ui="2"] .p2-wait > .big { width: 214px; height: 34px; }
+html[data-ui="2"] .p2-wait > .line { width: 188px; height: 13px; margin-top: 12px; }
+html[data-ui="2"] .p2-wait .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; max-width: 480px; }
+html[data-ui="2"] .p2-wait .two i { height: 48px; }
+html[data-ui="2"] .p2-wait .two.tall { margin-top: 10px; }
+html[data-ui="2"] .p2-wait .two.tall i { height: 66px; }
+html[data-ui="2"] .p2-wait > .head { width: 96px; height: 16px; margin: 22px 0 8px; }
+html[data-ui="2"] .p2-wait .r { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+html[data-ui="2"] .p2-wait .r:last-child { border-bottom: 0; }
+html[data-ui="2"] .p2-wait .r .dot { flex: none; width: 40px; height: 40px; border-radius: var(--rad-full); }
+html[data-ui="2"] .p2-wait .r span { flex: 1; }
+html[data-ui="2"] .p2-wait .r .w1 { width: 92px; height: 14px; }
+html[data-ui="2"] .p2-wait .r .w2 { width: 119px; height: 14px; }
+html[data-ui="2"] .p2-wait .r .w3 { width: 134px; height: 14px; }
+html[data-ui="2"] .p2-wait .r .s { width: 65px; height: 10px; margin-top: 8px; }
+html[data-ui="2"] .p2-wait .r .e { flex: none; width: 72px; }
+html[data-ui="2"] .p2-wait .r .e i { height: 14px; }
+html[data-ui="2"] .p2-wait .r .e .s { width: 48px; height: 10px; margin-left: auto; }
+
 /* A holding: name and value, then the price now and Trade. The row is one
    link; Trade is drawn inside it. */
 html[data-ui="2"] .p2-hold {
@@ -1388,7 +1412,9 @@ html[data-ui="2"][data-u2page="news"] .main { max-width: none; padding: 0 0 calc
 html[data-ui="2"] .n2 { color: var(--text); font-size: var(--fs-15); line-height: 1.4; }
 html[data-ui="2"] .n2 [hidden] { display: none; }
 html[data-ui="2"] .n2-refresh[data-busy] .ic { animation: u2-spin 1s linear infinite; }
-html[data-ui="2"] .n2-off { margin: 0; padding: 8px 16px; background: var(--surface); font-size: var(--fs-13); color: var(--muted); }
+html[data-ui="2"] .n2-off { margin: 0; padding: 8px 16px; background: var(--amber-tint); font-size: var(--fs-13); color: var(--text); }
+html[data-ui="2"] .n2-off:has(> .ic) { display: flex; align-items: center; gap: 10px; }
+html[data-ui="2"] .n2-off .ic { flex: none; color: var(--amber-ink); }
 html[data-ui="2"] .nb-text span { display: block; -webkit-line-clamp: none; }
 html[data-ui="2"] .n2-rail { position: relative; display: flex; gap: 4px; padding: 6px 10px 12px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
 html[data-ui="2"] .n2-rail::-webkit-scrollbar { display: none; }

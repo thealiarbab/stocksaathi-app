@@ -9,10 +9,10 @@
 // producing hero values that disagreed with the holdings-table sum. We now
 // derive these locally from the same quoteCache-first holdings array the
 // table displays, so the two views AGREE.
-import { getState, subscribe, setReservedCashPaise, getReservedCashPaise, getReturnSummary } from "../state.js";
+import { getState, subscribe, accountKnown, setReservedCashPaise, getReservedCashPaise, getReturnSummary } from "../state.js";
 import { formatRupees, formatPrice, formatPct, deltaClass, formatQty } from "../money.js";
 import { isUi2, u2View } from "../features/ui2.js";
-import { portfolioView2, readLine } from "./portfolio/view2.js";
+import { portfolioView2, portfolioWait2, readLine } from "./portfolio/view2.js";
 import { openValueSheet } from "./portfolio/valueSheet.js";
 import { isTradesUrl, openTrades, renderTrades } from "./portfolio/trades.js";
 import { setNavSub } from "../components/nav.js";
@@ -53,6 +53,7 @@ let newsItems = [];
 let newsAsked = false;   // the news has answered, with or without stories
 let newsFailed = false;  // no feed answered; "no stories right now" would be untrue
 let quoteCache = {};
+const istDay = (ts) => new Date(Number(ts) || Date.parse(ts) || 0).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 let pendingOrders = [];
 // Queued orders being cancelled right now. The template draws the busy
 // button from this, so the 15 s price redraw cannot put "Cancel" back
@@ -300,6 +301,16 @@ export function renderPortfolio(main) {
   }
   let cancelled = false;
   let pollUnsub = null;
+  // New look: nothing of this account has arrived yet. Grey shapes, then after
+  // 12 s the words that it did not load.
+  let accountLate = false, lateTimer = 0;
+  const waitForAccount = () => {
+    accountLate = false;
+    clearTimeout(lateTimer);
+    lateTimer = setTimeout(() => { if (cancelled || accountKnown(getState())) return; accountLate = true; render(); }, 12_000);
+  };
+  const askAccountAgain = () => { waitForAccount(); render(); import("../db/sync.js").then((m) => m.loadAllFromDb()).catch(() => {}); };
+  if (isUi2() && !accountKnown(getState())) waitForAccount();
 
   // Instant first paint: prefill cache from localStorage-backed in-memory cache
   const state0Syms = Object.keys(getState().holdings || {});
@@ -605,7 +616,13 @@ export function renderPortfolio(main) {
         const plPct = priceReady && h.avgCostPaise > 0
           ? (curPx - h.avgCostPaise) / h.avgCostPaise
           : null;
-        const dayChange = Number.isFinite(quote?.changePct) ? quote.changePct : null;
+        // The day's move belongs to the price on screen, so it comes from the
+        // same quote. Without internet the page's own copy is empty and only
+        // the app-wide one still has both. An older day's move is not "today".
+        const cachedQuote = getCachedQuotes([sym])[sym];
+        const kept = cachedQuote && cachedQuote.source !== "synthetic" && (!marketStatus().open || istDay(cachedQuote.ts) === istDay(Date.now())) ? cachedQuote : null;
+        const move = quote ?? kept;
+        const dayChange = Number.isFinite(move?.changePct) ? move.changePct : null;
 
         return {
           sym, inst, h, curPx, value, pl, plPct, dayChange, atCost,
@@ -719,7 +736,8 @@ export function renderPortfolio(main) {
     // New look: the same window as one point a day, with the words for it.
     const pfLine2 = !u2 || !pfSeries.length || !state.transactions.length ? null : pfLineModel(hasRealHistory && pfWin.pts.length ? pfWin : { pts: pfSeries }, pfDrawn, !!pfDayWin);
     const pfRanges = PF_RANGES.map(r => ({ key: r.key, label: r.key === "ALL" ? "All" : r.key, on: pfChart.range === r.key }));
-    const html = u2 ? portfolioView2({
+    const waiting2 = u2 && !accountKnown(state);
+    const html = waiting2 ? portfolioWait2(accountLate) : u2 ? portfolioView2({
       rm: { look: rmLookOn(state), owner: rmOwnerSwitch(state), enter: rmEnterPending(state), account: !!state.portfolio.realityMode },
       startingCashPaise: state.portfolio.startingCashPaise,
       cash, asidePaise: reserved, holdValue, pfValue, deltaPaise, returnPct, unpriced, dayPaise,
@@ -927,7 +945,8 @@ export function renderPortfolio(main) {
           { label: "On paper, changes until you sell", value: allPriced ? formatPrice(paperPaise, { sign: true }) : "…", tone: allPriced ? deltaClass(paperPaise) : "" },
         ],
       };
-      setNavSub(navHours(msNow), { total: formatPrice(pfValue), move: dayPaise != null && holdings.length ? formatPrice(dayPaise, { sign: true }) : "", cls: deltaClass(dayPaise || 0) });
+      if (waiting2) setNavSub(navHours(msNow));
+      else setNavSub(navHours(msNow), { total: formatPrice(pfValue), move: dayPaise != null && holdings.length ? formatPrice(dayPaise, { sign: true }) : "", cls: deltaClass(dayPaise || 0) });
       setTimeout(() => { if (!cancelled) syncPfLine(pfLine2); }, 0);
     }
     // Same page as the last draw (a price tick with no change, a state
@@ -1126,6 +1145,7 @@ export function renderPortfolio(main) {
     // (script-src 'self' https://esm.sh has no 'unsafe-inline'), spamming
     // the console with one violation per banner render. Delegated JS
     // listener keeps the smooth-scroll behaviour without tripping CSP.
+    main.querySelectorAll("[data-pf-again]").forEach(el => { on(el, "click", askAccountAgain); });
     main.querySelectorAll("[data-scroll-to]").forEach(el => {
       on(el, "click", (e) => {
         e.preventDefault();
