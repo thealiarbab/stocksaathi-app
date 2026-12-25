@@ -98,7 +98,7 @@ export function openFullChart(o) {
       <button type="button" class="u-tap f2-opts" data-do="options" data-track="f2_options" aria-label="Chart options">${icon("tune", { size: 24 })}</button>
       <button type="button" class="u-tap f2-mode" data-do="mode" data-track="f2_mode"></button>
       <button type="button" class="u-tap f2-turn" data-do="turn" data-track="f2_turn"></button>
-      ${trades().length ? `<button type="button" class="f2-mine" data-do="mine" data-track="f2_mine"><i aria-hidden="true">B</i>My trades</button>` : ""}
+      ${trades().length ? `<button type="button" class="f2-mine" role="switch" data-do="mine" data-track="f2_mine">My trades<i aria-hidden="true"></i></button>` : ""}
       <div class="f2-top"><div class="f2-now u-num"><b data-price></b><span data-read></span></div><div class="f2-cells u-num idle" data-cells></div></div>
       <div class="f2-plot"><div class="f2-canvas" data-big tabindex="0" role="img" aria-label="Chart"></div><div class="f2-mid" data-mid hidden></div></div>
       <div class="f2-note"><div class="f2-words"><span class="paper">Virtual money</span><span class="how" data-note></span><button type="button" class="f2-unzoom" data-do="unzoom" hidden></button></div>
@@ -183,6 +183,7 @@ export function openFullChart(o) {
       label: nameOf(st.symbol),
       turned: () => root.classList.contains("turned"),
       room: () => (box.classList.contains("side") ? null : [top.offsetHeight + 14, 60]),
+      corner: () => { const m = find(".f2-mine"); return m && !m.hidden && !box.classList.contains("side") ? { top: m.offsetTop - find(".f2-plot").offsetTop, right: m.offsetLeft + m.offsetWidth } : null; },
       top: () => (box.classList.contains("side") ? find("[data-cells]").offsetHeight : 0),
       onTick: () => { try { navigator.vibrate?.(6); } catch {} },
       onRead(p) {
@@ -222,6 +223,7 @@ export function openFullChart(o) {
     return q && last && q.prevClosePaise > 0 && time.ymd(quoteMs(q)) === time.ymd(last.t) ? q.prevClosePaise : null;
   }
   function draw({ still = false, win = null } = {}) {
+    switches();
     const fund = isFund(st.symbol);
     // The widest words this line can get keep its place.
     const top = bars.reduce((m, b) => ({ h: Math.max(m.h, b.h), v: Math.max(m.v, b.v || 0) }), { h: 0, v: 0 });
@@ -319,7 +321,7 @@ export function openFullChart(o) {
   function measure(on) { point = null; span2 = null; st.two = big.measure(on); if (!st.two) { setPrice(""); head(); } note(); cells(); big.fit(); }
   function lay() { big.more(over()); cells(); big.fit(); switches(); }
   /** The switch on the chart itself: own buys, sells and average, all at once. */
-  function switches() { const b = find(".f2-mine"), on = kept.marks || kept.avg; if (b) { b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } }
+  function switches() { const b = find(".f2-mine"), on = kept.marks || kept.avg; if (b) { b.setAttribute("aria-checked", String(on)); b.hidden = !!st.vs; } }
   function options() {
     const t = trades(), n = (side) => t.filter((x) => x.side === side).length, h = held();
     const row = (what, ic, title, sub) => `<button type="button" class="f2-row" data-what="${what}" data-track="f2_${what}"><i>${icon(ic, { size: 24 })}</i><span><b>${title}</b><small>${esc(sub)}</small></span>${icon("next", { size: 20 })}</button>`;

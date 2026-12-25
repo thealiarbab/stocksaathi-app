@@ -1406,10 +1406,11 @@ BIG = """() => {
   const btns = [...document.querySelectorAll(".f2-box > button, .f2-deal > button, .f2-unzoom")].filter((e) => e.getClientRects().length);
   const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
   const read = q("[data-read]"), now = q(".f2-now");
+  const mine = q(".f2-mine"), under = mine && mine.getClientRects().length && !q("[data-cells]").classList.contains("idle") ? [...document.querySelectorAll(".f2-cells > *")].filter((e) => hit(r(e), r(mine))).length : 0;
   return { price: t("[data-price]"), read: t("[data-read]"), cells: q("[data-cells]").classList.contains("idle") ? "" : t("[data-cells]"), say: q("[data-say]").textContent, name: t(".f2-name"),
     out: btns.filter((e) => { const b = r(e); return b.left < -1 || b.top < -1 || b.right > W + 1 || b.bottom > H + 1; }).map((e) => e.className),
     over: btns.flatMap((a, i) => btns.slice(i + 1).filter((b) => hit(r(a), r(b))).map((b) => a.className + " on " + b.className)),
-    cut: read.scrollWidth > read.clientWidth + 1 || r(read).right > r(now).right + 1, on: q(".f2-mine")?.getAttribute("aria-pressed"), wide: document.documentElement.scrollWidth <= W };
+    cut: read.scrollWidth > read.clientWidth + 1 || r(read).right > r(now).right + 1, on: q(".f2-mine")?.getAttribute("aria-checked"), under, wide: document.documentElement.scrollWidth <= W };
 }"""
 
 
@@ -1434,7 +1435,7 @@ def new_look_big_chart(browser):
         check("%dx%d: price with paise, the change in words, nothing cut, covered or off the screen" % (w, h),
               re.match(r"^₹[\d,]+\.\d\d$", d["price"]) and "in 3 months" in d["read"] and not d["cut"] and not d["out"] and not d["over"] and d["wide"], d)
         t = _touch(page, 0.3)
-        check("%dx%d: a finger reads the day: open, high, low, volume" % (w, h), all(x in t["cells"] for x in ("Open", "High", "Low", "Volume")) and " by " in " " + t["read"] and not t["cut"], t)
+        check("%dx%d: a finger reads the day: open, high, low, volume" % (w, h), all(x in t["cells"] for x in ("Open", "High", "Low", "Volume")) and " by " in " " + t["read"] and not t["cut"] and not t["under"], t)
         if w == 360:
             page.locator("[data-do='turn']").click()
             page.wait_for_timeout(700)
@@ -1467,8 +1468,10 @@ def new_look_big_chart(browser):
     page.wait_for_selector(".f2-cells .vs", timeout=15000)
     page.wait_for_timeout(600)
     d = page.evaluate(BIG)
+    check("compare: no switch for own trades, they are not on this chart", not page.locator(".f2-mine").is_visible())
     check("compare: both lines in percent", d["cells"].count("%") == 2 and "Nifty 50" in d["cells"], d["cells"])
     page.locator("[data-do='endvs']").click()
+    check("compare ended: the switch is back, still on", page.locator(".f2-mine").is_visible() and page.locator(".f2-mine").get_attribute("aria-checked") == "true")
     page.locator("[data-do='options']").click()
     page.locator("[data-what='measure']").click()
     page.wait_for_timeout(700)

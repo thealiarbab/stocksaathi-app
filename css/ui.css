@@ -3008,15 +3008,18 @@ html[data-ui="2"] .f2-box:not(.side) > .f2-turn { align-self: end; }
 html[data-ui="2"] .f2-turn::before { content: ""; position: absolute; inset: 3px; border-radius: var(--rad-full); box-shadow: inset 0 0 0 1px var(--edge); }
 /* The switch for the student's own trades, in the other corner. */
 html[data-ui="2"] .f2-mine {
-  grid-area: chart; place-self: end start; z-index: var(--z-raised); position: relative; margin: 0 0 34px 16px; height: 40px; padding: 0 14px 0 10px;
+  grid-area: chart; place-self: end start; z-index: var(--z-raised); position: relative; margin: 0 0 34px 10px; height: 40px; padding: 0 12px 0 14px;
   display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: var(--rad-full); background: var(--bg); color: var(--text);
   font-family: inherit; font-size: var(--fs-13); font-weight: 500; white-space: nowrap; cursor: pointer; box-shadow: inset 0 0 0 1px var(--edge);
 }
 html[data-ui="2"] .f2-mine::after { content: ""; position: absolute; inset: -4px 0; }
-html[data-ui="2"] .f2-mine > i { width: 20px; height: 20px; display: grid; place-items: center; border-radius: var(--rad-full); font-size: var(--fs-11); font-style: normal; font-weight: 700; color: var(--muted); box-shadow: inset 0 0 0 1px var(--dim); }
-html[data-ui="2"] .f2-mine.on { background: var(--text); color: var(--bg); box-shadow: none; }
-html[data-ui="2"] .f2-mine.on > i { background: var(--up); color: var(--on-face); box-shadow: none; }
-html[data-ui="2"] .side .f2-mine { grid-area: tools; place-self: center end; margin: 0 var(--deal) 4px 0; }
+html[data-ui="2"] .f2-mine[hidden] { display: none; }
+html[data-ui="2"] .f2-mine > i { width: 34px; height: 20px; position: relative; border-radius: var(--rad-full); box-shadow: inset 0 0 0 1px var(--dim); transition: background 160ms linear; }
+html[data-ui="2"] .f2-mine > i::before { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: var(--rad-full); background: var(--dim); transition: transform 160ms ease-out, background 160ms linear; }
+html[data-ui="2"] .f2-mine[aria-checked="true"] > i { background: var(--up); box-shadow: none; }
+html[data-ui="2"] .f2-mine[aria-checked="true"] > i::before { background: var(--on-face); transform: translateX(14px); }
+html[data-ui="2"] .side .f2-mine { place-self: start end; height: 30px; margin: 0 82px 0 0; }
+html[data-ui="2"] .side .f2-mine::after { inset: -9px 0; }
 html[data-ui="2"] .f2.bare .f2-mine { visibility: hidden; }
 html[data-ui="2"] .f2-top { grid-area: chart; place-self: start stretch; z-index: var(--z-raised); pointer-events: none; }
 html[data-ui="2"] .f2-now { padding: 6px 16px 0; }
@@ -3079,11 +3082,11 @@ html[data-ui="2"] .side .f2-words > span { display: none; }
 html[data-ui="2"] .side .f2-unzoom { grid-area: note; align-self: center; margin: 0 4px; }
 html[data-ui="2"] .side .f2-deal { grid-area: tools; place-self: center end; z-index: var(--z-raised); padding: 0 16px 4px 8px; }
 /* The buttons lie over the end of the range row, so they never widen the columns above. */
-html[data-ui="2"] .f2-box { --deal: 16px; --mine: 0px; }
+html[data-ui="2"] .f2-box { --deal: 16px; }
 html[data-ui="2"] .f2-box.deal1 { --deal: 108px; }
 html[data-ui="2"] .f2-box.deal2 { --deal: 188px; }
-html[data-ui="2"] .f2-box.mine1 { --mine: 132px; }
-html[data-ui="2"] .side .f2-ranges { margin-right: calc(var(--deal) + var(--mine)); }
+html[data-ui="2"] .side.mine1 .f2-cells { margin-right: 220px; }
+html[data-ui="2"] .side .f2-ranges { margin-right: var(--deal); }
 html[data-ui="2"] .laid .f2-turn { display: none; }
 /* A phone on its side: the change stands under the price, so its words are never cut. */
 html[data-ui="2"] .slim .f2-now { flex-direction: column; align-items: flex-start; padding: 0 8px; }

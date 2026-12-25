@@ -135,6 +135,7 @@ export function bigChart(el, o) {
       if (same) same.all.push(m); else { const lies = tops.find((p) => p.side !== m.side && Math.hypot(p.x - mx, p.y - my) < pr * 2); tops.push({ side: m.side, x: mx, y: lies ? lies.y + (my > lies.y ? 1 : -1) * Math.sqrt(Math.max(0, 4 * pr * pr - (lies.x - mx) ** 2)) : my, i: m.i, all: [m] }); }
     }
     const boxes = tops.map((p) => [p.x - pr - 2, p.y - pr - 2, p.x + pr + 2, p.y + pr + 2]); if (room[0]) boxes.push([W - f * 6.2 - 58, H - f * 2.5 - 50, W - f * 6.2 - 6, H]);      // the turn button
+    const corner = o.corner?.() || null; if (corner) boxes.push([0, corner.top - 4, corner.right + 4, H]);      // the switch in the other corner
     const hits = (q) => boxes.some((p) => q[0] < p[2] && q[2] > p[0] && q[1] < p[3] && q[3] > p[1]);
     // the highest and the lowest price on screen, written where they were
     if ((room[0] || o.top) && !on && !two && !pct && k === 1 && i1 > i0) {
@@ -151,7 +152,7 @@ export function bigChart(el, o) {
       const t = "Your average " + fmt.price(over.avg), low = avgY >= B - 4, tt = avgIn ? t : (low ? "\u2193 " : "\u2191 ") + t, w = g.measureText(tt).width, free1 = R - side - w - (L + side); let best = null;
       const clear = (px, py) => { if (hits([px, py - f * 0.6, px + w, py + f * 0.6]) || py > B - f * 0.6 || py < Math.max(T, room[0]) + f * 0.6) return -1; let far = 1e9; for (let i = i0; i <= i1; i++) { if ((bars || i > i0) && x(i) >= px - 8 && x(bars ? i : i - 1) <= px + w + 8) { const v0 = y(bars ? bars[i].h : data.p[i - 1]), v1 = y(bars ? bars[i].l : data.p[i]), hi1 = Math.min(v0, v1), lo1 = Math.max(v0, v1); far = Math.min(far, py < hi1 ? hi1 - py : py > lo1 ? py - lo1 : 0); } } return far; };
       if (avgIn) for (const off of [1, 2.1]) for (const up1 of [-1, 1]) for (let j = 0; j <= 6; j++) { const px = L + side + (free1 * j) / 6, py = avgY + up1 * off * f, c = Math.min(clear(px, py), f * 1.1) - off; if (c > f * 0.7 - off && (!best || c > best[0])) best = [c, px, py]; }
-      if (!best) { const top = Math.max(T, room[0]) + f; for (const [px, py] of [avgIn || low ? [L + side, B - f] : [L + side, top], [L + side, top], [R - side - w, top]]) if (!best && (!avgIn || clear(px, py) > f * 0.7)) best = [0, px, py]; }
+      if (!best) { const top = Math.max(T, room[0]) + f; for (const [px, py] of [avgIn || low ? [L + side, (corner ? Math.min(B, corner.top - 6) : B) - f] : [L + side, top], [L + side, top], [R - side - w, top]]) if (!best && (!avgIn || clear(px, py) > f * 0.7)) best = [0, px, py]; }
       if (best) { plate(tt, best[1], best[2], css("--amber-text")); boxes.push([best[1], best[2] - f * 0.6, best[1] + w, best[2] + f * 0.6]); }
     }
     if (!on && !two && k === 1) for (const c of cuts) if (c.i >= i0 && c.i <= i1 && c.word) { const w = g.measureText(c.word).width, px = Math.max(L + side, Math.min(R - side - w, x(c.i) - w / 2)); const py = room[0] ? Math.max(T, room[0]) + f : B - f * 1.05; if (!hits([px, py - f * 0.6, px + w, py + f * 0.6])) plate(c.word, px, py, css("--muted")); }
