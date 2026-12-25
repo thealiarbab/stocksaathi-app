@@ -1350,12 +1350,23 @@ def new_look_home_wait(browser):
         page.wait_for_timeout(1200)
         d = page.evaluate(look)
         check("%d: grey shapes, no ₹1,00,000 and no 'No holdings yet' while the account loads" % w, d["shapes"] == 5 and d["left"] >= 16 and "1,00,000" not in d["text"] + d["bar"] and "No holdings" not in d["text"] and d["side"] <= 0, d)
+        if w != 320:
+            more = ctx.new_page()
+            more.goto(BASE + "/portfolio?view=more", wait_until="domcontentloaded")
+            more.wait_for_selector("#main [data-pf-value]", timeout=15000)
+            more.wait_for_timeout(1500)
+            t = more.evaluate("[...document.querySelectorAll('[data-pf-value]')].map((e) => e.textContent).join() + document.getElementById('main').innerText")
+            check("%d: More and the top bar show no stand-in total either" % w, "1,00,000" not in t and "Nothing bought yet" not in t and "Nothing has happened" not in t and "…" in t, t[:200])
+            more.close()
         if w == 360:
             page.wait_for_selector("[data-pf-again]", timeout=15000)
             check("after 12 seconds it says that the portfolio did not load", "did not load" in page.evaluate(look)["text"])
         go.append(1)
         for r in held:
-            r.fallback()
+            try:
+                r.fallback()
+            except Exception:
+                pass   # asked by the page that is closed again
         page.wait_for_selector(".p2-hold", timeout=15000)
         d = page.evaluate(look)
         check("%d: the real numbers take the place of the shapes" % w, not d["shapes"] and not d["again"] and "since you started" in d["text"], d["text"][:120])

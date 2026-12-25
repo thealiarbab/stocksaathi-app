@@ -9,7 +9,7 @@
 // orders, notices) is written into its own place.
 // =============================================================================
 
-import { getState, subscribe, setSettings, getPortfolioValue } from "../state.js";
+import { getState, subscribe, setSettings, getPortfolioValue, accountKnown } from "../state.js";
 import { marketStatus } from "../data/prices.js";
 import { getQuoteBatch, onQuotesUpdated } from "../data/marketData.js";
 import { heldNow, dayChangePaise } from "../data/portfolioDay.js";
@@ -97,13 +97,13 @@ export function renderMore(main) {
   const put = (sel, html) => { const el = page.querySelector(sel); if (el && el.__html !== html) { el.innerHTML = html; el.__html = html; } };
 
   function money() {
-    const st = getState(), held = heldNow(st), total = getPortfolioValue(st);
-    put("[data-pf-value]", escapeHtml(formatPrice(total)));
+    const st = getState(), held = heldNow(st), total = getPortfolioValue(st), known = accountKnown(st);
+    put("[data-pf-value]", known ? escapeHtml(formatPrice(total)) : "…");
     const ready = held.every((h) => h.priceReady), ms = marketStatus();
     const day = ready && held.length ? dayChangePaise(held, st.transactions) : null;
-    put("[data-day]", !held.length ? "Nothing bought yet. All of it is cash."
+    put("[data-day]", !known ? "&nbsp;" : !held.length ? "Nothing bought yet. All of it is cash."
       : day == null ? "&nbsp;" : `<b class="${deltaClass(day)}">${formatPrice(day, { sign: true })}</b> ${ms.open ? "today" : "last session"}`);
-    put("[data-month]", monthLine(st, ready ? total : 0));
+    put("[data-month]", monthLine(st, known && ready ? total : 0));
     const [words, on] = marketWords();
     put("[data-hours]", `<i class="${on}"></i>${escapeHtml(words)}`);
     put('[data-n="trades"]', st.transactions?.length ? st.transactions.length.toLocaleString("en-IN") : "");
@@ -119,7 +119,7 @@ export function renderMore(main) {
     const got = pins.map((p) => ({ ts: Date.parse(p.at), ic: "shield", tone: "c4", title: `Pin earned: ${p.name}`, sub: p.why, href: "/report-card#achievements" }));
     const all = [...trades, ...got].filter((x) => x.ts > 0).sort((a, b) => b.ts - a.ts).slice(0, 3);
     put("[data-late]", all.length ? `<ul>${all.map((x) => `<li><a href="${x.href}"><i class="y2-ico ${x.tone}">${icon(x.ic, { size: 20 })}</i><span><b>${escapeHtml(x.title)}</b>${x.sub ? `<span class="u-num">${escapeHtml(x.sub)}</span>` : ""}</span><time>${escapeHtml(shortWhen(x.ts))}</time></a></li>`).join("")}</ul>`
-      : `<p><b>Nothing has happened yet</b>Your first trade and your pins are listed here as they come.</p>`);
+      : !accountKnown(getState()) ? "" : `<p><b>Nothing has happened yet</b>Your first trade and your pins are listed here as they come.</p>`);
   }
   async function grade() {
     let g = null;
