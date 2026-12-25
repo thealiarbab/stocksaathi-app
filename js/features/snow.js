@@ -1243,7 +1243,7 @@ function startPlay(s) {
       o.tilt = (turnTo(o.rot, .18) - o.rot); o.rot += o.tilt * Math.min(1, dt * 9);
       if (o.x < e.x - 1 || o.x > e.x + e.w + 1 || !(e.wide || e.scene)) { o.g = null; o.vy = 30; return; }
       o.y = e.y - w.at(e, o.x) * .7 - o.r * .75; o.lift = 0;
-      if (!e.scene && w.free4(e, o.x) < o.r * 1.6) o.dead = true;
+      if (!e.scene && Math.min(w.free4(e, o.x - o.r), w.free4(e, o.x), w.free4(e, o.x + o.r)) < w.at(e, o.x) * .7 + o.r * 1.9) o.dead = true;
       return;
     } else {
       o.rot += o.vx * dt / Math.max(4, o.r);
@@ -1261,7 +1261,7 @@ function startPlay(s) {
         if (o.melted >= 1 || o.area < 9) { w.owe(e, o.m); o.dead = true; return; }
       }
       if (o.x < e.x - 1 || o.x > e.x + e.w + 1) { o.g = null; o.vy = 30; o.spin = o.vx / o.r; if (R?.ball === o) { R.ball = null; R.run = 0; } o.roll = null; return; }      // off the end: it falls
-      o.lift += (Math.min(o.lift, w.at(e, o.x) * .55, Math.max(0, w.lim(e, o.x) - 2 * o.r)) - o.lift) * Math.min(1, dt * 9);
+      o.lift += (Math.min(o.lift, w.at(e, o.x) * .55, Math.max(0, o.up && o.man ? roomAt(e, o.x) - tall(o.man.parts) : w.lim(e, o.x) - 2 * o.r)) - o.lift) * Math.min(1, dt * 9);
     }
     o.y = e.y - o.r - o.lift;
     if (!fits(o)) {
