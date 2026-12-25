@@ -522,9 +522,10 @@ function dangerCard() {
 }
 
 function aboutCard() {
-  return `<section class="card st-card st-about" id="about">
-    <h2 class="st-title">About &amp; legal</h2>
-    <p class="text-sm" style="line-height: 1.7;"><strong>StockSaathi</strong> — an AI-coached investment simulator for Indian teens. Real stock data, virtual money, behavioural coach. Zero setup — just sign up and start.</p>
+  const u2 = isUi2();
+  const html = `<section class="card st-card st-about" id="about">
+    <h2 class="st-title">${u2 ? "About and legal" : "About &amp; legal"}</h2>
+    <p class="text-sm" style="line-height: 1.7;">${u2 ? `<strong>StockSaathi</strong> is an investment simulator for Indian teens with an AI coach. Real stock data, virtual money.` : `<strong>StockSaathi</strong> — an AI-coached investment simulator for Indian teens. Real stock data, virtual money, behavioural coach. Zero setup — just sign up and start.`}</p>
     <p class="dim text-xs" style="line-height: 1.7; margin-top: var(--sp-3);">
       <strong style="color: var(--text-muted);">Educational paper-trading simulator · Virtual money only.</strong>
       All trades and portfolios are simulated — no real securities
@@ -548,6 +549,7 @@ function aboutCard() {
       <a href="/grievance" class="btn btn-ghost btn-sm">Grievance contact</a>
     </div>
   </section>`;
+  return u2 ? html.replace("simulator · Virtual", "simulator. Virtual").replace("simulated — no", "simulated: no").replace(/errors — treat\s+it/, "errors. Treat it") : html;
 }
 
 // ---- In-page confirm (replaces prompt()/confirm()) -----------------------------

@@ -191,6 +191,8 @@ export function mountNav() {
     const themeIsDark = resolvedTheme(state.settings) === "dark";
     const themeLabel = themeIsDark ? "Light" : "Dark";
     const u2 = isUi2();
+    // ui.css shortens the site footer for a signed-in student (data-in).
+    document.documentElement.toggleAttribute("data-in", u2 && !!state.isAuthed);
     // New look: four tabs. Replay moves into More; signed out, Log in is the fourth.
     const mobileNavItems = u2
       ? (state.isAuthed

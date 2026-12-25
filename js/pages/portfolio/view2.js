@@ -115,7 +115,7 @@ function holdingRow(h, marketOpen) {
   const move = Number.isFinite(h.dayChange)
     ? `<i class="${deltaClass(h.dayChange)}">${formatPct(h.dayChange, { sign: true })} ${marketOpen ? "today" : "last session"}</i>`
     : "";
-  const now = h.priceReady ? `<em>${fund ? "NAV" : "Price"}</em><b>${formatPrice(h.curPx)}</b>${move}` : `<i>No live price yet</i>`;
+  const now = h.priceReady ? `<em${fund || marketOpen ? "" : ' class="opt"'}>${fund ? "NAV" : "Price"}</em><b>${formatPrice(h.curPx)}</b>${move}` : `<i>No live price yet</i>`;
   return `
     <a class="u-row p2-hold" href="/stocks/${encodeURIComponent(h.sym)}" data-track="p2_holding">
       ${pin(h.inst, h.sym)}

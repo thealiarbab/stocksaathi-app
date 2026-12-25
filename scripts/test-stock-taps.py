@@ -1305,6 +1305,38 @@ def new_look_report(browser):
     ctx.close()
 
 
+def new_look_foot(browser):
+    print("\n-- new look: what hangs under the page")
+    look = """() => {
+      const foot = document.querySelector("footer.disclaimer");
+      const shown = (e) => !!e && e.getClientRects().length > 0;
+      const last = [...foot.querySelectorAll("a")].filter(shown).pop().getBoundingClientRect();
+      const x = last.left + last.width / 2, y = last.top + last.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      return { free: !!hit && foot.contains(hit), notice: foot.innerText.includes("not a SEBI-registered"), legal: shown(foot.querySelector('a[href="/privacy"]')),
+        links: shown(foot.querySelector(".site-links")), article: shown(document.getElementById("seo-companion")), kept: !!document.getElementById("seo-companion"),
+        side: document.documentElement.scrollWidth - innerWidth };
+    }"""
+    for signed_in, path in ((True, "/stocks/RELIANCE"), (True, "/portfolio?view=trades"), (True, "/report-card"), (False, "/stocks/RELIANCE")):
+        ctx = ui_stub.new_context(browser, BASE, 360, 668) if signed_in else browser.new_context(viewport={"width": 360, "height": 668})
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+        page = ctx.new_page()
+        page.goto(BASE + path, wait_until="domcontentloaded")
+        page.wait_for_timeout(4500)
+        for _ in range(3):
+            page.evaluate("window.scrollTo({ top: 1e6, behavior: 'instant' })")
+            page.wait_for_timeout(400)
+        d = page.evaluate(look)
+        who = ("signed in " if signed_in else "signed out ") + path
+        check("%s: nothing covers the last link of the footer" % who, d["free"] and d["side"] <= 0, d)
+        check("%s: the SEBI notice and the legal links are there" % who, d["notice"] and d["legal"], d)
+        if signed_in:
+            check("%s: no site links and no search article under the page" % who, not d["links"] and not d["article"], d)
+        else:
+            check("%s: the article and the site links stay for visitors" % who, d["links"] and d["kept"] and d["article"], d)
+        ctx.close()
+
+
 def new_look_more(browser):
     print("\n-- new look: More and the Inbox")
     now = time.time()
@@ -1490,7 +1522,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_pins):
+                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_foot, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

@@ -1081,6 +1081,7 @@ html[data-ui="2"] .p2-hold .now { min-width: 0; display: flex; flex-wrap: wrap; 
 html[data-ui="2"] .p2-hold .now b { font-weight: 500; color: var(--text); }
 html[data-ui="2"] .p2-hold .now i,
 html[data-ui="2"] .p2-hold .now em { font-style: normal; }
+html[data-ui="2"] .p2-hold .now em.opt { display: none; }
 html[data-ui="2"] .p2-tb {
   flex: none; display: inline-flex; align-items: center; height: 34px; padding: 0 16px;
   border-radius: var(--rad-full); box-shadow: inset 0 0 0 1px var(--edge);
@@ -2900,4 +2901,33 @@ html[data-ui="2"] .share-foot .btn-primary { min-height: 52px; background: var(-
   html[data-ui="2"] .cc-modal { width: min(480px, 100%); padding: 20px; border-radius: var(--rad-l); }
   html[data-ui="2"] .cc-modal::before { display: none; }
   html[data-ui="2"] .share-foot { align-items: flex-start; }
+}
+
+/* Site footer and the text for search engines ------------------------------
+   Both hang below every page. The notice stays word for word. A signed-in
+   student has the site links in the tabs and in More, and the article under
+   Markets and stock pages is for visitors who arrive from a search. */
+html[data-ui="2"] footer.disclaimer { max-width: 720px; margin: 32px auto 0; padding: 20px 16px 24px; text-align: left; font-size: var(--fs-12); line-height: 1.5; color: var(--muted); }
+/* The room for the bottom bar belongs under the footer, not above it. */
+html[data-ui="2"] body:not(.chat-app):has(> footer.disclaimer) #main { padding-bottom: 0 !important; }
+html[data-ui="2"] body:has(.mobile-bottom-nav, .s2-dock) > footer.disclaimer { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+html[data-ui="2"] body:has(.s2-dock.col) > footer.disclaimer { padding-bottom: calc(148px + env(safe-area-inset-bottom)); }
+html[data-ui="2"]:is([data-u2page="trades"], [data-u2page="news"], [data-u2page="settings"]) body > footer.disclaimer.disclaimer { padding-bottom: 32px; }
+html[data-ui="2"] footer.disclaimer p { max-width: none; margin: 0; }
+html[data-ui="2"] footer.disclaimer strong { font-weight: 500; color: var(--muted); }
+html[data-ui="2"] .disclaimer-nav { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 0 20px; margin: 0; }
+html[data-ui="2"] footer.disclaimer p + .disclaimer-nav { margin-top: 12px; }
+html[data-ui="2"] .disclaimer-nav span { display: none; }
+html[data-ui="2"] .disclaimer-nav a { display: inline-flex; align-items: center; min-height: 36px; padding: 0; font-size: var(--fs-12); color: var(--muted); }
+html[data-ui="2"] .disclaimer-nav a:hover { color: var(--text); }
+html[data-ui="2"][data-in] footer.disclaimer .site-links,
+html[data-ui="2"][data-in] .seo-companion { display: none; }
+html[data-ui="2"] .seo-companion h2 { font-size: var(--fs-17); line-height: 1.3; }
+html[data-ui="2"] .seo-companion p,
+html[data-ui="2"] .seo-companion li { font-size: var(--fs-15); line-height: 1.5; }
+@media (min-width: 600px) {
+  html[data-ui="2"] .p2-hold .now em.opt { display: inline; }
+}
+@media (min-width: 900px) {
+  html[data-ui="2"] body > footer.disclaimer.disclaimer { padding-bottom: 32px; }
 }
