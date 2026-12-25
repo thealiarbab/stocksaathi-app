@@ -17,6 +17,7 @@ import { pathToFileURL } from "node:url";
 
 // Anyone may call these, and none may return a personal field.
 const PUBLIC = {
+  "app-info": {},           // market holidays and a version number, the same for everyone
   "cache-get": {}, "cache-put": {}, "explain": {}, "news-tldr": {}, "portfolio-digest": {},
   "stock-why": {}, "chat-title": {}, "trade-nudge": {}, "market-mood": {}, "market-search": {},
   "report-card": {}, "crash-suggestions": {}, "command": {}, "history": {}, "time": {},

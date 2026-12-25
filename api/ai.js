@@ -11,6 +11,7 @@
 // Dispatch: GET/POST /api/ai?op=<name>
 //   op=cache-get          GET  { bucket, key }            -> { payload|null, hit }
 //   op=cache-put          POST { bucket, key, display, payload } -> { ok }
+//   op=app-info           GET                             -> holidays and oldest version for the Android app (api/_appInfo.js)
 //   op=explain            GET  { term }                   -> { explanation, source }
 //   op=news-tldr          POST { headline, source, symbols } -> { sentiment, tldr, source }
 //   op=portfolio-digest   POST { totalRupees, deltaPct, cashRupees, holdings } -> { narrative, mood }
@@ -58,6 +59,7 @@ function recordUsage(row) {
   return recordUsageRaw(row);
 }
 import { liveGeminiModel, isGemini3 } from "./_models.js";
+import { appInfoNow } from "./_appInfo.js";
 import { lastSessionIst } from "./_session.js";
 import { crashRowProblem } from "./_crashGate.js";
 import { handleAuthEmailHook, handleAuthEmailFromDb } from "./_authEmail.js";
@@ -1891,6 +1893,7 @@ async function route(req) {
     switch (op) {
       case "cache-get":           return await opCacheGet(req, origin, url);
       case "cache-put":           if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opCachePut(req, origin);
+      case "app-info":            if (req.method !== "GET") return j(405, { error: "method_not_allowed" }, origin); { const a = await appInfoNow(sbAdminFetch); return j(200, a.body, origin, false, { "Cache-Control": a.cache }); }
       case "explain":             return await opExplain(req, origin, url);
       case "news-tldr":           if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opNewsTldr(req, origin);
       case "portfolio-digest":    if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opPortfolioDigest(req, origin);

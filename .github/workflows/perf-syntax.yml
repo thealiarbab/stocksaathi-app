@@ -55,6 +55,11 @@ jobs:
       - name: NSE calendar — holiday and trading-day regression suite
         run: node scripts/test-nse-calendar.mjs
 
+      # An installed Android app reads its holidays and the oldest version that
+      # still works from here. A wrong number would lock students out.
+      - name: Android app — holidays and oldest version
+        run: node scripts/test-app-info.mjs
+
       - name: Achievements — rules, catalogue and edge cases
         run: node scripts/test-achievements.mjs
 
