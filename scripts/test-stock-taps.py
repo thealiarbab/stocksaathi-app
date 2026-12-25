@@ -2181,6 +2181,72 @@ def pages_twice(browser):
         ctx.close()
 
 
+def leaving(browser):
+    """What a page leaves behind when the student goes on: an open sheet, a
+    place in a list, the notes of the student before, a page that needs a log-in."""
+    print("\n-- new look: leaving a page")
+    go = "(to) => { const a = document.createElement('a'); a.href = to; document.body.append(a); a.click(); a.remove(); }"
+    guide = "/learn/what-is-a-market-correction"
+    ctx, page = _guide(browser, "/learn", ".n-rd", 360, 668)
+    page.evaluate(go, guide)
+    page.wait_for_selector(".n-art1", timeout=15000)
+    page.wait_for_timeout(500)
+    page.locator("[data-gd=parts]").first.click()
+    page.wait_for_selector(".ps-overlay", timeout=5000)
+    page.go_back()
+    page.wait_for_selector(".n-rd", timeout=15000)
+    page.wait_for_timeout(400)
+    d = page.evaluate("[document.querySelectorAll('.ps-overlay').length, document.documentElement.classList.contains('term-pop-open')]")
+    check("Back closes the sheet of the page that is gone, and the page scrolls again", d == [0, False], d)
+
+    held = page.evaluate("""async () => {
+      const s = await import('/js/pages/learn/store.js'), d = await import('/js/auth/deviceData.js');
+      s.own().kept.push({ slug: 'x', p: 1 }); s.mark('what-is-a-market-correction', 0.5); s.save();
+      const before = [s.own().kept.length, Object.keys(s.own().seen).length > 0];
+      d.clearDeviceData();
+      return [before, s.own().kept.length, Object.keys(s.own().seen).length];
+    }""")
+    check("after a log-out the next student's guides start empty", held == [[1, True], 0, 0], held)
+    ctx.close()
+
+    now = int(time.time() * 1000)
+    items = [{"h": "Story number %d about the market" % i, "s": "Two lines.", "src": "Mint", "u": "https://example.com/%d" % i, "ts": now - i * 600000, "take": None} for i in range(28)]
+    ctx = ui_stub.new_context(browser, BASE, 360, 668)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    ctx.route("**/api/news*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "items": items})))
+    ctx.route(lambda u: "rss2json" in u, lambda r: r.abort())
+    page = ctx.new_page()
+    page.goto(BASE + "/news", wait_until="domcontentloaded")
+    page.wait_for_selector(".n2-row", timeout=25000)
+    page.wait_for_timeout(1000)
+    page.evaluate("window.scrollTo(0, 900)")
+    page.wait_for_timeout(300)
+    page.evaluate(go, "/settings")
+    page.wait_for_function("location.pathname === '/settings'")
+    page.wait_for_timeout(1500)
+    page.go_back()
+    page.wait_for_selector(".n2-row", timeout=15000)
+    page.wait_for_timeout(1500)
+    y = page.evaluate("scrollY")
+    check("Back in the news: the list stands where it was left", abs(y - 900) < 60, y)
+
+    page.evaluate(go, "/portfolio")
+    page.wait_for_function("location.pathname === '/portfolio'")
+    page.wait_for_timeout(1500)
+    page.evaluate("window.dispatchEvent(new Event('ss:signed-out'))")
+    page.wait_for_timeout(500)
+    check("the news of a log-out leaves a signed-in student where he is", page.evaluate("location.pathname") == "/portfolio", page.url)
+    page.evaluate("""async () => {
+      for (const k of Object.keys(localStorage)) if (k.startsWith('ss.') && k !== 'ss.ui2') localStorage.removeItem(k);
+      await (await import('/js/auth/accounts.js')).refreshCurrentUser?.();
+      (await import('/js/state.js')).switchUser();
+      window.dispatchEvent(new Event('ss:signed-out'));
+    }""")
+    page.wait_for_timeout(1500)
+    check("logged out elsewhere: the portfolio asks for the log-in", page.evaluate("location.pathname") == "/login", page.url)
+    ctx.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -2189,7 +2255,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, markets_again, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, markets_again, leaving, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

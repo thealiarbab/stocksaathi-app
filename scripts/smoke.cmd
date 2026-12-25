@@ -19,6 +19,6 @@ node "%~dp0test-day-value.mjs" || exit /b 1
 node "%~dp0test-value-line.mjs" || exit /b 1
 node "%~dp0test-replay-window.mjs" || exit /b 1
 REM Every page opened twice, both looks (25 Dec 2026: Markets crashed on the second visit only).
-"%PY%" "%~dp0test-stock-taps.py" "%~dp0.." pages_twice markets_again || exit /b 1
+"%PY%" "%~dp0test-stock-taps.py" "%~dp0.." pages_twice markets_again leaving || exit /b 1
 "%PY%" "%~dp0smoke_test.py" %*
 exit /b %ERRORLEVEL%
