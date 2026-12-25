@@ -1383,6 +1383,145 @@ def new_look_home_wait(browser):
         ctx.close()
 
 
+def _big_chart(browser, w, h, sym="RELIANCE", light=False, prep=None):
+    ctx = new_context(browser, BASE, w, h, light=light)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    if prep:
+        prep(ctx)
+    page = ctx.new_page()
+    page.errors = []
+    page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+    page.goto(BASE + "/stocks/" + sym, wait_until="domcontentloaded")
+    page.wait_for_selector("#chart-fs-btn", timeout=25000)
+    page.wait_for_timeout(1200)
+    page.locator("#chart-fs-btn").click()
+    page.wait_for_selector(".f2-mid[hidden]", state="attached", timeout=15000)
+    page.wait_for_timeout(900)
+    return ctx, page
+
+
+BIG = """() => {
+  const q = (s) => document.querySelector(".f2 " + s), t = (s) => q(s)?.innerText.replace(/\\s+/g, " ").trim() || "";
+  const r = (e) => e.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+  const btns = [...document.querySelectorAll(".f2-box > button, .f2-deal > button, .f2-unzoom")].filter((e) => e.getClientRects().length);
+  const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  const read = q("[data-read]"), now = q(".f2-now");
+  return { price: t("[data-price]"), read: t("[data-read]"), cells: q("[data-cells]").classList.contains("idle") ? "" : t("[data-cells]"), say: q("[data-say]").textContent, name: t(".f2-name"),
+    out: btns.filter((e) => { const b = r(e); return b.left < -1 || b.top < -1 || b.right > W + 1 || b.bottom > H + 1; }).map((e) => e.className),
+    over: btns.flatMap((a, i) => btns.slice(i + 1).filter((b) => hit(r(a), r(b))).map((b) => a.className + " on " + b.className)),
+    cut: read.scrollWidth > read.clientWidth + 1 || r(read).right > r(now).right + 1, on: q(".f2-mine")?.getAttribute("aria-pressed"), wide: document.documentElement.scrollWidth <= W };
+}"""
+
+
+def _touch(page, at=0.5):
+    q = page.locator(".f2-canvas").bounding_box()
+    page.mouse.move(q["x"] + q["width"] * at, q["y"] + q["height"] * 0.5)
+    page.mouse.down()
+    page.wait_for_timeout(700)
+    d = page.evaluate(BIG)
+    page.mouse.up()
+    page.wait_for_timeout(200)
+    return d
+
+
+def new_look_big_chart(browser):
+    print("\n-- new look: the chart on the whole screen")
+    for w, h in ((320, 640), (360, 668), (384, 723), (667, 375), (1366, 641), (1920, 1000)):
+        ctx, page = _big_chart(browser, w, h, light=w in (320, 1366))
+        page.locator("[data-range='3M']").click()
+        page.wait_for_timeout(1500)
+        d = page.evaluate(BIG)
+        check("%dx%d: price with paise, the change in words, nothing cut, covered or off the screen" % (w, h),
+              re.match(r"^₹[\d,]+\.\d\d$", d["price"]) and "in 3 months" in d["read"] and not d["cut"] and not d["out"] and not d["over"] and d["wide"], d)
+        t = _touch(page, 0.3)
+        check("%dx%d: a finger reads the day: open, high, low, volume" % (w, h), all(x in t["cells"] for x in ("Open", "High", "Low", "Volume")) and " by " in " " + t["read"] and not t["cut"], t)
+        if w == 360:
+            page.locator("[data-do='turn']").click()
+            page.wait_for_timeout(700)
+            d = page.evaluate(BIG)
+            check("turned: everything still on the screen", page.locator(".f2.turned").count() == 1 and not d["out"] and not d["over"], d)
+        check("%dx%d: no error on the page" % (w, h), not page.errors, page.errors)
+        ctx.close()
+
+    ctx, page = _big_chart(browser, 360, 668)
+    d = page.evaluate(BIG)
+    check("own trades and the average are off at first, with a switch on the chart", d["on"] == "false", d["on"])
+    page.locator("[data-range='3M']").click()
+    page.wait_for_timeout(1500)
+    find = """() => new Promise(async (done) => { const c = document.querySelector(".f2-canvas"), b = c.getBoundingClientRect(), seen = new Set();
+      for (let x = 10; x < b.width - 70; x += 3) { c.dispatchEvent(new PointerEvent("pointermove", { pointerId: 9, pointerType: "mouse", bubbles: true, clientX: b.left + x, clientY: b.top + 300 })); await new Promise((r) => setTimeout(r, 380)); const t = document.querySelector("[data-say]").textContent; if (/You bought/.test(t)) return done(t); } done(""); })"""
+    check("switched off, the day of the buy says nothing about it", "You bought" not in _touch(page, 0.45)["say"])
+    page.locator("[data-do='mine']").click()
+    page.wait_for_timeout(500)
+    check("one tap switches them on", page.evaluate(BIG)["on"] == "true")
+    said = page.evaluate(find)
+    check("then the day of the buy says what was bought", re.search(r"You bought 7 at ₹[\d,]+\.\d\d", said), said)
+    page.locator("[data-do='options']").click()
+    page.wait_for_selector("[data-flip='avg']", state="attached")
+    check("the options say the same, one by one", page.locator("[data-flip='marks']").is_checked() and page.locator("[data-flip='avg']").is_checked())
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    page.locator("[data-do='options']").click()
+    page.locator("[data-what='compare']").click()
+    page.locator(".ps-opt", has_text="Nifty 50").first.click()
+    page.wait_for_selector(".f2-cells .vs", timeout=15000)
+    page.wait_for_timeout(600)
+    d = page.evaluate(BIG)
+    check("compare: both lines in percent", d["cells"].count("%") == 2 and "Nifty 50" in d["cells"], d["cells"])
+    page.locator("[data-do='endvs']").click()
+    page.locator("[data-do='options']").click()
+    page.locator("[data-what='measure']").click()
+    page.wait_for_timeout(700)
+    d = page.evaluate(BIG)
+    check("measure: the change between two days", re.search(r"%\)? in \d+ days?", d["read"]) and re.match(r"^[+-]₹", d["price"]), d)
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    check("Esc ends measuring first, the chart stays", page.locator(".f2").count() == 1 and "in 3 months" in page.evaluate(BIG)["read"])
+    page.locator("[data-range='CUSTOM']").click()
+    page.locator("#custom-range-cancel").click()
+    page.wait_for_timeout(300)
+    check("own dates, cancelled: the range stays", page.locator("[data-range='3M'].on").count() == 1)
+    page.locator("[data-do='mode']").click()
+    page.wait_for_timeout(1500)
+    page.go_back()
+    page.wait_for_timeout(1500)
+    check("Back closes it, the page is there and shows the same range", page.locator(".f2").count() == 0 and "/stocks/RELIANCE" in page.url and page.locator(".tf-btn.active[data-tf='3M']").count() == 1 and page.locator(".chart-mode-btn[data-mode='area']").count() == 1)
+    page.locator("#chart-fs-btn").click()
+    page.wait_for_selector(".f2-mid[hidden]", state="attached", timeout=15000)
+    check("opened again, the switch is still on", page.evaluate(BIG)["on"] == "true")
+    page.locator("[data-do='deal'][data-side='SELL']").click()
+    page.wait_for_selector("#main .s2-sheet", timeout=8000)
+    page.wait_for_timeout(600)
+    check("Sell opens the order steps of the page", page.locator(".f2").count() == 0 and "Sell" in page.locator("#main .s2-sheet").inner_text())
+    check("no error on the page", not page.errors, page.errors)
+    ctx.close()
+
+    ctx, page = _big_chart(browser, 360, 668)
+    page.locator("[data-do='other']").click()
+    page.locator(".ps-search").fill("tata steel")
+    page.locator(".ps-opt", has_text="Tata Steel").first.click()
+    page.wait_for_function("document.querySelector('.f2-name')?.innerText.includes('Tata Steel') && document.querySelector('.f2-mid').hidden", timeout=15000)
+    check("another stock: its name and price, no Sell and no switch without own trades", page.locator(".f2 [data-side='SELL']").count() == 0 and page.locator(".f2-mine").count() == 0)
+    page.locator("[data-do='deal'][data-side='BUY']").click()
+    page.wait_for_url("**/stocks/TATASTEEL", timeout=10000)
+    page.wait_for_selector("#main .s2-sheet", timeout=10000)
+    check("its Buy opens the order steps on its own page", "Tata Steel" in page.locator("#main").inner_text() and not page.errors, page.errors)
+    ctx.close()
+
+    ctx, page = _big_chart(browser, 360, 668, sym="MF_122639")
+    d = page.evaluate(BIG)
+    check("fund: Invest, no 1D, no share numbers", page.locator(".f2 [data-side='BUY']").inner_text() == "Invest" and page.locator("[data-range='1D']").count() == 0 and "Direct Plan" not in d["name"], d["name"])
+    ctx.set_offline(True)
+    page.locator("[data-range='6M']").click()
+    page.wait_for_selector("[data-mid]:has-text('No chart without internet')", timeout=20000)
+    check("without internet it says so", True)
+    ctx.set_offline(False)
+    page.locator("[data-range='1Y']").click()
+    page.wait_for_selector(".f2-mid[hidden]", state="attached", timeout=15000)
+    check("back online the chart loads again", not page.errors, page.errors)
+    ctx.close()
+
+
 def new_look_foot(browser):
     print("\n-- new look: what hangs under the page")
     look = """() => {
@@ -1600,7 +1739,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

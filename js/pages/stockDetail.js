@@ -33,6 +33,7 @@ import { ui, qtySelectorHandle, setUi, setQtySelectorHandle } from "./stock/stor
 import { mountOrderSteps } from "./stock/orderSteps.js";
 import { isUi2 } from "../features/ui2.js";
 import { stockView2 } from "./stock/view2.js";
+import { openFullChart } from "./stock/fullChart.js";
 import { icon as lineIcon } from "../components/icons.js";
 import { openPickSheet } from "../components/pickSheet.js";
 
@@ -227,6 +228,59 @@ function enterChartFs(rerender, symbol) {
   } catch {}
   track("chart_interact", symbol, { action: "fullscreen" });
   rerender();
+}
+
+// ---- New look: the chart on the whole screen (stock/fullChart.js) ----------
+/** The prices of any stock or fund for one range. null when they did not load. */
+async function chartBars(symbol, range, { candles = false, custom = null } = {}) {
+  const fund = getInstrument(symbol)?.kind === "MF";
+  let h;
+  if (fund) {
+    h = await getMfHistory(symbol, range === "CUSTOM" ? "ALL" : range).catch(() => null);
+    if (h && range === "CUSTOM") {
+      const from = Date.parse(`${custom.from}T00:00:00+05:30`), to = Date.parse(`${custom.to}T23:59:59+05:30`);
+      h = { ...h, ohlc: h.ohlc.filter((k) => k.t >= from && k.t <= to) };
+    }
+    return h && candles ? { ...h, ohlc: _synthMfDayOverDayOhlc(h.ohlc) } : h;
+  }
+  if (range === "CUSTOM") {
+    const days = (new Date(custom.to) - new Date(custom.from)) / 86400000;
+    h = await getHistory(symbol, "1y", days < 365 ? "1d" : days < 5 * 365 ? "1wk" : "1mo", custom).catch(() => null);
+  } else {
+    // Candles need fewer and wider bars than a line, or they become a smear.
+    const tf = TF_MAP[range], wide = candles && { "1D": "5m", "1W": "30m", "1M": "1d" }[range];
+    h = await loadHistoryWithFallback(symbol, tf, wide || tf.interval).catch(() => null);
+  }
+  return h?.source === "synthetic" ? null : h;
+}
+
+let _sideNext = null;   // { symbol, side }: Buy was tapped on the full-screen chart of another stock
+
+function openChart2(inst, symbol) {
+  openFullChart({
+    symbol, range: ui.timeframe, mode: ui.chartMode === "candle" ? "candles" : "line",
+    custom: ui.customFrom && ui.customTo ? { from: ui.customFrom, to: ui.customTo } : null,
+    load: chartBars,
+    pickDates: () => new Promise((done) => _openCustomRangeModal({ initialFrom: ui.customFrom, initialTo: ui.customTo, onSubmit: done, onCancel: () => done(null) })),
+    canTrade: (s) => getState().isAuthed && !_blockReason.get(s) && !isRightsEntitlement(getInstrument(s)),
+    onDeal(s, side) {
+      if (s === symbol) openOrderSheet(() => render(inst, symbol), inst, side);
+      else { _sideNext = { symbol: s, side }; go(`/stocks/${encodeURIComponent(s)}`); }
+    },
+    // The page takes over the range and the kind of chart that were on.
+    onClose({ symbol: s, range, mode, custom }) {
+      if (s !== symbol) { go(`/stocks/${encodeURIComponent(s)}`); return; }
+      const kind = mode === "candles" ? "candle" : "area";
+      const same = range === ui.timeframe && (range !== "CUSTOM" || (custom?.from === ui.customFrom && custom?.to === ui.customTo));
+      ui.chartMode = kind;
+      if (same) { render(inst, symbol); return; }
+      ui.timeframe = range; ui.interval = null;
+      if (custom) { ui.customFrom = custom.from; ui.customTo = custom.to; }
+      ui.zoom = { scale: 1, centerMs: null, manualPan: false };
+      reloadHistory(inst, symbol);
+      startHistoryPoll(inst, symbol);
+    },
+  });
 }
 
 function exitChartFs({ fromHistory = false, rerender = true } = {}) {
@@ -566,6 +620,8 @@ export function renderStockDetail(main, params) {
     _line?.chart.destroy(); _line = null;
   };
   window.addEventListener("ss:navigate", onLeave, { once: true });
+  if (_sideNext?.symbol === symbol && isUi2() && getState().isAuthed) openOrderSheet(() => render(activeInst, symbol), activeInst, _sideNext.side);
+  _sideNext = null;
   // Fetch history
   (async () => {
     try {
@@ -1702,7 +1758,7 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
   }
   on(main.querySelector("#ob-toggle"), "click", () => { _obOpen = !_obOpen; render(inst, symbol); });
   on(main.querySelector("#line-unzoom"), "click", () => _line?.chart.unzoom());
-  on(main.querySelector("#chart-fs-btn"), "click", () => enterChartFs(() => render(inst, symbol), symbol));
+  on(main.querySelector("#chart-fs-btn"), "click", () => (isUi2() ? openChart2(inst, symbol) : enterChartFs(() => render(inst, symbol), symbol)));
   on(main.querySelector("#chart-fs-close"), "click", () => exitChartFs());
   // Candle/Line mode toggle — no refetch, just re-render with other mode.
   main.querySelectorAll(".chart-mode-btn").forEach(btn => {
@@ -2260,7 +2316,7 @@ function _renderMfChartSafe(chartOhlc, uiState, width, xAxisRange) {
 // (HTML5 type=date), defaults to the existing custom range or last
 // 6 months. Submit fires onSubmit({from, to}); cancel closes silently.
 // ESC key + click-outside cancel; tab/shift-tab loops within the modal.
-function _openCustomRangeModal({ initialFrom, initialTo, onSubmit }) {
+function _openCustomRangeModal({ initialFrom, initialTo, onSubmit, onCancel }) {
   const root = document.getElementById("modal-root");
   if (!root) return;
   const today = new Date();
@@ -2297,10 +2353,11 @@ function _openCustomRangeModal({ initialFrom, initialTo, onSubmit }) {
   const toEl    = root.querySelector("#custom-to");
   const errEl   = root.querySelector("#custom-range-err");
   const close = () => { root.innerHTML = ""; document.removeEventListener("keydown", onKey); };
-  const onKey = (e) => { if (e.key === "Escape") close(); };
+  const cancel = () => { close(); onCancel?.(); };
+  const onKey = (e) => { if (e.key === "Escape") cancel(); };
   document.addEventListener("keydown", onKey);
-  onBackdropClick(overlay, close);
-  root.querySelector("#custom-range-cancel").addEventListener("click", close);
+  onBackdropClick(overlay, cancel);
+  root.querySelector("#custom-range-cancel").addEventListener("click", cancel);
   root.querySelector("#custom-range-apply").addEventListener("click", () => {
     const from = fromEl.value;
     const to   = toEl.value;

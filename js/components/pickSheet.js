@@ -9,6 +9,7 @@
 //   openPickSheet({ title, options, value }) -> Promise<value | null>
 //     options: [{ value, label, hint?, meta? } | "---"]   ("---" = divider)
 //     A search box appears above 8 options. One tap picks and closes.
+//     more(query) -> options: what else a search finds, shown below the matches.
 //     ✕, Esc and a tap on the backdrop close it with null.
 //
 //   openSheet({ title, html, onMount, className }) -> { card, close, closed }
@@ -73,11 +74,11 @@ export function openSheet({ title = "", html = "", onMount, className = "" } = {
   return { card, close, closed };
 }
 
-export function openPickSheet({ title = "Choose", options = [], value = null, searchPlaceholder = "Search" } = {}) {
+export function openPickSheet({ title = "Choose", options = [], value = null, searchPlaceholder = "Search", more = null } = {}) {
   const opts = options.map((o) => (o === "---" ? o
     : typeof o === "string" ? { value: o, label: o } : o));
   const real = opts.filter((o) => o !== "---");
-  const searchable = real.length > 8;
+  const searchable = !!more || real.length > 8;
 
   const row = (o) => `
     <button type="button" class="ps-opt${o.value === value ? " on" : ""}" data-i="${opts.indexOf(o)}" role="option" aria-selected="${o.value === value}">
@@ -90,6 +91,16 @@ export function openPickSheet({ title = "Choose", options = [], value = null, se
     const shown = needle
       ? real.filter((o) => `${o.label} ${o.hint || ""} ${o.value}`.toLowerCase().includes(needle))
       : opts;
+    if (more && needle.length > 1) {
+      const have = new Set(shown.map((o) => o.value));
+      for (const o of more(needle)) {
+        if (have.has(o.value)) continue;
+        have.add(o.value);
+        const known = opts.find((x) => x.value === o.value);
+        if (!known) opts.push(o);
+        shown.push(known || o);
+      }
+    }
     if (!shown.length) return `<p class="ps-empty">Nothing matches “${esc(q.trim())}”.</p>`;
     return shown.map((o) => (o === "---" ? `<div class="ps-div" role="separator"></div>` : row(o))).join("");
   };
