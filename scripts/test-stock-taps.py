@@ -1311,6 +1311,29 @@ def new_look_report(browser):
     ctx.close()
 
 
+def new_look_search(browser):
+    print("\n-- new look: matches under the search box")
+    ctx = new_context(browser, BASE, 360, 668, log={})
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    page = ctx.new_page()
+    errs = []
+    page.on("pageerror", lambda e: errs.append(str(e)[:200]))
+    page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+    page.wait_for_selector("#m2-explore .m2-card .px", timeout=45000)
+    page.wait_for_timeout(1500)
+    page.locator("#main .m2-search input").first.click()
+    page.keyboard.type("reliance", delay=40)
+    page.wait_for_timeout(1200)
+    row = page.evaluate("""() => { const r = [...document.querySelectorAll(".ss-hit")].find((e) => e.innerText.includes("RELIANCE,")); if (!r) return null;
+      const t = r.querySelector(".amt span")?.textContent || ""; return { name: r.querySelector(".who b").textContent, price: r.querySelector(".amt b")?.textContent, pct: parseFloat(t.replace(/[^0-9.]/g, "")), logo: !!r.firstElementChild, tall: r.offsetHeight }; }""")
+    check("a match shows its short name, ticker and price", bool(row) and row["name"] == "Reliance Industries" and bool(re.match(r"^\u20b9[\d,]+\.\d\d$", row["price"] or "")), row)
+    check("the day's change is a percent, not a hundred times it", bool(row) and row["pct"] < 25, row)
+    page.locator(".ss-hit", has_text="RELIANCE,").first.click()
+    page.wait_for_url("**/stocks/RELIANCE", timeout=8000)
+    check("a tap on a match opens the stock, no script errors", not errs, errs[:2])
+    ctx.close()
+
+
 def new_look_foot(browser):
     print("\n-- new look: what hangs under the page")
     look = """() => {
@@ -1528,7 +1551,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_foot, new_look_pins):
+                         new_look_portfolio, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

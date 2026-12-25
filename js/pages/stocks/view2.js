@@ -283,3 +283,12 @@ export function marketsSkeleton2(moodHtml, explore) {
       </div>
     </div>`;
 }
+
+/** One match in the search box: the same row as in the lists. `change` is in percent. */
+export function searchHit2(inst, price, change) {
+  const has = change != null && Number.isFinite(change);
+  return `${lead(inst, { eager: true })}
+    <span class="amt u-num">${price > 0 ? `<b>${formatPrice(Math.round(price * 100))}</b>` : ""}${has ? `<span class="${change > 0 ? "up" : change < 0 ? "down" : "dim"}">${formatPct(change / 100, { sign: true })}</span>` : ""}</span>`;
+}
+
+export const recentIcon2 = icon("clock", { size: 18 });

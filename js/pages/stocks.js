@@ -12,7 +12,7 @@ import { formatRupees, formatPrice, formatPct, deltaClass } from "../money.js";
 import { isUi2 } from "../features/ui2.js";
 import { openPickSheet } from "../components/pickSheet.js";
 import { morphHtml } from "../components/morph.js";
-import { marketsView2, marketsBody2, marketsSkeleton2, rowStub2, rowStubInner2, rowBody2, listHead2, pager2, loading2, mood2, changeTagClass, cards2, cardInner2, cardFp2, watchInner2, moversInner2, moversTitle2 } from "./stocks/view2.js";
+import { marketsView2, marketsBody2, marketsSkeleton2, rowStub2, rowStubInner2, rowBody2, listHead2, pager2, loading2, mood2, changeTagClass, cards2, cardInner2, cardFp2, watchInner2, moversInner2, moversTitle2, searchHit2, recentIcon2 } from "./stocks/view2.js";
 import { getState, addToWatchlist, removeFromWatchlist, subscribe } from "../state.js";
 import { toast } from "../components/toast.js";
 import { go } from "../navigation.js";
@@ -1613,6 +1613,7 @@ export function renderStocks(main) {
       keep: inFundSearch,
       priceOf: sym => livePrice(sym, quoteCache),
       changeOf: sym => liveChangePct(sym, quoteCache),
+      ...(isUi2() ? { hitHtml: searchHit2, recentIcon: recentIcon2 } : {}),
       onPick: (it) => go("/stocks/" + encodeURIComponent(it.symbol)),
       onQuery: (q) => { suggest.hide(); searchEl.blur(); setQuery(q); },
       onAsk: (q) => { suggest.hide(); searchEl.blur(); runAiSearch(q, render, showGoals); },

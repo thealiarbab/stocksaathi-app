@@ -36,6 +36,7 @@ const KIND_TAG = { ETF: "ETF" };
  *   onSubmit(query, result)         Enter with nothing highlighted
  *   onAsk(query)                    "Ask Saathi" row
  *   onQuery(query)                  a recent/example/did-you-mean was tapped: set the box to it
+ *   hitHtml(inst, price, change), recentIcon   the new look draws its own rows
  *   listCount(query), listName()    how many the list below would show, and its tab name
  * })
  */
@@ -88,7 +89,7 @@ export function mountSearchSuggest(input, opts) {
       const rec = recentSearches();
       if (rec.length) {
         html.push(`<div class="ss-head"><span>Recent</span><button type="button" class="ss-link" data-clear="1">Clear</button></div>`);
-        for (const r of rec) row("ss-recent", `<span class="ss-ico" aria-hidden="true">↺</span><span class="ss-text">${esc(r)}</span>`, () => opts.onQuery(r));
+        for (const r of rec) row("ss-recent", `<span class="ss-ico" aria-hidden="true">${opts.recentIcon || "↺"}</span><span class="ss-text">${esc(r)}</span>`, () => opts.onQuery(r));
       }
       html.push(`<div class="ss-head"><span>Try</span></div><div class="ss-try">`);
       for (const t of TRY) {
@@ -119,6 +120,7 @@ export function mountSearchSuggest(input, opts) {
         const s = snapOf(it.symbol);
         const p = opts.priceOf?.(it.symbol) ?? s?.p ?? (it.kind === "MF" ? it.nav : null);
         const d = opts.changeOf?.(it.symbol) ?? s?.d;
+        if (opts.hitHtml) { row("ss-hit", opts.hitHtml(it, p, d), () => opts.onPick(it, q)); continue; }
         const name = it.kind === "MF" ? fundRowName(it) : it.name;
         const tag = it.kind === "MF" ? `<small class="ss-sub">${esc(fundRowVersion(it))}</small>` : KIND_TAG[it.kind] ? ` <span class="ss-tag">${esc(KIND_TAG[it.kind])}</span>` : "";
         row("ss-hit",
