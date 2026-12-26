@@ -208,14 +208,43 @@ function wordSwitch() {
   sw.title = saved.off ? "Turn snow on" : "Turn snow off";
   sw.classList.toggle("off", !!saved.off);
 }
-// Under the top bar, at the end of the lights, or in the first empty place a little lower.
-// If there is none it stays away; Home has the button in the card as long as that is there.
+// Under the top bar, at the end of the lights, else in the first empty place: down both edges,
+// then anywhere in the window. It stays where it is as long as that place is empty.
+// With the card there it does not search: Home has the button in the card.
 const bare = document.createRange();
+let spot = null, lastLong = { at: "", t: 0 }, longAgain = 0;
 const written = (el, x, y) => [...el.childNodes].some((n) => {
   if (n.nodeType !== 3 || !/\S/.test(n.data)) return false;
   bare.selectNodeContents(n);
   return [...bare.getClientRects()].some((q) => q.left < x + 40 && q.right > x && q.top < y + 40 && q.bottom > y);
 });
+/** x and top in the window. Puts the button there when nothing else is, and nothing lies over it. */
+function fits(x, top) {
+  const free = [[12, 14], [28, 14], [12, 30], [28, 30]].every(([dx, dy]) => {
+    const el = document.elementsFromPoint(x + dx, top + dy).find((e) => e !== sw && !sw.contains(e));
+    if (!el || el.closest("xmas-shops")) return false;
+    return el === document.body || el === root || (!el.closest("a,button,input,select,textarea,label,[role=button],svg,table") && !written(el, x, top));
+  });
+  if (!free) return false;
+  sw.style.left = x + "px"; sw.style.top = top + scrollY + "px";
+  // Under the bars of a page, so that it slides away beneath them. Only when its place is in such a bar it lies on top.
+  for (const z of ["", 21]) {
+    sw.style.zIndex = z;
+    if (sw.contains(document.elementFromPoint(x + 20, top + 20))) return true;
+  }
+  return false;
+}
+function findPlace(y, w, at) {
+  const edges = [w - 44, 4], end = card ? y : innerHeight - 48;
+  for (let top = y; top <= end; top += 14) for (const x of edges) if (fits(x, top)) return { x, top };
+  if (card) return null;
+  // The long search runs at most every 10 seconds. A change in between gets one later look.
+  const wait = lastLong.at === at ? lastLong.t + 10000 - performance.now() : 0;
+  if (wait > 0) { if (!longAgain) longAgain = setTimeout(safe(() => { longAgain = 0; placeSwitch(); }), wait); return null; }
+  lastLong = { at, t: performance.now() };
+  for (let top = y; top <= end; top += 14) for (let x = w - 60; x > 4; x -= 16) if (fits(x, top)) return { x, top };
+  return null;
+}
 function placeSwitch() {
   if (!sw) return;
   const main = document.getElementById("main");
@@ -224,19 +253,12 @@ function placeSwitch() {
   if (!main || mode === "none") { sw.hidden = true; return; }
   if (scrollY > 40) { sw.hidden = true; return; }   // out of sight, and nobody checked the place: not shown
   sw.hidden = false;
-  const y = main.getBoundingClientRect().top + scrollY, w = root.clientWidth;
-  sw.style.top = y + "px";
-  let free = false;
-  for (let row = 0; row < (card ? 1 : 10) && !free; row++) for (const x of [w - 44, 4]) {
-    const top = y + row * 14 - scrollY;
-    free = [[12, 14], [28, 14], [12, 30], [28, 30]].every(([dx, dy]) => {
-      const el = document.elementsFromPoint(x + dx, top + dy).find((e) => e !== sw);
-      if (!el || el.closest("xmas-shops")) return false;
-      return el === document.body || el === root || (!el.closest("a,button,input,select,textarea,label,[role=button],svg,table") && !written(el, x, top));
-    });
-    if (free) { sw.style.left = x + "px"; sw.style.top = top + scrollY + "px"; break; }
+  const y = main.getBoundingClientRect().top, w = root.clientWidth, at = location.pathname + w;
+  if (!spot || spot.at !== at || !fits(spot.x, spot.top - scrollY)) {
+    const found = findPlace(y, w, at);
+    spot = found && { at, x: found.x, top: found.top + scrollY };
   }
-  sw.hidden = !free;
+  sw.hidden = !spot;
 }
 function toggle() {
   saved = { ...saved, off: !saved.off };
