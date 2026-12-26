@@ -1323,6 +1323,29 @@ def new_look_settings(browser):
     check("no script errors", not errs, errs[:3])
     ctx.close()
 
+    # The three numbers wait for the account instead of saying "0 trades".
+    ctx = ui_stub.new_context(browser, BASE, 360, 668)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    held, go = [], []
+    ctx.route(re.compile("/rest/v1/(portfolios|holdings|transactions)"), lambda r: r.fallback() if go else held.append(r))
+    page = ctx.new_page()
+    page.goto(BASE + "/settings", wait_until="domcontentloaded")
+    page.wait_for_selector(".e2-nums", timeout=25000)
+    page.wait_for_timeout(1500)
+    num = lambda k: page.locator('[data-num="%s"] b' % k).inner_text().strip()
+    check("no number of trades and no grade before the account is in", num("trades") == "" and num("grade") == "", [num("trades"), num("grade")])
+    page.wait_for_timeout(8000)
+    check("a dash after eight seconds without an answer", [num(k) for k in ("trades", "grade", "pins")] == ["–"] * 3, [num(k) for k in ("trades", "grade", "pins")])
+    go.append(1)
+    for r in held:
+        r.fallback()
+    try:
+        page.wait_for_function("['trades', 'grade'].every((k) => document.querySelector(`[data-num=\"${k}\"] b`).innerText.trim().length && !document.querySelector(`[data-num=\"${k}\"] b`).innerText.includes('–'))", timeout=15000)
+    except Exception:
+        pass
+    check("both come once it is", re.fullmatch(r"[1-9]\d*", num("trades")) and num("grade") not in ("", "–"), [num("trades"), num("grade")])
+    ctx.close()
+
 
 def new_look_report(browser):
     print("\n-- new look: the report card")

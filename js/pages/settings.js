@@ -3,7 +3,7 @@
 // data export, reset / delete. Sections with a sticky jump list.
 // =============================================================================
 
-import { getState, subscribe, setSetting, setSettings, switchUser } from "../state.js";
+import { getState, subscribe, accountKnown, setSetting, setSettings, switchUser } from "../state.js";
 import { logoutAccount, deleteCurrentAccount, updateProfile, changePassword, currentUser } from "../auth/accounts.js";
 import { navigate } from "../router.js";
 import { toast } from "../components/toast.js";
@@ -37,6 +37,7 @@ export function renderSettings(main) {
   const shown = (st) => JSON.stringify([st.settings, st.user, st.isAuthed]);
   let last = shown(getState());
   const unsub = subscribe((st) => {
+    if (u2 && !nums.asked && accountKnown(st) && main.querySelector(".e2-nums")) drawNums();
     const now = shown(st);
     if (now === last) return;
     last = now;
@@ -208,10 +209,14 @@ export function renderSettings(main) {
       a.firstElementChild.textContent = value;
       if (word) a.lastElementChild.textContent = word;
     };
+    // Not a number before the account is in: "0 trades" and a grade without the trades would be wrong.
+    const known = accountKnown(getState());
     const trades = getState().transactions?.length || 0;
-    put("trades", String(trades), trades === 1 ? "Trade" : "Trades");
-    put("grade", nums.grade);
-    put("pins", nums.pins);
+    const none = nums.late ? "–" : undefined;   // no answer after 8 s, without internet for example
+    put("trades", known ? String(trades) : none, trades === 1 ? "Trade" : "Trades");
+    put("grade", nums.grade ?? none);
+    put("pins", nums.pins === undefined ? none : nums.pins);
+    if (!known) { nums.timer ??= setTimeout(() => { nums.late = true; drawNums(); }, 8000); return; }
     if (nums.asked) return;
     nums.asked = true;
     import("./reportCardV4.js").then((m) => m.gradeNow()).then((g) => {
