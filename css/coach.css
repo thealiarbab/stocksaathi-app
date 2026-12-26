@@ -767,6 +767,17 @@ body.chat-app { overflow: hidden; }
 
 .cc-slash { margin: 0 18px -4px; padding: 6px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface-elev); box-shadow: var(--sh-md); display: flex; flex-direction: column; gap: 2px; }
 .cc-slash[hidden] { display: none; }
+/* The list lies over the page, as wide as the box under it, and pushes nothing. */
+.cc-slash-at { flex: none; position: relative; z-index: 3; width: 100%; max-width: 780px; height: 0; margin: 0 auto; }
+.cc-slash-at .cc-slash { position: absolute; left: 0; right: 0; bottom: 4px; margin: 0 20px; max-height: min(340px, calc(100dvh - 230px)); overflow: hidden auto; overscroll-behavior: contain; }
+.cc-slash button { flex: none; }
+@media (max-width: 900px) { .cc-panel:not(.is-empty) .cc-slash-at .cc-slash { margin: 0 10px; } }
+.cc-slash.is-step b { overflow: hidden; color: var(--text); font-family: inherit; text-overflow: ellipsis; white-space: nowrap; }
+.cc-slash.is-step .is-share { grid-template-columns: minmax(0, 1fr) auto; }
+.cc-slash.is-step .is-share em { grid-column: 2; }
+.cc-slash p { margin: 0; padding: 6px 10px 2px; color: var(--text-muted); font-size: var(--text-xs); }
+/* While somebody types on a phone, the snow's switch does not sit on the edge of the box. */
+@media (pointer: coarse) { body.chat-app:has(#chat-input:focus) #xmas-switch { display: none; } }
 .cc-slash button { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; text-align: left; font: inherit; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--text); cursor: pointer; }
 .cc-slash button[aria-selected="true"], .cc-slash button:hover { background: var(--brand-soft); }
 .cc-slash b { color: var(--brand); font-family: var(--font-mono); font-size: var(--text-sm); }

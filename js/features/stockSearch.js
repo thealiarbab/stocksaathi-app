@@ -722,6 +722,10 @@ export function companyNamed(text, all) {
   if (r.chips.length || r.partial || !found.length) return {};   // "Foo Corp" is not every "... Corp"
   return r.strong || found.length === 1 ? { sym: found[0].symbol } : { choices: found.slice(0, 3).map((it) => it.symbol) };
 }
+/** The shares and ETFs that fit what is typed so far, best first. */
+export function sharesLike(text, all, n) {
+  return search(String(text || ""), listOfShares(all)).results.slice(0, n).map((it) => it.symbol);
+}
 let _shares = null, _sharesOf = null;
 function listOfShares(all) {   // one array for one list: the index is built per array
   if (_sharesOf !== all) { _sharesOf = all; _shares = all.filter((it) => it.kind !== "MF"); }

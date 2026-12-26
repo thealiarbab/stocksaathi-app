@@ -2635,6 +2635,78 @@ def leaving_orders(browser):
     ctx.close()
 
 
+def slash_tools(browser):
+    """Ali's phone, 26 Dec 2026: after "/chart" the list was gone and nothing said what comes next,
+    the snow's switch sat on the box, and the keyboard pushed the top bar off the screen."""
+    print("\n-- Saathi's tools: every step after a command is a tap")
+    rows = "() => [...document.querySelectorAll('#cc-slash:not([hidden]) button')].map(b => b.dataset.slash)"
+    asked = "() => [...document.querySelectorAll('.cc-user')].map(e => e.innerText.trim()).pop() || ''"
+    for ui2, w, h in ((True, 393, 520), (True, 360, 380), (True, 1366, 641), (False, 393, 520), (False, 1366, 641)):
+        ctx = new_context(browser, BASE, w, h)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % ui2)
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        name = "%s %dx%d" % ("new look" if ui2 else "old look", w, h)
+        page.goto(BASE + "/chat", wait_until="domcontentloaded")
+        page.wait_for_selector("#chat-input", timeout=15000)
+        page.wait_for_timeout(2500)
+        for first, steps, sent in (("/chart", ["/chart TCS 6m"], "/chart TCS 6m"),
+                                   ("/compare", ["/compare TCS ", "/compare TCS INFY 1y"], "/compare TCS INFY 1y"),
+                                   ("/whatif", ["/whatif TCS ", "/whatif TCS 10000 ", "/whatif TCS 10000 3y"], "/whatif TCS 10000 3y"),
+                                   ("/explain", ["/explain P/E"], "/explain P/E"), ("/portfolio", [], "/portfolio")):
+            page.evaluate("document.querySelector('#cc-head-new, .cc-head-new, #chat-new-btn-2')?.click()")
+            page.wait_for_selector("#chat-input", timeout=8000)
+            page.locator("#chat-input").click()
+            page.keyboard.type("/")
+            seen, ok = [], True
+            for step in [first] + steps:
+                if step.startswith("/compare TCS INFY"):
+                    page.keyboard.type("infos")
+                elif step.endswith("TCS ") or step == "/chart TCS 6m":
+                    page.keyboard.type("tcs")
+                try:
+                    page.wait_for_function("(s) => [...document.querySelectorAll('#cc-slash:not([hidden]) button')].some(b => b.dataset.slash === s)", arg=step, timeout=8000)
+                except Exception:
+                    seen, ok = [step, page.evaluate(rows)], False
+                    break
+                fits = page.evaluate("() => { const r = document.querySelector('#cc-slash').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && Math.abs(r.width - document.querySelector('#chat-form .composer-shell').getBoundingClientRect().width) < 6; }")
+                if not fits:
+                    seen, ok = [step, "outside the window or not as wide as the box"], False
+                    break
+                page.locator('#cc-slash [data-slash="%s"]' % step).click()
+            if ok:
+                try:
+                    page.wait_for_function("(s) => [...document.querySelectorAll('.cc-user')].some(e => e.innerText.trim() === s)", arg=sent, timeout=8000)
+                except Exception:
+                    seen, ok = ["not sent", page.evaluate(asked), page.locator("#chat-input").input_value()], False
+            check("%s: %s by taps alone" % (name, first), ok, seen)
+            page.wait_for_timeout(400)
+        page.evaluate("document.querySelector('#chat-new-btn-2')?.click()")
+        page.locator("#chat-input").click()
+        page.keyboard.type("/chart ")
+        page.wait_for_function("document.querySelectorAll('#cc-slash:not([hidden]) button').length > 1", timeout=8000)
+        d = page.evaluate("() => document.querySelectorAll('#cc-slash [aria-selected=true]').length")
+        check("%s: after a command no row is marked, Enter sends what is typed" % name, d == 0, d)
+        page.keyboard.press("ArrowDown")
+        d = page.evaluate("() => document.querySelectorAll('#cc-slash [aria-selected=true]').length")
+        check("%s: the arrow key marks the first row" % name, d == 1, d)
+        page.keyboard.press("Escape")
+        check("%s: Escape closes the list" % name, page.evaluate("document.querySelector('#cc-slash').hidden"))
+        if w < 900:
+            d = page.evaluate("() => { const s = document.querySelector('#xmas-switch'); return !s || s.getClientRects().length === 0; }")
+            check("%s: the snow's switch is not on the box while typing" % name, d)
+        if ui2:
+            meta = "document.querySelector('meta[name=viewport]').content.includes('interactive-widget=resizes-content')"
+            d = [page.evaluate(meta)]
+            page.evaluate("(to) => { const a = document.createElement('a'); a.href = to; document.body.append(a); a.click(); a.remove(); }", "/stocks")
+            page.wait_for_timeout(700)
+            d.append(page.evaluate(meta))
+            check("%s: with the keyboard open the page gets shorter, only on Saathi's page" % name, d == [True, False], d)
+        check("%s: no script errors" % name, not errors, errors[:2])
+        ctx.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -2643,7 +2715,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

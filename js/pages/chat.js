@@ -6,7 +6,7 @@
 
 import { askChoice } from "../components/askChoice.js";
 import { getState, setSetting } from "../state.js";
-import { getInstrument } from "../data/universe.js";
+import { getInstrument, ensureUniverseLoaded } from "../data/universe.js";
 import { STARTER_QUESTIONS } from "../coach/persona.js";
 import { createTrace, traceStep, traceReasoning, liveTraceHtml, paintLiveTrace, foldedTraceHtml, openTraceSheet, freezeTrace } from "../components/thoughtSteps.js";
 import { runAgent, logChatTurn, stripToolCallScaffolding, scrubAdvice } from "../coach/agent.js";
@@ -19,6 +19,7 @@ import { isUi2 } from "../features/ui2.js";
 import { icon } from "../components/icons.js";
 import { openPickSheet } from "../components/pickSheet.js";
 import { emptyHtml2, mountEmpty2 } from "./chat/empty2.js";
+import { nextStep } from "./chat/slash.js";
 import { shortName } from "./stock/view2.js";
 import { reportedMove } from "../data/companyNews.js";
 import {
@@ -348,6 +349,17 @@ function wireSideGrip(root) {
   });
 }
 
+// Android lays the keyboard over the page and pushes the whole page up, so the
+// top bar left the screen. While this page is open the page gets shorter instead:
+// bar, list and box all stay in sight.
+function keyboardShrinks(on) {
+  const m = document.querySelector('meta[name="viewport"]');
+  if (!m) return;
+  const was = m.content.replace(/,\s*interactive-widget=[\w-]+/, "");
+  const now = on ? was + ", interactive-widget=resizes-content" : was;
+  if (m.content !== now) m.content = now;
+}
+
 export function renderChat(main, opts = {}) {
   _host = main;
   const embedded = !!opts.embedded;
@@ -363,6 +375,7 @@ export function renderChat(main, opts = {}) {
   if (!embedded) {
     main.classList.add("main-chat");
     document.body.classList.add("chat-app");
+    if (isUi2()) keyboardShrinks(true);
   }
   let updateDraft = null;
   try {
@@ -380,6 +393,7 @@ export function renderChat(main, opts = {}) {
     if (/^\/chat(\/|$)/.test(location.pathname)) return;
     main.classList.remove("main-chat");
     document.body.classList.remove("chat-app");
+    keyboardShrinks(false);
     window.removeEventListener("ss:navigate", leaveChat);
     window.removeEventListener("popstate", leaveChat);
   };
@@ -491,7 +505,7 @@ export function renderChat(main, opts = {}) {
               ${renderMessages()}
             </div>
 
-            <div class="cc-slash" id="cc-slash" role="listbox" aria-label="Commands" hidden></div>
+            <div class="cc-slash-at"><div class="cc-slash" id="cc-slash" role="listbox" aria-label="Commands" hidden></div></div>
             <form id="chat-form" class="composer cc-composer">
               ${isUi2() ? `<div class="cc-ready" role="group" aria-label="Ask next" hidden></div>` : ""}
               ${quoteChipHtml()}
@@ -797,23 +811,45 @@ export function renderChat(main, opts = {}) {
       const slash = main.querySelector("#cc-slash");
       const slashBtn = main.querySelector("#cc-slash-btn");
       let slashSel = 0, slashAll = false;   // slashAll: opened with the "/" button, whatever stands in the box
+      let slashStep = null, slashWait = false;   // slashStep: what to pick after the command (chat/slash.js)
+      const cmdItem = (c) => ({ cmd: c.cmd, fill: c.args ? c.cmd + " " : c.cmd, send: !c.args,
+        html: `<b>${escapeHtml(c.cmd)}</b> <span>${escapeHtml(c.args)}</span><em>${escapeHtml(getState().settings.hinglish ? c.hintHi : c.hint)}</em>` });
       const slashItems = () => {
-        if (slashAll) return COMMANDS;
+        slashStep = null;
+        if (slashAll) return COMMANDS.map(cmdItem);
         const v = input.value;
-        if (!v.startsWith("/") || /\s/.test(v)) return [];
-        return COMMANDS.filter((c) => c.cmd.startsWith(v.toLowerCase()));
+        if (!v.startsWith("/")) return [];
+        if (!/\s/.test(v)) return COMMANDS.filter((c) => c.cmd.startsWith(v.toLowerCase())).map(cmdItem);
+        slashStep = nextStep(v);
+        return slashStep?.rows || [];
       };
       const drawSlash = () => {
         const items = slashItems();
+        slash.closest(".cc-panel")?.classList.toggle("is-cmd", input.value.startsWith("/"));
+        // The full list of companies loads on demand; until then the best known ones are there.
+        if (input.value.startsWith("/") && !slashWait) {
+          slashWait = true;
+          ensureUniverseLoaded().then(() => { if (input.isConnected && slashStep && !slashAll) drawSlash(); }).catch(() => { slashWait = false; });
+        }
         if (!items.length) { closeSlash(); return; }
+        // After a command nothing is marked: Enter then sends what is typed.
         slashSel = Math.min(slashSel, items.length - 1);
+        if (!slashStep) slashSel = Math.max(slashSel, 0);
         slash.hidden = false;
+        slash.classList.toggle("is-step", !!slashStep);
         slashBtn?.setAttribute("aria-expanded", "true");
-        slash.innerHTML = items.map((c, k) => `<button type="button" role="option" aria-selected="${k === slashSel}" data-slash="${escapeAttr(c.cmd)}"><b>${escapeHtml(c.cmd)}</b> <span>${escapeHtml(c.args)}</span><em>${escapeHtml(getState().settings.hinglish ? c.hintHi : c.hint)}</em></button>`).join("");
+        slash.innerHTML = (slashStep ? `<p>${escapeHtml(slashStep.title)}</p>` : "") + items.map((c, k) => `<button type="button" role="option" aria-selected="${k === slashSel}"${c.share ? ` class="is-share"` : ""} data-slash="${escapeAttr(c.cmd || c.fill)}" data-k="${k}">${c.html}</button>`).join("");
       };
       // Opened with the button, the words already typed stay behind the command.
-      const pickSlash = (cmd) => { input.value = cmd + " " + (slashAll ? input.value.replace(/^\/\S*\s*/, "") : ""); slashAll = false; closeSlash(); fit(); input.focus(); };
-      input.addEventListener("input", () => { slashAll = false; drawSlash(); });
+      // A row that needs nothing more is sent, the others open the next list.
+      const pickSlash = (it) => {
+        const kept = slashAll && !it.send ? input.value.replace(/^\/\S*\s*/, "") : "";
+        input.value = it.fill + kept;
+        slashAll = false; slashSel = -1; closeSlash(); fit(); input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+        if (it.send && !m_pending) form.requestSubmit(); else drawSlash();
+      };
+      input.addEventListener("input", () => { slashAll = false; slashSel = /\s/.test(input.value) ? -1 : 0; drawSlash(); });
       slashBtn?.addEventListener("click", () => {
         const open = !slash.hidden;
         slashAll = !open;
@@ -822,11 +858,11 @@ export function renderChat(main, opts = {}) {
       input.addEventListener("keydown", (e) => {
         if (slash.hidden) return;
         const items = slashItems();
-        if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); slashSel = (slashSel + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length; drawSlash(); }
-        else if (e.key === "Tab" || (e.key === "Enter" && items[slashSel] && input.value.trim() !== items[slashSel].cmd)) { e.preventDefault(); e.stopImmediatePropagation(); if (items[slashSel]) pickSlash(items[slashSel].cmd); }
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); slashSel = slashSel < 0 ? (e.key === "ArrowDown" ? 0 : items.length - 1) : (slashSel + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length; drawSlash(); }
+        else if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && items[slashSel] && (slashStep || input.value.trim() !== items[slashSel].cmd))) { const it = items[Math.max(0, slashSel)]; if (it) { e.preventDefault(); e.stopImmediatePropagation(); pickSlash(it); } }
         else if (e.key === "Escape") closeSlash();
       }, true);
-      slash.addEventListener("mousedown", (e) => { const b = e.target.closest("[data-slash]"); if (b) { e.preventDefault(); pickSlash(b.dataset.slash); } });
+      slash.addEventListener("mousedown", (e) => { const b = e.target.closest("[data-slash]"); if (b) { e.preventDefault(); const it = slashItems()[+b.dataset.k]; if (it) pickSlash(it); } });
 
       // Shortcuts: Ctrl/Cmd+Shift+O new chat, Shift+Esc focus the box.
       const onShort = (e) => {
