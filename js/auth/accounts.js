@@ -652,7 +652,9 @@ function _readSupabaseSessionSync() {
     if (!u?.id) return null;
     // Also check the access_token hasn't already expired (unix seconds).
     const expSec = sess?.expires_at;
-    if (expSec && Number.isFinite(expSec) && Date.now() / 1000 > expSec) return null;
+    // An expired one is normal: it lasts an hour and auth-js renews it with the
+    // refresh token. Only without that is the visitor signed out.
+    if (expSec && Number.isFinite(expSec) && Date.now() / 1000 > expSec && !sess?.refresh_token) return null;
     const meta = u.user_metadata || {};
     return {
       id: u.id,

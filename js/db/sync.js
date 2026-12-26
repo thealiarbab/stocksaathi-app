@@ -42,6 +42,9 @@ function pushBack(uid) {
   import("../features/notifications.js").then((m) => m.resumePush(uid)).catch(() => {});
 }
 
+// Opened as signed in, and the server has not said yes or no to it so far.
+let unconfirmed = !!currentUser();
+
 export async function bootSync() {
   if (_booted) return;
   _booted = true;
@@ -73,9 +76,10 @@ export async function bootSync() {
   client.auth.onAuthStateChange((event, session) => {
     setTimeout(async () => {
       try {
-        const wasSignedIn = !!currentUser();
+        const wasSignedIn = !!currentUser() || unconfirmed;      // unconfirmed: a no that came after the 5 s below
         await refreshCurrentUser();
         if (session?.user) {
+          unconfirmed = false;
           await loadAllFromDb();
           pushBack(session.user.id);
         } else if (event === "SIGNED_OUT") {
@@ -88,6 +92,7 @@ export async function bootSync() {
           const { switchUser } = await import("../state.js");
           switchUser();
           _pushBackFor = null;
+          if (!session) unconfirmed = false;
           if (wasSignedIn && !session) window.dispatchEvent(new Event("ss:signed-out"));     // router.js: to the login page
         }
       } catch (e) { console.warn("[sync] auth change handling failed:", e?.message || e); }
@@ -101,9 +106,21 @@ export async function bootSync() {
   try {
     const { data: sessData } = await authWithTimeout(() => client.auth.getSession(), "boot_getSession");
     if (sessData?.session?.user) {
+      unconfirmed = false;
       await refreshCurrentUser();
       await loadAllFromDb();
       pushBack(sessData.session.user.id);
+    } else if (unconfirmed) {
+      // The page opened as signed in, and the server has refused that login
+      // since (auth-js then deletes it). Without internet it is still stored.
+      let kept = null;
+      try { kept = localStorage.getItem("ss.sb.session.v1"); } catch {}
+      if (!kept) {
+        unconfirmed = false;
+        (await import("../auth/deviceData.js")).clearDeviceData();
+        (await import("../state.js")).switchUser();
+        window.dispatchEvent(new Event("ss:signed-out"));     // router.js: to the login page
+      }
     }
   } catch (e) {
     console.warn("[sync] bootSync getSession failed:", e?.message || e);

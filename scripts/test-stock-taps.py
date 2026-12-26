@@ -2270,7 +2270,8 @@ def first_moment(browser):
             page.route("**/js/app.js*", lambda r: r.continue_() if free else held.append(r))
             page.goto(BASE + path, wait_until="commit")
             page.wait_for_selector("footer.disclaimer", state="attached")
-            page.wait_for_timeout(100)
+            # Nothing is on screen before the stylesheet is there: look from the first paint on.
+            page.wait_for_function("() => performance.getEntriesByType('paint').length", timeout=30000, polling=50)
             if page.evaluate(shown):
                 seen.append(path)
             if not page.evaluate(shapes):
@@ -2307,6 +2308,70 @@ def first_moment(browser):
     page = ctx.new_page()
     page.goto(BASE + "/news", wait_until="domcontentloaded")
     check("old look: text there at once, no shapes", page.evaluate(shown) and not page.evaluate(shapes))
+    ctx.close()
+
+
+def signed_in_start(browser):
+    """A signed-in student never sees the sign-up buttons, also when the login is
+    older than an hour and has to be renewed first (Ali, 26 Dec 2026)."""
+    print("\n-- opening the site signed in: no sign-up buttons")
+    seen_js = """(() => { window.__out = []; const t0 = performance.now(); const f = () => {
+      const vis = (e) => e.getClientRects().length && getComputedStyle(e).visibility === 'visible';
+      const hit = [...document.querySelectorAll('a[href="/login"], a[href="/register"], [data-landing-cta] a[href^="/register"], [data-signup-cta]')].find(vis);
+      if (hit) window.__out.push([Math.round(performance.now() - t0), (hit.textContent || '').trim().slice(0, 30)]); requestAnimationFrame(f); }; f(); })()"""
+
+    def open_as(kind, path, answer=None, wait=2500):
+        """kind: fresh, old (login ran out an hour ago) or visitor. answer: what the login server does when asked to renew."""
+        ctx = new_context(browser, BASE, 360, 668)
+        ctx.route("**/features/snow.js*", lambda r: r.abort())
+        if kind == "old":
+            ctx.add_init_script("""(() => { if (sessionStorage.__once) return; sessionStorage.__once = 1; const k = 'ss.sb.session.v1', s = JSON.parse(localStorage.getItem(k) || 'null');
+              if (s) { s.expires_at = Math.floor(Date.now() / 1000) - 3600; localStorage.setItem(k, JSON.stringify(s)); } })()""")
+        if kind == "visitor":
+            ctx.add_init_script("localStorage.removeItem('ss.sb.session.v1')")
+        ctx.add_init_script(seen_js)
+        if answer:
+            ctx.route("**/auth/v1/token*", answer)
+        page = ctx.new_page()
+        page.goto(BASE + path, wait_until="domcontentloaded")
+        page.wait_for_timeout(wait)
+        return ctx, page
+
+    def slow_yes(route):
+        time.sleep(0.8)
+        route.fallback()
+
+    no = lambda route: route.fulfill(status=400, headers={**ui_stub.CORS, "content-type": "application/json"},
+                                     body='{"code":400,"error_code":"refresh_token_not_found","msg":"Invalid Refresh Token: Refresh Token Not Found"}')
+    out = "() => window.__out.slice(0, 3)"
+    stored = "() => !!localStorage.getItem('ss.sb.session.v1')"
+    for kind, path in (("fresh", "/"), ("old", "/"), ("old", "/stocks"), ("old", "/portfolio")):
+        ctx, page = open_as(kind, path, slow_yes, 4000)
+        check("%s login, %s: never a sign-up button" % (kind, path), not page.evaluate(out), page.evaluate(out))
+        check("%s login, %s: still signed in, on the same page" % (kind, path), page.evaluate(stored) and page.evaluate("() => location.pathname") == path,
+              page.evaluate("() => location.pathname"))
+        ctx.close()
+    ctx, page = open_as("visitor", "/")
+    check("visitor: the sign-up buttons are there from the start", page.evaluate("() => (window.__out[0] || [9999])[0]") < 1500, page.evaluate(out))
+    ctx.close()
+    for path, want in (("/portfolio", "/login"), ("/stocks", "/stocks")):
+        ctx, page = open_as("old", path, no, 5000)
+        left = page.evaluate("() => Object.keys(localStorage).filter((k) => /session|coachchat|chat\\.sessions/.test(k))")
+        check("login refused, %s: signed out, now on %s" % (path, want), page.evaluate("() => location.pathname") == want and not page.evaluate(stored) and not left,
+              [page.evaluate("() => location.pathname"), left])
+        check("login refused, %s: the log-in is offered" % path, bool(page.evaluate(out)) or want == "/login", page.evaluate(out))
+        ctx.close()
+    ctx, page = open_as("old", "/portfolio", lambda r: r.abort("internetdisconnected"), 7000)
+    check("no internet: nobody is logged out", page.evaluate(stored) and page.evaluate("() => location.pathname") == "/portfolio", page.evaluate("() => location.pathname"))
+    ctx.close()
+
+    def late_no(route):
+        time.sleep(6)
+        no(route)
+
+    ctx, page = open_as("old", "/portfolio", late_no, 9500)
+    check("refused after 6 seconds: signed out, now on /login", page.evaluate("() => location.pathname") == "/login" and not page.evaluate(stored),
+          page.evaluate("() => location.pathname"))
     ctx.close()
 
 
@@ -2388,7 +2453,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, first_moment, markets_again, leaving, leaving_orders, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, first_moment, signed_in_start, markets_again, leaving, leaving_orders, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

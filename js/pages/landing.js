@@ -36,6 +36,7 @@ export function renderLanding(main) {
   let lastOnboarded = state.user.onboarded;
 
   main.innerHTML = LANDING_HTML.replace(CTA_PLACEHOLDER, ctaRowHtml(lastAuthed, lastOnboarded));
+  document.documentElement.removeAttribute("data-member");      // index.html hid the sign-up buttons for a member until here
   mountMemorialBanner(main);
   // Mid-page sign-up buttons (baked into the HTML) are for visitors only.
   const signupCtas = () => main.querySelectorAll("[data-signup-cta]").forEach((el) => { el.hidden = !!lastAuthed; });
