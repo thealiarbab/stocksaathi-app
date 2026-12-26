@@ -26,7 +26,9 @@ const GROW_S = 30;                     // the pile is full after this many secon
 const REACH = 76, LIM = 150, TALL = 330;     // px above a card: the highest a heap may get, how high a single ball may stand, and how far up the words are read for a snowman
 const IDLE_MS = 120000;                // nobody touched anything: stop
 const MAX_PIXELS = 3e6;
-const PACE = "xmas.snow.pace2";        // how far the snow has stepped down in this tab
+const PACE = "xmas.snow.pace3";        // how far the snow has stepped down in this tab
+// A window behind another one gets one frame a second from the browser: that says nothing about the PC.
+const covered = (lap) => lap > 400 && !document.hasFocus();
 
 const root = document.documentElement;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -977,9 +979,9 @@ function startSnow() {
     fill();
   }
   // Fewer than 27 frames a second for about 2.4 seconds: the snow steps down, whoever is to blame. The longest wait is
-  // left out, so one hiccup is no reason. A wait of over 5 seconds was a PC that slept.
+  // left out, so one hiccup is no reason. A wait of over 5 seconds was a PC that slept, or the window lay behind another.
   function crawls(lap) {
-    if (lap > 5000) { crawlT = crawlN = crawlMax = 0; return 0; }
+    if (lap > 5000 || covered(lap)) { crawlT = crawlN = crawlMax = 0; return 0; }
     lap = Math.min(lap, 800); crawlT += lap; crawlN++; crawlMax = Math.max(crawlMax, lap);
     if (crawlT < 2400) return 0;
     const mean = (crawlT - crawlMax) / (crawlN - 1);
