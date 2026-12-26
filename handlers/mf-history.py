@@ -35,9 +35,9 @@ gives us:
 
 import re
 import json
+import threading
 import time
 import urllib.request
-import urllib.error
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -90,6 +90,33 @@ def _nav_to_paise(nav_str):
         return None
 
 
+# Total time for one mfapi.in answer. The browser stops waiting at 7 s
+# (FETCH_TIMEOUT_MS in js/data/marketData.js).
+MFAPI_DEADLINE_S = 5.5
+
+
+def _get_within(req, limit_s):
+    """Body of `req`, or None when it fails or takes longer than limit_s in all.
+
+    urlopen's timeout is per network step (connect, headers, each read), so an
+    answer that trickles in ran 17-31 s under a "10 s" timeout. The thread is
+    left behind, not waited for.
+    """
+    box = []
+
+    def run():
+        try:
+            with urllib.request.urlopen(req, timeout=limit_s) as r:
+                box.append(r.read())
+        except Exception:
+            pass
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(limit_s)
+    return box[0] if box else None
+
+
 def fetch_mf_history(amfi_code):
     """Hits mfapi.in/mf/<code> and returns a normalised dict, or None on failure.
 
@@ -102,12 +129,8 @@ def fetch_mf_history(amfi_code):
         "Accept": "application/json",
         "Accept-Language": "en-US,en;q=0.9",
     })
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            raw = r.read()
-    except (urllib.error.URLError, urllib.error.HTTPError, OSError):
-        return None
-    except Exception:
+    raw = _get_within(req, MFAPI_DEADLINE_S)
+    if raw is None:
         return None
 
     try:
@@ -221,8 +244,10 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         # NAVs publish once per day (~9 PM IST). 1-hour edge cache balances
         # freshness (same-day NAVs visible within an hour) against cost
-        # (avoids hammering mfapi.in with the same query).
+        # (avoids hammering mfapi.in with the same query). s-maxage is what
+        # the CDN reads. A failure is never kept: the next try asks again.
         self.send_header("Cache-Control",
-                         "public, max-age=3600, stale-while-revalidate=7200")
+                         "public, max-age=3600, s-maxage=3600, stale-while-revalidate=7200"
+                         if code == 200 else "no-store")
         self.end_headers()
         self.wfile.write(body)
