@@ -1,18 +1,19 @@
 // =============================================================================
-// News, new look: a quick list. A rail of round pictures (All, My stocks,
-// Watchlist, then each stock of the student's that is in the news), stories
-// under their days, and one story as a sheet with Saathi's note.
+// News, new look: five stories first, as cards with a picture. The student's own
+// stocks come first, then the watchlist, then the rest, never two about the same
+// company. A button opens all the others below them. One story is a sheet with
+// Saathi's note.
 //
 // The feed, the outbound links, the count of reads and Saathi's notes are the
 // ones of js/pages/news.js. A note is asked for when a story is opened, not
-// for every row. Drawn after the app's own page (handover/news.md).
+// for every card. Drawn after the app's own page (handover/news.md).
 // =============================================================================
 
-import { getState, subscribe } from "../../state.js";
+import { getState, subscribe, accountKnown } from "../../state.js";
 import { currentUser } from "../../auth/accounts.js";
 import { getInstrument } from "../../data/universe.js";
 import { ensureUniverseLoaded } from "../../data/universeLoader.js";
-import { getCachedQuotes, subscribeToQuotes, getQuoteBatch } from "../../data/marketData.js";
+import { getQuoteBatch } from "../../data/marketData.js";
 import { fmtRelativeTime } from "../../data/news.js";
 import { formatPct, formatPrice, formatQty, deltaClass } from "../../money.js";
 import { icon } from "../../components/icons.js";
@@ -23,115 +24,87 @@ import { go } from "../../navigation.js";
 import { escapeHtml, escapeAttr } from "../stock/html.js";
 import { pin, shortName } from "../stock/view2.js";
 import { askTake, fetchStories, onTake, openArticle, storyTickers, takeOf } from "../news.js";
+import { kindOf, sceneHtml, scenesHtml } from "./scenes.js";
 
 const PAGE = 30;
-const DAY = 86_400_000;
-const istDay = (ms) => new Date(ms + 19_800_000).toISOString().slice(0, 10);
+const FIVE = 5;
 
 // Kept while the student is on another page, so Back finds the same list.
 let stories = [];
 let savedAt = 0;
-let pick = "all";            // all | mine | watch | a symbol
+let pick = "";               // one company, or "" for all
+let all = false;             // the stories below the five are open
 let shown = PAGE;
 let quotes = {};
 const places = new Map();    // history entry -> scroll place
 
 const known = (sym) => { const i = getInstrument(sym); return i && !i._stub ? i : null; };
 const nameOf = (sym) => shortName(getInstrument(sym), sym);
-function railName(sym) {
-  const w = nameOf(sym).split(/\s+/);
-  const two = w.slice(0, 2).join(" ");
-  return two.length <= 13 ? two : w[0];
-}
 const held = () => Object.keys(getState().holdings || {}).filter((s) => !s.startsWith("MF_"));
 const watched = () => getState().watchlist || [];
-const names = (n) => [...new Set(storyTickers(n))].filter(known);
+const names = (n) => [...new Set(storyTickers(n))].filter((s) => known(s) || !known("RELIANCE"));   // before the company list is here every name counts
 const quoteOf = (sym) => { const q = quotes[sym]; return q && q.source !== "synthetic" && q.pricePaise > 0 ? q : null; };
 const changeOf = (sym) => { const c = quoteOf(sym)?.changePct; return Number.isFinite(c) ? c : null; };
 
 /** For Home: the stock whose logo stands beside a story, or "". */
 export const storySymbol = (n) => { const all = names(n); const mine = held(); return all.find((s) => mine.includes(s)) || all[0] || ""; };
 
-/** The stock that stands beside a story that names several. */
-function beside(n) {
-  const all = names(n);
+// ---- Which stories, and in which order --------------------------------------------
+// Worked out once for each list. Saathi's note can name more companies in a story
+// later on, and nothing on the page may change its place because of that.
+let sorted = { key: null, top: [], rest: [], sym: new Map(), lead: "" };
+function sortOut() {
   const mine = held();
   const seen = watched();
-  return (all.includes(pick) && pick) || all.find((s) => mine.includes(s)) || all.find((s) => seen.includes(s)) || all[0] || "";
+  const key = [stories.length, stories[0]?.id, stories[stories.length - 1]?.id, savedAt, mine.join(), seen.join(), !!known("RELIANCE")].join("|");
+  if (sorted.key === key) return sorted;
+  const sym = new Map();
+  for (const n of stories) {
+    const list = names(n);
+    sym.set(n, list.find((s) => mine.includes(s)) || list.find((s) => seen.includes(s)) || list[0] || "");
+  }
+  const news = [...stories].sort((a, b) => b.ts - a.ts);
+  const rank = (n) => { const s = sym.get(n); return mine.includes(s) ? 0 : seen.includes(s) ? 1 : 2; };
+  const used = new Set();
+  const top = [0, 1, 2].flatMap((g) => news.filter((n) => rank(n) === g)).filter((n) => !used.has(sym.get(n)) && used.add(sym.get(n))).slice(0, FIVE);
+  const lead = !top.length || rank(top[0]) === 2 ? "Buy a stock and its news comes first here" : rank(top[0]) === 0 ? "Your own stocks first" : "Your watchlist first";
+  sorted = { key, top, rest: news.filter((n) => !top.includes(n)), sym, lead };
+  return sorted;
 }
-
-function visible() {
-  if (pick === "all") return stories;
-  const want = pick === "mine" ? held() : pick === "watch" ? watched() : [pick];
-  return stories.filter((n) => storyTickers(n).some((s) => want.includes(s)));
-}
-
-function dayName(key) {
-  const today = istDay(Date.now());
-  if (key >= today) return "Today";
-  if (key === istDay(Date.now() - DAY)) return "Yesterday";
-  return new Date(`${key}T06:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
-}
+const about = (sym) => stories.filter((n) => storyTickers(n).includes(sym)).sort((a, b) => b.ts - a.ts);
 
 // ---- Drawing ------------------------------------------------------------------
-function railHtml() {
-  const count = (list) => stories.filter((n) => storyTickers(n).some((s) => list.includes(s))).length;
-  const order = [];
-  for (const list of [held(), watched()]) for (const n of stories) for (const s of storyTickers(n)) if (list.includes(s) && known(s) && !order.includes(s)) order.push(s);
-  if (!["all", "mine", "watch"].includes(pick) && !order.includes(pick)) order.unshift(pick);
-  const spot = (key, face, word, say, n) => `
-    <button type="button" class="n2-spot${pick === key ? " on" : ""}" data-spot="${escapeAttr(key)}" aria-pressed="${pick === key}" aria-label="${escapeAttr(`${say}, ${n} ${n === 1 ? "story" : "stories"}`)}">
-      <span class="n2-ring">${face}</span><span class="n2-word">${escapeHtml(word)}</span>
-    </button>`;
-  const round = (name) => `<span class="n2-ico">${icon(name, { size: 22 })}</span>`;
-  return spot("all", round("news"), "All", "All news", stories.length)
-    + (currentUser() ? spot("mine", round("pie"), "My stocks", "My stocks", count(held())) + spot("watch", round("save"), "Watchlist", "Watchlist", count(watched())) : "")
-    + order.map((s) => spot(s, pin(known(s) || { name: s }, s), railName(s), nameOf(s), count([s]))).join("");
-}
-
-function rowHtml(n) {
-  const sym = beside(n);
+function cardHtml(n, big, sym) {
   const h = sym && getState().holdings?.[sym];
-  const tag = h ? `<b class="up">You hold ${formatQty(h.qty)}</b>` : sym && watched().includes(sym) ? `<b class="seen">Watchlist</b>` : "";
-  const c = sym ? changeOf(sym) : null;
-  return `
-    <button type="button" class="n2-row" data-story="${escapeAttr(String(n.id))}" data-track="n2_story">
-      <span class="n2-t"><b class="n2-head">${escapeHtml(n.headline)}</b><span class="n2-from">${tag}<span>${escapeHtml(n.source)}, ${fmtRelativeTime(n.ts)}</span></span></span>
-      <span class="n2-side">${sym ? pin(known(sym), sym) : `<span class="n2-ico small">${icon("news", { size: 20 })}</span>`}${c == null ? "" : `<span class="u-num ${deltaClass(c)}">${formatPct(c, { sign: true })}</span>`}</span>
-    </button>`;
+  const tag = h?.qty > 0 ? `<b class="up">You hold ${formatQty(h.qty)}</b>` : sym && watched().includes(sym) ? `<b class="seen">Watchlist</b>` : "";
+  return `<li><button type="button" class="n2-card ${big ? "big" : "small"}" data-story="${escapeAttr(String(n.id))}" data-track="n2_story">${sceneHtml(kindOf(sym), !big)}<span class="n2-ct"><b class="n2-head">${escapeHtml(n.headline)}</b><span class="n2-from">${tag}<span>${escapeHtml(n.source)}, ${fmtRelativeTime(n.ts)}</span></span></span></button></li>`;
 }
+const helloHtml = (title, text, more = "") => `<div class="n2-hello"${more}><h2>${escapeHtml(title)}</h2>${text ? `<p>${escapeHtml(text)}</p>` : ""}</div>`;
+const count = (n) => (n === 1 ? "1 story" : `${n} stories`);
+const moreHtml = (left) => (left > 0 ? `<button type="button" class="u-pb line n2-more" data-more data-track="n2_more">Show more (${left} left)</button>` : "");
 
 const emptyHtml = (title, text, button = "") => `<div class="n2-none" role="status"><p><b>${escapeHtml(title)}</b></p>${text ? `<p>${escapeHtml(text)}</p>` : ""}${button}</div>`;
-const WAIT = `<div class="n2-wait" role="status" aria-label="Loading news">${`<i class="skeleton"></i>`.repeat(6)}</div>`;
+const WAIT = `<div class="n2-wait" role="status" aria-label="Loading news"><div class="n2-hello"><i class="skeleton"></i><i class="skeleton"></i></div><div class="n2-five">${`<i class="skeleton"></i>`.repeat(5)}</div></div>`;
+const END = `<p class="n2-end">Headlines from Economic Times, LiveMint, Business Standard, BusinessLine, CNBC-TV18, NDTV Profit, Business Today, The Hindu and Indian Express.</p>`;
 
 function listHtml(loading) {
-  if (!stories.length) {
-    if (loading) return WAIT;
-    return emptyHtml("Couldn't load news", "Market news feeds are temporarily unreachable. Try refreshing in a minute.", `<button type="button" class="u-pb line" data-refresh>Try again</button>`);
+  if (loading) return WAIT;
+  if (!stories.length) return emptyHtml("Couldn't load news", "Market news feeds are temporarily unreachable. Try refreshing in a minute.", `<button type="button" class="u-pb line" data-refresh>Try again</button>`);
+  const s = sortOut();
+  if (pick) {
+    const list = about(pick);
+    const back = `<button type="button" class="u-pb line n2-more" data-every>See all news</button>`;
+    if (!list.length) return emptyHtml(`No news about ${nameOf(pick)}`, "It is not in the latest news cycle.", `<button type="button" class="u-pb line" data-every>See all news</button>`);
+    return `${helloHtml(nameOf(pick), count(list.length))}<ol class="n2-five">${list.slice(0, FIVE).map((n, i) => cardHtml(n, !i, pick)).join("")}</ol>${list.length > FIVE ? `<ol class="n2-rest">${list.slice(FIVE, FIVE + shown).map((n) => cardHtml(n, false, pick)).join("")}</ol>` : ""}${moreHtml(list.length - FIVE - shown)}${back}${END}`;
   }
-  const list = visible();
-  if (!list.length) {
-    if (pick === "mine") return held().length ? emptyHtml("No news about your holdings", "None of your holdings are in the latest news cycle.") : emptyHtml("No news about your holdings", "Buy some stocks first. News about them is listed here.");
-    if (pick === "watch") return emptyHtml("No news about your watchlist", watched().length ? "None of your watchlist stocks are in the latest news cycle." : "Add stocks to your watchlist with the bookmark on a stock's page. News about them is listed here.");
-    return emptyHtml(`No news about ${nameOf(pick)}`, "", `<button type="button" class="u-pb line" data-spot="all">See all news</button>`);
-  }
-  let out = "";
-  let day = "";
-  for (const n of list.slice(0, shown)) {
-    const d = dayName(istDay(n.ts));
-    if (d !== day) { out += `${day ? "</section>" : ""}<section class="n2-day"><h2>${d}</h2>`; day = d; }
-    out += rowHtml(n);
-  }
-  out += "</section>";
-  const left = list.length - shown;
-  if (left > 0) out += `<button type="button" class="u-pb line n2-more" data-more data-track="n2_more">Show more (${left} left)</button>`;
-  return `${out}<p class="n2-end">Headlines from Economic Times, LiveMint, Business Standard, BusinessLine, CNBC-TV18, NDTV Profit, Business Today, The Hindu and Indian Express.</p>`;
+  let out = `${helloHtml(`${count(s.top.length)} for you`, s.lead)}<ol class="n2-five">${s.top.map((n, i) => cardHtml(n, !i, s.sym.get(n))).join("")}</ol>`;
+  const left = s.rest.length - shown;
+  if (!s.rest.length) out += `<p class="n2-done">${icon("check", { size: 22 })}<b>That is all for now</b></p>`;
+  else if (!all) out += `<button type="button" class="u-pb line n2-more" data-open data-track="n2_open">Show ${s.rest.length} more</button>`;
+  else out += `${helloHtml("More news", "", ` tabindex="-1" data-rest`)}<ol class="n2-rest">${s.rest.slice(0, shown).map((n) => cardHtml(n, false, s.sym.get(n))).join("")}</ol>${left > 0 ? moreHtml(left) : `<p class="n2-done">${icon("check", { size: 22 })}<b>That is all for now</b></p>`}`;
+  return out + END;
 }
 
-function oneHtml() {
-  if (["all", "mine", "watch"].includes(pick)) return "";
-  return stockRow(pick);
-}
 function stockRow(sym) {
   const i = known(sym);
   if (!i) return "";
@@ -192,8 +165,9 @@ export function renderNews2(main) {
   let entry = history.state?.n2;
   if (!entry) {
     entry = `${Date.now()}`;
-    pick = asked ? asked.toUpperCase() : "all";
+    pick = asked ? asked.toUpperCase() : "";
     shown = PAGE;
+    all = false;
     try { history.replaceState({ ...(history.state || {}), n2: entry }, ""); } catch { /* the place is not kept */ }
   }
   document.documentElement.setAttribute("data-u2page", "news");
@@ -201,24 +175,28 @@ export function renderNews2(main) {
       <header class="t2-bar"><a class="u-tap" href="${currentUser() ? "/portfolio" : "/"}" data-back aria-label="Back">${icon("back")}</a><h1>News</h1>
         <button type="button" class="u-tap n2-refresh" data-refresh aria-label="Refresh">${icon("refresh")}</button></header>
       <p class="n2-off" data-off role="status" hidden></p>
-      <div class="n2-rail" data-rail role="group" aria-label="Which news"></div>
-      <div data-one></div><div data-list></div>
+      ${scenesHtml()}<div data-list></div>
     </div>`;
   const page = main.firstElementChild;
   const q = (s) => page.querySelector(s);
   const patch = (el, html) => { if (el.__html !== html) { if (el.__html == null) el.innerHTML = html; else morphHtml(el, html); el.__html = html; } };
   let first = !stories.length;
+  // The five are chosen from what the student holds and from the company list.
+  // Until both are here the grey shapes stay, at most four seconds.
+  let names2 = !!known("RELIANCE");
+  let late = false;
+  const settled = () => late || (names2 && (!currentUser() || accountKnown(getState())));
+  const lateTimer = setTimeout(() => { late = true; draw(); }, 4000);
 
   function draw() {
     if (gone) return;
     const off = navigator.onLine === false && stories.length;
     q("[data-off]").hidden = !off;
     if (off) q("[data-off]").innerHTML = `${icon("info", { size: 16 })}<span>No internet. This is the list saved at ${new Date(savedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })}.</span>`;
-    patch(q("[data-rail]"), railHtml());
-    patch(q("[data-one]"), oneHtml());
     const list = q("[data-list]");
-    patch(list, listHtml(loading));
-    if (first && stories.length) { first = false; list.classList.add("n2-in"); setTimeout(() => list.classList.remove("n2-in"), 1200); }
+    const wait = loading || (stories.length > 0 && !settled());
+    patch(list, listHtml(wait));
+    if (first && stories.length && !wait) { first = false; list.classList.add("n2-in"); setTimeout(() => list.classList.remove("n2-in"), 1200); }
   }
 
   async function load(force) {
@@ -240,45 +218,33 @@ export function renderNews2(main) {
     draw();
   }
 
-  const onScreen = () => {
-    const want = new Set(["all", "mine", "watch"].includes(pick) ? [] : [pick]);
-    for (const n of visible().slice(0, shown)) { const s = beside(n); if (s) want.add(s); }
-    return [...want];
-  };
   page.addEventListener("click", (e) => {
     const b = e.target.closest("button, a");
     if (!b) return;
     if (b.matches("[data-back]")) {
       if (window.navigation?.canGoBack) { e.preventDefault(); history.back(); }
-    } else if (b.matches("[data-spot]")) {
-      const next = b.dataset.spot;
-      if (next !== pick) { pick = next; shown = PAGE; draw(); prices(); }
-      window.scrollTo({ top: 0 });
-      const on = q(".n2-spot.on");
-      const rail = q("[data-rail]");
-      const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      if (on) rail.scrollTo({ left: on.offsetLeft - (rail.clientWidth - on.offsetWidth) / 2, behavior: calm ? "auto" : "smooth" });
+    } else if (b.matches("[data-every]")) {
+      pick = ""; shown = PAGE; all = false;
+      history.replaceState(history.state, "", "/news");
+      draw();
+      window.scrollTo({ top: 0, behavior: "instant" });
+    } else if (b.matches("[data-open]")) {
+      all = true; draw();
+      q("[data-rest]")?.focus({ preventScroll: true });
     } else if (b.matches("[data-more]")) {
-      shown += PAGE; draw(); prices();
+      shown += PAGE; draw();
     } else if (b.matches("[data-refresh]")) load(true);
     else if (b.matches("[data-story]")) openStory(stories.find((n) => String(n.id) === b.dataset.story));
   });
 
-  function prices() {
-    const need = onScreen().filter((s) => !quotes[s]);
-    if (!need.length) return;
-    quotes = { ...quotes, ...getCachedQuotes(need) };
-    getQuoteBatch(need).then((got) => { quotes = { ...quotes, ...got }; draw(); }).catch(() => {});
-  }
-  const offPoll = subscribeToQuotes(onScreen, (got) => { quotes = { ...quotes, ...got }; draw(); }, 30_000);
   const offState = subscribe(draw);
-  const offTake = onTake(draw);
   const onLine = () => draw();
   window.addEventListener("online", onLine);
   window.addEventListener("offline", onLine);
   const onScroll = () => { if (!gone) places.set(entry, window.scrollY); };
   window.addEventListener("scroll", onScroll, { passive: true });
-  ensureUniverseLoaded()?.then?.(() => { draw(); prices(); }).catch?.(() => {});
+  const named = () => { names2 = true; draw(); };
+  Promise.resolve(ensureUniverseLoaded()).then(named, named);
 
   draw();
   // Now, so nothing jumps, and once more: the router ends every page change with a scroll to the top.
@@ -287,10 +253,10 @@ export function renderNews2(main) {
     window.scrollTo(0, back);
     setTimeout(() => { if (!gone) window.scrollTo({ top: back, behavior: "instant" }); }, 60);
   }
-  load(false).then(prices);
+  load(false);
   window.addEventListener("ss:navigate", () => {
     gone = true;
-    offPoll?.(); offState?.(); offTake();
+    offState?.(); clearTimeout(lateTimer);
     window.removeEventListener("online", onLine);
     window.removeEventListener("offline", onLine);
     window.removeEventListener("scroll", onScroll);
