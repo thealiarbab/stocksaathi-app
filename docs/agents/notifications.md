@@ -33,6 +33,10 @@ deliver a one-off personal message to specific users on next login. RLS scopes
 reads/updates to `auth.uid()`; only the service role inserts. Used for the
 order-backfill apology. Grants are `authenticated: SELECT, UPDATE` only —
 do not let Supabase's default grants hand `anon` TRUNCATE, which bypasses RLS.
+A notice of kind `order_refund` opens `js/components/priceRefund.js` (loaded only
+then). Its button calls `claim_price_refund()`, which takes no arguments and books
+the caller's own open rows of `price_refunds` once. `/portfolio?refund=open` shows
+the message again; the inbox line uses that address.
 
 ## "How did you hear" card
 - `js/components/heardPopup.js`: required one-tap card on the `.term-pop` sheet (chips, no Esc/backdrop close, "Don't remember" is the way out). Values are `profiles.heard_from` (23, constraint in `2026-11-22b_heard_from_popup.sql`; the original 8 keep their spelling). "Other" adds optional `heard_from_detail` (60 chars, cleaned in `save_heard_from()` and by a check constraint).

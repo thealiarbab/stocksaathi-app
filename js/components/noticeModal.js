@@ -105,6 +105,17 @@ export async function showPendingNotices() {
   }
 }
 
+// The inbox line about money he gets back opens /portfolio?refund=open: show
+// the message again, also when this visit has shown it already.
+window.addEventListener("ss:navigate", () => {
+  const u = new URL(location.href);
+  if (u.searchParams.get("refund") !== "open") return;
+  u.searchParams.delete("refund");
+  history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+  _doneForUser = null;
+  showPendingNotices();
+});
+
 // Look per notice kind: accent colour, header icon and kicker line.
 const THEMES = {
   order_cancelled: { tone: "warn", icon: "cross", kicker: "About your orders" },
@@ -147,6 +158,12 @@ function rowsHtml(list, startIndex = 0) {
 function presentOne(client, notice, index = 0, total = 1) {
   // Release cards have their own look (the term explainer's card).
   if (notice.kind === "whats_new") return presentWhatsNew(client, notice);
+  // Money he takes back with a tap has its own file, loaded only then. If it
+  // does not arrive, nothing is marked as read: it comes back next visit.
+  if (notice.kind === "order_refund") {
+    return import("./priceRefund.js").then((m) => m.presentPriceRefund(client, notice, index, total))
+      .catch((e) => { console.warn("[notices] refund not shown:", e?.message || e); });
+  }
   return new Promise((resolve) => {
     const modalRoot = document.getElementById("modal-root");
     if (!modalRoot) return resolve();

@@ -36,6 +36,7 @@ const symbolOf = (n) => { const m = /^\/stocks\/([^/?#]+)$/.exec(n.url || ""); t
 function doors(n) {
   const sym = symbolOf(n);
   if (sym) return [["Stock page", n.url], ["Trade history", `/portfolio?view=trades&stock=${encodeURIComponent(sym)}`]].map((d, i) => (i === 0 && isFund(sym) ? ["Fund page", d[1]] : d));
+  if ((n.url || "").startsWith("/portfolio?refund=")) return [["Take it back", n.url]];   // opens the message again (noticeModal.js)
   if (n.kind === "order_expiring") return [["See waiting orders", "/orders"]];
   if (n.kind === "weekly_report") return [["Open report card", "/report-card"]];
   if (n.category === "achievements") return [["See your pins", "/report-card#achievements"]];

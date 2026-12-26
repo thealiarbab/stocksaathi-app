@@ -57,6 +57,7 @@ async function buildCss(entry, name) {
 }
 const appCss = await buildCss("build/app.css", "app");
 const coachCss = await buildCss("css/coach.css", "coach");
+const refundCss = await buildCss("css/priceRefund.css", "refund");
 
 // ── 2. Files loaded by URL rather than import ──────────────────────────────
 // The SDK shim imports its UMD neighbour by relative path, so the shim is
@@ -78,6 +79,7 @@ const gaUrl = emitHashed("ga", ".js", readFileSync(join(ROOT, "js/ga.js")));
 // silently loading the raw file.
 const LITERALS = {
   "/css/coach.css": coachCss,
+  "/css/priceRefund.css": refundCss,
   "/css/components.css": appCss,
   "/js/vendor/supabase-js-2.45.4.js": shimUrl,
 };
@@ -218,7 +220,7 @@ if (!OFFLINE_PAGES.every((p) => Object.values(outputs).some((o) => o.entryPoint 
 // it to run its "is this module loaded on that page" checks against the
 // bundle. Not served (middleware.js blocks /build/).
 const sourceMap = {
-  "/css/main.css": appCss, "/css/components.css": appCss, "/css/ui.css": appCss, "/css/coach.css": coachCss,
+  "/css/main.css": appCss, "/css/components.css": appCss, "/css/ui.css": appCss, "/css/coach.css": coachCss, "/css/priceRefund.css": refundCss,
   "/js/va.js": vaUrl, "/js/ga.js": gaUrl,
   "/js/vendor/supabase-js-2.45.4.js": shimUrl, "/js/vendor/supabase-js-2.45.4.umd.js": umdUrl,
 };

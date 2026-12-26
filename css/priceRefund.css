@@ -1,0 +1,202 @@
+/* The refund message (js/components/priceRefund.js). Loaded only when it opens.
+   Works in the old and the new look: page colours come from css/main.css, the
+   paper, the pen and the wallet keep theirs in light and dark, like things do.
+   No gradient, no blur. Only colours, sizes and corners the site has already. */
+.pr-overlay {
+  --paper: #FEF4E4; --ink: #3A3432; --ink-2: #5C6473; --fold: #D9B4B4;
+  --pen: #C92A2A; --good: #007A5C; --cloth: #007A5C; --stitch: #3BE3A9; --lining: #3A3432; --brass: #F5A623; --brass-2: #B7791F;
+  position: fixed; inset: 0; z-index: 100;
+  display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: var(--sp-4);
+  background: rgba(20, 20, 20, 0.55);
+  font-family: var(--font-sans);
+  animation: prFade 200ms ease-out both;
+}
+[data-theme="dark"] .pr-overlay { background: rgba(0, 0, 0, 0.6); }
+.pr-card {
+  position: relative; isolation: isolate;
+  display: flex; flex-direction: column;
+  width: 100%; max-width: 440px; max-height: min(780px, 94vh); max-height: min(780px, 94dvh);
+  border-radius: var(--r-2xl); outline: none;
+  background: var(--surface); color: var(--text);
+  animation: prUp 460ms cubic-bezier(.2, 1.1, .3, 1) both;
+}
+.pr-overlay button, .pr-overlay a { font-family: inherit; -webkit-tap-highlight-color: transparent; }
+.pr-x {
+  position: absolute; top: 8px; right: 8px; z-index: 5;
+  width: 48px; height: 48px; padding: 13px; border: 0; border-radius: 50%;
+  background: none; color: var(--text-muted); cursor: pointer;
+}
+.pr-x[hidden], .pr-stamp[hidden], .pr-more[hidden] { display: none; }
+.pr-x svg, .pr-more svg { width: 22px; height: 22px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.pr-x:hover { background: var(--bg-soft); color: var(--text); }
+/* The ring shows once a key is used: the first focus is set by the code, and
+   on a phone it would sit there without meaning. */
+.pr-overlay :is(button, a):focus { outline: none; }
+.pr-overlay.keys :is(button, a):focus { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+.pr-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 22px 20px 10px; }
+.pr-title { margin: 0; padding-right: 40px; font-size: 1.625rem; line-height: 1.2; font-weight: 800; letter-spacing: -0.02em; color: var(--text-strong); }
+.pr-nb { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pr-text { margin-top: 10px; font-size: var(--text-base); line-height: 1.5; color: var(--text); }
+.pr-text p { margin: 0; }
+.pr-text p + p { margin-top: 8px; }
+:is(.pr-text, .pr-lead) b { color: var(--text-strong); font-weight: 700; }
+.pr-lead { display: none; margin: 8px 0 0; font-size: var(--text-base); line-height: 1.4; text-wrap: balance; color: var(--text); }
+.pr-text s { color: var(--text-muted); }
+.pr-text .pr-sign { font-weight: 700; color: var(--text-strong); }
+.pr-avg { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.pr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The order slip: paper on the card, with a part to tear off. */
+.pr-paper { position: relative; margin: 16px 4px 6px; color: var(--ink); font-variant-numeric: tabular-nums; transform: rotate(-.6deg); }
+.pr-slip { padding: 14px 16px 12px; border-radius: 2px 2px 0 0; background: var(--paper); }
+.pr-order + .pr-order { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--fold); }
+.pr-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; font-size: var(--text-sm); color: var(--ink-2); }
+.pr-sym { font-size: var(--text-lg); color: var(--ink); overflow-wrap: anywhere; }
+.pr-prices { margin-top: 6px; }
+.pr-pair { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; align-items: baseline; gap: 0 14px; margin-left: auto; font-size: 1.375rem; font-weight: 700; color: var(--ink); }
+.pr-old, .pr-new { position: relative; white-space: nowrap; }
+.pr-old { font-size: var(--text-lg); text-decoration: none; color: var(--ink-2); }
+.pr-new { color: var(--good); font-weight: 800; }
+.pr-ink { display: inline-block; animation: prWrite 460ms 1060ms steps(9, end) both; }
+.pr-pen, .pr-under { position: absolute; left: -6%; width: 112%; max-width: none; fill: none; stroke-linecap: round; overflow: visible; }
+/* Uncovered from left to right. Not with dashes: on a long price or with large
+   letters the line would stop before its end. */
+.pr-pen path, .pr-under path { vector-effect: non-scaling-stroke; }
+.pr-pen { top: 0; height: 100%; stroke: var(--pen); animation: prPen 300ms 700ms cubic-bezier(.5, 0, .3, 1) both; }
+.pr-pen path { stroke-width: 3px; }
+.pr-under { bottom: -5px; height: 8px; stroke: var(--good); animation: prPen 260ms 1540ms ease-out both; }
+.pr-under path { stroke-width: 2.5px; }
+.pr-each { margin-top: 4px; }
+.pr-each span:last-child { color: var(--ink); font-weight: 700; }
+.pr-stub {
+  position: relative; z-index: 1; transform-origin: 96% 0;
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px;
+  padding: 12px 16px 14px; border-radius: 0 0 2px 2px; background: var(--paper);
+  border-top: 2px dashed var(--fold); will-change: transform;
+}
+/* The two half holes where the slip tears */
+.pr-stub::before, .pr-stub::after { content: ""; position: absolute; top: -8px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); }
+.pr-stub::before { left: -8px; }
+.pr-stub::after { right: -8px; }
+.pr-calc { font-size: var(--text-sm); color: var(--ink-2); }
+.pr-sum { margin-left: auto; font-size: 1.625rem; line-height: 1.2; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); white-space: nowrap; }
+.torn .pr-stub::before, .torn .pr-stub::after { opacity: 0; }
+.torn .pr-slip, .paid .pr-slip { clip-path: polygon(0 0, 100% 0, 100% 97%, 96% 100%, 92% 97%, 88% 100%, 84% 97%, 80% 100%, 76% 97%, 72% 100%, 68% 97%, 64% 100%, 60% 97%, 56% 100%, 52% 97%, 48% 100%, 44% 97%, 40% 100%, 36% 97%, 32% 100%, 28% 97%, 24% 100%, 20% 97%, 16% 100%, 12% 97%, 8% 100%, 4% 97%, 0 100%); }
+.paid .pr-stub { height: 3.4rem; padding: 0; overflow: hidden; visibility: hidden; }
+.paid .pr-ink, .paid .pr-pen, .paid .pr-under { animation: none; }
+.pr-stamp {
+  position: absolute; right: 12px; bottom: 0; z-index: 2;
+  padding: 6px 12px 5px; border: 3px solid var(--up-ink); border-radius: 8px;
+  color: var(--up-ink); text-align: center; line-height: 1.15; transform: rotate(-7deg);
+  animation: prStamp 300ms cubic-bezier(.3, 0, .2, 1) both;
+}
+.pr-stamp b { display: block; font-size: var(--text-xl); font-weight: 800; letter-spacing: 0.06em; }
+.pr-stamp i { font-style: normal; font-size: var(--text-11); font-weight: 700; letter-spacing: 0.08em; }
+
+/* The arrow while there is more to read: a line of no height above the wallet. */
+.pr-more { position: relative; z-index: 4; flex: none; height: 0; }
+.pr-more button { position: absolute; left: 50%; bottom: -35px; width: 48px; height: 48px; margin-left: -24px; padding: 8px; border: 0; background: none; color: var(--text-strong); cursor: pointer; }
+.pr-more svg { width: 32px; height: 32px; padding: 6px; border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 1px var(--border-strong); }
+
+/* The wallet: lining behind, the money between, cloth in front. */
+.pr-foot { flex: none; padding: 8px 20px calc(18px + env(safe-area-inset-bottom)); }
+.pr-wallet { position: relative; margin-top: 14px; transform-origin: 50% 100%; }
+.pr-back { position: absolute; z-index: 1; left: 5px; right: 5px; top: -9px; height: 40px; border-radius: var(--r-md) var(--r-md) 0 0; background: var(--lining); transition: transform 260ms cubic-bezier(.3, 1.5, .5, 1); }
+.pr-fly { position: absolute; z-index: 2; pointer-events: none; }
+.pr-front {
+  position: relative; z-index: 3; min-height: 82px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; align-content: center; gap: 0 12px;
+  padding: 12px 18px; border-radius: 14px; background: var(--cloth); color: #fff;
+  transform-origin: 50% 100%; transition: transform 260ms cubic-bezier(.3, 1.5, .5, 1);
+}
+.pr-front::before { content: ""; position: absolute; inset: 5px 6px 6px; border: 1.5px dashed var(--stitch); border-radius: 10px; opacity: .55; pointer-events: none; }
+.pr-wallet::after { content: ""; position: absolute; z-index: 1; left: 0; right: 0; bottom: -5px; height: 40px; border-radius: 14px; background: var(--cloth); filter: brightness(.6); }
+.pr-front > * { position: relative; }
+.pr-lab { font-size: var(--text-sm); font-weight: 600; }
+.pr-lab i { font-style: normal; font-weight: 400; margin-left: 2px; white-space: nowrap; }
+.pr-cash { grid-column: 1; min-width: 0; white-space: nowrap; font-size: 1.75rem; line-height: 1.2; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.pr-snap { grid-column: 2; grid-row: 1 / span 2; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--brass); box-shadow: 0 3px 0 var(--brass-2); }
+.pr-snap::before { content: ""; position: absolute; width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--brass-2); }
+.pr-snap svg { width: 28px; height: 28px; fill: none; stroke: var(--ink); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.pr-snap path { stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; }
+.open .pr-back { transform: translateY(-8px); }
+.open .pr-front { transform: perspective(500px) rotateX(-13deg); }
+.paid .pr-snap { animation: prSnap 380ms cubic-bezier(.3, 1.6, .5, 1) both; }
+.paid .pr-snap::before { opacity: 0; }
+.paid .pr-snap path { opacity: 1; animation: prDraw 300ms 200ms ease-out forwards; }
+
+.pr-say { margin: 14px 0 0; font-size: var(--text-sm); line-height: 1.45; color: var(--text-muted); }
+.pr-say:empty { margin-top: 4px; }
+.pr-say[data-tone="warn"] { color: var(--text-strong); font-weight: 600; }
+.pr-say[data-tone="heard"] { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+.pr-acts { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.pr-btn {
+  flex: 1 1 130px; min-height: 54px; padding: 10px 16px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  border: 0; border-radius: 14px; background: var(--brand); color: #0A0B0F;
+  box-shadow: 0 4px 0 #007A5C; font-size: var(--text-lg); font-weight: 700; line-height: 1.25; text-align: center; text-decoration: none; cursor: pointer;
+  transition: transform 90ms, box-shadow 90ms;
+}
+.pr-btn:hover { color: #0A0B0F; }
+.pr-btn:active, .pr-btn.on { transform: translateY(3px); box-shadow: 0 1px 0 #007A5C; }
+.pr-btn.on { cursor: progress; }
+.pr-btn.on::after { content: ""; width: 18px; height: 18px; border-radius: 50%; border: 3px solid #007A5C; border-top-color: transparent; animation: prSpin 800ms linear infinite; }
+.pr-plain, .pr-plain:hover { background: var(--bg-subtle); color: var(--text-strong); box-shadow: 0 4px 0 var(--border-strong); }
+.pr-plain:active { box-shadow: 0 1px 0 var(--border-strong); }
+.pr-of { margin: 10px 0 0; font-size: var(--text-sm); text-align: center; color: var(--text-muted); }
+
+/* While the money flies the button waits, and the card stays its size. */
+.paid .pr-title, .paid .pr-text, .paid .pr-acts { animation: prRise 320ms ease-out both; }
+.paid .pr-text { animation-delay: 60ms; }
+.pr-overlay.leaving { animation: prFade 200ms ease-in reverse both; }
+.pr-overlay.leaving .pr-card { animation: prDown 200ms ease-in both; }
+
+@keyframes prFade { from { opacity: 0; } }
+@keyframes prUp { from { opacity: 0; transform: translateY(40px); } }
+@keyframes prDown { to { opacity: 0; transform: translateY(24px); } }
+@keyframes prRise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes prDraw { to { stroke-dashoffset: 0; } }
+@keyframes prPen { from { clip-path: inset(-60% 100% -60% -5%); } to { clip-path: inset(-60% -5% -60% -5%); } }
+@keyframes prWrite { from { clip-path: inset(-10% 100% -10% 0); } to { clip-path: inset(-10% -4% -10% 0); } }
+@keyframes prStamp { 0% { opacity: 0; transform: rotate(-3deg) scale(1.9); } 60% { opacity: 1; transform: rotate(-7deg) scale(.94); } 100% { transform: rotate(-7deg) scale(1); } }
+@keyframes prSnap { 0% { transform: scale(1); } 40% { transform: scale(.7); } 100% { transform: scale(1); } }
+@keyframes prSpin { to { transform: rotate(360deg); } }
+
+@media (max-width: 520px) {
+  .pr-overlay { padding: 0; align-items: end; }
+  .pr-card { max-width: none; border-radius: var(--r-xl) var(--r-xl) 0 0; }
+}
+/* A low screen (priceRefund.js, fit): one short line, a smaller slip, and the
+   rest of the words under it. */
+.low .pr-scroll { display: flex; flex-direction: column; padding-top: 18px; }
+.low .pr-scroll > * { flex: none; }
+.low .pr-lead { display: block; }
+.low .pr-text { order: 2; }
+.low .pr-full + .pr-brief, .low:not(.brief) .pr-why, .low.many .pr-each, .brief .pr-full { display: none; }
+.low.brief .pr-full + .pr-brief { display: inline; }
+.low.paid:not(.brief) .pr-lead { text-wrap: wrap; }
+.low .pr-paper { margin: 12px 4px 4px; }
+.low .pr-slip { padding: 10px 14px 8px; }
+.low .pr-stub { padding: 8px 14px 10px; }
+.low .pr-prices { margin-top: 2px; }
+.low .pr-order + .pr-order { margin-top: 8px; padding-top: 8px; }
+.low .pr-front { min-height: 72px; }
+/* Two orders at the end: one line each, so the stamp has room. */
+.low.many.paid .pr-order { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.low.many.paid .pr-row { display: contents; }
+.low.many.paid .pr-row > span:not(.pr-pair), .low.many.paid .pr-each { display: none; }
+/* Little room (a small phone with large letters): everything scrolls together. */
+.pr-card.tight { display: block; overflow-y: auto; }
+.pr-card.tight .pr-scroll { overflow: visible; }
+.pr-card.tight .pr-more { position: sticky; bottom: 44px; }
+.pr-card.tight .pr-more button { left: 44px; }
+.pr-card.tight .pr-stamp { zoom: .6; }
+.pr-card.tight.paid .pr-stub { height: 2.4rem; }
+.pr-card.gone :is(.pr-paper, .pr-lead) { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pr-overlay, .pr-overlay *, .pr-overlay *::before, .pr-overlay *::after { animation: none !important; transition: none !important; }
+  .paid .pr-snap path { stroke-dashoffset: 0; }
+  .pr-btn.on::after { border-top-color: #007A5C; border-style: dotted; }
+}

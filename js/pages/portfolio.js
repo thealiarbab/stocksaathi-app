@@ -301,6 +301,16 @@ export function renderPortfolio(main) {
   }
   let cancelled = false;
   let pollUnsub = null;
+  // Old look: that address opens the full trade history on this page, at the
+  // share it names, and goes there until the page has settled or he scrolls.
+  // On a slow phone the trades come late: the 3 seconds begin when they are there.
+  let toTrades = isTradesUrl() ? Date.now() + 20000 : 0;
+  if (toTrades) {
+    actView = { open: true, side: "all", sym: "", limit: ACT_PAGE };
+    const touches = ["wheel", "touchstart", "keydown", "pointerdown"];
+    const stop = (e) => { if (e.target?.closest?.("#modal-root")) return; toTrades = 0; for (const t of touches) window.removeEventListener(t, stop); };   // closing a message is no scrolling
+    for (const t of touches) window.addEventListener(t, stop, { passive: true });
+  }
   // New look: nothing of this account has arrived yet. Grey shapes, then after
   // 12 s the words that it did not load.
   let accountLate = false, lateTimer = 0;
@@ -578,6 +588,9 @@ export function renderPortfolio(main) {
     if (pfGestureActive) return;
     const state = getState();
     const cash = state.portfolio.cashPaise;
+    // His trades may arrive after the first drawing; until then no share can be chosen.
+    if (toTrades && state.transactions.length) toTrades = Math.min(toTrades, Date.now() + 3000);
+    if (toTrades && !actView.sym && state.transactions.length) actView.sym = new URLSearchParams(location.search).get("stock") || "";
 
     const holdings = Object.entries(state.holdings)
       .map(([sym, h]) => {
@@ -969,6 +982,7 @@ export function renderPortfolio(main) {
     else main.innerHTML = html;
     if (main.firstElementChild) main.firstElementChild.__drawnHtml = html;
     if (u2) rollDigits(main.querySelector(".p2-total .big"), total2);
+    if (toTrades > Date.now() && state.transactions.length) setTimeout(() => { const card = main.querySelector("#pf-activity"); if (cancelled || !toTrades || !card) return; card.style.scrollMarginTop = "84px"; card.scrollIntoView({ block: "start" }); }, 60);
 
     // Chart: crosshair + tooltip, and the range selector. Both have to be
     // re-wired on every render because render() replaces main.innerHTML

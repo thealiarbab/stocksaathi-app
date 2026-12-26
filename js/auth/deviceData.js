@@ -21,7 +21,7 @@ const ACCOUNT_KEYS = [
 // Also written for a visitor who is not signed in, so only a logout clears them.
 const PERSON_KEYS = [
   "ss.chat.sessions.v1", "ss.chat.meta.v1", "ss.coachchat.v1", "ss.chat.owner.v1",
-  "ss.chat.projects.v1", "ss.search.recent.v1", "ss.guides.v1",
+  "ss.chat.projects.v1", "ss.search.recent.v1", "ss.guides.v1", "ss.refund.taken",
 ];
 const TAB_KEYS = ["ss.sw-update-chat-draft.v1", "ss.verifyEmail", "ss.otpPending", "ss.wantedPage"];
 
