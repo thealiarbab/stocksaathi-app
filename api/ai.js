@@ -61,6 +61,7 @@ import { appInfoNow } from "./_appInfo.js";
 import { lastSessionIst } from "./_session.js";
 import { crashRowProblem } from "./_crashGate.js";
 import { handleAuthEmailHook, handleAuthEmailFromDb } from "./_authEmail.js";
+import { opsMailHtml } from "./_opsMail.js";
 import { opRestore, appAgentOf } from "./_restoreKey.js";
 import { withOps, opsSecretOk, opsCaught, opsDefer, opsForwardBrowser, opsSignupFlow, opsCanary, opsStatus } from "./_ops.js";
 import { scoreReportCard, benchmarkPl } from "../js/coach/reportCardCore.js";
@@ -1976,8 +1977,7 @@ async function opOpsMail(req, origin) {
   const to = (Array.isArray(b.to) ? b.to : [b.to]).filter((x) => typeof x === "string" && /^[^@\s]+@[^@\s]+$/.test(x)).slice(0, 5);
   if (!to.length) return j(400, { error: "no_recipient" }, origin);
   const title = String(b.title || "StockSaathi alert").slice(0, 150);
-  const body = String(b.body || "").slice(0, 4000);
-  const esc = (x) => x.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const body = String(b.body || "").slice(0, 6000);
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -1985,7 +1985,7 @@ async function opOpsMail(req, origin) {
       from: env.OPS_EMAIL_FROM || "StockSaathi Ops <orders@stocksaathi.co.in>",
       to, subject: title,
       text: body,
-      html: `<p style="font:15px/1.5 system-ui,sans-serif;white-space:pre-wrap">${esc(body)}</p>`,
+      html: opsMailHtml(title, body),
     }),
   }).catch(() => null);
   if (!r || !r.ok) return j(502, { error: "send_failed", status: r?.status || 0 }, origin);
