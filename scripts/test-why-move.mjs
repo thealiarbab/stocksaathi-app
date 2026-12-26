@@ -23,6 +23,8 @@ Object.assign(globalThis, {
   document: { addEventListener: nothing, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, documentElement: { dataset: {}, classList: { contains: () => false } }, body: { classList: { contains: () => false } }, cookie: "", visibilityState: "visible" },
   fetch: async () => { throw new Error("no network in this test"); },
 });
+// Node 20 (GitHub) has no navigator, newer Node has a read-only one.
+Object.defineProperty(globalThis, "navigator", { value: { userAgent: "test", language: "en-IN", languages: ["en-IN"], onLine: true, maxTouchPoints: 0 }, configurable: true, writable: true });
 const { keepAbout, newsForSession, latestSession, reportedMove, MOVE_RE } = await import("../js/data/companyNews.js");
 const { pickSession, describeMove } = await import("../js/coach/whyMove.js");
 const { askedPrefixes } = await import("../js/coach/turnSystem.js");
