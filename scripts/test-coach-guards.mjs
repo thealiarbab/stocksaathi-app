@@ -436,7 +436,52 @@ for (const [q, want] of NEWS_Q) {
   if (figBox.NEWS_RE.test(q.toLowerCase()) === want) fPass++;
   else failures.push(`  figures: NEWS_RE ${JSON.stringify(q)} want ${want}`);
 }
-const FIG_TOTAL = FIG_CASES.length + 1 + NEWS_Q.length;
+
+// The whole turn with a stand-in for the model: what the student reads when an
+// invented figure comes back after the app's own note about it.
+const turnBox = (replies, { hinglish = false, tool = null } = {}) => new Function("ctx", `
+  const { SYSTEM_PROMPT, NO_TOOLS_NOTE, callLLM, EXECUTORS, getState, console } = ctx;
+  const MAX_TOOL_LOOPS = ${SRC.match(/const MAX_TOOL_LOOPS = (\d+)/)[1]}, TOOLS = [];
+  const chatKeyOf = () => "k", rememberReplyId = () => {}, lastReplyIdByChat = new Map();
+  const stripToolCallScaffolding = (s) => s, trimToSentence = (s) => s;
+  const capToolResult = (r) => JSON.stringify(r), waitForSignal = (p) => p;
+  ${SRC.slice(SRC.indexOf("const FIG_MONEY_RE"), SRC.indexOf("export function trimToSentence")).replace(/^export\s+/gm, "")}
+  ${SRC.slice(SRC.indexOf("async function runAgentTurn"), SRC.indexOf("export { TOOLS };"))}
+  return runAgentTurn;
+`)({
+  SYSTEM_PROMPT: PERSONA_SRC, NO_TOOLS_NOTE: "", console: { warn() {} },
+  getState: () => ({ settings: { hinglish } }),
+  EXECUTORS: { get_stock_price: async () => tool },
+  callLLM: async () => {
+    const r = replies.length > 1 ? replies.shift() : replies[0];
+    return { choices: [r === "TOOL"
+      ? { finish_reason: "tool_calls", message: { content: "", tool_calls: [{ id: "1", function: { name: "get_stock_price", arguments: '{"symbol":"TCS"}' } }] } }
+      : { finish_reason: "stop", message: { content: r } }] };
+  },
+});
+const ask = (replies, question, opts) => turnBox([...replies], opts)({
+  system: PERSONA_SRC + "\n\n# MARKET\nNSE is closed.", messages: [{ role: "user", content: question }],
+}, {});
+const MADE_UP = "TCS is trading at ₹1,845.20 right now.", ADVICE = "A price alone says little about a company.";
+const NOT_FOUND = "I could not look that figure up just now. Ask me again in a moment.";
+const TCS_TOOL = { ok: true, symbol: "TCS", price_inr: 2269.3 };
+const TURN_CASES = [
+  ["made-up price said twice is cut, the rest stays", await ask([`${MADE_UP} ${ADVICE}`], "what is TCS at?"), ADVICE],
+  ["price looked up after the note stays", await ask([MADE_UP, "TOOL", "TCS is trading at ₹2,269.30."], "what is TCS at?", { tool: TCS_TOOL }), "TCS is trading at ₹2,269.30."],
+  ["made-up price next to a looked-up one is still cut", await ask([MADE_UP, "TOOL", `TCS is trading at ₹2,269.30. ${MADE_UP}`], "what is TCS at?", { tool: TCS_TOOL }), "TCS is trading at ₹2,269.30."],
+  ["price the student typed stays", await ask([MADE_UP, "Your TCS limit at ₹1,350 will wait."], "limit for TCS at 1350"), "Your TCS limit at ₹1,350 will wait."],
+  ["nothing but the made-up price", await ask([MADE_UP], "what is TCS at?"), NOT_FOUND],
+  ["the same with Hinglish switched on", await ask([MADE_UP], "TCS ka price kya hai?", { hinglish: true }), "Ye number abhi mil nahi paya. Thodi der mein phir poochho."],
+  ["only a marker is left", await ask([`${MADE_UP}\n[[ask: What is a P/E?]]`], "what is TCS at?"), NOT_FOUND],
+  ["last answer after all lookups is checked", await ask(["TOOL", "TOOL", "TOOL", "TOOL", "TOOL", `${MADE_UP} ${ADVICE}`], "what is TCS at?", { tool: { ok: false } }), ADVICE],
+  ["last answer with nothing left", await ask(["TOOL", "TOOL", "TOOL", "TOOL", "TOOL", MADE_UP], "what is TCS at?", { tool: { ok: false } }), NOT_FOUND],
+  ["answer without a figure is untouched", await ask([ADVICE], "is a price enough?"), ADVICE],
+];
+for (const [name, got, want] of TURN_CASES) {
+  if (got === want) fPass++;
+  else failures.push(`  figures, whole turn: ${name}\n    got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+}
+const FIG_TOTAL = FIG_CASES.length + 1 + NEWS_Q.length + TURN_CASES.length;
 
 const dossierResults = await dossierChecks();
 let dPass = 0;

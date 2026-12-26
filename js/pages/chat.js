@@ -10,7 +10,7 @@ import { getInstrument, STOCKS } from "../data/universe.js";
 import { SYSTEM_PROMPT, SYSTEM_PROMPT_LEAN, matchTemplate, isOffTopic, offTopicRedirect, STARTER_QUESTIONS, runtimeFacts, NO_TOOLS_NOTE } from "../coach/persona.js";
 import { marketStatus } from "../data/prices.js";
 import { createTrace, traceStep, traceReasoning, liveTraceHtml, paintLiveTrace, foldedTraceHtml, openTraceSheet, freezeTrace } from "../components/thoughtSteps.js";
-import { runAgent, streamChat, needsLiveData, logChatTurn, stripToolCallScaffolding, isToolCallOnly, looksLikeLookupOffer, looksLikeFetchPromise, scrubAdvice, prefetchNewsBlock, unsourcedFigures, figureSources, dropFigureSentences } from "../coach/agent.js";
+import { runAgent, streamChat, needsLiveData, logChatTurn, stripToolCallScaffolding, isToolCallOnly, looksLikeLookupOffer, looksLikeFetchPromise, scrubAdvice, prefetchNewsBlock, unsourcedFigures, figureSources, withoutInventedFigures } from "../coach/agent.js";
 import { buildDossier } from "../coach/dossier.js";
 import { morphHtml } from "../components/morph.js";
 import { turnSystem, turnLangNote } from "../coach/turnSystem.js";
@@ -2731,7 +2731,7 @@ Your earlier draft stated prices, moves or events that were not looked up. Call 
         }), 12_000).catch(() => null);
         const cleanRedo = stripScaffolding(redo);
         if (cleanRedo && cleanRedo.trim()) entry.text = cleanRedo.trim();
-        else entry.text = dropFigureSentences(entry.text, figs) || entry.text;
+        else entry.text = withoutInventedFigures(entry.text, figureSources(streamSystem, messages));
       }
     }
     if (!result?.aborted && entry.text && !entry.text.startsWith("Hmm")) {

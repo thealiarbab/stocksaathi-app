@@ -1984,8 +1984,7 @@ async function runAgentTurn({ system, messages, onStep, onText, onReasoning, pro
         lastTurnRanTools = false;
         continue;
       }
-      const trimmed = dropFigureSentences(text, bad);
-      if (trimmed) text = trimmed;
+      text = withoutInventedFigures(text, figureSources(system, conv));
     }
     return text || null;
   }
@@ -1998,7 +1997,8 @@ async function runAgentTurn({ system, messages, onStep, onText, onReasoning, pro
     conv.push({ role: "user", content: "[app] No more lookups are possible this turn. Answer the question now using only what the tools returned above. If something could not be found, say so plainly in one sentence. Do not mention tools." });
     const last = await callLLM({ system, messages: conv, tools: undefined, profile, reasoningEffort: "minimal", signal });
     const text = stripToolCallScaffolding(String(last?.choices?.[0]?.message?.content || "")).trim();
-    if (text) return text;
+    // No lookup can follow here, so what nothing backs is cut at once.
+    if (text) return withoutInventedFigures(text, figureSources(system, conv));
   } catch (e) { console.warn("Agent: final answer failed:", e?.message || e); }
   return null;
 }
@@ -2652,12 +2652,15 @@ export function dropFigureSentences(text, figures) {
   }).filter((l) => l !== null).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+const NUDGE_START = "[check] Your draft states ";
 /**
  * Trusted numeric sources for this turn. The fixed persona and no-tools note
  * are cut out because their figures are teaching examples. User and tool
  * messages remain available, but ordinary assistant prose is deliberately
  * excluded: an earlier hallucination must not become evidence for itself.
  * Prior assistant turns contribute only their app-recorded lookup provenance.
+ * The app's own note about invented figures (FIGURE_NUDGE) names them, so it is
+ * no source either: the same price said a second time passed because of it.
  */
 export function figureSources(system, messages) {
   let sys = String(system || "");
@@ -2671,12 +2674,28 @@ export function figureSources(system, messages) {
       if (records) parts.push(...records);
       continue;
     }
+    if (content.startsWith(NUDGE_START)) continue;
     parts.push(content);
   }
   return parts.join("\n");
 }
 
-const FIGURE_NUDGE = (figs) => `[check] Your draft states ${figs.join(", ")}, and nothing you were given this turn contains ${figs.length > 1 ? "those figures" : "that figure"}. Call the tool that gives it (get_stock_price for a price or today's move, get_market_news for news and events), then write your whole answer again. Leave out any figure you cannot look up. Do not mention this check.`;
+/**
+ * The reply without the sentences whose figures nothing backs. When no words are
+ * left (a [[chart]] or [[ask]] marker is none), one plain sentence stands
+ * there instead: showing the invented figure after all is never the way out.
+ */
+export function withoutInventedFigures(text, sources) {
+  const bad = unsourcedFigures(text, sources);
+  if (!bad.length) return text;
+  const kept = dropFigureSentences(text, bad);
+  if (/\p{L}/u.test(kept.replace(/\[\[[^\]]*\]\]/g, ""))) return kept;
+  return getState().settings?.hinglish
+    ? "Ye number abhi mil nahi paya. Thodi der mein phir poochho."
+    : "I could not look that figure up just now. Ask me again in a moment.";
+}
+
+const FIGURE_NUDGE = (figs) => `${NUDGE_START}${figs.join(", ")}, and nothing you were given this turn contains ${figs.length > 1 ? "those figures" : "that figure"}. Call the tool that gives it (get_stock_price for a price or today's move, get_market_news for news and events), then write your whole answer again. Leave out any figure you cannot look up. Do not mention this check.`;
 
 export function trimToSentence(text) {
   const s = String(text || "").trim();
