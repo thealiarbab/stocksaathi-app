@@ -21,7 +21,7 @@ const SCENE = {
   move: ["#0E7490", () => c(262, 34, 15, "#FFC93C") + r(0, 118, 320, 130, "#0A546A") + d("M70 58H196Q236 60 250 94Q254 108 242 108H70Z", "#FFF4DC") + r(70, 92, 178, 8, "#F2554A") + d("M200 66Q222 68 232 86H200Z", INK) + [80, 108, 136, 164].map((x) => r(x, 67, 20, 18, "#38BDF8", 3)).join("") + d("M40 58H66V108H40Z", "#C9D2DC") + [90, 118, 190, 218].map((x) => c(x, 111, 8, INK) + c(x, 111, 3, "#C9D2DC")).join("") + r(0, 119, 320, 5, "#C9D2DC") + [10, 50, 90, 130, 170, 210, 250, 290].map((x) => r(x, 124, 14, 8, "#073F50", 1)).join("") + line("M96 58L108 42H124", "#FF8A2A", 4)],
   gold: ["#7C2A5C", () => c(58, 38, 15, "#FFC93C") + r(0, 126, 320, 120, "#5A1B42") + d("M106 82A54 48 0 0 0 214 82", "none", ` stroke="#FFC93C" stroke-width="8" stroke-linecap="round"`) + [[114, 103], [134, 120], [186, 120], [206, 103]].map(([x, y]) => c(x, y, 7, "#FFF4DC")).join("") + d("M160 116L174 130L160 150L146 130Z", "#38BDF8") + d("M160 116L174 130H146Z", "#8FD8FF") + d("M160 16L178 32L160 54L142 32Z", "#8FD8FF") + d("M142 32H178L160 54Z", "#38BDF8") + c(160, 70, 18, "none").replace("/>", ` stroke="#FFC93C" stroke-width="7"/>`)],
   office: ["#3B4A63", () => c(262, 36, 15, "#FFC93C") + r(0, 126, 320, 120, "#2A3649") + r(92, 34, 58, 94, "#8FD8FF", 3) + [46, 64, 82, 100].map((y) => [101, 117, 133].map((x) => r(x, y, 9, 10, "#2456B8", 2)).join("")).join("") + r(156, 62, 40, 66, "#FFF4DC", 3) + [74, 92, 110].map((y) => [163, 179].map((x) => r(x, y, 9, 9, "#FF8A2A", 2)).join("")).join("") + d("M212 96V90Q212 84 218 84H232Q238 84 238 90V96", "none", ` stroke="#6B3420" stroke-width="5"`) + r(198, 95, 54, 34, "#A65A2E", 5) + r(198, 107, 54, 4, "#6B3420") + r(220, 103, 10, 11, "#FFC93C", 2) + r(44, 92, 40, 36, "#C9D2DC", 3)],
-  market: ["#1E5AA8", () => c(54, 38, 16, "#FFC93C") + r(0, 124, 320, 120, "#164380") + [[84, 88, 36], [116, 74, 50], [148, 82, 42], [180, 58, 66], [212, 44, 80]].map(([x, y, h], i) => r(x, y, 22, h, i % 2 ? "#FFF4DC" : "#8FD8FF", 3)).join("") + line("M78 74L118 56L156 64L196 36L240 24", "#1FD1A1", 7) + d("M230 12L252 18L240 38Z", "#1FD1A1")],
+  market: ["#2B4C7E", () => r(0, 126, 320, 120, "#203A61") + r(188, 46, 52, 84, "#C9D2DC", 4) + r(96, 34, 118, 96, "#FFF4DC", 4) + r(108, 45, 94, 12, INK, 2) + r(108, 65, 44, 30, "#8FD8FF", 2) + [66, 75, 84, 93].map((y) => r(160, y, 42, 4, "#A9B3C4", 2)).join("") + [104, 112, 120].map((y) => r(108, y, 44, 4, "#A9B3C4", 2) + r(160, y, 42, 4, "#A9B3C4", 2)).join("") + [60, 70, 80, 90, 100, 110].map((y) => r(220, y, 14, 4, "#8E9AA8", 2)).join("") + r(46, 100, 30, 28, "#F3A548", 5) + line("M46 106Q34 106 34 114T46 122", "#F3A548", 5)],
 };
 
 // By the category the Markets page uses. Food has no category of its own there.
@@ -36,7 +36,7 @@ const OWN = Object.fromEntries(Object.entries({
   move: "IRCTC CONCOR ADANIPORTS JSWINFRA GMRAIRPORT DELHIVERY BLUEDART RVNL IRCON IRFC RITES RAILTEL TITAGARH JWL SCI VRLLOG TCI TVSSCS WCIL",
   food: "NESTLEIND BRITANNIA TATACONSUM VBL ETERNAL SWIGGY UBL UNITDSPR CARLINDIA", gold: "TITAN KALYANKJIL", tech: "LTIM", car: "TATAMOTORS",
 }).flatMap(([k, list]) => list.split(" ").map((s) => [s, k])));
-/** Which picture stands for a stock. No company in the story: the market. A
+/** Which picture stands for a stock. No company in the story: a newspaper. A
  *  company without a clear kind: the office. */
 export function kindOf(sym) {
   const it = sym && getInstrument(sym);
@@ -47,7 +47,7 @@ export function kindOf(sym) {
   return Object.keys(KINDS).find((k) => KINDS[k].includes(c)) || "office";
 }
 // Where the small card starts to look, so that the main thing stands in its middle.
-const FROM = { metal: 84, food: 78, medicine: 78, phone: 44, office: 74 };
+const FROM = { metal: 84, food: 78, medicine: 78, phone: 44, office: 74, market: 70 };
 /** Every scene once per page. The cards point at them. */
 export const scenesHtml = () => `<svg class="n2-scenes" width="0" height="0" aria-hidden="true"><defs>${Object.entries(SCENE).map(([k, [bg, draw]]) => `<g id="n2s-${k}">${r(-600, -600, 1600, 1600, bg)}${draw()}</g>`).join("")}</defs></svg>`;
 /** near: the small card, which shows the middle of the drawing. */
