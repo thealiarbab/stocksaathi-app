@@ -15273,6 +15273,12 @@
 "kind": "shot+symbol",
 "site": "www.silpl.rathigroup.info"
 },
+"SILLVERTON.webp": {
+"from": "https://sillvertonindustries.com/assets/images/logo.webp",
+"judge": "ai",
+"kind": "page+symbol",
+"site": "www.sillvertonindustries.com"
+},
 "SILVERPRL.webp": {
 "from": "https://www.silverpearlhospitality.com/assets/images/logo-dark.png",
 "kind": "hand",
