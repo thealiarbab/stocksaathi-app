@@ -17,6 +17,7 @@ import { getHistory, getMfHistory, getQuoteBatch, getCachedQuotes, subscribeToQu
 import { pfDay, loadPfDay, pfDayWindow, dayChangePaise, heldNow } from "../../data/portfolioDay.js";
 import { listPendingOrders } from "../../features/limitOrders.js";
 import { loadSearchSnapshot, searchSnapshotAsOf } from "../../features/stockSearch.js";
+import { reportedMove, latestSession } from "../../data/companyNews.js";
 import { formatPrice, formatPct } from "../../money.js";
 import { digits, rollDigits } from "../../components/figures.js";
 import { icon } from "../../components/icons.js";
@@ -27,11 +28,13 @@ import { postersHtml2, mountPosters2, setKite2 } from "./posters2.js";
 const lines = new Map();   // "HDFCBANK|1D" -> [{ t, v }], the real prices of one stock or fund
 let orders = null;         // waiting orders, null until they are read
 let tried = false;         // the first loading is over
+let reported = null;       // the held share whose move today the papers wrote about
 
 const istDay = (ms) => new Date(ms + 19_800_000).toISOString().slice(0, 10);
 const clock = (ms) => new Date(ms).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
 const dayYear = (ms) => new Date(ms).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" });
 const pct = (n) => formatPct(n, { sign: true });
+/** The name to say in a question: the company, or the ticker when the name is long. */
 const spare = (inst, sym) => { const n = shortName(inst, sym); return n.length > 14 && sym.length < n.length && !sym.startsWith("MF_") ? sym : n; };
 const real = (q) => (q && q.source !== "synthetic" && q.pricePaise > 0 ? q : null);
 const quoteOf = (sym) => real(getCachedQuotes([sym])[sym]) || real(pfDay.quotes[sym]);
@@ -123,16 +126,18 @@ function heroHtml(f) {
       <span class="k2-ask"><span data-hq>${escapeHtml(f.ask)}</span><span class="k2-go" aria-hidden="true">${icon("send", { size: 22 })}</span></span></button>`;
 }
 
+const topMove = (held) => held.filter((h) => !h.fund && h.priceReady && h.dayChange != null).sort((a, b) => Math.abs(b.dayChange) - Math.abs(a.dayChange))[0];
+
 /** Two short questions that are not the card's own. */
 function tiles(ask) {
   const out = [], held = heldNow(getState());
   const near = (orders || []).filter((o) => o.order_type === "LIMIT" && Number(o.limit_price_paise) > 0 && quoteOf(o.symbol))
     .map((o) => ({ o, far: Math.abs(o.limit_price_paise / quoteOf(o.symbol).pricePaise - 1) })).sort((a, b) => a.far - b.far)[0];
   if (near) out.push({ q: `How far is ${spare(getInstrument(near.o.symbol), near.o.symbol)} from ${formatPrice(near.o.limit_price_paise)}?`, sym: near.o.symbol });
-  const move = held.filter((h) => !h.fund && h.priceReady && h.dayChange != null).sort((a, b) => Math.abs(b.dayChange) - Math.abs(a.dayChange))[0];
+  const move = topMove(held);
   if (move && !near) {
     const name = spare(move.inst, move.sym);
-    out.push({ sym: move.sym, q: Math.abs(move.dayChange) >= 0.01 ? `Why is ${name} ${move.dayChange > 0 ? "up" : "down"} ${formatPct(Math.abs(move.dayChange))}?` : `How is my ${name} doing?` });
+    out.push({ sym: move.sym, q: Math.abs(move.dayChange) >= 0.02 && reported === move.sym ? `Why is ${name} ${move.dayChange > 0 ? "up" : "down"} ${formatPct(Math.abs(move.dayChange))}?` : `How is my ${name} doing?` });
   }
   out.push({ q: "What is a market order?", icon: "bag", look: "mari" }, { q: "How does compounding work?", icon: "sprout", look: "sky" });
   return out.filter((t) => t.q !== ask).slice(0, 2);
@@ -242,18 +247,19 @@ export function mountEmpty2(main, { ask, embedded }) {
     if (box.querySelector(".k2-posters")) { mountPosters2(box, ask); kite(); }
   }
 
-  /** The kite asks about the stock that rose most of the sixty largest, when that is more than 1%. */
+  /** The kite asks why a large company rose, when the papers say why; else for a price. */
   async function kite() {
     let sym = "TCS", q = "What's TCS at?";
     try {
-      const snap = await loadSearchSnapshot();
+      const snap = await loadSearchSnapshot(), asOf = searchSnapshotAsOf();
       // More than 25% in a day at this size is nearly always a split in the raw close.
-      const top = [...snap].filter(([, o]) => o.mc > 0 && typeof o.d === "number" && Math.abs(o.d) <= 25).sort((a, b) => b[1].mc - a[1].mc).slice(0, 60).sort((a, b) => b[1].d - a[1].d)[0];
-      const asOf = searchSnapshotAsOf();
-      if (top && top[1].d > 1) {
-        sym = top[0];
-        const today = asOf === istDay(Date.now());
-        q = today || !asOf ? `Why is ${sym} up ${top[1].d.toFixed(2)}%?` : `Why did ${sym} rise ${top[1].d.toFixed(2)}% on ${new Date(asOf + "T12:00:00+05:30").toLocaleDateString("en-IN", { weekday: "long" })}?`;
+      const rose = [...snap].filter(([, o]) => o.mc > 0 && typeof o.d === "number" && Math.abs(o.d) <= 25).sort((a, b) => b[1].mc - a[1].mc).slice(0, 100)
+        .filter(([, o]) => o.d > 2).sort((a, b) => b[1].d - a[1].d).slice(0, 5);
+      const why = asOf && rose.length ? await reportedMove(rose.map(([s]) => s), asOf) : null;
+      if (why) {
+        sym = why;
+        const name = spare(getInstrument(why), why), move = snap.get(why).d.toFixed(2);
+        q = asOf === istDay(Date.now()) ? `Why is ${name} up ${move}%?` : `Why did ${name} rise ${move}% on ${new Date(asOf + "T12:00:00+05:30").toLocaleDateString("en-IN", { weekday: "long" })}?`;
       }
     } catch { /* the question about TCS stands */ }
     await loadLine(sym, "1D");
@@ -276,6 +282,12 @@ export function mountEmpty2(main, { ask, embedded }) {
     tried = true;
     if (!here()) return;
     if (box.querySelector("[data-hero]")) { patch(); freshTiles(); } else if (held.length || sym) refill();
+    // "Why is it up?" only once a report about the move is found.
+    const big = topMove(heldNow(getState()));
+    if (big && Math.abs(big.dayChange) >= 0.02 && reported !== big.sym) {
+      reported = await reportedMove([big.sym], latestSession());
+      if (reported && here()) freshTiles();
+    }
   }
   function freshTiles() {
     const old = box.querySelector(".k2-tiles");

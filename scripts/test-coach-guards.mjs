@@ -48,103 +48,6 @@ function extractFn(name) {
   return SRC.slice(start, i).replace(/^export\s+/, "");
 }
 
-/** Pull a top-level `const NAME = /regex/flags;` out of the source. */
-function extractRe(name) {
-  const m = SRC.match(new RegExp(`const ${name} = (/.*/[a-z]*);`));
-  if (!m) throw new Error(`${name} not found`);
-  return m[1];
-}
-
-const sandbox = new Function(`
-  const DISCOVERY_RE = ${extractRe("DISCOVERY_RE")};
-  ${extractFn("looksLikePricelessList")}
-  return { looksLikePricelessList };
-`)();
-const { looksLikePricelessList } = sandbox;
-
-// Test the exact detector used by chat.js when deciding whether a streamed
-// answer must be replaced with a tool-enabled retry.
-const offerStart = SRC.indexOf("const OFFER_RE =");
-const offerEnd = SRC.indexOf("\n\n// -----------------------------------------------------------------------------", offerStart);
-const promiseStart = SRC.indexOf("const PROMISE_RE =");
-const promiseEnd = SRC.indexOf("\n", promiseStart);
-if (offerStart < 0 || offerEnd < 0 || promiseStart < 0 || promiseEnd < 0) {
-  throw new Error("Lookup-offer detector definitions not found in js/coach/agent.js");
-}
-const lookupSandbox = new Function(`
-  ${SRC.slice(offerStart, offerEnd)}
-  ${SRC.slice(promiseStart, promiseEnd)}
-  ${extractFn("looksLikeLookupOffer")}
-  ${extractFn("looksLikeFetchPromise")}
-  return { looksLikeLookupOffer, looksLikeFetchPromise };
-`)();
-const { looksLikeLookupOffer, looksLikeFetchPromise } = lookupSandbox;
-
-// -----------------------------------------------------------------------------
-// Case 1 is the verbatim reply production returned on 2026-09-14 to the owner's
-// exact phrasing, "fetch a list of 20 top bank stocks". Twenty bank names, no
-// prices, closing with an offer — the precise thing js/coach/persona.js forbids:
-// "Do not hand over a bare list and ask whether they want the prices."
-//
-// It escaped looksLikeLookupOffer on BOTH of that function's conditions: the
-// reply is ~750 chars (cap is 400) and "Which of these categories interests you
-// most?" matches none of OFFER_RE's alternatives. If this case ever goes green
-// as `false`, the bug is back.
-// -----------------------------------------------------------------------------
-const PRODUCTION_BARE_LIST =
-  "The search pulled a mix of private and public sector giants. On the private " +
-  "side, you have the heavyweights like HDFC Bank (HDFCBANK), ICICI Bank " +
-  "(ICICIBANK), Axis Bank (AXISBANK), and Kotak Mahindra Bank (KOTAKBANK). " +
-  "Mid-sized and smaller private players include RBL Bank (RBLBANK), AU Small " +
-  "Finance Bank (AUBANK), and CSB Bank (CSBBANK).\n\nFor Public Sector " +
-  "Undertakings (PSUs), the list includes Bank of Baroda (BANKBARODA), Union " +
-  "Bank (UNIONBANK), Bank of India (BANKINDIA), and UCO Bank (UCOBANK). There " +
-  "are also regional players like J&K Bank (J&KBANK) and Karnataka Bank " +
-  "(KTKBANK). If you want to track the whole sector at once, BANKBEES is an " +
-  "ETF that follows the Nifty Bank index. Which of these categories interests " +
-  "you most?";
-
-const CASES = [
-  // --- must fire -------------------------------------------------------------
-  ["production bare list (verbatim, 2026-09-14)", PRODUCTION_BARE_LIST,
-   "fetch a list of 20 top bank stocks", true],
-  ["three tickers, discovery intent, no figures",
-   "Try Tata Motors (TATAMOTORS), Maruti (MARUTI) and Mahindra (M&M).",
-   "suggest auto stocks", true],
-
-  // --- must NOT fire: the reply actually delivered numbers --------------------
-  ["same list but with rupee prices",
-   "HDFC Bank (HDFCBANK) is ₹708.25, ICICI Bank (ICICIBANK) ₹1379.30, Axis Bank (AXISBANK) ₹1246.00.",
-   "show me bank stocks", false],
-  ["list with percentages only",
-   "HDFC Bank (HDFCBANK) is up 1.2%, ICICI (ICICIBANK) up 0.4%, Axis (AXISBANK) down 0.3%.",
-   "banking stocks", false],
-
-  // --- must NOT fire: not a discovery question --------------------------------
-  ["concept answer that happens to name tickers",
-   "P/E compares price to earnings. Large caps like (HDFCBANK), (TCS) and (RELIANCE) are often cited when explaining it.",
-   "what is a P/E ratio", false],
-  ["portfolio answer naming holdings",
-   "You hold Vedanta (VEDL), Infosys (INFY) and ITC (ITC) right now.",
-   "what do i own", false],
-
-  // --- must NOT fire: COACH_FIXES §22 documented this as a correct refusal -----
-  ["§22 correct refusal (documented false positive)",
-   "I can't cancel orders for you directly, but you can do it yourself from the Portfolio page's queued-orders card.",
-   "cancel my order", false],
-
-  // --- must NOT fire: below the list threshold / degenerate --------------------
-  ["two tickers only (below threshold)",
-   "The two biggest are HDFC Bank (HDFCBANK) and ICICI Bank (ICICIBANK).",
-   "biggest bank stocks", false],
-  ["short prose, no tickers at all",
-   "Banks in India are split into private and public sector. Want a list?",
-   "tell me about banks", false],
-  ["empty reply", "", "bank stocks", false],
-  ["null reply", null, "bank stocks", false],
-  ["null user text", PRODUCTION_BARE_LIST, null, false],
-];
-
 // -----------------------------------------------------------------------------
 // Dossier arithmetic — the COACH_FIXES §3 regression.
 //
@@ -221,34 +124,7 @@ async function dossierChecks() {
   ];
 }
 
-let pass = 0;
 const failures = [];
-for (const [name, reply, user, want] of CASES) {
-  let got;
-  try { got = looksLikePricelessList(reply, user); }
-  catch (e) { got = `THREW: ${e.message}`; }
-  if (got === want) { pass++; }
-  else { failures.push(`  ${name}\n    got ${got}, want ${want}`); }
-}
-
-const LOOKUP_OFFER_CASES = [
-  ["reported generic greeting does not trigger a tool retry",
-   "Hey. What's on your mind? I can pull a stock or crypto price, explain a concept, or walk through how something works in StockSaathi.", false],
-  ["updated Saathi capability list does not trigger a tool retry",
-   "Hey, Saathi here. I can pull live prices for NSE stocks and crypto, find stocks by sector, check market news, or explain money basics like SIPs, P/E, and taxes. What's on your mind?", false],
-  ["explicit lookup question still triggers a tool retry",
-   "Want me to pull up TCS's live price?", true],
-  ["specific pronoun-based lookup offer still triggers a tool retry",
-   "I can pull that up for you.", true],
-  ["fetch promise still triggers a tool retry",
-   "Hang tight, fetching those figures for you.", true],
-];
-let lookupOfferPass = 0;
-for (const [name, reply, want] of LOOKUP_OFFER_CASES) {
-  const got = looksLikeLookupOffer(reply) || looksLikeFetchPromise(reply);
-  if (got === want) lookupOfferPass++;
-  else failures.push(`  ${name}\\n    got ${got}, want ${want}`);
-}
 
 // -----------------------------------------------------------------------------
 // Advice guard (scrubAdvice / adviceViolation) and the Hinglish detector.
@@ -323,7 +199,6 @@ const LANG_CASES = [
   ["formal Hindi phrasing is flagged for a Hinglish rewrite", adviceBox.hasFormalHindiRegister("kis cheez se tulna karoge, aur future growth ki umeed hai"), true],
   ["production P/E reply passes Hinglish detection but formal vocabulary is caught", adviceBox.looksHinglish("Company ka profit badhe toh shares ki value badhti hai. High P/E ka matlab future growth ki umeed ho sakti hai. Kis stock ke saath tulna karoge?") && adviceBox.hasFormalHindiRegister("Company ka profit badhe toh shares ki value badhti hai. High P/E ka matlab future growth ki umeed ho sakti hai. Kis stock ke saath tulna karoge?"), true],
   ["casual Hinglish is not flagged", adviceBox.hasFormalHindiRegister("isse TCS ke saath compare karo; growth expectation kya hai"), false],
-  ["no-tools prompt distinguishes this turn from app capability", PERSONA_SRC.includes("This particular reply has NO tools available") && PERSONA_SRC.includes("Never claim that you or the app generally lack live-data access"), true],
   ["Hinglish prompt names the requested casual mixed register", PERSONA_SRC.includes("natural English words and phrases") && PERSONA_SRC.includes("'tulna'"), true],
 ];
 let lPass = 0;
@@ -375,11 +250,10 @@ for (const [name, got, want] of STAT_CASES) {
 // prompt: it must be cut out, or its teaching numbers ("2.5% annual
 // interest") quietly vouch for invented ones ("up 3% today").
 // -----------------------------------------------------------------------------
-const figBox = new Function("SYSTEM_PROMPT", "NO_TOOLS_NOTE", `
-  const NEWS_RE = ${extractRe("NEWS_RE")};
+const figBox = new Function("SYSTEM_PROMPT", `
   ${SRC.slice(SRC.indexOf("const FIG_MONEY_RE"), SRC.indexOf("const FIGURE_NUDGE")).replace(/^export\s+/gm, "")}
-  return { NEWS_RE, unsourcedFigures, dropFigureSentences, figureSources };
-`)(PERSONA_SRC, "");
+  return { unsourcedFigures, dropFigureSentences, figureSources };
+`)(PERSONA_SRC);
 const OIL_WAR = "The market is currently on edge because of the escalating tensions in the Middle East. While there isn't a full-blown \"US-Iran war\" right now, the conflict between Israel and Iran-backed groups has caused oil prices to spike recently. Brent crude jumped back toward $80 a barrel last week on fears that Iranian oil facilities might be targeted.\n\nFor India, this is a double whammy. We import over 80% of our oil, so high prices lead to a weaker Rupee and higher inflation. In the stock market, you'll see \"OMCs\" (Oil Marketing Companies) like **BPCL**, **HPCL**, and **IOC** taking a hit because they can't always pass the high crude costs to customers at the petrol pump.\n\nOn the flip side, **HAL** (Hindustan Aeronautics) is up 3% today, partly due to increased focus on indigenous defence production. When global tensions rise, defence stocks often get a boost. Are you looking at this as a reason to sell your current holdings or to find a new \"war-proof\" entry?";
 const ADANI = "Nobody is \"sure\" in the markets—anyone who says they are is lying. Right now, oil is volatile because of geopolitics. If a ceasefire is reached, oil could crash back down instantly. If a refinery gets hit, it could skyrocket. You can't predict the war, so don't try to time the trade perfectly.\n\nAlso, a quick correction: there is no \"Adani Green Energy ETF.\" You can buy **ADANIGREEN** as a single stock, or you can buy a **Nifty Next 50 ETF** which usually includes it. \n\nADANIGREEN is currently at ₹1,845.20, down 0.45% today. It’s a high-growth stock but very \"expensive\" (high P/E), meaning investors expect massive things from it. If oil prices drop, the \"emergency\" rush to green energy might cool off, and this stock could see a sharp correction.\n\nInstead of going all-in because of a news headline, have you thought about a **SIP** (Systematic Investment Plan) where you buy a little bit every month regardless of the oil price?";
 const HDFC_LIMIT = "It's too early to call it a \"good\" or \"bad\" move because none of your orders have filled yet—you still have all your cash and zero holdings.\n\nThe move you *did* make was setting \"Limit\" prices. For example, you've set HDFCBANK to buy at ₹700, but it usually trades much higher (around ₹1,600-₹1,700 lately). Unless there’s a massive crash, that order might never fill. \n\nA \"Market\" order buys at the current price immediately, while a \"Limit\" order is you being picky about the price. Do you want me to check the current price for HDFCBANK so you can see how far off your ₹700 limit is?";
@@ -425,22 +299,10 @@ for (const [name, got, want] of FIG_CASES) {
 const dropped = figBox.dropFigureSentences(ADANI, ["₹1,845.20", "0.45%"]);
 if (!dropped.includes("₹1,845.20") && dropped.includes("Nobody is") && dropped.includes("high-growth stock") && /\n\n/.test(dropped)) fPass++;
 else failures.push(`  figures: dropFigureSentences keeps the rest\n    got ${JSON.stringify(dropped).slice(0, 300)}`);
-const NEWS_Q = [
-  ["What is the latest news regarding oil prices and iran us war?", true],
-  ["aaj market kyu gira", true],
-  ["why is HDFC bank falling", true],
-  ["what is a P/E ratio", false],
-  ["how do I start a SIP", false],
-];
-for (const [q, want] of NEWS_Q) {
-  if (figBox.NEWS_RE.test(q.toLowerCase()) === want) fPass++;
-  else failures.push(`  figures: NEWS_RE ${JSON.stringify(q)} want ${want}`);
-}
-
 // The whole turn with a stand-in for the model: what the student reads when an
 // invented figure comes back after the app's own note about it.
 const turnBox = (replies, { hinglish = false, tool = null } = {}) => new Function("ctx", `
-  const { SYSTEM_PROMPT, NO_TOOLS_NOTE, callLLM, EXECUTORS, getState, console } = ctx;
+  const { SYSTEM_PROMPT, callLLM, EXECUTORS, getState, console } = ctx;
   const MAX_TOOL_LOOPS = ${SRC.match(/const MAX_TOOL_LOOPS = (\d+)/)[1]}, TOOLS = [];
   const chatKeyOf = () => "k", rememberReplyId = () => {}, lastReplyIdByChat = new Map();
   const stripToolCallScaffolding = (s) => s, trimToSentence = (s) => s;
@@ -449,7 +311,7 @@ const turnBox = (replies, { hinglish = false, tool = null } = {}) => new Functio
   ${SRC.slice(SRC.indexOf("async function runAgentTurn"), SRC.indexOf("export { TOOLS };"))}
   return runAgentTurn;
 `)({
-  SYSTEM_PROMPT: PERSONA_SRC, NO_TOOLS_NOTE: "", console: { warn() {} },
+  SYSTEM_PROMPT: PERSONA_SRC, console: { warn() {} },
   getState: () => ({ settings: { hinglish } }),
   EXECUTORS: { get_stock_price: async () => tool },
   callLLM: async () => {
@@ -481,7 +343,7 @@ for (const [name, got, want] of TURN_CASES) {
   if (got === want) fPass++;
   else failures.push(`  figures, whole turn: ${name}\n    got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
 }
-const FIG_TOTAL = FIG_CASES.length + 1 + NEWS_Q.length + TURN_CASES.length;
+const FIG_TOTAL = FIG_CASES.length + 1 + TURN_CASES.length;
 
 const dossierResults = await dossierChecks();
 let dPass = 0;
@@ -639,8 +501,6 @@ for (const [name, got, want] of sseResults) {
   else failures.push(`  sse/cache: ${name}\n    got ${got}, want ${want}`);
 }
 
-console.log(`coach guards: ${pass}/${CASES.length} passing`);
-console.log(`lookup offers: ${lookupOfferPass}/${LOOKUP_OFFER_CASES.length} passing`);
 console.log(`dossier:      ${dPass}/${dossierResults.length} passing`);
 console.log(`advice:       ${aPass}/${ADVICE_CASES.length} passing`);
 console.log(`scrub:        ${sPass}/${SCRUB_CASES.length} passing`);

@@ -66,7 +66,9 @@ message, a 5,000-word rulebook, reply checkers that rerun the turn). Rules:
 
 - **One lane.** Every /chat and pop-up turn goes to the tool agent
   (`runAgent`, profile `fast`); the model decides what to look up. Never
-  route by keywords again (`needsLiveData` is dead on these paths).
+  route by keywords again. The no-tools stream, its keyword gate
+  (`needsLiveData`), its retries and the news prefetch were deleted on
+  26 Dec 2026.
 - **Facts are a system message.** `api/_messages.js` moves everything from
   `# RUNTIME FACTS` on into a mid-conversation `role: "system"` message right
   after the student's question (same place on every tool hop, so caching and
@@ -129,13 +131,32 @@ message, a 5,000-word rulebook, reply checkers that rerun the turn). Rules:
   long rulebook passed 20 of 20 and the short brief 17 of 20, so it stays
   owner-only. A case with `hinglish: true` on its turn runs with the Hinglish
   switch on (passed into `runtimeFacts` and `turnLangNote`).
+- **Company news and "why did it move" (26 Dec 2026).** One path:
+  `/api/news?sym=X` (`handlers/news.py`: a news search for that company,
+  cached 15 min) -> `js/data/companyNews.js` (keeps only stories that name the
+  company; `[]` = none found, `null` = could not be loaded, never the same
+  thing) -> `js/coach/whyMove.js` (lookup `get_move_reason`: the session asked
+  about, the reports of that session, Nifty and sector, volume, how unusual,
+  split/dividend/listing day, and `how_to_answer`). `get_market_news` uses the
+  same source for a company and the general feed for a topic. Before this the
+  model got the day's general headlines: 0 of 26 real movers got a reason;
+  now half do, and the rest have no report. Do not feed general headlines
+  into a question about one company.
+- **"Why did X move?" is only suggested with a report:** `reportedMove()` in
+  companyNews.js picks it for the empty chat (both looks). No report, another
+  question.
+- **When a question was asked:** `askedPrefixes()` in turnSystem.js puts
+  `[asked Wed, 23 Dec, 2:10 pm]` before each question of a chat longer than
+  ten minutes. Without it the model took back answers that had been right.
+- **Names:** `companyNamed()` in `js/features/stockSearch.js` (the search
+  box's engine) resolves a typed name for the slash commands, the lookups and
+  `search_stocks`. Do not write another matcher.
 - **Reply checkers removed on /chat (24 Nov):** the per-turn "discovery"
   instruction (a keyword gate) and the reruns for an offer to look something
   up, a promise to fetch and a list without prices are gone; the list cases
   passed twice on the replay set without them. The Hinglish rerun in
   `finishReply` went the same day (8 of 8 first answers in casual Hinglish
-  with the switch on). Still there: `scrubAdvice`, and the checks on the
-  no-lookups fallback path and in the pop-up (`coachPanel.js`). Do not add
+  with the switch on). Still there: `scrubAdvice`. Do not add
   one back: add the failing chat to the replay set and fix what the model is
   given.
 - **Rupee fields reach the model with two decimals.** `capToolResult` in
@@ -184,7 +205,9 @@ message, a 5,000-word rulebook, reply checkers that rerun the turn). Rules:
   Messages moved off screen are tombstoned in `session.pruned` so the
   cross-tab merge in chatSessions.js cannot bring them back.
 - Slash commands and cards: `js/features/chatCards.js` (/chart /compare
-  /whatif /portfolio /explain /help); real exchange data only.
+  /whatif /portfolio /explain /help); real exchange data only. A command
+  with the stock missing answers with choices to tap (`next`); a name it does
+  not know goes to the model (`ask`).
 - Share links: `chat_shares` + `get_shared_chat()`, public page `/share/<id>`
   (`js/pages/sharedChat.js`, vercel rewrite). Feedback: `chat_feedback`.
 - Message order: `js/features/chatOrder.js` (nextTs / byTurn /

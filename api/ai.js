@@ -15,8 +15,6 @@
 //   op=explain            GET  { term }                   -> { explanation, source }
 //   op=news-tldr          POST { headline, source, symbols } -> { sentiment, tldr, source }
 //   op=portfolio-digest   POST { totalRupees, deltaPct, cashRupees, holdings } -> { narrative, mood }
-//   op=stock-why          POST { symbol, name, sector, pricePaise, changePct, newsItems } -> { explanation }
-//   op=trade-nudge        POST { action, symbol, name, sector, qty, priceRupees, portfolio } -> { nudge, severity }
 //   op=market-mood        POST { sectors, asOf }          -> { narrative, temperature }
 //   op=market-search      POST { query, candidates }      -> { matches, rationale }
 //   op=report-card        POST { totalTrades, winRate, wins, losses, evens, biggestWin, biggestLoss, avgHoldDays, biasFlags, portfolioReturnPct, topSectors, startedAt, card: [lines of the scored card] } -> { narrative, strengths, watchouts }
@@ -164,17 +162,6 @@ async function cacheGetRow(bucket, cacheKey) {
     await recordUsage({ route: "ai", op: bucket, upstream: "cache", ok: true, status: "cache_hit" });
     return rows[0];
   } catch { return null; }
-}
-// Fire-and-forget: on Edge the write is cut off when the response returns,
-// so it usually never lands. Use await cachePutAwait() instead.
-function cachePut(bucket, cacheKey, display, payload) {
-  if (EVAL.getStore()) return;
-  supabaseReq("/rest/v1/ai_response_cache", {
-    method: "POST",
-    serviceRole: true,
-    prefer: "resolution=merge-duplicates,return=minimal",
-    body: JSON.stringify({ bucket, cache_key: cacheKey, display_key: display || null, payload }),
-  }).catch(() => {});
 }
 // Atomic "I am writing this" marker: true for the first caller only. On any
 // error it answers true, so a broken claim never blocks a card.
@@ -842,13 +829,6 @@ async function digestFresh(req, origin, { rm, userMsg, holdings, deltaPct, key }
   }
 }
 
-// --- Why is X moving today? --------------------------------------------------
-// C9: the old prompt said "if nothing explains it, say sector rotation /
-// macro / profit-booking", so the card invented causes: TCS +6.8% became
-// "driven by ... optimism surrounding the ongoing AI-led tech boom" in the
-// same paragraph that admitted no headline mentioned TCS.
-const SYSTEM_STOCK_WHY = `You are Saathi. Write a 40-70 word paragraph on a stock's move in the session named in the data. Open with the numbers (ticker + price + the session's %), and call the session what the data calls it ("today" only if it says today; otherwise its day, e.g. "on Friday"). State a cause ONLY if one of the provided headlines names it, and say which outlet reported it. If no headline explains the move, say plainly that there is no clear news reason in today's headlines, and do not guess one: no sector rotation, macro mood, profit-booking, theme or "optimism" unless a headline says so. You may add one neutral thing a learner could look at (the company's next results date, its sector's move in the data). No predictions or buy/sell advice. Return strict JSON: { "explanation": "..." }.`;
-
 // A short sidebar title for a coach chat, from its first exchange (24 Nov
 // 2026; titles used to be the first 42 characters of the first message, so
 // half the sidebar read "yo").
@@ -872,92 +852,6 @@ Saathi: ${a}` },
     return j(200, { title }, origin);
   } catch (e) {
     return j(502, { error: "llm_failed" }, origin);
-  }
-}
-
-async function opStockWhy(req, origin) {
-  let body; try { body = await req.json(); } catch { return j(400, { error: "bad_body" }, origin); }
-  const sym = String(body.symbol || "").toUpperCase().slice(0, 24);
-  if (!sym) return j(400, { error: "missing_symbol" }, origin);
-  const changePct = Number(body.changePct) || 0;
-  const dir = changePct >= 0 ? "up" : "down";
-  const session = lastSessionIst();
-  const isFund = body.kind === "MF";
-  // v2: entries written under the old prompt guessed causes (C9).
-  // mf1: fund entries before this were written with a 0% move and the code.
-  const key = `${isFund ? "mf1" : "v2"}_${sym.toLowerCase()}_${dir}_${session.ymd}` + (hinglishOf(req) ? "_hi" : "");
-  const hit = await cacheGet("stock_why", key);
-  if (hit?.explanation) return j(200, { explanation: hit.explanation, source: "cache" }, origin);
-
-  const news = Array.isArray(body.newsItems) ? body.newsItems.slice(0, 8) : [];
-  const userMsg = isFund ? [
-    `This is a mutual fund, not a stock. Call it by its name; never write the scheme code ${sym}.`,
-    body.name ? `Fund: ${body.name}` : null,
-    body.pricePaise != null ? `NAV: ₹${(body.pricePaise / 100).toFixed(2)}${body.navDate ? ` (published for ${String(body.navDate).slice(0, 40)})` : ""}` : null,
-    `Change since the previous NAV: ${changePct >= 0 ? "+" : ""}${changePct.toFixed(2)}%. Describe it as the change since the previous NAV, not as a closing price.`,
-    news.length ? `\nRecent market headlines:\n${news.map(n => `- [${n.source || "?"}] ${n.headline}`).join("\n")}` : "No relevant headlines were found. Say there is no clear news reason; do not guess one.",
-  ].filter(Boolean).join("\n") : [
-    `Ticker: ${sym}`,
-    body.name ? `Name: ${body.name}` : null,
-    body.sector ? `Sector: ${body.sector}` : null,
-    body.pricePaise != null ? `Price: ₹${(body.pricePaise / 100).toFixed(2)}` : null,
-    `Session: ${session.isToday ? "today" : `${session.label} (the market is closed now; call it "${session.label.split(/[ ,]/)[0]}", not "today")`}`,
-    `Move in that session: ${changePct >= 0 ? "+" : ""}${changePct.toFixed(2)}%`,
-    news.length ? `\nRecent related headlines:\n${news.map(n => `- [${n.source || "?"}] ${n.headline}`).join("\n")}` : "No headlines about this company were found. Say there is no clear news reason; do not guess one.",
-  ].filter(Boolean).join("\n");
-
-  try {
-    const text = await callLlm({ op: "stock-why", hinglish: hinglishOf(req),
-      messages: [{ role: "system", content: SYSTEM_STOCK_WHY }, { role: "user", content: userMsg }],
-      max_tokens: 240, temperature: 0.35, response_format: { type: "json_object" }, profile: "json", effort: "medium",
-    });
-    const parsed = parseJsonLoose(text);
-    if (!parsed) return j(502, { error: "non_json" }, origin);
-    const explanation = typeof parsed.explanation === "string" ? parsed.explanation.trim().slice(0, 700) : "";
-    if (!explanation) return j(502, { error: "no_explanation" }, origin);
-    await cachePutAwait("stock_why", key, sym, { explanation });
-    return j(200, { explanation, source: "fresh" }, origin);
-  } catch (e) {
-    return j(502, { error: "generation_failed", detail: String(e.message).slice(0, 120) }, origin);
-  }
-}
-
-// --- Pre-trade nudge ---------------------------------------------------------
-const SYSTEM_TRADE_NUDGE = `You are Saathi. Before a trade, write a tight 40-60 word observation about ONE meaningful thing for this specific trade given the user's portfolio state. Flag concentration > 35%, cash drain < 10%, sector > 50%, doubling down on losing positions (> 10% down already), or first-trade milestones. Otherwise say something genuinely neutral ("looks reasonable for your size"). NEVER say should buy / should sell / recommend / target price. One warm honest paragraph; if you flag a concern give the reason in the same sentence. Return strict JSON: { "nudge": "...", "severity": "neutral" | "note" | "warn" }.`;
-
-async function opTradeNudge(req, origin) {
-  let body; try { body = await req.json(); } catch { return j(400, { error: "bad_body" }, origin); }
-  if (!body?.action || !body?.symbol) return j(400, { error: "bad_payload" }, origin);
-  const pf = body.portfolio || {};
-  const cashPct = pf.totalRupees ? (pf.cashRupees / pf.totalRupees) * 100 : 0;
-  const userMsg = [
-    `Action: ${body.action}`,
-    `Ticker: ${body.symbol} (${body.name || ""}, ${body.sector || ""})`,
-    `Qty: ${body.qty}`,
-    `Price per share: ₹${Number(body.priceRupees || 0).toFixed(2)}`,
-    `Trade value: ₹${(Number(body.qty) * Number(body.priceRupees)).toFixed(2)}`,
-    ``,
-    `Before-trade portfolio:`,
-    `  Total: ₹${Number(pf.totalRupees || 0).toLocaleString("en-IN")}`,
-    `  Cash: ₹${Number(pf.cashRupees || 0).toLocaleString("en-IN")} (${cashPct.toFixed(0)}%)`,
-    pf.existingQty ? `  Already owns ${pf.existingQty} units at avg ₹${Number(pf.existingAvgRupees).toFixed(2)}, currently ${pf.existingPlPct >= 0 ? "+" : ""}${(pf.existingPlPct * 100).toFixed(1)}% P/L` : `  Doesn't own this ticker yet`,
-    pf.tradeCountInSymbol != null ? `  Trades in this ticker so far: ${pf.tradeCountInSymbol}` : null,
-    pf.totalTradeCount != null ? `  Total trades ever: ${pf.totalTradeCount}` : null,
-    pf.sectorAllocPct != null ? `  Current ${body.sector} sector weight: ${Number(pf.sectorAllocPct).toFixed(0)}%` : null,
-  ].filter(Boolean).join("\n");
-  try {
-    const text = await callLlm({ op: "trade-nudge", hinglish: hinglishOf(req),
-      messages: [{ role: "system", content: SYSTEM_TRADE_NUDGE }, { role: "user", content: userMsg }],
-      max_tokens: 220, temperature: 0.4, response_format: { type: "json_object" }, profile: "json", effort: "medium",
-    });
-    const parsed = parseJsonLoose(text);
-    if (!parsed) return j(502, { error: "non_json" }, origin);
-    const nudge = typeof parsed.nudge === "string" ? parsed.nudge.trim().slice(0, 500) : "";
-    const severity = ["neutral", "note", "warn"].includes(parsed.severity) ? parsed.severity : "neutral";
-    if (!nudge) return j(502, { error: "no_nudge" }, origin);
-    return j(200, { nudge, severity }, origin);
-  } catch (e) {
-    return j(502, { error: "generation_failed", detail: String(e.message).slice(0, 120) }, origin);
   }
 }
 
@@ -2464,7 +2358,7 @@ async function auditWrap(req, spec, fn) {
 
 // IST day-bucketer — reused for every time-bucket chart. Default arg
 // keeps the zero-arg callers (op=crash-suggestions, op=market-mood,
-// op=stock-why, op=market-search) working without modification.
+// op=market-search) working without modification.
 function istDayKey(date = new Date()) {
   const p = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",

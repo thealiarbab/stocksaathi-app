@@ -1,5 +1,8 @@
-const LOOKUP_TOOL_RE = /^(?:get_[a-z0-9_]+|search_stocks)$/;
-const SYMBOL_TOOLS = new Set(["get_stock_price", "get_fundamentals", "get_crypto_price", "search_stocks"]);
+// Every lookup of coach/agent.js. read_chart, compare_stocks, screen_stocks and
+// the charges estimate were missing here until 26 Dec 2026: their answers had no
+// record, and Saathi later said it had never looked.
+const LOOKUP_TOOL_RE = /^(?:get_[a-z0-9_]+|search_stocks|read_chart|compare_stocks|screen_stocks|estimate_charges_and_tax)$/;
+const SYMBOL_TOOLS = new Set(["get_stock_price", "get_fundamentals", "get_crypto_price", "search_stocks", "get_move_reason", "read_chart", "get_corporate_actions"]);
 const NUMERIC_FACTS = {
   get_stock_price: [
     "price_inr", "prev_close_inr", "day_change_pct", "day_high_inr", "day_low_inr",
@@ -8,6 +11,7 @@ const NUMERIC_FACTS = {
   get_fundamentals: [
     "pe_ratio", "pb_ratio", "eps_ttm_inr", "roe_pct", "market_cap_crore_inr", "dividend_yield_pct",
   ],
+  get_move_reason: ["change_pct"],
 };
 
 function safeFacts(tool, facts) {
@@ -19,7 +23,7 @@ function safeFacts(tool, facts) {
     const value = facts[key];
     if (value === null || (typeof value === "number" && Number.isFinite(value))) picked[key] = value;
   }
-  for (const key of ["symbol", "name", "data_source", "change_on"]) {
+  for (const key of ["symbol", "name", "data_source", "change_on", "session", "close", "price_now", "previous_close"]) {
     if (typeof facts[key] === "string") picked[key] = facts[key].slice(0, 64);
   }
   if (typeof facts.is_live === "boolean") picked.is_live = facts.is_live;

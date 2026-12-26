@@ -15,7 +15,8 @@
 
 import { isUi2 } from "./ui2.js";
 import { getHistory, getQuoteBatch } from "../data/marketData.js";
-import { getInstrument, STOCKS } from "../data/universe.js";
+import { getInstrument, getAllInstruments, ensureUniverseLoaded } from "../data/universe.js";
+import { companyNamed } from "./stockSearch.js";
 import { getState, getRealPricePaise, getPortfolioValue, getReservedCashPaise } from "../state.js";
 import { niftyCloses, cachedNiftyCloses } from "../data/indexCloses.js";
 import { glossaryLookup } from "../data/glossary.js";
@@ -43,7 +44,6 @@ export const COMMANDS = [
 const hi = () => !!getState()?.settings?.hinglish;
 const L = (en, hin) => (hi() ? hin : en);
 
-const RANGES = { "1m": "1mo", "3m": "3mo", "6m": "6mo", "1y": "1y", "5y": "5y" };
 const RANGE_LABEL = { "1mo": "1 month", "3mo": "3 months", "6mo": "6 months", "1y": "1 year", "5y": "5 years" };
 const RANGE_HI = { "1mo": "1 mahine", "3mo": "3 mahine", "6mo": "6 mahine", "1y": "1 saal", "5y": "5 saal" };
 const interval = (r) => (r === "5y" ? "1wk" : "1d");
@@ -54,24 +54,38 @@ const rs0 = (rupees) => "₹" + Math.round(rupees).toLocaleString("en-IN");
 const pct = (x) => (x >= 0 ? "+" : "") + x.toFixed(2) + "%";
 const day = (t) => new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "2-digit", timeZone: "Asia/Kolkata" });
 
-/** Resolve "tcs", "Infosys", "hdfc bank" to a listed symbol, or null. */
+/** "tcs", "Infosys", "mod thread" -> a listed symbol, or null when none or several fit. */
 export function resolveSymbol(word) {
   const w = String(word || "").trim();
   if (!w) return null;
   const inst = getInstrument(w.toUpperCase());
   if (inst && !inst._stub && inst.kind !== "MF") return inst.symbol;
-  const t = w.toLowerCase();
-  let best = null;
-  for (const st of STOCKS || []) {
-    const name = String(st.name || "").toLowerCase().replace(/\b(ltd|limited|corporation|industries|company|india)\b\.?/g, "").replace(/\s+/g, " ").trim();
-    if (name.length >= 3 && (name === t || name.startsWith(t + " ") || name.startsWith(t)) && (!best || name.length < best.n)) best = { sym: st.symbol, n: name.length };
-  }
-  return best?.sym || null;
+  return companyNamed(w, getAllInstruments()).sym || null;
 }
 
+// A command without a stock ("/chart"), or with a name that fits several: ask,
+// with choices to tap. Their own shares first. 89 of the 1,792 replies of 12 to
+// 26 December 2026 were a bare "Which stock? Try /chart TCS 6m".
+function askWhich(cmd, rest, said) {
+  const { choices } = said ? companyNamed(said, getAllInstruments()) : {};
+  const own = Object.entries(getState().holdings || {}).filter(([s, h]) => !s.startsWith("MF_") && Number(h.qty) > 0).map(([s]) => s);
+  const syms = choices || [...new Set([...own, "RELIANCE", "TCS", "HDFCBANK"])].slice(0, 3);
+  const line = (s) => `${cmd} ${s} ${rest}`.trim();
+  return {
+    text: choices
+      ? L(`More than one company fits "${said}". Tap the one you mean.`, `"${said}" se ek se zyada company milti hain. Jo chahiye uspe tap karo.`)
+      : L(`Which stock? Tap one, or type a name after ${cmd}, like \`${cmd} Infosys ${rest}\`.`, `Kaunsa stock? Ek pe tap karo, ya ${cmd} ke baad naam likho, jaise \`${cmd} Infosys ${rest}\`.`),
+    next: syms.map(line),
+  };
+}
+const named = (words) => /[a-z]{2}|\d{2,}[a-z]/i.test(words);
+
 function parseRange(tok, dflt = "3mo") {
-  const k = String(tok || "").toLowerCase().replace(/^(\d+)\s*(mo|month|months)$/, "$1m").replace(/^(\d+)\s*(yr|year|years)$/, "$1y");
-  return RANGES[k] || dflt;
+  const m = String(tok || "").toLowerCase().match(/^(\d+)\s*(m|mo|months?|y|yr|yrs|years?)$/);
+  if (!m) return dflt;
+  // The next longer view the charts have: "5m" is 6 months, "2y" is 5 years.
+  const months = +m[1] * (m[2][0] === "y" ? 12 : 1);
+  return months <= 1 ? "1mo" : months <= 3 ? "3mo" : months <= 6 ? "6mo" : months <= 12 ? "1y" : "5y";
 }
 
 function parseAmount(tok) {
@@ -93,33 +107,41 @@ export function helpText() {
     COMMANDS.filter((c) => c.cmd !== "/help").map((c) => `- **${c.cmd}** ${c.args}: ${hi() ? c.hintHi : c.hint}. ${L("Try", "Jaise")} \`${c.example}\``).join("\n");
 }
 
-async function realBars(sym, range) {
+async function realBars(sym, range, atLeast = 2) {
   const h = await getHistory(sym, range, interval(range));
-  if (h?.source !== "yahoo" || !Array.isArray(h.ohlc)) return null;
+  if (!["yahoo", "nse_eod"].includes(h?.source) || !Array.isArray(h.ohlc)) return null;
   const bars = h.ohlc.filter((b) => b && b.c > 0 && b.t);
-  return bars.length >= 2 ? bars : null;
+  return bars.length >= atLeast ? bars : null;
 }
 
 /**
  * Run a command. Returns { text, card } for the assistant message, or
- * { text } alone for an answer or a usage hint.
+ * { text, next } with choices to tap when something is missing, or
+ * { text: null, ask } to hand the question to Saathi.
  */
 export async function runCommand(raw) {
   const parts = String(raw || "").trim().split(/\s+/);
   const cmd = parts[0].toLowerCase();
   const args = parts.slice(1);
+  if (args.length) { try { await ensureUniverseLoaded(); } catch { /* the well-known names still resolve */ } }
 
   if (cmd === "/help") return { card: { type: "help" }, text: helpText() };
 
   if (cmd === "/chart") {
-    const sym = resolveSymbol(args.filter((a) => !/^\d+\s*[a-z]*$/i.test(a)).join(" ") || args[0]);
-    if (!sym) return { text: L("Which stock? Try `/chart TCS 6m`.", "Kaunsa stock? Aise likho: `/chart TCS 6m`.") };
-    const tok = args.find((a) => /^\d+\s*[a-z]+$/i.test(a));
+    const tok = args.find((a) => /^\d+\s*(d|days?|w|wks?|weeks?|m|mo|months?|y|yrs?|years?)$/i.test(a));
+    const said = args.filter((a) => a !== tok).join(" ");
+    const sym = resolveSymbol(said);
+    if (!sym) {
+      if (!named(said)) return askWhich(cmd, "6m");
+      return companyNamed(said, getAllInstruments()).choices ? askWhich(cmd, tok || "6m", said) : { text: null, ask: `Show me the price chart of ${said}${tok ? ` for ${tok}` : ""}.` };
+    }
     // Shorter than a month ("1d", "1w"): the chart has daily bars only, so
     // show a month and say so rather than silently drawing 3 months.
     const short = tok && /^\d+\s*(d|day|days|w|wk|week|weeks)$/i.test(tok);
     const range = short ? "1mo" : parseRange(tok);
     const bars = await realBars(sym, range);
+    const only = bars ? null : (await realBars(sym, range, 1))?.[0];
+    if (only) return { text: L(`${sym} is newly listed. There is one day of prices so far (${rs(only.c)} on ${day(only.t)}), and a line needs two.`, `${sym} abhi list hua hai. Ab tak ek hi din ka price hai (${day(only.t)} ko ${rs(only.c)}), line ke liye do din chahiye.`) };
     if (!bars) return { text: L(`I couldn't load a real price history for ${sym} right now. Try again in a minute.`, `${sym} ki asli price history abhi load nahi hui. Ek minute baad try karo.`) };
     const f = bars[0], l = bars.at(-1);
     const note = short ? L("Charts here use daily closes, so the shortest view is 1 month. ", "Yahan chart daily closing price se bante hain, isliye sabse chhota view 1 mahina hai. ") : "";
@@ -131,10 +153,24 @@ export async function runCommand(raw) {
   }
 
   if (cmd === "/compare") {
-    const rangeTok = args.find((a) => /^\d+\s*[a-z]+$/i.test(a));
-    const names = args.filter((a) => a !== rangeTok);
-    const a = resolveSymbol(names[0]), b = resolveSymbol(names[1]);
-    if (!a || !b) return { text: L("Give me two stocks, like `/compare INFY TCS 1y`.", "Do stocks batao, jaise `/compare INFY TCS 1y`.") };
+    const rangeTok = args.find((a) => /^\d+\s*(m|mo|months?|y|yrs?|years?)$/i.test(a));
+    const names = args.filter((a) => a !== rangeTok && !/^(vs\.?|and|with|or|,|&)$/i.test(a)).map((a) => a.replace(/,$/, ""));
+    let a = null, b = null;
+    // "/compare hdfc bank vs icici bank": the split where both halves are companies.
+    const mid = args.findIndex((x) => /^(vs\.?|and|with|or|&)$/i.test(x));
+    for (const i of mid > 0 ? [mid] : names.map((_, n) => n).slice(1)) {
+      a = resolveSymbol(names.slice(0, i).join(" ")); b = resolveSymbol(names.slice(i).join(" "));
+      if (a && b) break;
+    }
+    if (!a || !b || a === b) {
+      if (names.length >= 2 && named(names.join(" ")) && a !== b) return { text: null, ask: `Compare ${names.join(" ")}.` };
+      if (names.length === 1) a = resolveSymbol(names[0]);
+      const one = a || b;
+      return {
+        text: L("Which two stocks? Tap a pair, or type two names, like `/compare Infosys TCS 1y`.", "Kaunse do stocks? Ek pair pe tap karo, ya do naam likho, jaise `/compare Infosys TCS 1y`."),
+        next: a || b ? ["TCS", "HDFCBANK", "NIFTYBEES"].filter((s) => s !== one).map((s) => `/compare ${one} ${s} 1y`) : ["/compare INFY TCS 1y", "/compare HDFCBANK ICICIBANK 1y", "/compare RELIANCE NIFTYBEES 1y"],
+      };
+    }
     const range = parseRange(rangeTok, "1y");
     const [ba, bb] = await Promise.all([realBars(a, range), realBars(b, range)]);
     if (!ba || !bb) return { text: L(`I couldn't load real price history for ${!ba ? a : b} right now.`, `${!ba ? a : b} ki asli price history abhi load nahi hui.`) };
@@ -149,9 +185,14 @@ export async function runCommand(raw) {
   if (cmd === "/whatif") {
     const amtTok = args.find((x) => parseAmount(x) != null && !/^\d+\s*(m|y|mo|yr)$/i.test(x));
     const perTok = args.find((x) => /^\d+\s*[a-z]+$/i.test(x) && x !== amtTok);
-    const sym = resolveSymbol(args.filter((x) => x !== amtTok && x !== perTok).join(" "));
+    const said = args.filter((x) => x !== amtTok && x !== perTok).join(" ");
+    const sym = resolveSymbol(said);
     const amount = parseAmount(amtTok) || 10000;
-    if (!sym) return { text: L("Try `/whatif RELIANCE 10000 3y`: a stock, an amount, how long ago.", "Aise likho: `/whatif RELIANCE 10000 3y` (stock, amount, kitna pehle).") };
+    if (!sym) {
+      const rest = `${amount} ${perTok || "3y"}`;
+      if (!named(said)) return askWhich(cmd, rest);
+      return companyNamed(said, getAllInstruments()).choices ? askWhich(cmd, rest, said) : { text: null, ask: `If I had put ${rs0(amount)} into ${said} ${perTok || "3y"} ago, what would it be worth today?` };
+    }
     const yrs = Math.max(1, Math.min(5, parseInt(perTok || "1y", 10) || 1));
     const unit = /m/i.test(perTok || "") && !/y/i.test(perTok || "") ? "m" : "y";
     const range = unit === "m" ? parseRange(perTok, "1y") : (yrs >= 2 ? "5y" : "1y");
@@ -221,7 +262,12 @@ export async function runCommand(raw) {
 
   if (cmd === "/explain") {
     const term = args.join(" ").trim();
-    if (!term) return { text: L("Which word? Try `/explain p/e` or `/explain market cap`.", "Kaunsa word? Jaise `/explain p/e` ya `/explain market cap`.") };
+    if (!term) {
+      return {
+        text: L("Which word? Tap one, or type any money word after /explain.", "Kaunsa word? Ek pe tap karo, ya /explain ke baad koi bhi word likho."),
+        next: ["/explain P/E", "/explain market cap", "/explain dividend"],
+      };
+    }
     const lang = getState()?.settings?.hinglish ? "hi" : "en";
     const def = glossaryLookup(term, lang);
     if (!def) return { text: null, ask: `Explain "${term}" in simple words for a teenager.` };
@@ -357,7 +403,7 @@ function whatifHtml(c) {
     ${bar(L("7% fixed deposit", "7% FD"), c.fdValue, "")}
     <p class="ss-card-foot">${L(`Bought at ${rs(c.p0)}, worth ${rs(c.p1)} on ${esc(day(c.to))}. Past returns don't predict future ones.`, `${rs(c.p0)} pe kharida, ${esc(day(c.to))} ko ${rs(c.p1)}. Purane returns aage ki guarantee nahi.`)}</p>
     <div class="ss-card-actions"><a class="ss-card-btn" href="/stocks/${encodeURIComponent(c.sym)}">${L("Open", "Kholo")} ${esc(c.sym)}</a>
-      <button type="button" class="ss-card-btn" data-card-ask="${esc(`Why did ${c.sym} do ${ret >= 0 ? "well" : "badly"} over this period compared with the Nifty?`)}">${L("Ask why", "Kyun? Pucho")}</button></div>
+      <button type="button" class="ss-card-btn" data-card-ask="${esc(`How did ${c.sym} do against the Nifty over the last ${RANGE_LABEL[c.range] || "3 months"}?`)}">${L("Against the Nifty?", "Nifty ke saamne?")}</button></div>
   </div>`;
 }
 
@@ -465,7 +511,7 @@ async function drawChart(el) {
     </div>
     <div class="ss-card-actions">
       ${syms.map((s) => `<a class="ss-card-btn" href="/stocks/${encodeURIComponent(s)}">${L("Open", "Kholo")} ${esc(s)}</a>`).join("")}
-      <button type="button" class="ss-card-btn" data-card-ask="${esc(isCompare ? `Compare how ${syms[0]} and ${syms[1]} moved over the last ${RANGE_LABEL[range]} and what might explain the difference` : `Read the ${RANGE_LABEL[range].replace(/s$/, "")} chart of ${syms[0]}`)}">${isCompare ? L("Ask what's different", "Fark kyun? Pucho") : L("Explain this chart", "Chart samjhao")}</button>
+      <button type="button" class="ss-card-btn" data-card-ask="${esc(isCompare ? `Compare how ${syms[0]} and ${syms[1]} moved over the last ${RANGE_LABEL[range]}, and how their size, P/E and profit margins differ` : `Read the ${RANGE_LABEL[range].replace(/s$/, "")} chart of ${syms[0]}`)}">${isCompare ? L("Ask what's different", "Fark kyun? Pucho") : L("Explain this chart", "Chart samjhao")}</button>
     </div>`;
 
   // Crosshair + tooltip.
@@ -655,7 +701,7 @@ RANGE is one of 1m, 3m, 6m, 1y, 5y. Use NSE symbols. The app draws the chart fro
 # QUESTIONS TO TAP NEXT
 End every reply that answered a question (about a stock, a fund, the market, a term or an idea, or the student's own account) with one last line of its own:
 [[ask: first question | second question | third question]]
-Two or three short questions the student might want to tap next, written the way they would ask them (under nine words each), each one something you can actually answer. The app shows them as buttons under your reply, so do not also write "want me to...?" in the text. A one-line answer, or one the student asked you to keep short, still ends with this line. Leave it out only for a greeting, small talk, a refusal, or a reply where you asked the student a question.`;
+Two or three short questions the student might want to tap next, written the way they would ask them (under nine words each), each one something you can actually answer. "Why did X rise/fall?" is one only for a move clearly bigger than that share's usual day; small moves have no reported reason. The app shows them as buttons under your reply, so do not also write "want me to...?" in the text. A one-line answer, or one the student asked you to keep short, still ends with this line. Leave it out only for a greeting, small talk, a refusal, or a reply where you asked the student a question.`;
 
 const MARKER_RE = /\[\[\s*(chart|compare)\s+([^\]]{1,60})\]\]/gi;
 // [[about]]: the "who built StockSaathi" card (links and contacts come from

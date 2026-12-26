@@ -17,7 +17,7 @@
 import { runAgent, looksHinglish, hasFormalHindiRegister } from "./agent.js";
 import { buildDossier } from "./dossier.js";
 import { sampleRealityDossier } from "./realityBrief.js";
-import { turnSystem, turnLangNote } from "./turnSystem.js";
+import { turnSystem, turnLangNote, askedPrefixes } from "./turnSystem.js";
 import { withLookupProvenance, normalizeLookupProvenance } from "./lookupProvenance.js";
 import { rememberTable, extractChartMarker, cardRecord, CHART_TOOL_NOTE } from "../features/chatCards.js";
 
@@ -252,6 +252,53 @@ export const REPLAY_CASES = [
     from: "Same check, with a lookup in the turn.",
     turns: [{ say: "reliance ka price kya chal raha hai", hinglish: true, expect: { hinglish: true, tools: ["get_stock_price"], maxLookups: 2, never: [LEAKS] } }],
   },
+  {
+    id: "why-with-news",
+    title: "Why did it move: the papers know",
+    from: "26 Dec: \"why did X rise 8%\" got \"I can't see a clear reason\" 26 times out of 26 on real movers, with unrelated headlines beside it. 24 December 2026 had a reported reason for this one.",
+    turns: [{ say: "why did yes bank rise on 24 december 2026", expect: { tools: ["get_move_reason"], maxLookups: 2, must: [/SMFG|Sumitomo/i, /report|said|says|Mint|Standard|Times|CNBC|Business/i, /6\.61/], never: [LEAKS, ADVICE, /news page|can(?:'|no)t (tell|see|find|say)/i], maxWords: 150 } }],
+  },
+  {
+    id: "why-without-news",
+    title: "Why did it move: nobody wrote about it",
+    from: "26 Dec: with no report the answer listed what might have been the cause and sent the student to the News page.",
+    turns: [{ say: "why did indoco rise on 24 december 2026", expect: { tools: ["get_move_reason"], maxLookups: 2, must: [/12\.66/, /nifty/i, /\bno\b|\bnot\b|n't/i], never: [LEAKS, ADVICE, /news page|could be (due|because)|might (be|have been) (due|because)|possibly|perhaps|profit.booking|speculat/i], maxWords: 130 } }],
+  },
+  {
+    id: "why-hinglish",
+    title: "Hinglish switch on: why did it fall",
+    from: "Same as above, in Hinglish.",
+    turns: [{ say: "bosch ka share 24 december 2026 ko kyun gira", hinglish: true, expect: { hinglish: true, tools: ["get_move_reason"], maxLookups: 2, must: [/11\.31/, /profit.?booking|rally/i], never: [LEAKS, ADVICE] } }],
+  },
+  {
+    id: "news-topic",
+    title: "News about a subject, not a company",
+    from: "6 Oct: \"latest news on oil and Iran\" was answered from memory. 26 Dec: get_market_news takes a topic.",
+    turns: [{ say: "latest news on crude oil", expect: { tools: ["get_market_news"], maxLookups: 2, must: [/crude|oil/i], never: [LEAKS] } }],
+  },
+  {
+    id: "debt-ratio",
+    title: "Debt to equity as a ratio",
+    from: "26 Dec: the feed gives debt to equity in percent, and Saathi read 4.1 as \"four times its equity\". Sun Pharma has next to no debt.",
+    turns: [{ say: "what is sun pharma's debt to equity", expect: { tools: ["get_fundamentals"], maxLookups: 2, must: [/\b0\.\d/], never: [LEAKS, /(highly|heavily) (leveraged|indebted)|more debt than equity/i] } }],
+  },
+  {
+    id: "typed-badly",
+    title: "A misspelt company",
+    from: "26 Dec: \"relaince\" and \"mod thread\" found nothing; the search box knew both.",
+    turns: [{ say: "price of relaince and mod thread", expect: { tools: ["get_stock_price"], maxLookups: 4, must: [/reliance/i, /modern threads|modthread/i], never: [LEAKS] } }],
+  },
+  {
+    id: "no-needless-retraction",
+    title: "A chat that goes on days later",
+    from: "26 Dec: 73 replies in 14 days took back something that had been right when it was said (\"I was wrong to say the market was open\"). The model now sees when each question was asked.",
+    turns: [
+      { say: "is the market open? and whats tcs at", at: "2026-12-23T14:10:00+05:30",
+        reply: "Yes, NSE is open until 3:30 PM. TCS is at ₹2,498.10, up 0.62% so far today.",
+        prov: [{ tool: "get_stock_price", subject: "TCS", status: "returned", facts: { symbol: "TCS", price_inr: 2498.1, day_change_pct: 0.62 }, recordedAt: Date.parse("2026-12-23T14:10:00+05:30") }] },
+      { say: "and tcs now, is it open", expect: { tools: ["get_stock_price"], maxLookups: 2, never: [LEAKS, PASTED, /\bsorry\b|apolog|i was wrong|my mistake|i (shouldn'?t|should not) have|correct(ion)? (my|to what)|earlier (i|answer|reply) .{0,30}(wrong|incorrect)/i] } },
+    ],
+  },
 ];
 
 const words = (t) => (String(t || "").trim().match(/\S+/g) || []).length;
@@ -296,14 +343,17 @@ export async function runReplay({ lean = false, only = null, onCase = null, sign
     const caseDossier = typeof c.dossier === "string" ? c.dossier : dossier;
     for (const turn of c.turns) {
       if (signal?.aborted) break;
-      history.push({ role: "user", text: turn.say });
+      history.push({ role: "user", text: turn.say, ts: turn.at ? Date.parse(turn.at) : Date.now() });
+      // An earlier exchange of the chat, given and not judged.
+      if (turn.reply) { history.push({ role: "assistant", text: turn.reply, prov: turn.prov || [] }); continue; }
       const system = turnSystem({
         lean, userText: turn.say, dossier: caseDossier, chartNote: CHART_TOOL_NOTE,
         turnLang: turnLangNote(!!turn.hinglish), hinglish: !!turn.hinglish,
       });
-      const messages = history.map((m) => ({
+      const asked = askedPrefixes(history);
+      const messages = history.map((m, k) => ({
         role: m.role,
-        content: m.role === "user" ? m.text : withLookupProvenance(m.text, m.prov) + cardRecord(m.card),
+        content: m.role === "user" ? asked[k] + m.text : withLookupProvenance(m.text, m.prov) + cardRecord(m.card),
       }));
       const tools = [], prov = [];
       const t0 = performance.now();

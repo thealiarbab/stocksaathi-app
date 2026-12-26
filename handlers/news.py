@@ -21,6 +21,14 @@ Reply: {"ok": true, "n": <count>, "items": [{"h": headline, "s": summary,
 ?lang=hi returns the Hinglish takes instead (cached separately).
 ?n=60 returns only the newest 60 (coach panel, portfolio card), ~12 KB
 instead of ~190 KB; any n from 1 to 1000 works, each is its own CDN copy.
+
+?sym=SJVN returns news about ONE listed company from the last 45 days
+({"ok", "sym", "brand", "items": [{h, s, src, u, ts}]}), read from Bing News'
+RSS search. The general feeds above hold three days of market news and name
+about half of a day's biggest movers; this finds the report on the other half.
+Only a listed symbol is accepted (404 otherwise), so this is not an open
+search proxy. The results still hold loosely related stories: the browser
+keeps those that name the company (js/data/companyNews.js).
 """
 
 import gzip
@@ -254,9 +262,147 @@ def build(hinglish, limit=MAX_ITEMS):
     return items, sum(1 for r in results if r)
 
 
+# ---- News about one company (?sym=) -------------------------------------------
+SYM_RE = re.compile(r"^[A-Z0-9][A-Z0-9&.-]{0,19}$")
+SYM_MAX_AGE_MS = 45 * 24 * 3600 * 1000
+SYM_MAX_ITEMS = 40
+_JS_DATA = [os.path.join(os.path.dirname(__file__), "..", "js", "data"),
+            os.path.join(os.getcwd(), "js", "data"), "/var/task/js/data"]
+
+# What the papers call a company whose legal name they never print. The big
+# ones are in ALIASES of js/data/newsMatch.js, which is read below.
+BRANDS = {
+    "PRISMOYO": "OYO", "GROWW": "Groww", "FIRSTCRY": "FirstCry", "HONASA": "Mamaearth",
+    "CORDELIA": "Cordelia Cruises", "BLACKBUCK": "BlackBuck", "IXIGO": "ixigo",
+    "EASEMYTRIP": "EaseMyTrip", "PAYTM": "Paytm", "NYKAA": "Nykaa", "ETERNAL": "Zomato",
+    "POLICYBZR": "Policybazaar", "PWL": "PhysicsWallah", "INDIGO": "IndiGo", "DMART": "DMart",
+}
+
+# Quote pages, result tables and texts written by a program from the price
+# alone ("Hits Intraday Low Amid Price Pressure"): they never hold a reason.
+NOT_NEWS = re.compile(
+    r"share price\s*$|share price (?:today )?live|stock price\s*$|^stock research report|"
+    r"\bq[1-4] (?:results|earnings)\s*$|trading window|"
+    r"intraday (?:low|high)|price pressure|technical (?:momentum|indicator|improvement|trend|shift)|"
+    r"derivatives activity|open interest|(?:upgraded|downgraded) to (?:hold|sell|buy|strong)|"
+    r"mojo ?score|technical weakness|disclosures?[- ]under[- ]reg|price target today|share price target 20", re.I)
+NOT_NEWS_URL = re.compile(r"//(?:www\.)?msn\.com/|/stockpricequote/|/share-price/|/stock-share-price", re.I)
+
+_names = None
+
+
+def _js_text(name):
+    for d in _JS_DATA:
+        try:
+            with open(os.path.join(d, name), encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            continue
+    return ""
+
+
+def clean_name(name):
+    """'Info Edge (India) Limited' -> 'Info Edge'. Mirrors cleanName() in newsMatch.js."""
+    s = _WS.sub(" ", re.sub(r"\([^)]*\)", " ", str(name or ""))).strip()
+    while True:
+        t = re.sub(r"[\s,.-]+(?:limited|ltd\.?|ltd-\$)$", "", s, flags=re.I).strip()
+        if t == s:
+            break
+        s = t
+    return re.sub(r"^the\s+", "", s, flags=re.I).strip()
+
+
+def company_names():
+    """{SYMBOL: [names to search for, best first]} for every listed company."""
+    global _names
+    if _names:
+        return _names
+    out = {}
+    raw = _js_text("universeFull.json")
+    rows = json.loads(raw) if raw else []
+    if isinstance(rows, dict):
+        rows = next((v for v in rows.values() if isinstance(v, list)), [])
+    for r in rows:
+        if r.get("symbol") and (r.get("kind") or "EQUITY") == "EQUITY":
+            n = clean_name(r.get("name"))
+            if n:
+                out[r["symbol"]] = [n]
+    block = re.search(r"export const ALIASES = \{(.*?)\n\};", _js_text("newsMatch.js"), re.S)
+    for m in re.finditer(r'^\s*"?([A-Z0-9&-]+)"?: \[([^\]]*)\]', block.group(1) if block else "", re.M):
+        names = re.findall(r'"([^"]+)"', m.group(2))
+        if m.group(1) in out and names:
+            # The longest name says most: "Tata Consultancy" over "TCS".
+            best = max(names, key=len) if len(names[0]) < 4 else names[0]
+            if best.lower() not in out[m.group(1)][0].lower():
+                out[m.group(1)].insert(0, best)
+    for sym, brand in BRANDS.items():
+        if sym in out:
+            out[sym] = [brand] + [n for n in out[sym] if n != brand]
+    if out:
+        _names = out
+    return out
+
+
+def _bing(query, flt):
+    url = ("https://www.bing.com/news/search?q=" + urllib.parse.quote(query)
+           + "&format=rss&setmkt=en-IN&setlang=en-IN&qft=" + urllib.parse.quote(flt))
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/rss+xml, text/xml, */*"})
+    with urllib.request.urlopen(req, timeout=6) as r:
+        text = r.read().decode("utf-8", "replace")
+    if "<rss" not in text[:2000]:
+        raise ValueError("not a feed")
+    out = []
+    for block in _ITEM.findall(text):
+        link = _clean(_field(block, "link"))
+        # The link goes through Bing; the paper's own address is in ?url=.
+        real = (urllib.parse.parse_qs(urllib.parse.urlparse(link).query).get("url") or [link])[0]
+        h = _clean(_field(block, "title"))
+        if not h or not real.startswith("http") or NOT_NEWS.search(h) or NOT_NEWS_URL.search(real):
+            continue
+        out.append({"h": h, "s": _clean(_field(block, "description"))[:320],
+                    "src": _clean(_field(block, "News:Source")) or urllib.parse.urlparse(real).netloc,
+                    "u": real, "ts": _ts(_field(block, "pubDate"))})
+    return out
+
+
+def build_company(sym):
+    """Items about one company, newest first. None when no search answered."""
+    names = company_names()[sym]
+    jobs = [(f'"{names[0]}" shares', 'sortbydate="1"'),
+            # By relevance over the last month: reaches a session of last week,
+            # which the dozen newest stories no longer cover.
+            (f'"{names[0]}" shares why jump fall reason', 'interval="9"')]
+    if len(names) > 1:
+        jobs.append((f'"{names[1]}" shares', 'sortbydate="1"'))
+
+    def run(job):
+        try:
+            return _bing(*job)
+        except Exception as e:
+            print(f"[news] company search failed for {sym}: {e}", flush=True)
+            return None
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(run, jobs))
+    if all(r is None for r in results):
+        return None
+    now = int(time.time() * 1000)
+    seen, items = set(), []
+    for it in (x for r in results for x in (r or [])):
+        k = re.sub(r"[^a-z0-9]+", " ", it["h"].lower()).strip()
+        if k in seen or not it["ts"] or it["ts"] > now + 3600_000 or now - it["ts"] > SYM_MAX_AGE_MS:
+            continue
+        seen.add(k)
+        items.append(it)
+    items.sort(key=lambda x: x["ts"], reverse=True)
+    return items[:SYM_MAX_ITEMS]
+
+
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query, keep_blank_values=True)
+        if "sym" in qs:
+            self._company((qs["sym"][0] or "").strip().upper())
+            return
         hinglish = (qs.get("lang") or [""])[0] == "hi"
         try:
             limit = max(1, min(MAX_ITEMS, int((qs.get("n") or [MAX_ITEMS])[0])))
@@ -273,6 +419,18 @@ class handler(BaseHTTPRequestHandler):
             return
         self._json(200, {"ok": True, "n": len(items), "feeds": feeds_ok, "items": items}, cache=True)
 
+    def _company(self, sym):
+        # Browser 5 min, CDN 15 min, an old copy up to 6 h while it refetches.
+        ok_cache = "public, max-age=300, s-maxage=900, stale-while-revalidate=21600"
+        if not SYM_RE.match(sym) or sym not in company_names():
+            self._json(404, {"ok": False, "error": "unknown_symbol"}, cache="public, max-age=3600, s-maxage=86400")
+            return
+        items = build_company(sym)
+        if items is None:
+            self._json(502, {"ok": False, "error": "search_failed"}, cache=False)
+            return
+        self._json(200, {"ok": True, "sym": sym, "brand": BRANDS.get(sym, ""), "items": items}, cache=ok_cache)
+
     def do_OPTIONS(self):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -284,7 +442,9 @@ class handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        if cache:
+        if isinstance(cache, str):
+            self.send_header("Cache-Control", cache)
+        elif cache:
             # Browser 2 min, CDN 10 min, and the CDN may hand out a copy up to
             # 30 min old while it refetches in the background. Each refetch is
             # ~45 feed reads + ~9 small Supabase reads, whatever the traffic.

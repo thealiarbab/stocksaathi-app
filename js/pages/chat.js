@@ -6,29 +6,30 @@
 
 import { askChoice } from "../components/askChoice.js";
 import { getState, setSetting } from "../state.js";
-import { getInstrument, STOCKS } from "../data/universe.js";
-import { SYSTEM_PROMPT, SYSTEM_PROMPT_LEAN, matchTemplate, isOffTopic, offTopicRedirect, STARTER_QUESTIONS, runtimeFacts, NO_TOOLS_NOTE } from "../coach/persona.js";
-import { marketStatus } from "../data/prices.js";
+import { getInstrument } from "../data/universe.js";
+import { isOffTopic, offTopicRedirect, STARTER_QUESTIONS } from "../coach/persona.js";
 import { createTrace, traceStep, traceReasoning, liveTraceHtml, paintLiveTrace, foldedTraceHtml, openTraceSheet, freezeTrace } from "../components/thoughtSteps.js";
-import { runAgent, streamChat, needsLiveData, logChatTurn, stripToolCallScaffolding, isToolCallOnly, looksLikeLookupOffer, looksLikeFetchPromise, scrubAdvice, prefetchNewsBlock, unsourcedFigures, figureSources, withoutInventedFigures } from "../coach/agent.js";
+import { runAgent, logChatTurn, stripToolCallScaffolding, scrubAdvice } from "../coach/agent.js";
 import { buildDossier } from "../coach/dossier.js";
 import { morphHtml } from "../components/morph.js";
-import { turnSystem, turnLangNote } from "../coach/turnSystem.js";
+import { turnSystem, turnLangNote, askedPrefixes } from "../coach/turnSystem.js";
 import { normalizeLookupProvenance, withLookupProvenance } from "../coach/lookupProvenance.js";
 import { getNews } from "../data/news.js";
 import { isUi2 } from "../features/ui2.js";
 import { icon } from "../components/icons.js";
 import { openPickSheet } from "../components/pickSheet.js";
 import { emptyHtml2, mountEmpty2 } from "./chat/empty2.js";
+import { shortName } from "./stock/view2.js";
+import { reportedMove } from "../data/companyNews.js";
 import {
   loadSessions, saveSessions, getActiveSession, setActiveSession,
-  createNewSession, deleteSessionById, touchActive, clearActiveMessages,
+  createNewSession, deleteSessionById, touchActive,
   renameSession, togglePin,
-  formatRelative, SESSIONS_KEY,
+  SESSIONS_KEY,
   displayOrder, setArchived, notePruned, setFolder,
 } from "../features/chatSessions.js";
 import { nextTs, repairTurnOrder } from "../features/chatOrder.js";
-import { isPreview, isOwner, useLeanBrief } from "../features/preview.js";
+import { isPreview, useLeanBrief } from "../features/preview.js";
 import { listProjects, getProject, createProject, renameProject, setInstructions, removeProject, syncProjects, projectNote } from "../features/chatProjects.js";
 import { forkAt, showVersion, branchInfo, stripVers } from "../features/chatBranches.js";
 import { pushThread, pullThreads, upsertShare, listShares, revokeShare, setShareName, sendFeedback } from "../features/chatCloud.js";
@@ -81,6 +82,7 @@ function toolStatus(calls) {
     else if (name === "get_watchlist") label = "Opening your watchlist…";
     else if (name === "get_limit_orders") label = "Checking your orders…";
     else if (name === "get_market_news") label = "Reading the latest news…";
+    else if (name === "get_move_reason") label = `Reading the news about ${sym || "it"}…`;
     else if (name === "search_stocks") label = "Searching stocks…";
     else if (name === "get_fundamentals") label = `Pulling ${sym || "company"} numbers…`;
   }
@@ -91,12 +93,6 @@ function toolStatus(calls) {
   return label;
 }
 
-function withDeadline(promise, ms) {
-  return Promise.race([
-    Promise.resolve(promise).catch(() => null),
-    new Promise((resolve) => setTimeout(() => resolve(null), ms)),
-  ]);
-}
 
 function stripScaffolding(text) {
   if (!text || typeof text !== "string") return text;
@@ -182,14 +178,6 @@ function rebindActiveChatLog() {
   chatLog = getActiveSession(sessionsData).messages;
 }
 
-function replyFor(text) {
-  const state = getState();
-  return matchTemplate(text, {
-    holdings: state.holdings || {},
-    symbolOf: getInstrument,
-    newsItems: [],
-  });
-}
 
 // The element the chat is drawn into: <main> on /chat, or the coach pop-up's
 // box, which shows this same view (coachPanel.js).
@@ -1706,7 +1694,7 @@ async function runCommandReply(text) {
   try {
     const res = await runCommand(text);
     if (res.text == null && res.ask) return sendAndReply(res.ask);   // not awaited here: its errors go to the caller
-    sess.messages.push({ role: "assistant", text: res.text || "I didn't catch that command. Type /help to see them.", card: res.card || undefined, ts: nextTs(sess.messages) });
+    sess.messages.push({ role: "assistant", text: res.text || "I didn't catch that command. Type /help to see them.", card: res.card || undefined, next: res.next || undefined, ts: nextTs(sess.messages) });
     sess.updatedAt = Date.now();
     saveChat();
     const reply = sess.messages.at(-1);
@@ -1838,9 +1826,10 @@ async function openSharedLinks() {
 
 // ---- Starter questions from today's market and news ----------------------
 // Built from data the site already caches (the CDN-cached NSE snapshot and the
-// news feed), so they cost no AI call and no database read. Two from the
-// biggest moves among large companies, two from the latest headlines, two
-// evergreen. Falls back to the fixed list if either source is unavailable.
+// news feed), so they cost no AI call and no database read. Up to two from the
+// biggest moves among large companies (only a move the papers wrote about, see
+// reportedMove), two from the latest headlines, two evergreen. Falls back to
+// the fixed list if either source is unavailable.
 let _starters = null;
 async function liveStarters() {
   if (_starters) return _starters;
@@ -1855,10 +1844,12 @@ async function liveStarters() {
     const when = snap.asOf ? new Date(snap.asOf + "T12:00:00+05:30").toLocaleDateString("en-IN", { weekday: "long" }) : "";
     const isToday = snap.asOf === new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
     const day = isToday ? "today" : `on ${when}`;
-    const up = big.slice().sort((a, b) => b[D] - a[D])[0];
-    const down = big.slice().sort((a, b) => a[D] - b[D])[0];
-    if (up && up[D] > 1) out.push(`Why did ${up[S]} rise ${up[D].toFixed(1)}% ${day}?`);
-    if (down && down[D] < -1) out.push(`Why did ${down[S]} fall ${Math.abs(down[D]).toFixed(1)}% ${day}?`);
+    const ups = big.filter(r => r[D] > 2).sort((a, b) => b[D] - a[D]).slice(0, 4).map(r => r[S]);
+    const downs = big.filter(r => r[D] < -2).sort((a, b) => a[D] - b[D]).slice(0, 4).map(r => r[S]);
+    const [up, down] = snap.asOf ? await Promise.all([reportedMove(ups, snap.asOf), reportedMove(downs, snap.asOf)]) : [];
+    const pctOf = (sym) => Math.abs(big.find(r => r[S] === sym)[D]).toFixed(2);
+    if (up) out.push(`Why did ${shortName(getInstrument(up), up)} rise ${pctOf(up)}% ${day}?`);
+    if (down) out.push(`Why did ${shortName(getInstrument(down), down)} fall ${pctOf(down)}% ${day}?`);
   } catch (e) { console.warn("[chat] starters: snapshot", e); }
   try {
     const news = await getNews({ limit: 30 });
@@ -1886,90 +1877,7 @@ async function fillStarters(main, ask) {
   box.querySelectorAll("[data-q]").forEach(b => b.addEventListener("click", () => ask(b.dataset.q)));
 }
 
-// ---- Chart reading -------------------------------------------------------
-// "Read the 3-month chart of TCS": the app fetches the daily NSE closes
-// itself, works out the plain facts (move, range, averages, biggest day,
-// volume) and puts them in the question, so Saathi reads the real chart and
-// cannot guess. The chart is attached to the student's message as a card.
-const CHART_RE = /\b(chart|charts|graph|trend|technicals?|support|resistance|moving averages?)\b/i;
-const CHART_SKIP = /^(read|the|a|an|month|months|mo|year|years|yr|week|weeks|chart|charts|of|for|me|my|show|explain|stock|stocks|share|shares|price|trend|graph|and|what|is|how|does|do|look|looks|last|past|this|in|on|please|can|you|give|technical|technicals|support|resistance|moving|average|averages|day|days|daily|analysis|analyse|analyze)$/i;
-function chartSymbol(text) {
-  const words = String(text).match(/[A-Za-z][A-Za-z0-9&\-]{1,19}/g) || [];
-  for (const w of words) {
-    if (CHART_SKIP.test(w)) continue;
-    const inst = getInstrument(w.toUpperCase());
-    if (inst && inst.symbol && !inst._stub) return inst.symbol;
-  }
-  // By company name: "Infosys" -> INFY, "HDFC Bank" -> HDFCBANK.
-  const t = String(text).toLowerCase();
-  let best = null;
-  for (const st of STOCKS || []) {
-    const name = String(st.name || "").toLowerCase().replace(/\b(ltd|limited|corporation|industries|company|india)\b\.?/g, "").replace(/\s+/g, " ").trim();
-    if (name.length >= 3 && t.includes(name) && (!best || name.length > best.n)) best = { sym: st.symbol, n: name.length };
-  }
-  return best ? best.sym : null;
-}
-function chartRange(text) {
-  const m = String(text).match(/(\d{1,2})\s*-?\s*(week|wk|month|mo|year|yr)/i);
-  if (!m) return { range: "3mo", label: "3-month" };
-  const n = +m[1], u = m[2].toLowerCase();
-  if (u.startsWith("w") || (u.startsWith("mo") && n <= 1)) return { range: "1mo", label: "1-month" };
-  if (u.startsWith("mo") && n <= 3) return { range: "3mo", label: "3-month" };
-  if (u.startsWith("mo") && n <= 6) return { range: "6mo", label: "6-month" };
-  return { range: "1y", label: "1-year" };
-}
-async function chartContext(text, messages) {
-  if (!CHART_RE.test(text)) return "";
-  const sym = chartSymbol(text);
-  if (!sym) return "";
-  const { range, label } = chartRange(text);
-  let bars = [];
-  try {
-    const r = await fetch(`/api/history?symbol=${encodeURIComponent(sym)}&range=${range}&interval=1d`);
-    const j = await r.json();
-    bars = (j.ohlc || []).filter(b => b && b.c > 0 && b.t);
-  } catch { return ""; }
-  if (bars.length < 15) return "";
-  const rs = (p) => (p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const day = (t) => new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
-  const first = bars[0], last = bars[bars.length - 1];
-  const chg = (last.c - first.c) / first.c * 100;
-  let hi = bars[0], lo = bars[0], big = null, ups = 0;
-  for (let i = 0; i < bars.length; i++) {
-    if (bars[i].h > hi.h) hi = bars[i];
-    if (bars[i].l < lo.l) lo = bars[i];
-    if (i) {
-      const d = (bars[i].c - bars[i - 1].c) / bars[i - 1].c * 100;
-      if (d > 0) ups++;
-      if (!big || Math.abs(d) > Math.abs(big.d)) big = { d, t: bars[i].t };
-    }
-  }
-  const avg = (n) => { const xs = bars.slice(-n); return xs.reduce((a, b) => a + b.c, 0) / xs.length; };
-  const a20 = avg(20), a50 = bars.length >= 50 ? avg(50) : null;
-  const vol = (xs) => xs.reduce((a, b) => a + (b.v || 0), 0) / Math.max(1, xs.length);
-  const volRatio = vol(bars.slice(-5)) / Math.max(1, vol(bars.slice(0, -5)));
-  const fromHi = (last.c - hi.h) / hi.h * 100;
-  const u = [...messages].reverse().find(m => m.role === "user");
-  if (u) {
-    const step = Math.max(1, Math.floor(bars.length / 80));
-    u.chart = {
-      sym, label,
-      pts: bars.filter((_, i) => i % step === 0 || i === bars.length - 1).map(b => b.c),
-      chg: +chg.toFixed(2), last: rs(last.c), from: day(first.t), to: day(last.t),
-    };
-  }
-  return `
-
-CHART DATA: ${sym}, ${label} daily chart from NSE, ${day(first.t)} to ${day(last.t)}, ${bars.length} trading sessions.
-- First close (${day(first.t)}): ₹${rs(first.c)}. Latest close (${day(last.t)}): ₹${rs(last.c)}. Change over the period: ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%.
-- Highest price: ₹${rs(hi.h)} on ${day(hi.t)}. Lowest price: ₹${rs(lo.l)} on ${day(lo.t)}. The latest close is ${Math.abs(fromHi).toFixed(1)}% below the period high.
-- 20-day average close: ₹${rs(a20)}; the latest close is ${last.c >= a20 ? "above" : "below"} it.${a50 ? ` 50-day average close: ₹${rs(a50)}; the latest close is ${last.c >= a50 ? "above" : "below"} it.` : ""}
-- Up days: ${ups} of ${bars.length - 1}. Biggest one-day move: ${big.d >= 0 ? "+" : ""}${big.d.toFixed(2)}% on ${day(big.t)}.
-- Average volume in the last 5 sessions is ${volRatio.toFixed(1)}x the period's average.
-
-HOW TO ANSWER: this is the chart the student is looking at; it is attached above their message. Read it for them using only these numbers. Say what the overall shape was (rise, fall, sideways, or a dip and recovery), where the high and low came, and what being above or below the averages means, in plain words for a teenager, in 4 to 6 short sentences. Do not say you cannot see the chart, do not offer to look anything up, no predictions, no buy or sell views, no price targets, and do not end with a question about what happens next. Write the answer in ${getState()?.settings?.hinglish ? "Hinglish (Hindi in Roman script), keeping finance terms in English" : "English"}.`;
-}
-
+// The small chart on a question of an older chat (before read_chart, 24 Nov 2026).
 export function chartCard(c) {
   const pts = c.pts || [];
   if (pts.length < 2) return "";
@@ -2147,10 +2055,6 @@ function pushUser(text, quote = null) {
   saveChat();
   return message;
 }
-function pushAssistant(text) {
-  chatLog.push({ role: "assistant", text, ts: nextTs(chatLog) });
-  saveChat();
-}
 
 // The send box after a turn: typing goes on, Stop is Send again.
 function restoreComposer() {
@@ -2282,27 +2186,16 @@ async function answerTurn(userText, turn) {
 
   const state = getState();
   // Preserve full session history without arbitrary truncation
-  const messages = chatLog.map(m => ({
+  const asked = askedPrefixes(chatLog);
+  const messages = chatLog.map((m, i) => ({
     role: m.role === "user" ? "user" : "assistant",
-    content: withLookupProvenance(
+    content: asked[i] + withLookupProvenance(
       (m.role === "user" && m.quote ? `> ${String(m.quote).replace(/\n+/g, "\n> ")}\n\n(The student quoted the lines above from the chat and asks:)\n` : "") +
       (m.role === "user" && m.chartText ? `${m.text}\n\n[The app attached this chart to the question.]${m.chartText}` : m.text),
       m.lookupProvenance,
     ) + (m.role === "user" ? "" : cardRecord(m.card) + (Array.isArray(m.cards) ? m.cards.map(cardRecord).join("") : "")),
   }));
 
-  // Heuristic: does the message obviously need live data (stock price,
-  // portfolio, crypto, news)? If yes, take the slower tool-use path with
-  // runAgent. If no, stream tokens directly for instant feel — first
-  // character typically visible in ~300ms.
-  // Pass the recent turns so a short follow-up ("i mean on stocksaathi",
-  // "well how much do i own") inherits the previous turn's routing instead
-  // of dropping onto the tool-less streaming path.
-  // Built ONCE per turn, before the fork, so both paths carry identical
-  // user context. /chat previously injected NO portfolio context at all:
-  // on this page the coach's only route to the user's own data was a tool
-  // call, which is why "it says it can't see my trade history" was
-  // literally true here.
   // ── OFF-TOPIC EARLY RETURN ────────────────────────────────────────────────
   //
   // This used to sit ~130 lines above, right after `m_pending = true`, and it
@@ -2353,26 +2246,8 @@ async function answerTurn(userText, turn) {
 
   const dossier = await buildDossier();
 
-  // A chart question carries its own data (fetched here, attached to the
-  // question), so it skips the tool round and is answered from that data.
-  // Chart reading is a lookup now (read_chart in coach/agent.js). The old
-  // keyword pre-attach charted the word "NSE" and forced the no-lookups lane.
-  const chartBlock = "";
-  void chartContext;
-  if (chartBlock) {
-    const lastUser = [...messages].reverse().find(m => m.role === "user");
-    if (lastUser) lastUser.content = `${lastUser.content}\n\n[The app attached this chart to the question.]${chartBlock}`;
-    // Keep the numbers with the question so follow-ups use them, not guesses.
-    const owner = [...ownerMessages].reverse().find(m => m.role === "user");
-    if (owner) owner.chartText = chartBlock.split("\n\nHOW TO ANSWER")[0];
-  }
   // One lane (24 Nov 2026): every /chat turn goes through the tool agent and
-  // the model decides whether it needs a lookup. Routing plain follow-ups to
-  // the no-tools stream swapped the system prompt mid-chat (12k-token cache
-  // rewrite each time) and its "you have no prices" note made the model call
-  // the app context block fake. A chart turn keeps the plain stream: its data
-  // is attached to the question.
-  const wantTools = !chartBlock;
+  // the model decides whether it needs a lookup.
   // C28: the language rule in runtimeFacts holds better repeated last in the
   // prompt. The Hinglish switch picks the language; nothing guesses it from
   // the user's words (that made the coach flip language turn to turn).
@@ -2380,212 +2255,10 @@ async function answerTurn(userText, turn) {
   // Preview: Saathi can put an interactive chart under any answer (chatCards.js).
   const chartNote = isPreview() ? CHART_TOOL_NOTE + projectNote(ownerSession.folder) : "";
 
-  if (wantTools) {
-    // Tool-use path: non-streaming, standard runAgent with TOOLS.
-    reRenderOuter();   // show typing indicator
-    let replyText = null;
-    let errorText = null;
-    let unfinished = false;      // stopped or cut off: the words it had are kept
-    const lookupProvenance = [];
-    const collectLookupStep = (step) => {
-      if (step?.action === "tool_results") {
-        lookupProvenance.push(...normalizeLookupProvenance(step.lookups));
-        rememberTable(step.lookups);
-      }
-    };
-    // Live bubble: a status line while tools run ("Checking TCS price…"),
-    // then the answer as it streams. The finished reply replaces its text.
-    let live = null;
-    // GR-1-style thinking row (components/thoughtSteps.js): rotating word,
-    // the model's narration, the lookups as ticked steps with receipts.
-    const trace = createTrace();
-    const showLive = (t, isStatus) => {
-      if (!live) {
-        live = { role: "assistant", text: "", ts: nextTs(ownerMessages), streaming: true, status: true, trace };
-        ownerMessages.push(live);
-        reRenderOuter();
-        requestAnimationFrame(() => paintLive());
-      }
-      if (!isStatus && t && !trace.answerAt) trace.answerAt = Date.now();
-      // Status lines show at once; answer text streams directly via requestAnimationFrame.
-      liveTarget = isStatus ? "" : t;
-      live.text = t || "";
-      liveStatus = !!isStatus;
-      live.status = liveStatus;
-      if (isStatus) {
-        paintLive();
-      } else if (!liveRaf) {
-        liveRaf = true;
-        requestAnimationFrame(() => {
-          liveRaf = false;
-          paintLive();
-        });
-      }
-    };
-    let liveTarget = "", liveRaf = false, liveStatus = false;
-    const paintLive = () => {
-      if (!isOwnerActive() || !live) return;
-      const bubble = lastStreamBody(outer);
-      if (!bubble) { reRenderOuter(); return; }
-      // While thinking, patch the live block in place (a full redraw restarted
-      // its animations and flickered); once the answer streams, draw it.
-      if (live.trace && (live.status || !live.text)) paintLiveTrace(bubble, live.trace, { hinglish: !!getState()?.settings?.hinglish });
-      else bubble.innerHTML = liveBotBody(live);
-      const msgs = outer?.querySelector("#chat-messages");
-      stickBottom(msgs);
-    };
-    // The bubble exists from the first moment, and ticks (rotating word,
-    // seconds) until the answer starts.
-    showLive("", true);
-    const traceTick = setInterval(() => { if (live && (live.status || !live.text)) paintLive(); }, 600);
-    let reasonRaf = false;
-    const onReasoning = (d) => {
-      traceReasoning(trace, d);
-      if (reasonRaf) return;
-      reasonRaf = true;
-      requestAnimationFrame(() => { reasonRaf = false; if (live?.status) paintLive(); });
-    };
-    // DECLARED HERE, NOT INSIDE THE try BELOW.
-    //
-    // It used to live inside the try, whose block scope ends ~15 lines later.
-    // The lookup-offer escalation further down is in THIS block but outside
-    // that try, so its `system + nudge` skipped the dead binding and resolved
-    // to the function-level `const system` declared in the streaming path
-    // (~line 788) - which has not been initialised at that point.
-    //
-    // Every escalation attempt therefore threw
-    //   "Cannot access 'system' before initialization"
-    // straight into its own catch, which logged a warning and moved on. The
-    // escalation has never once run. COACH_FIXES §22 presents it as the CODE
-    // layer behind the prompt layer, on the argument that "a prompt rule is a
-    // preference, not a guarantee" - and the guarantee was a no-op.
-    //
-    // Found by reading the browser console during adversarial testing, not by
-    // any test: it fails silently by construction.
-    // News-shaped question: the app fetches the headlines itself (C5). The
-    // model answered "latest news on oil and Iran" from memory on 6 Oct
-    // with the news tool right there.
-    const newsBlock = await prefetchNewsBlock(userText);
-    // Owner preview (24 Nov): the lean brief alone, without the stacked
-    // add-ons (a duplicate tool section, a "1-3 sentences" tone rule that
-    // contradicts the brief, keyword nudges and prefetched news).
-    const system = turnSystem({
-      lean: useLeanBrief(), userText, dossier, chartNote, turnLang, newsBlock,
-    });
-    try {
-      replyText = await runAgent({
-        system,
-        messages,
-        profile: "fast",
-        signal,
-        keepUnfinished: true,
-        onText: (t) => showLive(t || "", false),
-        onReasoning,
-        onStep: (st) => {
-          if (st.action === "unfinished") { unfinished = true; return; }
-          collectLookupStep(st);
-          traceStep(trace, st);
-          if (st.action === "tool_calls" || st.action === "figure_check") trace.answerAt = 0;
-          if (st.action === "tool_calls") showLive(toolStatus(st.calls), true);
-          else if (st.action === "figure_check") showLive("Double-checking the numbers…", true);
-          else if (st.action === "tool_results" || st.action === "narration") paintLive();
-        },
-      });
-    } catch (e) {
-      if (!signal.aborted) console.warn("coach chat tool path error:", e);
-      errorText = signal.aborted
-        ? STOPPED
-        : "Couldn't reach Saathi right now. Try again in a moment.";
-    }
-    if (signal.aborted) errorText = STOPPED;
-    // Flush the last scheduled live-text paint before replacing it with the
-    // final reply. The timeout also releases the send button in background tabs.
-    if (liveRaf) await new Promise((done) => {
-      const timeout = setTimeout(done, 2000);
-      requestAnimationFrame(() => { clearTimeout(timeout); done(); });
-    });
-    // The send box stays locked until the reply checks below have finished
-    // (24 Nov: it unlocked here, a new question went out while a check was
-    // still rerunning the old turn, and the old answer landed above it).
-    // Write into the OWNER session's messages directly so a mid-stream
-    // session switch doesn't land the reply in the wrong chat.
-    let cleanedReply = stripScaffolding(replyText);
-    // No rerun here any more (24 Nov 2026). Three checks used to read the
-    // reply (an offer to look something up, a promise to fetch, a list with
-    // no prices) and run the whole turn again with a scolding note. On the
-    // replay set the first answer passes every one of those cases without
-    // them, because the screener now returns prices with its rows and the
-    // lookups say how to show their result. A rerun doubled the wait and made
-    // a finished draft change under the reader. If one of those failures
-    // comes back, add the chat to coach/replay.js and fix what the model is
-    // given.
-    cleanedReply = await finishReply(cleanedReply, userText, system, messages, collectLookupStep);
-    let finalText = (cleanedReply && cleanedReply.trim()) ? cleanedReply : (errorText || "Saathi couldn't answer that. Try rephrasing or asking again.");
-    const ex = extractChartMarker(finalText);
-    finalText = ex.text || finalText;
-    const chartExtra = {
-      ...(ex.card && isPreview() ? { card: ex.card, cardWithText: true, ...(ex.cards && ex.cards.length > 1 ? { cards: ex.cards.slice(1) } : {}) } : {}),
-      // Questions to tap next (the [[ask: ...]] marker); shown under the latest reply only.
-      ...(ex.next && ex.next.length ? { next: ex.next } : {}),
-      ...(unfinished && cleanedReply?.trim() ? { unfinished: true } : {}),
-      ...(!cleanedReply?.trim() && finalText !== STOPPED ? { failed: true } : {}),
-    };
-    // Stamp the reply just after ITS question, not when it finished: chats
-    // are re-sorted by ts on sync, so a slow answer used to land below a
-    // later question's answer.
-    let qIdx = -1;
-    for (let i = ownerMessages.length - 1; i >= 0; i--) {
-      if (ownerMessages[i]?.role === "user" && ownerMessages[i].text === userText) { qIdx = i; break; }
-    }
-    const replyTs = qIdx >= 0 ? (ownerMessages[qIdx].ts || Date.now()) + 1 : Date.now();
-    clearInterval(traceTick);
-    endTurn(turn);
-    restoreForm();
-    if (live) {
-      _freshReply = live; _freshAt = Date.now();
-      live.trace = freezeTrace(trace);
-      live.text = finalText; live.streaming = false; live.status = false; live.ts = replyTs;
-      Object.assign(live, chartExtra);
-      const provenance = normalizeLookupProvenance(lookupProvenance);
-      if (provenance.length) live.lookupProvenance = provenance;
-    }
-    else if (qIdx >= 0) ownerMessages.splice(qIdx + 1, 0, {
-      role: "assistant", text: finalText, ts: replyTs, ...chartExtra,
-      ...(lookupProvenance.length ? { lookupProvenance: normalizeLookupProvenance(lookupProvenance) } : {}),
-    });
-    else ownerMessages.push({
-      role: "assistant", text: finalText, ts: replyTs, ...chartExtra,
-      ...(lookupProvenance.length ? { lookupProvenance: normalizeLookupProvenance(lookupProvenance) } : {}),
-    });
-    // Title/timestamp refresh on the owner session
-    ownerSession.updatedAt = Date.now();
-    if (!ownerSession.title || ownerSession.title === "New chat") {
-      // Re-derive title from first user message
-      const firstUser = ownerMessages.find(m => m.role === "user" && m.text);
-      if (firstUser) ownerSession.title = String(firstUser.text).slice(0, 42).replace(/\s+/g, " ").trim();
-    }
-    saveSessions(sessionsData);
-    if (replyText && replyText.trim()) autoTitle(ownerSession, userText, finalText, () => { if (isOwnerActive()) reRenderOuter(); });
-    if (replyText && replyText.trim()) {
-      logChatTurn({
-        userText: "", assistantText: finalText, model: "gemini-chat",
-        sessionId: ownerSession.id, surface: "chat_page",
-        userTs: qIdx >= 0 ? ownerMessages[qIdx]?.ts : undefined, replyTs,
-        lookupProvenance,
-      });
-    }
-    if (isOwnerActive()) reRenderOuter();
-    finalPaint();
-    restoreForm();
-    return;
-  }
-
-  // Streaming path: push an empty placeholder bubble INTO THE OWNER
-  // SESSION, then append each token as it arrives. Even if the user
-  // switches sessions mid-stream, tokens land in the right chat.
-  const placeholderIdx = ownerMessages.length;
-  ownerMessages.push({ role: "assistant", text: "", ts: nextTs(ownerMessages), streaming: true });
-  reRenderOuter();
+  reRenderOuter();   // show typing indicator
+  let replyText = null;
+  let errorText = null;
+  let unfinished = false;      // stopped or cut off: the words it had are kept
   const lookupProvenance = [];
   const collectLookupStep = (step) => {
     if (step?.action === "tool_results") {
@@ -2593,238 +2266,165 @@ async function answerTurn(userText, turn) {
       rememberTable(step.lookups);
     }
   };
-
-  // Typewriter drip — decouples Gemini's burst-y token arrivals (can
-  // dump 40+ chars at once) from the on-screen reveal so the user sees
-  // a buttery character-by-character fill instead of jerky chunks. The
-  // raw tokens accumulate into `pendingFullText`; a 20ms timer advances
-  // `displayedText` one small step at a time, scaling the step with
-  // backlog so we never fall too far behind the stream. When the stream
-  // ends, the timer keeps running until the buffer is drained.
-  let pendingFullText = "";
-  let displayedText = "";
-  let streamDone = false;
-  // Target ≈ 60-90 chars/sec on short backlog, accelerates as backlog
-  // grows so the final drain after stream-end never feels stuck.
-  const dripIntervalMs = 18;
-  const typewriterDrip = () => {
-    const entry = ownerMessages[placeholderIdx];
-    if (!entry) return true;  // abandon
-    if (displayedText.length >= pendingFullText.length) {
-      if (streamDone) return true;  // all caught up, stream ended
-      return false;
-    }
-    const remaining = pendingFullText.length - displayedText.length;
-    // Base 2 chars/tick ≈ 110 chars/sec. Add backlog-scaled acceleration
-    // so a 300-char chunk doesn't take 2.7 seconds to reveal.
-    const step = Math.min(remaining, 2 + Math.floor(remaining / 40));
-    displayedText = pendingFullText.slice(0, displayedText.length + step);
-    entry.text = displayedText;
-    // In-place bubble update — only touch the streaming message, not
-    // the whole chat list. This is 10-50× cheaper than the full
-    // reRenderOuter and is what makes the reveal feel buttery.
-    const outerEl = chatHost();
-    const streamBubble = lastStreamBody(outerEl);
-    if (streamBubble) {
-      streamBubble.innerHTML = renderMarkdown(hideChartMarkers(displayedText));
-      const msgs = outerEl?.querySelector("#chat-messages");
-      stickBottom(msgs);
-    } else {
-      // Placeholder bubble's data-streaming flag not painted yet — fall
-      // back to full re-render on the first couple of ticks.
+  // Live bubble: a status line while tools run ("Checking TCS price…"),
+  // then the answer as it streams. The finished reply replaces its text.
+  let live = null;
+  // GR-1-style thinking row (components/thoughtSteps.js): rotating word,
+  // the model's narration, the lookups as ticked steps with receipts.
+  const trace = createTrace();
+  const showLive = (t, isStatus) => {
+    if (!live) {
+      live = { role: "assistant", text: "", ts: nextTs(ownerMessages), streaming: true, status: true, trace };
+      ownerMessages.push(live);
       reRenderOuter();
+      requestAnimationFrame(() => paintLive());
     }
-    return false;
+    if (!isStatus && t && !trace.answerAt) trace.answerAt = Date.now();
+    // Status lines show at once; answer text streams directly via requestAnimationFrame.
+    liveTarget = isStatus ? "" : t;
+    live.text = t || "";
+    liveStatus = !!isStatus;
+    live.status = liveStatus;
+    if (isStatus) {
+      paintLive();
+    } else if (!liveRaf) {
+      liveRaf = true;
+      requestAnimationFrame(() => {
+        liveRaf = false;
+        paintLive();
+      });
+    }
   };
-  let dripTimer = setInterval(() => {
-    if (typewriterDrip()) {
-      clearInterval(dripTimer);
-      dripTimer = null;
-    }
-  }, dripIntervalMs);
-
-  // Named distinctly from the tool path's `system`. Two same-named consts in
-  // nested scopes is what produced the TDZ bug above; keeping them distinct
-  // means a stray reference is a loud ReferenceError, not a silent no-op.
-  const streamSystem = `${SYSTEM_PROMPT}\n\n${NO_TOOLS_NOTE}\n\n${runtimeFacts(marketStatus(), userText)}\n\n${dossier}\n\n# TONE\nKeep replies conversational and short by default (1–3 sentences). Only go longer when the user asks for explanation or depth.
-
-Answer only the latest message. Do not restate prices or facts from earlier turns unless the user asks for them again.` + chartNote + turnLang;
-  let result = null;
+  let liveTarget = "", liveRaf = false, liveStatus = false;
+  const paintLive = () => {
+    if (!isOwnerActive() || !live) return;
+    const bubble = lastStreamBody(outer);
+    if (!bubble) { reRenderOuter(); return; }
+    // While thinking, patch the live block in place (a full redraw restarted
+    // its animations and flickered); once the answer streams, draw it.
+    if (live.trace && (live.status || !live.text)) paintLiveTrace(bubble, live.trace, { hinglish: !!getState()?.settings?.hinglish });
+    else bubble.innerHTML = liveBotBody(live);
+    const msgs = outer?.querySelector("#chat-messages");
+    stickBottom(msgs);
+  };
+  // The bubble exists from the first moment, and ticks (rotating word,
+  // seconds) until the answer starts.
+  showLive("", true);
+  const traceTick = setInterval(() => { if (live && (live.status || !live.text)) paintLive(); }, 600);
+  let reasonRaf = false;
+  const onReasoning = (d) => {
+    traceReasoning(trace, d);
+    if (reasonRaf) return;
+    reasonRaf = true;
+    requestAnimationFrame(() => { reasonRaf = false; if (live?.status) paintLive(); });
+  };
+  // Declared outside the try below: finishReply() after it needs the prompt too.
+  const system = turnSystem({ lean: useLeanBrief(), userText, dossier, chartNote, turnLang });
   try {
-    result = await streamChat({
-      system: streamSystem,
+    replyText = await runAgent({
+      system,
       messages,
-      profile: "chat",
-      signal: m_abortController.signal,
-      onToken: (delta) => {
-        if (!ownerMessages[placeholderIdx]) return;
-        pendingFullText += delta;
-        // Kick the timer if somehow it died.
-        if (!dripTimer) {
-          dripTimer = setInterval(() => {
-            if (typewriterDrip()) { clearInterval(dripTimer); dripTimer = null; }
-          }, dripIntervalMs);
-        }
+      profile: "fast",
+      signal,
+      keepUnfinished: true,
+      onText: (t) => showLive(t || "", false),
+      onReasoning,
+      onStep: (st) => {
+        if (st.action === "unfinished") { unfinished = true; return; }
+        collectLookupStep(st);
+        traceStep(trace, st);
+        if (st.action === "tool_calls" || st.action === "figure_check") trace.answerAt = 0;
+        if (st.action === "tool_calls") showLive(toolStatus(st.calls), true);
+        else if (st.action === "figure_check") showLive("Double-checking the numbers…", true);
+        else if (st.action === "tool_results" || st.action === "narration") paintLive();
       },
     });
   } catch (e) {
-    console.warn("coach stream error:", e);
+    if (!signal.aborted) console.warn("coach chat tool path error:", e);
+    errorText = signal.aborted
+      ? STOPPED
+      : "Couldn't reach Saathi right now. Try again in a moment.";
   }
-  streamDone = true;
-  // Wait for the typewriter to drain the buffer before we restore the
-  // form. Without this the user sees the Send button come back while
-  // text is still typing, which reads as buggy.
-  await new Promise((resolve) => {
-    const waiter = setInterval(() => {
-      if (displayedText.length >= pendingFullText.length) {
-        clearInterval(waiter);
-        if (dripTimer) { clearInterval(dripTimer); dripTimer = null; }
-        resolve();
-      }
-    }, dripIntervalMs);
-    // Safety: never wait more than 2 s (short streams should finish fast;
-    // absurdly long responses will jump-to-end).
-    setTimeout(() => {
-      clearInterval(waiter);
-      if (dripTimer) { clearInterval(dripTimer); dripTimer = null; }
-      displayedText = pendingFullText;
-      if (ownerMessages[placeholderIdx]) ownerMessages[placeholderIdx].text = displayedText;
-      resolve();
-    }, 2000);
+  if (signal.aborted) errorText = STOPPED;
+  // Flush the last scheduled live-text paint before replacing it with the
+  // final reply. The timeout also releases the send button in background tabs.
+  if (liveRaf) await new Promise((done) => {
+    const timeout = setTimeout(done, 2000);
+    requestAnimationFrame(() => { clearTimeout(timeout); done(); });
   });
+  // The send box stays locked until the reply checks below have finished
+  // (24 Nov: it unlocked here, a new question went out while a check was
+  // still rerunning the old turn, and the old answer landed above it).
+  // Write into the OWNER session's messages directly so a mid-stream
+  // session switch doesn't land the reply in the wrong chat.
+  let cleanedReply = stripScaffolding(replyText);
+  // No rerun here any more (24 Nov 2026). Three checks used to read the
+  // reply (an offer to look something up, a promise to fetch, a list with
+  // no prices) and run the whole turn again with a scolding note. On the
+  // replay set the first answer passes every one of those cases without
+  // them, because the screener now returns prices with its rows and the
+  // lookups say how to show their result. A rerun doubled the wait and made
+  // a finished draft change under the reader. If one of those failures
+  // comes back, add the chat to coach/replay.js and fix what the model is
+  // given.
+  cleanedReply = await finishReply(cleanedReply, userText, system, messages, collectLookupStep);
+  let finalText = (cleanedReply && cleanedReply.trim()) ? cleanedReply : (errorText || "Saathi couldn't answer that. Try rephrasing or asking again.");
+  const ex = extractChartMarker(finalText);
+  finalText = ex.text || finalText;
+  const chartExtra = {
+    ...(ex.card && isPreview() ? { card: ex.card, cardWithText: true, ...(ex.cards && ex.cards.length > 1 ? { cards: ex.cards.slice(1) } : {}) } : {}),
+    // Questions to tap next (the [[ask: ...]] marker); shown under the latest reply only.
+    ...(ex.next && ex.next.length ? { next: ex.next } : {}),
+    ...(unfinished && cleanedReply?.trim() ? { unfinished: true } : {}),
+    ...(!cleanedReply?.trim() && finalText !== STOPPED ? { failed: true } : {}),
+  };
+  // Stamp the reply just after ITS question, not when it finished: chats
+  // are re-sorted by ts on sync, so a slow answer used to land below a
+  // later question's answer.
+  let qIdx = -1;
+  for (let i = ownerMessages.length - 1; i >= 0; i--) {
+    if (ownerMessages[i]?.role === "user" && ownerMessages[i].text === userText) { qIdx = i; break; }
+  }
+  const replyTs = qIdx >= 0 ? (ownerMessages[qIdx].ts || Date.now()) + 1 : Date.now();
+  clearInterval(traceTick);
   endTurn(turn);
   restoreForm();
-  const entry = ownerMessages[placeholderIdx];
-  // True while the bubble still holds the stream's own text (no retry ran),
-  // which is what the figure check below applies to.
-  let fromStream = true;
-  // Everything below runs in a try/finally so the composer is re-enabled no
-  // matter what happens in here. A thrown retry used to leave the input
-  // disabled and the Stop button inert — the user could not send anything
-  // again without reloading the page.
-  try {
-  if (entry) {
-    entry.streaming = false;
+  if (live) {
+    _freshReply = live; _freshAt = Date.now();
+    live.trace = freezeTrace(trace);
+    live.text = finalText; live.streaming = false; live.status = false; live.ts = replyTs;
+    Object.assign(live, chartExtra);
     const provenance = normalizeLookupProvenance(lookupProvenance);
-    if (provenance.length) entry.lookupProvenance = provenance;
-    // Strip any leaked scaffolding from the streamed result. Done AFTER
-    // the typewriter drained so the user-visible drip looks natural;
-    // doing it mid-stream would cause text to disappear as it typed
-    // (jarring). At this point the stream is finished so the in-place
-    // mutation is invisible.
-    if (entry.text) entry.text = stripScaffolding(entry.text);
-    if (result?.aborted) {
-      // The student pressed Stop: whatever was written stays, marked "Not finished".
-      if (entry.text.trim()) entry.unfinished = true; else entry.text = STOPPED;
-    } else if (result?.error && !entry.text.trim()) {
-      entry.text = "Hmm, I'm having trouble reaching my brain right now. Give it a sec and try again?";
-    } else if (result?.error) {
-      entry.unfinished = true;   // the connection broke halfway
-    } else if (!entry.text.trim() && result?.text) {
-      entry.text = result.text;
-    } else if (looksLikeLookupOffer(entry.text) || looksLikeFetchPromise(entry.text)) {
-      // Streaming has no tools at all, so an offer here is guaranteed to be
-      // a dead end. Re-run through runAgent and replace the bubble.
-      //
-      // BOUNDED. runAgent can take up to MAX_TOOL_LOOPS network round trips,
-      // and this await sits between `m_pending = false` and restoreForm() —
-      // so an unbounded one leaves the composer showing "Saathi is
-      // responding…" with a Stop button that does nothing, because
-      // m_abortController was already nulled above. That is exactly the
-      // stuck state reported on 2026-09-13. Never let a retry outlive the
-      // user's patience: cap it, and fall back to the original text.
-      const sysT = `${SYSTEM_PROMPT}
-
-${runtimeFacts(marketStatus(), userText)}
-
-# THIS TURN
-The user asked for data. Call the tools and answer with real numbers. Do NOT ask permission.`;
-      const esc = await withDeadline(runAgent({
-        system: sysT, messages, profile: "fast",
-        onStep: collectLookupStep,
-      }), 12_000);
-      const cleanEsc = stripScaffolding(esc);
-      if (cleanEsc && cleanEsc.trim()) { entry.text = cleanEsc.trim(); fromStream = false; }
-    } else if (!entry.text.trim() && isToolCallOnly(result?.raw)) {
-      // Reply was nothing but a tool call: the model decided it needed live
-      // data while on the streaming path, which has no tools wired. It was
-      // right about needing a tool. Re-run through runAgent rather than
-      // telling the user we went quiet.
-      const sys = `${SYSTEM_PROMPT}
-
-${runtimeFacts(marketStatus(), userText)}
-
-# TONE
-Keep replies conversational and short by default (1–3 sentences).`;
-      const retry = await withDeadline(runAgent({
-        system: sys, messages, profile: "fast",
-        onStep: collectLookupStep,
-      }), 12_000);
-      entry.text = (retry && stripScaffolding(retry).trim())
-        ? stripScaffolding(retry).trim()
-        : "Let me pull that up — ask me once more?";
-      fromStream = false;
-    } else if (!entry.text.trim()) {
-      entry.text = "Hmm, I went quiet there. Ask me once more?";
-    }
-    // C6: the no-tools path has no prices, so any price, "% today" or $/₹
-    // event figure in it was made up (ADANIGREEN "₹1,845.20", real ~₹1,313).
-    // Re-run the turn on the tool path; failing that, drop those sentences.
-    if (fromStream && !result?.aborted && entry.text && !entry.text.startsWith("Hmm")) {
-      const figs = unsourcedFigures(entry.text, figureSources(streamSystem, messages));
-      if (figs.length) {
-        const toolSys = `${SYSTEM_PROMPT}
-
-${runtimeFacts(marketStatus(), userText)}
-
-${dossier}` + (await prefetchNewsBlock(userText)) + `
-
-# THIS TURN
-Your earlier draft stated prices, moves or events that were not looked up. Call the tool for every figure you give (get_stock_price for a price or today's move, get_market_news for news), or leave the figure out.` + turnLang;
-        const redo = await withDeadline(runAgent({
-          system: toolSys, messages, profile: "fast",
-          onStep: collectLookupStep,
-        }), 12_000).catch(() => null);
-        const cleanRedo = stripScaffolding(redo);
-        if (cleanRedo && cleanRedo.trim()) entry.text = cleanRedo.trim();
-        else entry.text = withoutInventedFigures(entry.text, figureSources(streamSystem, messages));
-      }
-    }
-    if (!result?.aborted && entry.text && !entry.text.startsWith("Hmm")) {
-      entry.text = await finishReply(entry.text, userText, streamSystem, messages, collectLookupStep);
-    }
-    if (result?.finishReason === "length" && entry && !entry.text.includes("maximum generation limit")) {
-      entry.text += "\n\n… [Response reached maximum generation limit. Ask \"continue\" if you'd like more.]";
-    }
-    {
-      const ex = extractChartMarker(entry.text);
-      if (ex.text) entry.text = ex.text;
-      if (ex.card && isPreview()) { entry.card = ex.card; entry.cardWithText = true; }
-    }
-    // Save the OWNER session (refresh its timestamp + title)
-    ownerSession.updatedAt = Date.now();
-    if (!ownerSession.title || ownerSession.title === "New chat") {
-      const firstUser = ownerMessages.find(m => m.role === "user" && m.text);
-      if (firstUser) ownerSession.title = String(firstUser.text).slice(0, 42).replace(/\s+/g, " ").trim();
-    }
-    saveSessions(sessionsData);
-    if (isOwnerActive()) reRenderOuter();
-    // Log the finished turn (not aborted, not error) so admin can review
-    // AND so rebuildChatSessionsFromDb on the next boot reconstructs
-    // the same session the user is looking at now.
-    if (!result?.aborted && !result?.error && entry.text && !entry.text.startsWith("Hmm")) {
-      logChatTurn({
-        userText: "", assistantText: entry.text, model: "gemini-chat",
-        sessionId: ownerSession.id, surface: "chat_page",
-        userTs: ownerMessages[placeholderIdx - 1]?.ts, replyTs: entry.ts,
-        lookupProvenance,
-      });
-    }
+    if (provenance.length) live.lookupProvenance = provenance;
   }
-  } finally {
-    finalPaint();
-    restoreForm();
+  else if (qIdx >= 0) ownerMessages.splice(qIdx + 1, 0, {
+    role: "assistant", text: finalText, ts: replyTs, ...chartExtra,
+    ...(lookupProvenance.length ? { lookupProvenance: normalizeLookupProvenance(lookupProvenance) } : {}),
+  });
+  else ownerMessages.push({
+    role: "assistant", text: finalText, ts: replyTs, ...chartExtra,
+    ...(lookupProvenance.length ? { lookupProvenance: normalizeLookupProvenance(lookupProvenance) } : {}),
+  });
+  // Title/timestamp refresh on the owner session
+  ownerSession.updatedAt = Date.now();
+  if (!ownerSession.title || ownerSession.title === "New chat") {
+    // Re-derive title from first user message
+    const firstUser = ownerMessages.find(m => m.role === "user" && m.text);
+    if (firstUser) ownerSession.title = String(firstUser.text).slice(0, 42).replace(/\s+/g, " ").trim();
   }
+  saveSessions(sessionsData);
+  if (replyText && replyText.trim()) autoTitle(ownerSession, userText, finalText, () => { if (isOwnerActive()) reRenderOuter(); });
+  if (replyText && replyText.trim()) {
+    logChatTurn({
+      userText: "", assistantText: finalText, model: "gemini-chat",
+      sessionId: ownerSession.id, surface: "chat_page",
+      userTs: qIdx >= 0 ? ownerMessages[qIdx]?.ts : undefined, replyTs,
+      lookupProvenance,
+    });
+  }
+  if (isOwnerActive()) reRenderOuter();
+  finalPaint();
+  restoreForm();
 }
 
 // Quotes too, so the result is safe as text and inside an attribute.

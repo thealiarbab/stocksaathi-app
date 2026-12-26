@@ -578,7 +578,9 @@ export function search(query, list, opts = {}) {
         for (const m of need) { const v = m.get(id); if (v == null) { ok = false; break; } s += v; }
         if (ok) scores.set(id, s);
       }
+      res.partial = need.length < perToken.length;
       if (!scores.size && need.length > 1) {
+        res.partial = true;
         for (const m of need) for (const [id, v] of m) scores.set(id, (scores.get(id) || 0) + v * 0.6);
       }
     }
@@ -703,6 +705,27 @@ export function search(query, list, opts = {}) {
   }
   res.ms = Math.round((performance.now() - t0) * 10) / 10;
   return res;
+}
+
+/**
+ * The one listed share or ETF a name means ("relaince", "oyo", "mod thread",
+ * "HDFC Bank"): { sym }, or { choices } (up to three symbols) when several
+ * fit, or {} when none does. For a name somebody wrote, not for a search box:
+ * "best stocks" or "banks" name no company.
+ */
+export function companyNamed(text, all) {
+  const list = listOfShares(all);
+  const q = String(text || "").trim();
+  if (!/[a-z0-9]{2}/i.test(q)) return {};
+  const r = search(q, list);
+  const found = r.results.filter((it) => it.kind !== "MF");
+  if (r.chips.length || r.partial || !found.length) return {};   // "Foo Corp" is not every "... Corp"
+  return r.strong || found.length === 1 ? { sym: found[0].symbol } : { choices: found.slice(0, 3).map((it) => it.symbol) };
+}
+let _shares = null, _sharesOf = null;
+function listOfShares(all) {   // one array for one list: the index is built per array
+  if (_sharesOf !== all) { _sharesOf = all; _shares = all.filter((it) => it.kind !== "MF"); }
+  return _shares;
 }
 
 /** Query text with the phrase behind one chip removed. */

@@ -134,6 +134,11 @@ jobs:
       - name: Coach — lookup provenance
         run: node scripts/test-coach-provenance.mjs
 
+      # "Why did X move": news about that company and that session, no guesses,
+      # and the question is only suggested when a report exists.
+      - name: Coach — why a share moved
+        run: node scripts/test-why-move.mjs
+
       # A wrong path in a dynamic import() fails quietly and only when used.
       - name: Import paths exist
         run: node scripts/check-import-paths.mjs

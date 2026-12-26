@@ -48,7 +48,8 @@ const SUB = {
   get_trade_history: ["Reading your trade log", "Trades retrieved"],
   get_watchlist: ["Reading your watchlist", "Watchlist retrieved"],
   get_limit_orders: ["Reading your queued orders", "Orders retrieved"],
-  get_market_news: ["Scanning today's headlines", "Headlines retrieved"],
+  get_market_news: ["Searching the headlines", "Headlines retrieved"],
+  get_move_reason: ["Checking the news, the market and the volume", "News, market and volume of that session"],
   search_stocks: ["Searching NSE and BSE", "Matches found"],
   read_chart: ["Loading daily closes", "Daily closes from the exchange"],
   get_index: ["Loading index levels", "Index closes from the exchange"],
@@ -85,7 +86,11 @@ function toolLabel(name, a, done) {
     case "get_trade_history": return T("Reading your trades", "Read your trades");
     case "get_watchlist": return T("Opening your watchlist", "Opened your watchlist");
     case "get_limit_orders": return T("Checking your orders", "Checked your orders");
-    case "get_market_news": return T(q ? `Reading news on ${q}` : "Reading the latest news", q ? `Read news on ${q}` : "Read the latest news");
+    case "get_market_news": {
+      const on = [].concat(a.symbols || []).filter(Boolean).slice(0, 3).join(", ") || String(a.topic || "").trim();
+      return T(on ? `Reading news on ${on}` : "Reading the latest news", on ? `Read news on ${on}` : "Read the latest news");
+    }
+    case "get_move_reason": return T(`Finding out why ${sym || "it"} moved`, `Checked why ${sym || "it"} moved`);
     case "search_stocks": return T(q ? `Searching “${q}”` : "Searching stocks", q ? `Searched “${q}”` : "Searched stocks");
     case "read_chart": return T(`Reading the ${sym || "stock"} chart`, `Read the ${sym || "stock"} chart`);
     case "screen_stocks": {
@@ -146,8 +151,13 @@ function receipt(name, facts) {
       return Number.isFinite(n) ? { text: count(n, "order") } : null;
     }
     case "get_market_news": {
-      const n = Array.isArray(facts.items) ? facts.items.length : Array.isArray(facts.headlines) ? facts.headlines.length : facts.count;
+      const n = Array.isArray(facts.headlines) ? facts.headlines.length : facts.count;
       return Number.isFinite(n) ? { text: count(n, "headline") } : null;
+    }
+    case "get_move_reason": {
+      const p = pct(facts.change_pct);
+      const n = (facts.news_around_that_session || []).length;
+      return p ? { text: n ? count(n, "report") : "No reports", extra: p.v, dir: p.dir } : null;
     }
     case "search_stocks":
       return Number.isFinite(facts.count) ? { text: `${facts.count} match${facts.count === 1 ? "" : "es"}` } : null;
@@ -298,7 +308,7 @@ function stepInner(s) {
 const BATCH_AT = 3;
 const NOUN = {
   get_stock_price: ["price", "prices"], get_crypto_price: ["price", "prices"],
-  get_fundamentals: ["company", "companies"], get_market_news: ["news search", "news searches"],
+  get_fundamentals: ["company", "companies"], get_market_news: ["news search", "news searches"], get_move_reason: ["move", "moves"],
   search_stocks: ["search", "searches"],
 };
 function batchLabel(g) {
@@ -453,7 +463,7 @@ export function paintLiveTrace(host, trace, { hinglish = false } = {}) {
 // for the older ones. More than BOX_ROWS: the rest is in the sheet.
 const BOX_ROWS = 4;
 const TOOL_ICON = {
-  get_user_portfolio: "bag", get_trade_history: "bag", get_limit_orders: "clock", get_watchlist: "save", get_market_news: "news",
+  get_user_portfolio: "bag", get_trade_history: "bag", get_limit_orders: "clock", get_watchlist: "save", get_market_news: "news", get_move_reason: "news",
   search_stocks: "search", screen_stocks: "tune", estimate_charges_and_tax: "card", get_fundamentals: "book", get_ipo_calendar: "calendar",
   get_corporate_actions: "calendar", get_profit_and_loss: "bag", get_market_status: "clock", get_current_time: "clock",
 };
