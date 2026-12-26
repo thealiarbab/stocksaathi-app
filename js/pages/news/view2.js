@@ -11,7 +11,8 @@
 
 import { getState, subscribe, accountKnown } from "../../state.js";
 import { currentUser } from "../../auth/accounts.js";
-import { getInstrument } from "../../data/universe.js";
+import { getInstrument, getAllInstruments } from "../../data/universe.js";
+import { breather, buildMatcher } from "../../data/newsMatch.js";
 import { ensureUniverseLoaded } from "../../data/universeLoader.js";
 import { getQuoteBatch } from "../../data/marketData.js";
 import { fmtRelativeTime } from "../../data/news.js";
@@ -42,7 +43,29 @@ const known = (sym) => { const i = getInstrument(sym); return i && !i._stub ? i 
 const nameOf = (sym) => shortName(getInstrument(sym), sym);
 const held = () => Object.keys(getState().holdings || {}).filter((s) => !s.startsWith("MF_"));
 const watched = () => getState().watchlist || [];
-const names = (n) => [...new Set(storyTickers(n))].filter((s) => known(s) || !known("RELIANCE"));   // before the company list is here every name counts
+// Which companies a story names. Every listed company is looked for once the
+// company list is here, in the headline first; the lines below it count only when
+// they name a single one. Until then the ~45 names of the short list.
+const found = new WeakMap();   // story -> its companies
+async function lookUp(list) {
+  if (!list.length || found.has(list[0]) || !known("RELIANCE")) return;
+  try {
+    const rest = breather();
+    const match = await buildMatcher(getAllInstruments(), list.flatMap((n) => [n.headline, n.body || ""]), rest);
+    const got = [];
+    for (const n of list) {
+      let s = match(n.headline);
+      if (!s.length) { s = match(n.body); if (s.length > 1) s = []; }
+      got.push(s);
+      if (got.length % 10 === 0) await rest();
+    }
+    list.forEach((n, i) => found.set(n, got[i]));   // all at once: the list is sorted once
+  } catch (e) { console.warn("[news] company names:", e); }
+}
+const names = (n) => {
+  const own = found.get(n);
+  return [...new Set(own ? [...own, ...(takeOf(n)?.impacts || []).map((x) => x.ticker)] : storyTickers(n))].filter((s) => known(s) || !known("RELIANCE"));
+};
 const quoteOf = (sym) => { const q = quotes[sym]; return q && q.source !== "synthetic" && q.pricePaise > 0 ? q : null; };
 const changeOf = (sym) => { const c = quoteOf(sym)?.changePct; return Number.isFinite(c) ? c : null; };
 
@@ -53,10 +76,12 @@ export const storySymbol = (n) => { const all = names(n); const mine = held(); r
 // Worked out once for each list. Saathi's note can name more companies in a story
 // later on, and nothing on the page may change its place because of that.
 let sorted = { key: null, top: [], rest: [], sym: new Map(), lead: "" };
+let kept = null;   // a list shown before everything was here: its order stays
 function sortOut() {
+  if (kept === stories && sorted.of === stories) return sorted;
   const mine = held();
   const seen = watched();
-  const key = [stories.length, stories[0]?.id, stories[stories.length - 1]?.id, savedAt, mine.join(), seen.join(), !!known("RELIANCE")].join("|");
+  const key = [stories.length, stories[0]?.id, stories[stories.length - 1]?.id, savedAt, mine.join(), seen.join(), !!known("RELIANCE"), found.has(stories[0])].join("|");
   if (sorted.key === key) return sorted;
   const sym = new Map();
   for (const n of stories) {
@@ -68,10 +93,10 @@ function sortOut() {
   const used = new Set();
   const top = [0, 1, 2].flatMap((g) => news.filter((n) => rank(n) === g)).filter((n) => !used.has(sym.get(n)) && used.add(sym.get(n))).slice(0, FIVE);
   const lead = !top.length || rank(top[0]) === 2 ? "Buy a stock and its news comes first here" : rank(top[0]) === 0 ? "Your own stocks first" : "Your watchlist first";
-  sorted = { key, top, rest: news.filter((n) => !top.includes(n)), sym, lead };
+  sorted = { key, of: stories, top, rest: news.filter((n) => !top.includes(n)), sym, lead };
   return sorted;
 }
-const about = (sym) => stories.filter((n) => storyTickers(n).includes(sym)).sort((a, b) => b.ts - a.ts);
+const about = (sym) => stories.filter((n) => names(n).includes(sym)).sort((a, b) => b.ts - a.ts);
 
 // ---- Drawing ------------------------------------------------------------------
 function cardHtml(n, big, sym) {
@@ -81,7 +106,7 @@ function cardHtml(n, big, sym) {
 }
 const helloHtml = (title, text, more = "") => `<div class="n2-hello"${more}><h2>${escapeHtml(title)}</h2>${text ? `<p>${escapeHtml(text)}</p>` : ""}</div>`;
 const count = (n) => (n === 1 ? "1 story" : `${n} stories`);
-const moreHtml = (left) => (left > 0 ? `<button type="button" class="u-pb line n2-more" data-more data-track="n2_more">Show more (${left} left)</button>` : "");
+const moreHtml = (left) => (left > 0 ? `<button type="button" class="u-pb line n2-more" data-more data-track="n2_more">Show ${Math.min(PAGE, left)} more</button>` : "");
 
 const emptyHtml = (title, text, button = "") => `<div class="n2-none" role="status"><p><b>${escapeHtml(title)}</b></p>${text ? `<p>${escapeHtml(text)}</p>` : ""}${button}</div>`;
 const WAIT = `<div class="n2-wait" role="status" aria-label="Loading news"><div class="n2-hello"><i class="skeleton"></i><i class="skeleton"></i></div><div class="n2-five">${`<i class="skeleton"></i>`.repeat(5)}</div></div>`;
@@ -100,7 +125,7 @@ function listHtml(loading) {
   let out = `${helloHtml(`${count(s.top.length)} for you`, s.lead)}<ol class="n2-five">${s.top.map((n, i) => cardHtml(n, !i, s.sym.get(n))).join("")}</ol>`;
   const left = s.rest.length - shown;
   if (!s.rest.length) out += `<p class="n2-done">${icon("check", { size: 22 })}<b>That is all for now</b></p>`;
-  else if (!all) out += `<button type="button" class="u-pb line n2-more" data-open data-track="n2_open">Show ${s.rest.length} more</button>`;
+  else if (!all) out += `<button type="button" class="u-pb line n2-more" data-open data-track="n2_open">Show ${Math.min(PAGE, s.rest.length)} more</button>`;
   else out += `${helloHtml("More news", "", ` tabindex="-1" data-rest`)}<ol class="n2-rest">${s.rest.slice(0, shown).map((n) => cardHtml(n, false, s.sym.get(n))).join("")}</ol>${left > 0 ? moreHtml(left) : `<p class="n2-done">${icon("check", { size: 22 })}<b>That is all for now</b></p>`}`;
   return out + END;
 }
@@ -181,12 +206,15 @@ export function renderNews2(main) {
   const q = (s) => page.querySelector(s);
   const patch = (el, html) => { if (el.__html !== html) { if (el.__html == null) el.innerHTML = html; else morphHtml(el, html); el.__html = html; } };
   let first = !stories.length;
-  // The five are chosen from what the student holds and from the company list.
-  // Until both are here the grey shapes stay, at most four seconds.
-  let names2 = !!known("RELIANCE");
+  // The five are chosen from what the student holds and from the companies in
+  // the headlines. Until both are known the grey shapes stay, at most four seconds.
+  let names2 = !!known("RELIANCE") && (!stories.length || found.has(stories[0]));
   let late = false;
   const settled = () => late || (names2 && (!currentUser() || accountKnown(getState())));
-  const lateTimer = setTimeout(() => { late = true; draw(); }, 4000);
+  kept = null;
+  const lateTimer = setTimeout(() => {
+    if (!settled() && stories.length) { late = true; draw(); kept = stories; } else late = true;
+  }, 4000);
 
   function draw() {
     if (gone) return;
@@ -207,6 +235,7 @@ export function renderNews2(main) {
     if (force) btn.setAttribute("data-busy", "");
     draw();
     const got = await fetchStories(force);
+    await lookUp(got);
     busy = false; loading = false;
     if (gone) return;
     btn.removeAttribute("data-busy");
@@ -243,7 +272,7 @@ export function renderNews2(main) {
   window.addEventListener("offline", onLine);
   const onScroll = () => { if (!gone) places.set(entry, window.scrollY); };
   window.addEventListener("scroll", onScroll, { passive: true });
-  const named = () => { names2 = true; draw(); };
+  const named = async () => { await lookUp(stories); names2 = true; draw(); };
   Promise.resolve(ensureUniverseLoaded()).then(named, named);
 
   draw();

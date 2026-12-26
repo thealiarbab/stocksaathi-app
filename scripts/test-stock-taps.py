@@ -1210,7 +1210,7 @@ def new_look_news(browser):
     print("\n-- new look: news, one story, and the news on Home")
     now = int(time.time() * 1000)
     heads = [("HDFC Bank cuts home loan rates for new borrowers", 38), ("HDFC Bank opens forty branches", 45), ("TCS wins a large order", 60),
-             ("Tata Steel output rises", 90), ("Maruti sells more cars", 95), ("Reliance to add 500 stores", 119), ("Nifty 50 ends the week higher", 200)]
+             ("Tata Steel output rises", 90), ("Maruti sells more cars", 95), ("Sensex ends flat, SMS alerts for all", 96), ("KFC operator Devyani International names a finance chief", 97), ("Reliance to add 500 stores", 119), ("Nifty 50 ends the week higher", 200)]
     heads += [("Story number %d about the market" % i, 300 + i) for i in range(40)]
     items = [{"h": h, "s": "Two lines from the publisher.", "src": "Mint", "u": "https://example.com/%d" % i, "ts": now - m * 60000, "take": None} for i, (h, m) in enumerate(heads)]
     asked, alive = [], {"v": True}
@@ -1248,18 +1248,26 @@ def new_look_news(browser):
     page.wait_for_timeout(500)
     where = "[scrollY, ...[...document.querySelectorAll('.n2-five .n2-card')].map((e) => Math.round(e.getBoundingClientRect().top))].join()"
     page.locator("[data-open]").scroll_into_view_if_needed()
-    check("the button says how many are left", page.locator("[data-open]").inner_text() == "Show 42 more", page.locator("[data-open]").inner_text())
+    check("the button says what one tap brings", page.locator("[data-open]").inner_text() == "Show 30 more", page.locator("[data-open]").inner_text())
+    kinds = page.evaluate("""async () => { const { kindOf } = await import('/js/pages/news/scenes.js');
+      return Object.fromEntries(['DRREDDY', 'DEVYANI', 'ULTRACEMCO', 'NTPC', 'DMART', 'INDIGO', 'ADANIPORTS', 'KALYANKJIL', 'ADANIENT', 'BHARTIARTL', 'NIFTYBEES', ''].map((s) => [s, kindOf(s)])); }""")
+    check("medicine, food, a port, a jeweller: each its own picture, the chart only without a company", kinds == {"DRREDDY": "medicine", "DEVYANI": "food", "ULTRACEMCO": "build", "NTPC": "power",
+          "DMART": "shop", "INDIGO": "move", "ADANIPORTS": "move", "KALYANKJIL": "gold", "ADANIENT": "office", "BHARTIARTL": "phone", "NIFTYBEES": "market", "": "market"}, kinds)
+    check("every picture that a card can ask for is on the page", page.evaluate("[...document.querySelectorAll('.n2-scenes g[id]')].length") == 15)
     before = page.evaluate(where)
     page.locator("[data-open]").click()
     page.wait_for_timeout(300)
     check("the rest opens below, nothing above it moves", page.evaluate(where) == before and page.locator(".n2-rest .n2-card").count() == 30, [before, page.evaluate(where)])
+    check("the last button names the smaller rest", page.locator("[data-more]").inner_text() == "Show 14 more", page.locator("[data-more]").inner_text())
     page.locator("[data-more]").click()
     page.wait_for_timeout(200)
-    check("then all of them, and an end", page.locator(".n2-card").count() == 47 and "That is all for now" in page.locator(".n2").inner_text(), page.locator(".n2-card").count())
+    check("then all of them, and an end", page.locator(".n2-card").count() == 49 and "That is all for now" in page.locator(".n2").inner_text(), page.locator(".n2-card").count())
+    pics = page.evaluate("Object.fromEntries([...document.querySelectorAll('.n2-rest .n2-card')].map((c) => [c.innerText.slice(0, 3), c.querySelector('use').getAttribute('href').slice(5)]))")
+    check("a smaller company is recognised in a headline, and SMS is not SMS Pharma", pics.get("KFC") == "food" and pics.get("Sen") == "market", pics)
     alive["v"] = False
     page.locator(".n2-refresh").click()
     page.wait_for_timeout(1200)
-    check("a failed refresh keeps the list", page.locator(".n2-card").count() == 47, page.locator(".n2-card").count())
+    check("a failed refresh keeps the list", page.locator(".n2-card").count() == 49, page.locator(".n2-card").count())
     alive["v"] = True
     page.goto(BASE + "/news?symbol=HDFCBANK", wait_until="domcontentloaded")
     page.wait_for_selector(".n2-card", timeout=25000)
@@ -1279,6 +1287,23 @@ def new_look_news(browser):
     page.wait_for_selector(".n2-sheet", timeout=5000)
     check("a story on Home opens the story, not the list", page.url.endswith("/portfolio") and "HDFC" in page.locator(".n2-sheet").inner_text(), page.url)
     check("no script errors", not errs, errs[:3])
+    ctx.close()
+    # A slow company list: the cards come after four seconds and keep their places when it arrives.
+    ctx = ui_stub.new_context(browser, BASE, 360, 668)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    alive["v"] = True
+    ctx.route("**/api/news*", feed)
+    slow = []
+    ctx.route(re.compile(r"universeFull\.(?!meta)"), lambda r: slow.append(r))
+    page = ctx.new_page()
+    page.goto(BASE + "/news", wait_until="domcontentloaded")
+    page.wait_for_selector(".n2-five .n2-card", timeout=25000)
+    order = "[...document.querySelectorAll('.n2-five .n2-head')].map((e) => e.innerText).join('|')"
+    was = page.evaluate(order)
+    for r in slow:
+        r.fallback()
+    page.wait_for_timeout(3000)
+    check("a late company list does not move the cards", slow and page.evaluate(order) == was and was.count("|") == 4, [len(slow), was, page.evaluate(order)])
     ctx.close()
 
 
