@@ -55,7 +55,7 @@ if (window.innerWidth < 1280 && getState().settings.coachPanelOpen) {
 // trusted clock within a second of first paint. Non-blocking.
 startServerTimeSync();
 
-// Christmas 2026 (25 to 28 December, 09:00 IST): snow, lights, hat, closed shops card. Remove after that.
+// Christmas 2026: snow, lights, hat, and until 28 December the closed shops card. It stays until Ali takes it out.
 import("./features/snow.js").catch(() => {});
 
 // Kick the Tier-2 universe fetch (universeFull.json, ~2700 rows / ~90 KB

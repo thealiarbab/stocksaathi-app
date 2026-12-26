@@ -7,8 +7,9 @@
 // Any of the snow can be rolled into a ball, thrown and stacked; two or three balls on one another
 // are a snowman (block B).
 //
-// It shows from 25 December 2026 until 28 December 2026, 09:00 in India, by the
-// site's own server clock. After that it removes itself and does nothing.
+// It shows from 25 December 2026 until Ali takes it out: then remove its line in
+// js/app.js. Only the closed shops card ends by itself, when 28 December 2026 begins
+// in India by the site's own server clock: the market opens that day.
 // If anything here throws, die() takes it all off the page.
 import { serverNow, syncServerTime } from "../data/serverTime.js";
 
@@ -18,7 +19,7 @@ import { serverNow, syncServerTime } from "../data/serverTime.js";
 const PART = { card: true, hat: true, lights: true, snow: true, wideFlakes: true, snowman: true };
 
 const FROM = Date.parse("2026-12-25T00:00:00+05:30");
-const UNTIL = Date.parse("2026-12-28T09:00:00+05:30");
+const CARD_UNTIL = Date.parse("2026-12-28T00:00:00+05:30");
 const KEY = "xmas.snow.v1";            // { off }: a choice for this device, nothing about a person
 const GROWN = "xmas.snow.grown";       // seconds of snowfall in this tab
 const GROW_S = 30;                     // the pile is full after this many seconds
@@ -36,7 +37,7 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const PRESS = "a,button,input,select,textarea,label,summary,[role=button],[role=tab],[tabindex='0'],[onclick]";
 const ORDER = ".trade-box, .o2, .s2-side, .s2-sheet, .s2-dock, #event-marquee-root";
 const rnd = (a, b) => a + Math.random() * (b - a);
-const inTime = () => { const n = +serverNow(); return n >= FROM && n < UNTIL; };
+const inTime = () => { const n = +serverNow(); return n >= FROM; };
 
 let theme = null;                      // AbortController of the hat, card and switch
 let snow = null;                       // everything that moves; null while it is off
@@ -176,6 +177,7 @@ function wordCard() {
 // painted), so the card never blinks and never stands there twice.
 function placeCard() {
   if (!PART.card) return;
+  if (+serverNow() >= CARD_UNTIL) { cardFocus = false; card?.remove(); card = null; return; }
   const main = document.getElementById("main");
   const spot = isHome() && main?.querySelector(".portfolio-hero, .p2-total");
   if (!spot) { cardFocus = false; if (card?.isConnected) card.remove(); return; }
@@ -206,8 +208,14 @@ function wordSwitch() {
   sw.title = saved.off ? "Turn snow on" : "Turn snow off";
   sw.classList.toggle("off", !!saved.off);
 }
-// Right under the top bar, at the end of the lights. If this page has something
-// there already, it stays away; Home always has the button in the card.
+// Under the top bar, at the end of the lights, or in the first empty place a little lower.
+// If there is none it stays away; Home has the button in the card as long as that is there.
+const bare = document.createRange();
+const written = (el, x, y) => [...el.childNodes].some((n) => {
+  if (n.nodeType !== 3 || !/\S/.test(n.data)) return false;
+  bare.selectNodeContents(n);
+  return [...bare.getClientRects()].some((q) => q.left < x + 40 && q.right > x && q.top < y + 40 && q.bottom > y);
+});
 function placeSwitch() {
   if (!sw) return;
   const main = document.getElementById("main");
@@ -219,13 +227,14 @@ function placeSwitch() {
   const y = main.getBoundingClientRect().top + scrollY, w = root.clientWidth;
   sw.style.top = y + "px";
   let free = false;
-  for (const x of [w - 44, 4]) {
+  for (let row = 0; row < (card ? 1 : 10) && !free; row++) for (const x of [w - 44, 4]) {
+    const top = y + row * 14 - scrollY;
     free = [[12, 14], [28, 14], [12, 30], [28, 30]].every(([dx, dy]) => {
-      const el = document.elementsFromPoint(x + dx, y + dy - scrollY).find((e) => e !== sw);
+      const el = document.elementsFromPoint(x + dx, top + dy).find((e) => e !== sw);
       if (!el || el.closest("xmas-shops")) return false;
-      return el === document.body || el === root || (!el.closest("a,button,input,select,textarea,label,[role=button],svg,table") && ![...el.childNodes].some((n) => n.nodeType === 3 && /\S/.test(n.data)));
+      return el === document.body || el === root || (!el.closest("a,button,input,select,textarea,label,[role=button],svg,table") && !written(el, x, top));
     });
-    if (free) { sw.style.left = x + "px"; break; }
+    if (free) { sw.style.left = x + "px"; sw.style.top = top + scrollY + "px"; break; }
   }
   sw.hidden = !free;
 }
@@ -2315,7 +2324,7 @@ function start() {
   let at = "";
   every(1000, () => {
     if (!inTime()) { stopAll(); return; }
-    if (at !== location.pathname) { at = location.pathname; placeCard(); }
+    if (at !== location.pathname || (card && +serverNow() >= CARD_UNTIL)) { at = location.pathname; placeCard(); }
     wordCard(); placeSwitch();
     snow?.second();
     snow?.play?.second();
