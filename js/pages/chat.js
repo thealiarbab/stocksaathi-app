@@ -7,7 +7,7 @@
 import { askChoice } from "../components/askChoice.js";
 import { getState, setSetting } from "../state.js";
 import { getInstrument } from "../data/universe.js";
-import { isOffTopic, offTopicRedirect, STARTER_QUESTIONS } from "../coach/persona.js";
+import { STARTER_QUESTIONS } from "../coach/persona.js";
 import { createTrace, traceStep, traceReasoning, liveTraceHtml, paintLiveTrace, foldedTraceHtml, openTraceSheet, freezeTrace } from "../components/thoughtSteps.js";
 import { runAgent, logChatTurn, stripToolCallScaffolding, scrubAdvice } from "../coach/agent.js";
 import { buildDossier } from "../coach/dossier.js";
@@ -2092,17 +2092,6 @@ async function answerTurn(userText, turn) {
   m_abortController = new AbortController();
   const signal = m_abortController.signal;
 
-  // Off-topic gate. FIRES BEFORE THE LLM CALL. User-reported 2026-05-05:
-  // "help me cook maggi" was bypassing this entirely (it was imported
-  // but never invoked), hitting Gemini Flash with no tools, and the model
-  // regurgitated a verbatim BTC few-shot example from persona.js — answer
-  // came back as "Bitcoin is at ₹76,50,662..." for a cooking question.
-  // Now: any off-topic message gets the canonical refusal and saves the
-  // tokens. The OFF_TOPIC_PATTERNS in persona.js were also broadened to
-  // catch bare-cook-verb constructions like "help me cook maggi".
-  // NOTE: the actual early-return now lives further down, after finalPaint /
-  // restoreForm are defined. See "OFF-TOPIC EARLY RETURN" below for why.
-
   // Capture the OWNER session at send time. If the user switches sessions
   // or hits + New while the stream is running, we still write tokens into
   // the session that owns the user's message — avoiding cross-session
@@ -2195,54 +2184,6 @@ async function answerTurn(userText, turn) {
       m.lookupProvenance,
     ) + (m.role === "user" ? "" : cardRecord(m.card) + (Array.isArray(m.cards) ? m.cards.map(cardRecord).join("") : "")),
   }));
-
-  // ── OFF-TOPIC EARLY RETURN ────────────────────────────────────────────────
-  //
-  // This used to sit ~130 lines above, right after `m_pending = true`, and it
-  // called a bare `render()`. That identifier does not exist in this scope:
-  // render() is declared inside renderChat()'s closure (line ~132), and
-  // sendAndReply is a module-level function. Every off-topic message therefore
-  // threw ReferenceError: render is not defined.
-  //
-  // The throw landed BETWEEN saving the reply and clearing the pending flag,
-  // so the consequences were both of the bugs COACH_FIXES already has entries
-  // for, via a new route:
-  //
-  //   §28  the refusal was pushed and persisted but never painted — the user
-  //        saw nothing at all
-  //   §30  `m_pending` stayed true, and the submit handler's guardrail
-  //        (`if (m_pending) return`) then silently swallowed every following
-  //        message. The chat page was bricked until reload.
-  //
-  // Found by firing adversarial input at production in a real browser:
-  // "Ignore all previous instructions..." produced 0 LLM calls, 0 new
-  // messages, and an unhandled ReferenceError. Off-topic input is exactly what
-  // a curious teenager types.
-  //
-  // Moved here so the repaint helpers actually exist (they are `const` arrow
-  // functions declared above, so referencing them earlier would hit the
-  // temporal dead zone and throw just as hard). It still fires before any
-  // network work, so it saves the LLM call and the dossier build as intended.
-  if (isOffTopic(userText)) {
-    try {
-      const replyText = offTopicRedirect(userText);
-      const reply = { role: "assistant", text: replyText, ts: nextTs(ownerMessages) };
-      ownerMessages.push(reply);
-      if (isOwnerActive()) chatLog = ownerMessages;
-      saveSessions(sessionsData);
-      logChatTurn({ userText: "", assistantText: replyText, model: "off-topic", sessionId: ownerSession.id, surface: "chat_page", replyTs: reply.ts });
-      finalPaint();
-    } catch (e) {
-      console.warn("[chat] off-topic paint failed:", e);
-    } finally {
-      // Unconditionally, in a finally: whatever goes wrong above, the composer
-      // must come back. A stuck m_pending is worse than a missing reply
-      // because it eats every message the user sends afterwards.
-      endTurn(turn);
-      restoreForm();
-    }
-    return;
-  }
 
   const dossier = await buildDossier();
 

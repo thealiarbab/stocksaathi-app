@@ -68,7 +68,9 @@ message, a 5,000-word rulebook, reply checkers that rerun the turn). Rules:
   (`runAgent`, profile `fast`); the model decides what to look up. Never
   route by keywords again. The no-tools stream, its keyword gate
   (`needsLiveData`), its retries and the news prefetch were deleted on
-  26 Dec 2026.
+  26 Dec 2026, and so was the off-topic word filter: it answered "how to make
+  money" with "not my department" (its cooking rule matched "how to make").
+  Both prompts say what is out of scope; the model judges.
 - **Facts are a system message.** `api/_messages.js` moves everything from
   `# RUNTIME FACTS` on into a mid-conversation `role: "system"` message right
   after the student's question (same place on every tool hop, so caching and
