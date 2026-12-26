@@ -92,6 +92,7 @@ export function getActiveEvents() {
 let _mounted = false;
 let _root = null;
 let _heightObserver = null;
+let _day = null;  // the IST day the strip was last drawn for
 
 function _syncMarqueeHeight() {
   if (!_root || _root.style.display === "none") {
@@ -129,11 +130,23 @@ export function mountEventMarquee() {
     // Re-evaluate on hashchange (date might have crossed midnight if the
     // user keeps the tab open through midnight IST).
     window.addEventListener("ss:navigate", _refresh);
+    // A tab left open over midnight, without a page change. Checked every
+    // minute and not with one timer for midnight, because a timer stands still
+    // while the computer sleeps. Draws only when the day is a new one, so the
+    // scrolling text never jumps back to its start.
+    setInterval(_refreshOnNewDay, 60 * 1000);
+    document.addEventListener("visibilitychange", _refreshOnNewDay);
+    window.addEventListener("pageshow", _refreshOnNewDay);
   });
+}
+
+function _refreshOnNewDay() {
+  if (document.visibilityState === "visible" && _todayIstIso() !== _day) _refresh();
 }
 
 function _refresh() {
   if (!_root) return;
+  _day = _todayIstIso();
   const events = getActiveEvents();
   if (events.length === 0) {
     _root.style.display = "none";
