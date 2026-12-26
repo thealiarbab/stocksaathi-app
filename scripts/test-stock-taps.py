@@ -2247,6 +2247,69 @@ def leaving(browser):
     ctx.close()
 
 
+def first_moment(browser):
+    """The new look never shows the ready-made text for search engines, which is
+    in the file in the old look (26 Dec 2026: it stood there for 1 to 2 seconds)."""
+    print("\n-- the first moment of a page: no old text in the new look")
+    paths = ("/news", "/learn", "/learn/2008-crash-india", "/learn-stock-market", "/crash-replay", "/crash-replay/COVID_2020",
+             "/stocks", "/stocks/TCS", "/chat")
+    shown = """() => { const a = document.querySelector('#main > .static-page');
+      return !!a && getComputedStyle(a).visibility === 'visible' && a.getBoundingClientRect().height > 40; }"""
+    shapes = """() => { const c = getComputedStyle(document.getElementById('main'), '::before');
+      return c.content !== 'none' && c.opacity === '1' && /svg/.test(c.maskImage || c.webkitMaskImage); }"""
+    watch = """(() => { window.__old = 0; const f = () => { const a = document.querySelector('#main > .static-page');
+      if (a && getComputedStyle(a).visibility === 'visible' && a.getBoundingClientRect().height > 40) window.__old++; requestAnimationFrame(f); }; f(); })()"""
+    for w, h in ((360, 668), (1366, 641)):
+        ctx = new_context(browser, BASE, w, h)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+        ctx.route("**/features/snow.js*", lambda r: r.abort())
+        seen, bare, late = [], [], []
+        for path in paths:
+            page = ctx.new_page()
+            held, free = [], []
+            page.route("**/js/app.js*", lambda r: r.continue_() if free else held.append(r))
+            page.goto(BASE + path, wait_until="commit")
+            page.wait_for_selector("footer.disclaimer", state="attached")
+            page.wait_for_timeout(100)
+            if page.evaluate(shown):
+                seen.append(path)
+            if not page.evaluate(shapes):
+                bare.append(path)
+            page.evaluate(watch)
+            free.append(1)
+            for r in held:
+                r.continue_()
+            try:
+                page.wait_for_function("() => !document.querySelector('#main > .static-page')", timeout=20000)
+            except Exception:
+                late.append(path)
+            if page.evaluate("() => window.__old"):
+                seen.append(path + " after the start")
+            page.close()
+        check("%d wide: old text never shown" % w, not seen, seen)
+        check("%d wide: grey shapes stand in its place" % w, not bare, bare)
+        check("%d wide: every page draws itself" % w, not late, late)
+        ctx.close()
+    # Texts that have no page of their own in the new look stay readable, and so
+    # does everything if the program never comes, and the old look is as it was.
+    ctx = new_context(browser, BASE, 360, 668)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    ctx.route("**/js/app.js*", lambda r: r.abort())
+    about, news = ctx.new_page(), ctx.new_page()
+    about.goto(BASE + "/about", wait_until="domcontentloaded")
+    news.goto(BASE + "/news", wait_until="domcontentloaded")
+    check("about page: text there at once", about.evaluate(shown))
+    news.wait_for_timeout(12500)
+    check("program never comes: the text shows, the shapes go", news.evaluate(shown) and not news.evaluate(shapes))
+    ctx.close()
+    ctx = new_context(browser, BASE, 360, 668)
+    ctx.route("**/js/app.js*", lambda r: r.abort())
+    page = ctx.new_page()
+    page.goto(BASE + "/news", wait_until="domcontentloaded")
+    check("old look: text there at once, no shapes", page.evaluate(shown) and not page.evaluate(shapes))
+    ctx.close()
+
+
 def leaving_orders(browser):
     """The student goes on reading while a queued order is still on its way.
     The answer comes late and is made up here; nothing is placed."""
@@ -2325,7 +2388,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, markets_again, leaving, leaving_orders, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, first_moment, markets_again, leaving, leaving_orders, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()
