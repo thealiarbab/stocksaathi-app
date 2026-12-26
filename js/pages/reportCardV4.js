@@ -23,7 +23,7 @@ import { getState, subscribe } from "../state.js";
 import { ensureUniverseLoaded } from "../data/universe.js";
 import { getQuoteBatch } from "../data/marketData.js";
 import { scoreReportCard, GRADES } from "../coach/reportCardCore.js";
-import { factText, unlockText, pillarName, pillarCopy, overallSummary } from "../coach/reportCardCopy.js";
+import { factText, unlockText, pillarName, pillarCopy, overallSummary, gradeTitle } from "../coach/reportCardCopy.js";
 import { niftyCloses, cachedNiftyCloses } from "../data/indexCloses.js";
 import { loadActivity, cachedActivity } from "../features/learning.js";
 import { morphHtml } from "../components/morph.js";
@@ -150,7 +150,7 @@ export function gradeNow() {
     loadWeeks(uid).then((w) => { weeks = w; }),
   ]).then(() => {
     const vm = model(scoreReportCard(K.buildInput(getState(), extras)), weeks, getState());
-    return { graded: vm.graded, grade: vm.grade, score: vm.score, have: vm.unlock.have, need: vm.unlock.need, plating: vm.plating };
+    return { graded: vm.graded, grade: vm.grade, score: vm.score, have: vm.unlock.have, need: vm.unlock.need, plating: vm.plating, title: gradeTitle(vm.grade), best: vm.best && pillarName(vm.best.key) };
   });
   p.catch(() => { _now = null; });
   _now = { key, at: Date.now(), p };

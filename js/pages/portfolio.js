@@ -292,12 +292,24 @@ export function renderPortfolio(main) {
   if (isUi2() && isTradesUrl()) { renderTrades(main); return; }
   // ... and so do More and the Inbox (phones; loaded when they are opened).
   const view = u2View();
-  if (view === "more" || view === "inbox") {
+  if (view === "more" || view === "inbox" || view === "lately") {
     main.innerHTML = `<div class="y2-wait" role="status" aria-label="Loading"></div>`;
     const here = location.href;
-    import(view === "more" ? "./more.js" : "./inbox.js").then((m) => { if (location.href === here) (m.renderMore || m.renderInbox)(main); })
+    import(view === "inbox" ? "./inbox.js" : "./more.js").then((m) => { if (location.href === here) (view === "inbox" ? m.renderInbox : view === "lately" ? m.renderLately : m.renderMore)(main); })
       .catch(() => { if (location.href === here) main.innerHTML = `<div class="i2-mid" role="alert"><b>This page did not load</b><p>Check your connection, then try again.</p><a class="u-pb line" href="${here}">Try again</a></div>`; });
     return;
+  }
+  // "Value over time" under More (?open=value): the page stands at the chart
+  // until it has settled or he scrolls. A reload shows Home from the top.
+  let wantValue = isUi2() && new URLSearchParams(location.search).get("open") === "value" ? Date.now() + 4000 : 0;
+  const toValue = () => {
+    if (Date.now() > wantValue) { wantValue = 0; return; }
+    const c = main.querySelector(".p2-chart");
+    if (c) window.scrollTo({ top: c.getBoundingClientRect().top + window.scrollY - 64, behavior: "instant" });
+  };
+  if (wantValue) {
+    history.replaceState(history.state, "", "/portfolio");
+    for (const t of ["pointerdown", "wheel", "keydown"]) window.addEventListener(t, () => { wantValue = 0; }, { once: true, passive: true });
   }
   let cancelled = false;
   let pollUnsub = null;
@@ -1038,6 +1050,7 @@ export function renderPortfolio(main) {
       if (pfValueSheet || !pfSheetModel) return;
       pfValueSheet = openValueSheet({ get: () => pfSheetModel, pick: pickRange, onClose: () => { pfValueSheet = null; } });
     });
+    if (wantValue) toValue();
     on(main.querySelector("[data-orders-toggle]"), "click", () => { pfOrdersOpen = !pfOrdersOpen; render(); });
 
     on(main.querySelector("#pf-zoom-reset"), "click", () => {

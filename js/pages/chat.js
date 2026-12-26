@@ -18,6 +18,7 @@ import { normalizeLookupProvenance, withLookupProvenance } from "../coach/lookup
 import { getNews } from "../data/news.js";
 import { isUi2 } from "../features/ui2.js";
 import { icon } from "../components/icons.js";
+import { openPickSheet } from "../components/pickSheet.js";
 import { emptyHtml2, mountEmpty2 } from "./chat/empty2.js";
 import {
   loadSessions, saveSessions, getActiveSession, setActiveSession,
@@ -455,11 +456,12 @@ export function renderChat(main, opts = {}) {
 
     main.innerHTML = `
       <div class="cc cc-has-side ${drawerOpen ? "is-drawer-open" : ""} ${sidebarHidden ? "is-side-hidden" : ""}">
-        <aside class="cc-side" id="cc-side" aria-label="Your chats">
+        <aside class="cc-side ${projNow() ? "is-proj" : ""}" id="cc-side" aria-label="Your chats">
           <div class="cc-side-grip" role="separator" aria-orientation="vertical" aria-label="Resize chat list" tabindex="0" title="Drag to resize · double-click to reset"></div>
           <div class="cc-side-top">
-            <span class="cc-side-name">${isUi2() ? "Past chats" : "Saathi"}</span>
-            <button class="cc-side-close" id="cc-side-close" type="button" aria-label="Close chat list">${isUi2() ? icon("back", { size: 22 }) : "&times;"}</button>
+            <span class="cc-side-name">${sideName()}</span>
+            <button class="cc-side-close" id="cc-side-close" type="button" aria-label="${projNow() ? "Back to past chats" : "Close chat list"}">${isUi2() ? icon("back", { size: 22 }) : "&times;"}</button>
+            ${isUi2() ? `<button class="cc-side-dots" id="cc-side-dots" type="button" aria-label="Project options" aria-haspopup="dialog">${icon("dots", { size: 24 })}</button>` : ""}
           </div>
           <button id="chat-new-btn" class="cc-side-new" type="button"${isUi2() ? ' aria-label="New chat"' : ""}>
             ${isUi2() ? `${icon("plus", { size: 24 })}<span>New chat</span>` : `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
@@ -472,7 +474,7 @@ export function renderChat(main, opts = {}) {
           </label>
           ${isPreview() ? `<button type="button" class="cc-side-guide" data-open-guide>
             ${isUi2() ? icon("slash", { size: 22 }) : `<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 8-4 4 4 4"/><path d="m17 8 4 4-4 4"/><path d="m14 4-4 16"/></svg>`}
-            ${isUi2() ? "<span>Tools guide<small>What /chart, /compare and the others do</small></span>" : "Commands guide"}</button>` : ""}
+            ${isUi2() ? "<span>Tools guide<small>What /chart, /compare and the others do</small></span>" + icon("next", { size: 20 }) : "Commands guide"}</button>` : ""}
           <nav class="cc-list" id="cc-list">${renderChatList()}</nav>
         </aside>
         <button class="cc-scrim" id="cc-scrim" type="button" aria-label="Close chat list" tabindex="-1"></button>
@@ -988,7 +990,9 @@ export function renderChat(main, opts = {}) {
       const toggle = main.querySelector("#cc-open-side");
       toggle?.setAttribute("aria-expanded", open ? "true" : "false");
       toggle?.setAttribute("aria-label", open ? "Close chat list" : "Open chat list");
-      if (open) main.querySelector("#cc-search")?.focus();
+      if (open && projPage) { projPage = null; refreshSide(); }
+      // New look on a phone: the list is a page, and the keyboard would cover half of it.
+      if (open) main.querySelector(isUi2() && hostWidth() <= 900 ? "#cc-side-close" : "#cc-search")?.focus();
     };
     main.querySelector("#cc-open-side")?.addEventListener("click", (e) => {
       // By the box's width: in the pop-up the chat list is always a drawer
@@ -1002,7 +1006,14 @@ export function renderChat(main, opts = {}) {
       e.currentTarget.setAttribute("aria-expanded", sidebarHidden ? "false" : "true");
       e.currentTarget.setAttribute("aria-label", sidebarHidden ? "Show chat list" : "Hide chat list");
     });
-    main.querySelector("#cc-side-close")?.addEventListener("click", () => setDrawer(false));
+    main.querySelector("#cc-side-close")?.addEventListener("click", () => { if (projNow()) showProject(null); else setDrawer(false); });
+    main.querySelector("#cc-side-dots")?.addEventListener("click", async () => {
+      const p = projNow();
+      if (!p) return;
+      const act = await openPickSheet({ title: p.name, options: [{ value: "instr", label: "Instructions", hint: p.instructions ? p.instructions.slice(0, 60) : "None yet" },
+        { value: "rename", label: "Rename" }, { value: "remove", label: "Delete project", hint: "Its chats stay in your chat list" }] });
+      if (act) projectAct(act, p.id);
+    });
     main.querySelector("#cc-scrim")?.addEventListener("click", () => setDrawer(false));
 
     const search = main.querySelector("#cc-search");
@@ -1012,11 +1023,13 @@ export function renderChat(main, opts = {}) {
     const closeMenus = () => list?.querySelectorAll(".cc-item-menu").forEach(m => m.remove());
     list?.addEventListener("click", (e) => {
       // ---- Projects (preview) ----
-      const pj = e.target.closest("[data-proj-new],[data-proj-chat],[data-proj-more],[data-proj-act],[data-move],[data-proj-toggle]");
+      const pj = e.target.closest("[data-proj-instr],[data-proj-new],[data-proj-chat],[data-proj-more],[data-proj-act],[data-move],[data-proj-toggle]");
       if (pj) {
         e.preventDefault(); e.stopPropagation();
+        if (pj.dataset.projInstr) { projectAct("instr", pj.dataset.projInstr); return; }
         if (pj.dataset.projToggle) {
           const id = pj.dataset.projToggle;
+          if (projPages()) { showProject(id); return; }
           const isOpen = pj.getAttribute("aria-expanded") === "true";
           if (isOpen) openProjects.delete(id); else openProjects.add(id);
           // The open chat's project stays open; collapsing it means "not now".
@@ -1040,18 +1053,8 @@ export function renderChat(main, opts = {}) {
           return;
         }
         if (pj.dataset.projAct) {
-          const id = pj.dataset.id, p = getProject(id);
           closeMenus();
-          if (!p) return;
-          if (pj.dataset.projAct === "rename") askProjectName("Rename project", p.name, (name) => { renameProject(id, name); refreshSide(); });
-          else if (pj.dataset.projAct === "instr") openInstructions(p);
-          else if (pj.dataset.projAct === "remove") {
-            askDelete(`Delete the project "${p.name}"?`, "Its chats stay, back in your chat list.", () => {
-              for (const x of sessionsData.sessions) if (x.folder === id) { setFolder(sessionsData, x.id, null); pushThread(x); }
-              removeProject(id);
-              refreshSide();
-            });
-          }
+          projectAct(pj.dataset.projAct, pj.dataset.id);
           return;
         }
         if (pj.dataset.move != null) {
@@ -1164,6 +1167,27 @@ export function renderChat(main, opts = {}) {
         setTimeout(() => { inp.focus(); inp.select(); }, 0);
       });
     }
+    function projectAct(act, id) {
+      const p = getProject(id);
+      if (!p) return;
+      if (act === "rename") askProjectName("Rename project", p.name, (name) => { renameProject(id, name); refreshSide(); });
+      else if (act === "instr") openInstructions(p);
+      else if (act === "remove") {
+        askDelete(`Delete the project "${p.name}"?`, "Its chats stay, back in your chat list.", () => {
+          for (const x of sessionsData.sessions) if (x.folder === id) { setFolder(sessionsData, x.id, null); pushThread(x); }
+          removeProject(id);
+          refreshSide();
+        });
+      }
+    }
+    function showProject(id) {
+      const from = projPage;
+      projPage = id;
+      refreshSide();
+      const l = main.querySelector("#cc-list");
+      if (l) l.scrollTop = 0;
+      (id ? main.querySelector("#cc-side-close") : l?.querySelector(`[data-proj-toggle="${CSS.escape(from || "")}"]`))?.focus({ preventScroll: true });
+    }
     function openInstructions(p) {
       openModal(`
         <div class="cc-modal-head"><h2>Instructions for ${escapeHtml(p.name)}</h2><button type="button" class="cc-x" data-close aria-label="Close">&times;</button></div>
@@ -1173,6 +1197,7 @@ export function renderChat(main, opts = {}) {
         box.querySelector("#cc-proj-save").addEventListener("click", () => {
           setInstructions(p.id, box.querySelector("#cc-proj-ins").value);
           close();
+          refreshSide();
           toast({ kind: "success", message: `Saved. Saathi will follow these in "${p.name}".` });
         });
       });
@@ -1207,11 +1232,42 @@ export function renderChat(main, opts = {}) {
     function refreshSide() {
       const l = main.querySelector("#cc-list");
       if (l) l.innerHTML = renderChatList();
+      if (!isUi2()) return;
+      main.querySelector("#cc-side")?.classList.toggle("is-proj", !!projNow());
+      const name = main.querySelector(".cc-side-name"), back = main.querySelector("#cc-side-close");
+      if (name) name.innerHTML = sideName();
+      back?.setAttribute("aria-label", projNow() ? "Back to past chats" : "Close chat list");
     }
+  }
+
+  // New look, narrow: a project is a page of its own (its instructions, a
+  // button, its chats). On wide screens it still folds open in the list.
+  function projPages() { return isUi2() && isPreview() && hostWidth() <= 900; }
+  function projNow() { return projPages() ? getProject(projPage) : null; }
+  function projChats(p) {
+    return sessionsData.sessions.filter((x) => x.folder === p.id && !x.archived && (x.messages || []).length).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }
+  function sideName() {
+    const p = projNow();
+    if (!p) return isUi2() ? "Past chats" : "Saathi";
+    const n = projChats(p).length;
+    return `${escapeHtml(p.name)}<small>Project, ${n} chat${n === 1 ? "" : "s"}</small>`;
+  }
+  function projectHtml(p) {
+    const chats = projChats(p);
+    return `<div class="cc-pj">
+      <div class="cc-pj-rules"><span>Instructions</span>${p.instructions ? `<p class="t">${escapeHtml(p.instructions)}</p><p>Saathi follows these in every chat in this project.</p>` : `<p>None yet. Saathi follows a project's instructions in every chat inside it.</p>`}
+        <button type="button" class="u-pb line cc-pj-edit" data-proj-instr="${escapeAttr(p.id)}">${p.instructions ? "Change" : "Add instructions"}</button></div>
+      <button type="button" class="u-pb ask" data-proj-chat="${escapeAttr(p.id)}">${icon("plus", { size: 20 })}New chat in this project</button>
+      <h2 class="cc-group-name">Chats</h2>
+      ${chats.length ? chats.map((x) => chatItem(x)).join("") : `<p class="cc-list-empty">No chats in this project yet. A chat started here follows the instructions above.</p>`}
+    </div>`;
   }
 
   // Chat list: pinned first, then grouped by last activity.
   function renderChatList() {
+    const page = projNow();
+    if (page) return projectHtml(page);
     const q = sideQuery.trim().toLowerCase();
     const archived = sessionsData.sessions.filter(x => x.archived && (x.messages || []).length);
     const projects = isPreview() ? listProjects() : [];
@@ -1243,10 +1299,10 @@ export function renderChat(main, opts = {}) {
         <div class="cc-group-row"><h2 class="cc-group-name">Projects</h2><button type="button" class="cc-proj-add" data-proj-new aria-label="New project">${isUi2() ? "New" : "+ New"}</button></div>
         ${projects.length ? projects.map(p => {
           const chats = all.filter(x => x.folder === p.id);
-          const open = openProjects.has(p.id) || (!collapsed.has(p.id) && getActiveSession(sessionsData)?.folder === p.id);
+          const open = !projPages() && (openProjects.has(p.id) || (!collapsed.has(p.id) && getActiveSession(sessionsData)?.folder === p.id));
           return `<div class="cc-project ${open ? "is-open" : ""}" data-proj="${escapeAttr(p.id)}">
             <div class="cc-proj-head">
-              <button type="button" class="cc-proj-toggle" data-proj-toggle="${escapeAttr(p.id)}" aria-expanded="${open}">
+              <button type="button" class="cc-proj-toggle" data-proj-toggle="${escapeAttr(p.id)}"${projPages() ? "" : ` aria-expanded="${open}"`}>
                 <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
                 <span class="cc-proj-name">${escapeHtml(p.name)}</span><span class="cc-proj-n">${isUi2() ? `${chats.length} chat${chats.length === 1 ? "" : "s"}${p.instructions ? ", follows your instructions" : ""}` : chats.length}</span>
               </button>
@@ -1289,7 +1345,7 @@ export function renderChat(main, opts = {}) {
     return `
       <div class="cc-item ${isActive ? "is-active" : ""}" data-id="${escapeAttr(x.id)}">
         <button type="button" class="cc-item-open" data-open="${escapeAttr(x.id)}" ${isActive ? 'aria-current="page"' : ""}>
-          <span class="cc-item-title">${escapeHtml(title)}</span>${look2 && (x.messages || []).length ? `<span class="cc-item-when">${escapeHtml(when2(x.updatedAt || x.createdAt))}</span>` : ""}
+          <span class="cc-item-title">${escapeHtml(title)}</span>${look2 && (x.messages || []).length ? `<span class="cc-item-when">${x.pinned ? `<span class="cc-item-pin" role="img" aria-label="Pinned">${icon("pin", { size: 16 })}</span>` : ""}<span>${escapeHtml(when2(x.updatedAt || x.createdAt))}</span></span>` : ""}
           ${snip ? `<span class="cc-item-snip">${escapeHtml(snip)}</span>` : ""}
         </button>
         <button type="button" class="cc-item-more" data-more aria-label="Options for ${escapeAttr(title)}" aria-haspopup="menu">${isUi2() ? icon("dots", { size: 20 }) : "&middot;&middot;&middot;"}</button>
@@ -1334,6 +1390,7 @@ function endTurn(turn) {
 }
 const openProjects = new Set();   // projects expanded in the sidebar
 const collapsed = new Set();      // ...and ones the user closed
+let projPage = null;              // new look, narrow: the project that fills the chat list
 let sideQuery = "";
 let drawerOpen = false;
 let sidebarHidden = false;
@@ -1419,7 +1476,6 @@ function renderBubble(m) {
     const acts = preview && i >= 0 && !m.streaming && isUi2() ? `
       <div class="cc-actions-row cc-actions-user">
         ${verNav(i)}
-        ${newest ? `<button type="button" class="cc-act" data-edit="${i}" aria-label="Edit message">${I.edit}</button>` : ""}
         ${m.ts ? `<time class="cc-when">${clock2(m.ts)}</time>` : ""}
       </div>` : preview && i >= 0 && !m.streaming ? `
       <div class="cc-actions-row cc-actions-user">
@@ -1429,7 +1485,7 @@ function renderBubble(m) {
       </div>` : "";
     const sentAge = _justSent && _justSent.message === m ? Date.now() - _justSent.at : -1;
     const rise = sentAge >= 0 && sentAge < 500 ? ` is-new" style="--el:${sentAge}ms` : "";
-    return `<div class="cc-row cc-row-user${rise}"${streamAttr} data-i="${i}"><div class="cc-user-col">${m.chart ? chartCard(m.chart) : ""}${m.quote ? `<div class="cc-quoted" title="You quoted this"><span class="cc-quoted-bar" aria-hidden="true"></span><span class="cc-quoted-t">${escapeHtml(m.quote)}</span></div>` : ""}<div class="cc-bubble cc-user"><span class="msg-body">${escapeHtml(m.text)}</span></div>${acts}</div></div>`;
+    return `<div class="cc-row cc-row-user${rise}"${streamAttr} data-i="${i}"><div class="cc-user-col">${m.chart ? chartCard(m.chart) : ""}${m.quote ? `<div class="cc-quoted" title="You quoted this"><span class="cc-quoted-bar" aria-hidden="true"></span><span class="cc-quoted-t">${escapeHtml(m.quote)}</span></div>` : ""}${newest && acts ? `<div class="cc-user-line"><button type="button" class="cc-act" data-edit="${i}" aria-label="Edit message">${I.edit}</button>` : ""}<div class="cc-bubble cc-user"><span class="msg-body">${escapeHtml(m.text)}</span></div>${newest && acts ? "</div>" : ""}${acts}</div></div>`;
   }
   const done = !(m.streaming || m.status || !m.text);
   // No answer: a box with one button, without thumbs and Copy.

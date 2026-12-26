@@ -1,5 +1,6 @@
 // =============================================================================
-// More, new look: the page behind the fourth tab (/portfolio?view=more).
+// More, new look: the page behind the fourth tab (/portfolio?view=more), and
+// "Lately", the whole list behind its "See all" (/portfolio?view=lately).
 //
 // Everything the menu drawer holds, as a page: it can be scrolled, it has an
 // address, and Back means something. Guests keep the drawer. Drawn after the
@@ -15,7 +16,7 @@ import { getQuoteBatch, onQuotesUpdated } from "../data/marketData.js";
 import { heldNow, dayChangePaise } from "../data/portfolioDay.js";
 import { ensureUniverseLoaded, ensureMfUniverseLoaded } from "../data/universeLoader.js";
 import { listPendingOrders, onOrdersChanged } from "../features/limitOrders.js";
-import { onInbox, unreadCount, loadInbox } from "../features/notifications.js";
+import { onInbox, unreadCount, loadInbox, inboxItems } from "../features/notifications.js";
 import { chooseLook, u2View } from "../features/ui2.js";
 import { formatPrice, formatQty, deltaClass } from "../money.js";
 import { icon } from "../components/icons.js";
@@ -23,7 +24,7 @@ import { openPickSheet } from "../components/pickSheet.js";
 import { askChoice } from "../components/askChoice.js";
 import { logOut } from "../components/nav.js";
 import { escapeHtml, escapeAttr } from "./stock/html.js";
-import { tradeName, isFund, istDay, clockWords } from "./portfolio/trades.js";
+import { tradeName, isFund, istDay, clockWords, daysSince } from "./portfolio/trades.js";
 
 const DAY = 86_400_000;
 const THEMES = [["system", "Follows device"], ["light", "Light"], ["dark", "Dark"]];
@@ -38,6 +39,24 @@ function shortWhen(ms) {
   if (days === 1) return "Yesterday";
   return new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
 }
+
+/** What happened, newest first: trades, pins earned, weekly report cards and
+ *  orders that ran out of time. `pins` comes from newestPins(). */
+function logItems(pins) {
+  const trades = (getState().transactions || []).map((t) => ({
+    kind: "trades", ts: t.ts, ic: t.side === "BUY" ? "plus" : "minus", tone: t.side === "BUY" ? "green" : "red",
+    title: `${t.side === "BUY" ? "Bought" : "Sold"} ${formatQty(t.qty)} ${isFund(t.symbol) ? (Number(t.qty) === 1 ? "unit" : "units") : (Number(t.qty) === 1 ? "share" : "shares")} of ${tradeName(t.symbol)}`,
+    sub: `At ${formatPrice(t.pricePaise)}, ${formatPrice(t.valuePaise ?? Math.round(t.qty * t.pricePaise))} in all`, href: `/portfolio?view=trades&stock=${encodeURIComponent(t.symbol)}`,
+  }));
+  const got = pins.map((p) => ({ kind: "pins", ts: Date.parse(p.at), ic: "shield", tone: "c4", title: `Pin earned: ${p.name}`, sub: p.why, href: "/report-card#achievements" }));
+  const notes = inboxItems().filter((n) => n.kind === "weekly_report" || n.kind === "order_expiring" || n.kind === "order_expired").map((n) => ({
+    kind: "notes", ts: Date.parse(n.created_at), ic: n.kind === "weekly_report" ? "card" : "hourglass", tone: n.kind === "weekly_report" ? "gold" : "", title: n.title, sub: n.body,
+    href: n.kind === "weekly_report" ? "/report-card" : "/orders",
+  }));
+  return [...trades, ...got, ...notes].filter((x) => x.ts > 0).sort((a, b) => b.ts - a.ts);
+}
+const logRows = (list, when) => `<ul>${list.map((x) => `<li><a href="${escapeAttr(x.href)}"><i class="y2-ico ${x.tone}">${icon(x.ic, { size: 20 })}</i><span><b>${escapeHtml(x.title)}</b>${x.sub ? `<span class="u-num">${escapeHtml(x.sub)}</span>` : ""}</span><time>${escapeHtml(when(x.ts))}</time></a></li>`).join("")}</ul>`;
+const noLog = `<p><b>Nothing has happened yet</b>Your first trade, your pins and your weekly report card are listed here as they come.</p>`;
 
 /** The last month of saved totals as one small line; "" with fewer than two points. */
 function monthLine(state, live) {
@@ -82,9 +101,10 @@ export function renderMore(main) {
       ${tile("/portfolio?view=inbox", "bell", "c4", "Inbox", "inbox", "more_inbox")}${tile("/orders", "hourglass", "c3", "Waiting orders", "orders", "more_orders")}${tile("/portfolio?view=trades", "clock", "c1", "Trade history", "trades", "more_trades")}
       ${tile("/news", "news", "c2", "News", "", "more_news")}${tile("/crash-replay", "replay", "red", "Crash replay", "", "more_replay")}${tile("/learn", "book", "c5", "Guides", "", "more_guides")}
     </nav>
-    <section class="y2-late"><h2>Lately</h2><div data-late></div></section>
+    <section class="y2-late"><div class="head"><h2>Lately</h2><a href="/portfolio?view=lately" data-track="more_lately_all" data-all hidden>See all${icon("next", { size: 16 })}</a></div><div data-late></div></section>
     <div class="y2-rows">
       ${rowOf("a", `href="/stocks" data-track="more_watchlist"`, "save", "Watchlist", `<span class="u-num">${(state.watchlist || []).length || ""}</span>`)}
+      ${rowOf("a", `href="/portfolio?open=value" data-track="more_value"`, "rise", "Value over time")}
       ${rowOf("a", `href="/settings" data-track="more_settings"`, "tune", "Settings")}
       ${rowOf("button", `type="button" data-do="theme" data-track="more_theme"`, "moon", "Theme", `<span data-theme-word></span>`)}
       ${rowOf("a", `href="/contact" data-track="more_help"`, "mail", "Help and contact")}
@@ -111,15 +131,9 @@ export function renderMore(main) {
   }
   let pins = [];
   function lately() {
-    const trades = (getState().transactions || []).slice().sort((a, b) => b.ts - a.ts).slice(0, 3).map((t) => ({
-      ts: t.ts, ic: t.side === "BUY" ? "plus" : "minus", tone: t.side === "BUY" ? "green" : "red",
-      title: `${t.side === "BUY" ? "Bought" : "Sold"} ${formatQty(t.qty)} ${isFund(t.symbol) ? (Number(t.qty) === 1 ? "unit" : "units") : (Number(t.qty) === 1 ? "share" : "shares")} of ${tradeName(t.symbol)}`,
-      sub: `At ${formatPrice(t.pricePaise)}, ${formatPrice(t.valuePaise ?? Math.round(t.qty * t.pricePaise))} in all`, href: "/portfolio?view=trades",
-    }));
-    const got = pins.map((p) => ({ ts: Date.parse(p.at), ic: "shield", tone: "c4", title: `Pin earned: ${p.name}`, sub: p.why, href: "/report-card#achievements" }));
-    const all = [...trades, ...got].filter((x) => x.ts > 0).sort((a, b) => b.ts - a.ts).slice(0, 3);
-    put("[data-late]", all.length ? `<ul>${all.map((x) => `<li><a href="${x.href}"><i class="y2-ico ${x.tone}">${icon(x.ic, { size: 20 })}</i><span><b>${escapeHtml(x.title)}</b>${x.sub ? `<span class="u-num">${escapeHtml(x.sub)}</span>` : ""}</span><time>${escapeHtml(shortWhen(x.ts))}</time></a></li>`).join("")}</ul>`
-      : !accountKnown(getState()) ? "" : `<p><b>Nothing has happened yet</b>Your first trade and your pins are listed here as they come.</p>`);
+    const all = logItems(pins);
+    put("[data-late]", all.length ? logRows(all.slice(0, 3), shortWhen) : !accountKnown(getState()) ? "" : noLog);
+    page.querySelector("[data-all]").hidden = all.length < 4;
   }
   async function grade() {
     let g = null;
@@ -127,7 +141,7 @@ export function renderMore(main) {
     if (gone) return;
     const ring = (share, word) => `<svg class="y2-ring" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><circle cx="32" cy="32" r="28"/><circle class="on" cx="32" cy="32" r="28" pathLength="100" stroke-dasharray="${share} 100" transform="rotate(-90 32 32)"/><text x="32" y="33" text-anchor="middle" dominant-baseline="central">${escapeHtml(word)}</text></svg>`;
     put("[data-grade]", !g ? `<i class="y2-ring">${icon("card", { size: 28 })}</i><span>Report card</span><b>Did not load</b><small>Open it to try again</small>`
-      : g.graded ? `${ring(g.score, g.grade)}<span>Report card</span><b>${g.score} marks</b><small>Grade ${escapeHtml(g.grade)}</small>`
+      : g.graded ? `${ring(g.score, g.grade)}<span>Report card</span><b>${g.score} marks</b><small>Grade ${escapeHtml(g.grade)}, ${escapeHtml(g.title)}${g.best ? `<br>Best: ${escapeHtml(g.best)}` : ""}</small>`
       : `${ring((g.have / g.need) * 100, `${g.have}/${g.need}`)}<span>Report card</span><b>${g.have} of ${g.need} trades</b><small>Your first grade comes after ${g.need} trades</small>`);
   }
   async function board() {
@@ -168,10 +182,60 @@ export function renderMore(main) {
   const off = [subscribe(soon), onQuotesUpdated(soon), onOrdersChanged(orders), onInbox(() => {
     const n = unreadCount();
     put('[data-n="inbox"]', n ? `<i class="new">${n > 99 ? "99+" : n}</i><span class="sr-only"> new</span>` : "");
+    lately();
   })];
   window.addEventListener("ss:navigate", () => {
     gone = true;
     off.forEach((f) => f?.());
     if (u2View() !== "more") document.documentElement.removeAttribute("data-u2page");
+  }, { once: true });
+}
+
+const KINDS = [["all", "All"], ["trades", "Trades"], ["pins", "Pins"], ["notes", "Notices"]];
+const PAGE = 100;
+function dayWord(ms) {
+  const d = daysSince(ms);
+  return d <= 0 ? "Today" : d === 1 ? "Yesterday" : new Date(ms).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata", ...(istDay(ms).slice(0, 4) === istDay(Date.now()).slice(0, 4) ? {} : { year: "numeric" }) });
+}
+
+/** Everything that happened, day by day, with a filter. */
+export function renderLately(main) {
+  let gone = false, pins = [], kind = "all", shown = PAGE, html = "";
+  document.documentElement.setAttribute("data-u2page", "lately");
+  main.innerHTML = `<div class="i2 y2-all"><header class="t2-bar"><a class="u-tap" href="/portfolio?view=more" data-back aria-label="Back">${icon("back")}</a><h1>Lately</h1></header>
+    <div class="i2-chips" role="group" aria-label="What to show">${KINDS.map(([key, word]) => `<button type="button" class="u-chip${key === kind ? " on" : ""}" data-chip="${key}" aria-pressed="${key === kind}">${word}</button>`).join("")}</div>
+    <div class="y2-late" data-log></div></div>`;
+  const page = main.firstElementChild, log = page.querySelector("[data-log]");
+  function draw() {
+    if (gone) return;
+    const every = logItems(pins), all = kind === "all" ? every : every.filter((x) => x.kind === kind);
+    const days = [];
+    for (const x of all.slice(0, shown)) { const d = istDay(x.ts); if (days[days.length - 1]?.d !== d) days.push({ d, list: [] }); days[days.length - 1].list.push(x); }
+    page.querySelector(".i2-chips").hidden = !every.length;
+    const now = all.length ? days.map((g) => `<h2>${dayWord(g.list[0].ts)}</h2>${logRows(g.list, clockWords)}`).join("") + (all.length > shown ? `<button type="button" class="u-pb line" data-next>Show ${Math.min(PAGE, all.length - shown)} more</button>` : "")
+      : every.length ? `<p>Nothing here right now.</p>` : accountKnown(getState()) ? noLog : "";
+    if (now !== html) { log.innerHTML = now; html = now; }
+  }
+  page.addEventListener("click", (e) => {
+    if (e.target.closest("[data-back]")) { if (window.navigation?.canGoBack) { e.preventDefault(); history.back(); } return; }
+    const c = e.target.closest("[data-chip]");
+    if (c) {
+      kind = c.dataset.chip; shown = PAGE;
+      page.querySelectorAll("[data-chip]").forEach((b) => { b.classList.toggle("on", b === c); b.setAttribute("aria-pressed", String(b === c)); });
+      draw();
+    } else if (e.target.closest("[data-next]")) { shown += PAGE; draw(); }
+  });
+  draw();
+  import("../achievements/ui.js").then((m) => m.newestPins(999)).then((p) => { if (p) { pins = p.pins; draw(); } }).catch(() => {});
+  const names = [...new Set((getState().transactions || []).map((t) => t.symbol))];
+  if (names.some((s) => !isFund(s))) ensureUniverseLoaded().then(draw).catch(() => {});
+  if (names.some(isFund)) ensureMfUniverseLoaded().then(draw).catch(() => {});
+  let queued = false;
+  const off = [subscribe(() => { if (queued) return; queued = true; setTimeout(() => { queued = false; draw(); }, 60); }), onInbox(draw)];
+  loadInbox();
+  window.addEventListener("ss:navigate", () => {
+    gone = true;
+    off.forEach((f) => f?.());
+    if (u2View() !== "lately") document.documentElement.removeAttribute("data-u2page");
   }, { once: true });
 }

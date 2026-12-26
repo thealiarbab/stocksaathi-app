@@ -177,7 +177,7 @@ function showOne({ def, ev, seeded }) {
       <p class="ach-toast-kicker">${hi ? "Naya pin" : "New pin"}${def.tiers > 1 ? `<span class="ach-tier-word">${esc(c.tier)}</span>` : ""}</p>
       <h3 class="ach-toast-name">${esc(c.name)}</h3>
       <p class="ach-toast-why">${esc(c.why)}${seeded ? ` <span class="ach-sample">${hi ? "Preview sample" : "Preview sample"}</span>` : ""}</p>
-      <button type="button" class="ach-link" data-open="${esc(def.code)}">${hi ? "Saare achievements dekho" : "See all achievements"}</button>
+      <button type="button" class="ach-link" data-open="${esc(def.code)}">${hi ? "Saare achievements dekho" : "See all achievements"}${isUi2() ? icon("next", { size: 16 }) : ""}</button>
     </div>
     <button type="button" class="ach-x" aria-label="${hi ? "Band karo" : "Dismiss"}">
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -201,7 +201,7 @@ function showSummary({ items }) {
     <div class="ach-toast-body">
       <h3 class="ach-toast-name">${hi ? `Tumne ${n} achievements kamaye` : `You've earned ${n} achievements`}</h3>
       <p class="ach-toast-why">${esc((hi ? "Jaise " : "Including ") + fams.slice(0, 3).map((it) => copyOf(it.def, it.ev, hi).name).join(", "))}.</p>
-      <button type="button" class="ach-link" data-open="">${hi ? `Saare ${n} dekho` : `See all ${n}`}</button>
+      <button type="button" class="ach-link" data-open="">${hi ? `Saare ${n} dekho` : `See all ${n}`}${isUi2() ? icon("next", { size: 16 }) : ""}</button>
     </div>
     <button type="button" class="ach-x" aria-label="${hi ? "Band karo" : "Dismiss"}">
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>

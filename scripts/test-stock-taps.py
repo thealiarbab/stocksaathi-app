@@ -1592,6 +1592,126 @@ def new_look_foot(browser):
         ctx.close()
 
 
+def picks_pages(browser):
+    print("\n-- new look: a project's own page, the whole Lately, Value over time from More")
+    now = int(time.time() * 1000)
+    chat = lambda i, title, days, **kw: {"id": i, "title": title, "createdAt": now - days * 86400000, "updatedAt": now - days * 86400000,
+                                         "messages": [{"role": "user", "text": title, "ts": now - days * 86400000}, {"role": "assistant", "text": "- One point\n- Two points", "ts": now - days * 86400000 + 1000}], **kw}
+    chats = {"activeId": "c1", "sessions": [chat("c1", "Why am I down?", 0, pinned=True), chat("c2", "Which bank is bigger?", 8, folder="p1")]}
+    projects = [{"id": "p1", "name": "Banking stocks", "instructions": "Compare everything with HDFC Bank.", "createdAt": now}, {"id": "p2", "name": "Class work", "instructions": "", "createdAt": now}]
+    seed = "try { localStorage.setItem('ss.ui2', '1'); if (!localStorage.getItem('ss.chat.projects.v1')) { localStorage.setItem('ss.chat.sessions.v1', %s); localStorage.setItem('ss.chat.projects.v1', %s); } localStorage.setItem('ss.chat.owner.v1', %s); } catch (e) {}" % (
+        json.dumps(json.dumps(chats)), json.dumps(json.dumps(projects)), json.dumps(ui_stub.UID))
+    trades = [ui_stub.trade(i, "INFY", "BUY", 1, 151000 + i, "2026-12-%02dT05:30:00Z" % (4 + i)) for i in range(1, 7)]
+    errs = []
+    def fresh(w, h):
+        ctx = ui_stub.new_context(browser, BASE, w, h, trades=trades)
+        ctx.add_init_script(seed)
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: errs.append(str(e)))
+        return ctx, page
+    ctx, page = fresh(360, 668)
+    page.goto(BASE + "/chat", wait_until="domcontentloaded")
+    page.wait_for_selector("#cc-open-side", timeout=25000)
+    page.wait_for_timeout(1500)
+    page.locator("#cc-open-side").click()
+    page.wait_for_timeout(500)
+    check("the list opens without the keyboard", page.evaluate("document.activeElement.id") == "cc-side-close", page.evaluate("document.activeElement.id"))
+    check("a pinned chat shows its pin", page.locator(".cc-item-pin").count() == 1)
+    page.locator('[data-proj-toggle="p1"]').click()
+    page.wait_for_timeout(300)
+    text = page.locator("#cc-side").inner_text()
+    check("a project opens as a page: name, instructions, its chats", all(x in text for x in ("Banking stocks", "Project, 1 chat", "Compare everything with HDFC Bank.", "New chat in this project", "Which bank is bigger?")) and "Why am I down?" not in text, text[:200])
+    check("no wider than the phone", page.evaluate("document.documentElement.scrollWidth <= innerWidth && document.querySelector('#cc-list').scrollWidth <= document.querySelector('#cc-list').clientWidth + 1"))
+    page.locator("[data-proj-instr]").click()
+    page.locator("#cc-proj-ins").fill("Keep it short.")
+    page.locator("#cc-proj-save").click()
+    page.wait_for_timeout(300)
+    check("changed instructions stand there at once", "Keep it short." in page.locator(".cc-pj-rules").inner_text())
+    page.locator("#cc-side-dots").click()
+    page.locator(".ps-opt", has_text="Rename").click()
+    page.locator("#cc-proj-name").fill("Banks")
+    page.locator("#cc-proj-ok").click()
+    page.wait_for_timeout(300)
+    check("a new name stands in the head", page.locator(".cc-side-name").inner_text().startswith("Banks"))
+    page.locator("#cc-side-close").click()
+    page.wait_for_timeout(300)
+    check("Back goes to the list, not out of it", page.locator(".cc-side-name").inner_text() == "Past chats" and page.locator(".is-drawer-open").count() == 1)
+    page.locator('[data-proj-toggle="p2"]').click()
+    check("an empty project says so", "No chats in this project yet" in page.locator("#cc-list").inner_text())
+    page.locator("[data-proj-chat]").click()
+    page.wait_for_timeout(600)
+    in_project = page.evaluate("(() => { const d = JSON.parse(localStorage['ss.chat.sessions.v1']); return d.sessions.find(x => x.id === d.activeId).folder; })()")
+    check("a chat started there belongs to the project", in_project == "p2" and page.locator(".is-drawer-open").count() == 0, in_project)
+    page.locator("#cc-open-side").click()
+    page.locator('[data-proj-toggle="p1"]').click()
+    page.locator("#cc-side-dots").click()
+    page.locator(".ps-opt", has_text="Delete project").click()
+    page.locator("#choice-ok").click()
+    page.wait_for_timeout(400)
+    text = page.locator("#cc-list").inner_text()
+    check("a deleted project leaves its chats in the list", page.locator(".cc-side-name").inner_text() == "Past chats" and "Which bank is bigger?" in text and "Banks" not in text, text[:200])
+    page.locator('[data-open="c1"]').click()
+    page.wait_for_selector(".cc-user-line [data-edit]", timeout=5000)
+    side = page.evaluate("(() => { const r = s => document.querySelector(s).getBoundingClientRect(), a = r('.cc-user-line [data-edit]'), b = r('.cc-user'); return [a.right <= b.left + 1, Math.abs(a.top + a.height / 2 - b.top - b.height / 2) < 2, a.left >= 0]; })()")
+    check("the pencil stands before the question, at its middle", all(side), side)
+    page.locator(".cc-user-line [data-edit]").click()
+    check("the pencil opens the field", page.locator(".cc-edit-box").input_value() == "Why am I down?")
+    page.goto(BASE + "/portfolio?view=more", wait_until="domcontentloaded")
+    page.wait_for_selector(".y2-late li", timeout=25000)
+    check("More shows the three newest and See all", page.locator(".y2-late li").count() == 3 and page.locator("[data-all]").is_visible())
+    page.locator("[data-all]").click()
+    page.wait_for_selector(".y2-all li", timeout=10000)
+    page.wait_for_timeout(500)
+    check("Lately lists every trade, by day", page.locator(".y2-all li").count() == 10 and page.locator(".y2-all h2").count() >= 7, page.locator(".y2-all li").count())
+    page.locator('[data-chip="pins"]').click()
+    check("a filter without anything says so", "Nothing here right now." in page.locator("[data-log]").inner_text())
+    page.locator('[data-chip="trades"]').click()
+    page.locator(".y2-all [data-back]").click()
+    page.wait_for_selector(".y2-tile", timeout=10000)
+    page.locator('.y2-row', has_text="Value over time").click()
+    page.wait_for_selector(".p2-chart", timeout=15000)
+    page.wait_for_timeout(2500)
+    top = page.evaluate("document.querySelector('.p2-chart').getBoundingClientRect().top")
+    low = page.evaluate("Math.abs(document.documentElement.scrollHeight - innerHeight - scrollY) < 3")
+    check("Value over time stands at the chart on Home", (0 <= top <= 80 or (low and top < 500)) and page.evaluate("location.search") == "", top)
+    ctx.close()
+    ctx, page = fresh(1366, 641)
+    page.goto(BASE + "/chat", wait_until="domcontentloaded")
+    page.wait_for_selector('[data-proj-toggle="p1"]', timeout=25000)
+    page.wait_for_timeout(1000)
+    page.locator('[data-proj-toggle="p1"]').click()
+    check("on a PC a project still folds open in the list", page.locator(".cc-project.is-open").count() == 1 and page.locator(".cc-pj").count() == 0 and not page.locator("#cc-side-dots").is_visible())
+    ctx.close()
+    # The card for a new pin stands above the Sell and Buy buttons and the tabs.
+    def one_pin(name, route):
+        if name != "ach_unseen":
+            return False
+        ui_stub.json_route(route, {"enabled": True, "items": [{"def": {"code": "day_one", "family": "day_one", "tier": 1, "tiers": 1, "sort": 1, "category": "milestone", "metric": "onboarded", "threshold": 1, "name": "Day One"}, "evidence": {}, "seeded": False}]})
+        return True
+    ctx = ui_stub.new_context(browser, BASE, 360, 668, trades=trades, on_rpc=one_pin)
+    ctx.add_init_script(seed)
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errs.append(str(e)))
+    for path, below in (("/stocks/RELIANCE", ".s2-dock"), ("/portfolio", ".mobile-bottom-nav")):
+        page.goto(BASE + path, wait_until="domcontentloaded")
+        page.wait_for_selector(".ach-toast.is-in", timeout=25000)
+        page.wait_for_selector(below, timeout=10000)
+        page.wait_for_timeout(500)
+        gap = page.evaluate("(s) => document.querySelector(s).getBoundingClientRect().top - document.querySelector('.ach-toast').getBoundingClientRect().bottom", below)
+        check("the new-pin card leaves %s free" % below, gap >= 0, gap)
+    ctx.close()
+    # The rule for wide screens in components.css names the narrow pages one by one.
+    ctx, page = fresh(1920, 1080)
+    wide = {}
+    for view, ready in (("more", ".y2-tile"), ("inbox", ".i2"), ("lately", ".y2-all")):
+        page.goto(BASE + "/portfolio?view=" + view, wait_until="domcontentloaded")
+        page.wait_for_selector(ready, timeout=25000)
+        wide[view] = page.evaluate("Math.round(document.querySelector('#main').offsetWidth / parseFloat(getComputedStyle(document.documentElement).fontSize))")
+    check("More, Inbox and Lately keep their narrow column at 1920", set(wide.values()) == {45}, wide)
+    ctx.close()
+    check("no script errors", not errs, errs[:3])
+
+
 def new_look_more(browser):
     print("\n-- new look: More and the Inbox")
     now = time.time()
@@ -2453,7 +2573,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, first_moment, signed_in_start, markets_again, leaving, leaving_orders, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

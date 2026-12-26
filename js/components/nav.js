@@ -24,7 +24,7 @@ const PAGE_TITLES = {
   portfolio: "Home", stocks: "Markets", chat: "Coach", news: "News", "crash-replay": "Time Travel",
   "report-card": "Report card", settings: "Settings", learn: "Guides", "learn-stock-market": "Guides",
 };
-const onMore = () => ["more", "inbox"].includes(u2View());
+const onMore = () => ["more", "inbox", "lately"].includes(u2View());
 const pageTitle = (seg) => ((onMore() && "More") || (isUi2() && U2_LABELS[seg]) || PAGE_TITLES[seg] || "StockSaathi");
 // New look: the coach is called Saathi everywhere, and the first page is Home.
 const U2_LABELS = { portfolio: "Home", chat: "Saathi", "crash-replay": "Crash replay" };

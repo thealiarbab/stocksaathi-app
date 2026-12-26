@@ -47,6 +47,7 @@ const PATHS = {
   "compare": "<path d='m3.5 14.5 5-4.5 4 3 8-7'/><path d='m3.5 19.5 5.5-2 4.5 1.5 7-5'/>",
   "unfold": "<path d='m6 9.5 6 6 6-6'/>",
   "next": "<path d='m9 5 7 7-7 7'/>",
+  "pin": "<path d='M9 4.5h6l-.8 5.5 3.3 3.5h-11L9.8 10z'/><path d='M12 13.5v6'/>",
   "plus": "<path d='M6 12h12M12 6v12'/>",
   "refresh": "<path d='M20 12a8 8 0 1 1-2.4-5.7'/><path d='M20 4v4.5h-4.5'/>",
   "replay": "<path d='M3.5 12a8.5 8.5 0 1 0 2.6-6.1'/><path d='M3.5 4v4.5H8'/><path d='M12 7.5V12l3 2'/>",

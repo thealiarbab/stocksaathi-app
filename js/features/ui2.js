@@ -19,7 +19,7 @@ export function isUi2() {
 }
 
 // New look: the pages that live under /portfolio?view= ("trades", "more",
-// "inbox"); "" on Home and on every other address.
+// "inbox", "lately"); "" on Home and on every other address.
 export function u2View() {
   return isUi2() && /^\/portfolio\/?$/.test(location.pathname) ? new URLSearchParams(location.search).get("view") || "" : "";
 }
