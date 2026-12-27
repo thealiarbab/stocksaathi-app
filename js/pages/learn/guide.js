@@ -309,7 +309,9 @@ export function mountGuide(page, m, g, from = []) {
     const p = line && [...page.querySelectorAll(".n-p")].find((x) => textOf(x) === line);
     if (p) { window.scrollTo({ top: Math.max(0, topOf(p) - head() - 60), behavior: "instant" }); p.classList.add("n-found"); }
     else if (from.length) {
-      const [now1, p1] = from.map((x) => [x, paras.find((q) => textOf(q) === x.text)]).find((x) => x[1]) || [];
+      // Headings, key points and questions count too: a guide ends with a page of questions, and none of them is a paragraph here.
+      const spots = new Map([...page.querySelectorAll(".n-p, .n-part > h2, .n-text li, .n-q > button")].map((x) => [x.matches(".n-p") ? textOf(x) : x.matches("h2") ? x.parentNode.dataset.name : x.textContent.replace(/\s+/g, " ").trim(), x]));
+      const now1 = from.find((x) => spots.has(x.text)), p1 = now1 && spots.get(now1.text);
       if (p1) window.scrollTo({ top: Math.max(0, topOf(p1) - Math.max(head(), now1.top)), behavior: "instant" });
     }
     else if (!done && was > 0.04 && was < 0.92) {

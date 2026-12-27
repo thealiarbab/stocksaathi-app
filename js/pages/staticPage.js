@@ -49,18 +49,21 @@ export function keepBootMain(main) {
 
 // New look, slow line: a guide's text from the server can be read before the
 // booklet is here (css/ui.css, boot). Where the reader is in it, noted before
-// the router empties <main>: { path, list: [{ text, top }] }, the next ones to read first.
+// the router empties <main>: { path, list: [{ text, top }] }, the ones nearest to his eyes first.
 let reading = null;
 export function noteReading(main) {
   const path = currentPath(), art = main.querySelector(`:scope > article[data-static-page="${path}"]`);
-  reading = !art || window.scrollY < 8 || getComputedStyle(art).visibility !== "visible" ? null : {
+  if (!art || window.scrollY < 8 || getComputedStyle(art).visibility !== "visible") { reading = null; return; }
+  // First what begins on the screen, then what is cut off at the top, then what
+  // comes below, last what he has read already, the nearest first.
+  const turn = (b) => (b.top >= 80 ? (b.top < window.innerHeight ? 0 : 2) : b.bottom > 80 ? 1 : 3);
+  reading = {
     path,
-    list: [...art.querySelectorAll("p")].map((p) => ({ text: p.textContent.replace(/\s+/g, " ").trim(), box: p.getBoundingClientRect() }))
-      .filter((x) => x.text && x.box.bottom > 80).map((x) => ({ text: x.text, top: x.box.top }))
-      .sort((a, b) => (a.top < 80) - (b.top < 80)),     // one that begins on the screen before one that is cut off above
+    list: [...art.querySelectorAll("h2, h3, p, li")].map((e) => { const b = e.getBoundingClientRect(), t = turn(b); return { text: e.textContent.replace(/\s+/g, " ").trim(), top: b.top, turn: t, far: t === 3 ? -b.top : b.top }; })
+      .filter((x) => x.text).sort((a, b) => a.turn - b.turn || a.far - b.far),
   };
 }
-/** Picked up once by the booklet, so that the same paragraph stays under his eyes. */
+/** Picked up once by the booklet, so that the same line stays under his eyes. */
 export function takeReading(path) { const r = reading; reading = null; return r && r.path === path ? r.list : []; }
 
 /** The page's own <main> content when it is already here, else null. */

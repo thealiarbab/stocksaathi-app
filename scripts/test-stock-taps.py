@@ -2309,6 +2309,16 @@ def new_look_guides(browser):
     page = ctx.new_page()
     held, free = [], []
     page.route("**/js/pages/learn/*.js", lambda r: r.continue_() if free else held.append(r))  # the code does not come
+
+    def come():
+        free.append(1)
+        for r in held:
+            try:
+                r.continue_()
+            except Exception:
+                pass    # asked for by the page before
+        page.wait_for_selector(".n-art1", timeout=20000)
+        page.wait_for_timeout(900)
     shown = "getComputedStyle(document.querySelector('main > article h1')).visibility"
     page.goto(BASE + "/learn", wait_until="domcontentloaded")
     check("the way in: the server's list does not flash first", page.evaluate(shown) == "hidden")
@@ -2321,16 +2331,20 @@ def new_look_guides(browser):
     words = page.evaluate("""() => { const p = [...document.querySelectorAll('main > article p')].filter((x) => x.textContent.length > 120)[5];
       scrollTo({ top: p.getBoundingClientRect().top + scrollY - 180, behavior: 'instant' }); return p.textContent.replace(/\\s+/g, ' ').trim(); }""")
     page.wait_for_timeout(200)
-    free.append(1)
-    for r in held:
-        try:
-            r.continue_()
-        except Exception:
-            pass    # asked for by the page before
-    page.wait_for_selector(".n-art1", timeout=20000)
-    page.wait_for_timeout(900)
+    come()
     top = page.evaluate("(t) => { const p = [...document.querySelectorAll('.n-p')].find((x) => x.textContent.replace(/\\s+/g, ' ').trim() === t); return p ? Math.round(p.getBoundingClientRect().top) : null; }", words)
     check("the code comes late: the paragraph he was reading stays on his screen", top is not None and abs(top - 180) <= 12, [top, words[:60]])
+    # The end of a guide is questions, and the booklet has no paragraph of theirs.
+    held.clear()
+    free.clear()
+    page.goto(BASE + "/learn-stock-market", wait_until="domcontentloaded")
+    page.wait_for_timeout(3500)
+    ask = page.evaluate("""() => { const q = [...document.querySelectorAll('main > article .faq-item h3')][3];
+      scrollTo({ top: q.getBoundingClientRect().top + scrollY - 180, behavior: 'instant' }); return q.textContent.replace(/\\s+/g, ' ').trim(); }""")
+    page.wait_for_timeout(200)
+    come()
+    top = page.evaluate("(t) => { const b = [...document.querySelectorAll('.n-q > button')].find((x) => x.textContent.trim() === t); return b ? Math.round(b.getBoundingClientRect().top) : null; }", ask)
+    check("the same at a question near the end of a guide", top is not None and abs(top - 180) <= 12, [top, ask])
     ctx.close()
 
     # The road: a new student, one who has begun, and one who has read all eight.
