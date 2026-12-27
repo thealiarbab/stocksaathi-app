@@ -33,13 +33,19 @@ gives us:
   - Consistent paise-int output (mfapi.in returns NAV as a float string)
 """
 
+import os
 import re
+import sys
 import json
 import threading
 import time
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, quote as url_quote
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _supa_http  # noqa: E402
 
 # Real AMFI scheme codes are 5–6 digits; pad allowance for safety.
 _CODE_RE = re.compile(r"^\d{1,6}$")
@@ -93,10 +99,14 @@ def _nav_to_paise(nav_str):
 # Total time for one mfapi.in answer. The browser stops waiting at 7 s
 # (FETCH_TIMEOUT_MS in js/data/marketData.js).
 MFAPI_DEADLINE_S = 5.5
+# mfapi.in normally answers in 0.15 s. After this long the saved copy is asked for.
+SAVED_AFTER_S = 2.0
+SAVED_MAX_AGE_DAYS = 30
 
 
-def _get_within(req, limit_s):
-    """Body of `req`, or None when it fails or takes longer than limit_s in all.
+def _start_get(req, limit_s):
+    """Starts asking for `req`. Returns wait(seconds) -> body, or None when it
+    has failed or is not here yet.
 
     urlopen's timeout is per network step (connect, headers, each read), so an
     answer that trickles in ran 17-31 s under a "10 s" timeout. The thread is
@@ -113,12 +123,55 @@ def _get_within(req, limit_s):
 
     t = threading.Thread(target=run, daemon=True)
     t.start()
-    t.join(limit_s)
-    return box[0] if box else None
+
+    def wait(seconds):
+        t.join(max(0, seconds))
+        return box[0] if box else None
+    return wait
+
+
+def _supa_headers():
+    key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    return {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+
+
+def read_saved(amfi_code):
+    """The last good answer for this fund, marked stale, or None."""
+    since = (datetime.now(timezone.utc) - timedelta(days=SAVED_MAX_AGE_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    path = (f"/rest/v1/mf_nav_history?amfi_code=eq.{amfi_code}"
+            f"&saved_at=gte.{url_quote(since)}&select=body")
+    try:
+        status, body = _supa_http.request("GET", path, headers=_supa_headers(), timeout=1.5)
+        rows = json.loads(body) if status == 200 else []
+        return {**rows[0]["body"], "stale": True} if rows and rows[0]["body"].get("data") else None
+    except Exception:
+        return None
+
+
+_saved_day = {}   # amfi_code -> newest NAV date this instance has saved
+
+
+def save_answer(amfi_code, raw, timeout=1.5):
+    """Keeps a good answer for the next slow hour. Never fails the request."""
+    day = raw["data"][0].get("date", "")
+    if _saved_day.get(amfi_code) == day:
+        return
+    row = {"amfi_code": amfi_code, "body": raw, "saved_at": datetime.now(timezone.utc).isoformat()}
+    try:
+        status, _ = _supa_http.request(
+            "POST", "/rest/v1/mf_nav_history", body=json.dumps(row).encode("utf-8"), timeout=timeout,
+            headers={**_supa_headers(), "Prefer": "resolution=merge-duplicates,return=minimal"})
+        if status < 300:
+            _saved_day[amfi_code] = day
+    except Exception:
+        pass
 
 
 def fetch_mf_history(amfi_code):
-    """Hits mfapi.in/mf/<code> and returns a normalised dict, or None on failure.
+    """mfapi.in's answer for this fund, else the saved copy ("stale": True), else None.
+
+    mfapi.in has slow hours (17 to 31 s an answer). Past NAVs never change, so a
+    copy from an earlier visit is right as far as it goes.
 
     mfapi.in response: { meta: {...}, data: [{date: "DD-MM-YYYY", nav: "123.45"}, ...] }
     Data is newest-first.
@@ -129,10 +182,24 @@ def fetch_mf_history(amfi_code):
         "Accept": "application/json",
         "Accept-Language": "en-US,en;q=0.9",
     })
-    raw = _get_within(req, MFAPI_DEADLINE_S)
+    t0 = time.monotonic()
+    wait = _start_get(req, MFAPI_DEADLINE_S)
+    live = _parse_answer(wait(min(SAVED_AFTER_S, MFAPI_DEADLINE_S)))
+    if live is None:
+        saved = read_saved(amfi_code)
+        # Without a copy, the rest of the time still belongs to mfapi.in.
+        live = _parse_answer(wait(0 if saved else MFAPI_DEADLINE_S - (time.monotonic() - t0)))
+        if live is None:
+            return saved
+    # A late answer leaves less time to save it: the browser stops at 7 s.
+    save_answer(amfi_code, live, min(1.5, max(0.3, 6.0 - (time.monotonic() - t0))))
+    return live
+
+
+def _parse_answer(raw):
+    """mfapi.in's body as a normalised dict, or None."""
     if raw is None:
         return None
-
     try:
         payload = json.loads(raw)
     except (json.JSONDecodeError, ValueError):
@@ -226,7 +293,9 @@ class handler(BaseHTTPRequestHandler):
             "asof_date":        asof_date,
             "latest_nav_paise": latest_nav_paise,
             "ts_ms":            int(time.time() * 1000),
-        })
+            # A saved copy: right as far as it goes, but the newest NAVs may be missing.
+            **({"stale": True} if raw.get("stale") else {}),
+        }, keep_s=300 if raw.get("stale") else 3600)
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -235,7 +304,7 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Max-Age", "600")
         self.end_headers()
 
-    def _json(self, code, obj):
+    def _json(self, code, obj, keep_s=3600):
         body = json.dumps(obj, default=str).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -247,7 +316,7 @@ class handler(BaseHTTPRequestHandler):
         # (avoids hammering mfapi.in with the same query). s-maxage is what
         # the CDN reads. A failure is never kept: the next try asks again.
         self.send_header("Cache-Control",
-                         "public, max-age=3600, s-maxage=3600, stale-while-revalidate=7200"
+                         f"public, max-age={keep_s}, s-maxage={keep_s}, stale-while-revalidate={2 * keep_s}"
                          if code == 200 else "no-store")
         self.end_headers()
         self.wfile.write(body)

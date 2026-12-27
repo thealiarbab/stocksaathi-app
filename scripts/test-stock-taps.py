@@ -1110,6 +1110,43 @@ def new_look(browser):
     ctx.close()
 
 
+def fund_chart_missing(browser):
+    """mfapi.in is slow for hours now and then. The fund page says so instead of
+    drawing an empty box, and a saved copy never makes up a day's move."""
+    print("\n-- a fund's chart when its past prices do not come")
+    day = 86400000
+    end = int(datetime.datetime.now().timestamp() * 1000) - 9 * day
+    bars = [{"t": end - (40 - i) * day, "o": 9000 + i, "h": 9000 + i, "l": 9000 + i, "c": 9000 + i, "v": 0} for i in range(41)]
+    for look2 in (False, True):
+        name = "new look" if look2 else "old look"
+        for kind in ("fail", "stale", "good"):
+            ctx = new_context(browser, BASE, 360, 740, log={})
+            if look2:
+                ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+            ok = {"ok": True, "ohlc": bars, **({"stale": True} if kind == "stale" else {})}
+            ctx.route("**/api/mf-history*", lambda r: json_route(r, {"ok": False}, 502) if kind == "fail" else json_route(r, ok))
+            page = ctx.new_page()
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+            page.goto(BASE + "/stocks/MF_122639", wait_until="domcontentloaded")
+            page.wait_for_function("""async () => { const m = await import('/js/data/prices.js');
+              return m.getPriceAt('MF_122639', 0) > 0 && document.querySelector('#stock-chart-host') && !document.querySelector('#stock-chart-host .skeleton'); }""", timeout=40000)
+            page.wait_for_timeout(1500)
+            text = page.evaluate("() => document.querySelector('#main').innerText")
+            drawn = page.evaluate("() => !!document.querySelector('#stock-chart-host svg path, #stock-chart-host canvas, #stock-chart-host svg polyline')")
+            if os.environ.get("TAPS_SHOTS"):
+                page.screenshot(path="%s/fund-%s-%d.png" % (os.environ["TAPS_SHOTS"], kind, look2))
+            if kind == "fail":
+                check(name + ": no prices, the page says the chart did not load", "The chart did not load" in text)
+            else:
+                check(name + ": %s, the chart is drawn" % kind, drawn and "did not load" not in text, drawn)
+                check(name + ": %s, the note about missing days" % kind, ("Prices up to" in text) == (kind == "stale"))
+            moved = "since the previous NAV" in text or bool(re.search(r"%\)\s*on \d", text))
+            check(name + ": %s, a day's move only with the day before it" % kind, moved == (kind == "good"), text[:400])
+            check(name + ": %s, no script errors" % kind, not errors, errors[:2])
+            ctx.close()
+
+
 def new_look_fund(browser):
     """A fund in the new look: the two steps, typed in rupees, and the slider.
     Nothing real is placed: the server's answer is made up here."""
@@ -2775,7 +2812,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

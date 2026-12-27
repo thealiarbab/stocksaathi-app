@@ -755,6 +755,8 @@ export async function getMfHistory(symbol, tf = "1Y") {
         fund_house:  res.fund_house  || "",
         asof_date:   res.asof_date   || "",
         latest_nav_paise: res.latest_nav_paise ?? null,
+        // Our saved copy, sent while the source is slow: the newest NAVs may be missing.
+        stale:       !!res.stale,
       };
     }
   } catch (_) {
@@ -770,7 +772,7 @@ export async function getMfHistory(symbol, tf = "1Y") {
   } else if ((tf === "1W" || tf === "1D") && result.ohlc?.length) {
     result = { ...result, ohlc: _sliceLastDays(result.ohlc, 7) };
   }
-  _mfHistoryCache.set(key, { data: result, ts: cachedAt(result, MF_HISTORY_TTL_MS) });
+  _mfHistoryCache.set(key, { data: result, ts: cachedAt(result, MF_HISTORY_TTL_MS) - (result.stale ? MF_HISTORY_TTL_MS - 5 * 60_000 : 0) });
   return result;
 }
 

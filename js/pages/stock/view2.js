@@ -114,7 +114,7 @@ function chartBlock(c) {
   } else if (k.terminated) {
     body = `<div class="s2-host s2-host-note"><div><b>Scheme wound up</b><p>No NAV has been published for this fund since ${escapeHtml(c.inst.nav_date || "it matured")}, so there is no chart to show.</p></div></div>`;
   } else if (k.none) {
-    body = `<div id="stock-chart-host" class="s2-host s2-host-note"><div><b>No chart for this stock yet</b><p>A chart appears once enough daily closes are recorded.</p></div></div>`;
+    body = `<div id="stock-chart-host" class="s2-host s2-host-note"><div><b>${k.fundNote ? k.fundNote[0] : "No chart for this stock yet"}</b><p>${k.fundNote ? k.fundNote[1] : "A chart appears once enough daily closes are recorded."}</p></div></div>`;
   } else {
     body = `<div id="stock-chart-host" class="s2-host">${k.svg}</div>`;
   }
@@ -126,6 +126,7 @@ function chartBlock(c) {
           ${k.canFs ? `<button type="button" class="u-tap chart-fs-btn s2-fs" id="chart-fs-btn" aria-label="Full-screen chart">${icon("expand", { size: 20 })}</button>` : ""}
         </div>` : "";
   const notes = [
+    k.fundNote && !k.none && !k.loading && !k.terminated ? k.fundNote[1] : "",
     k.eodDays ? `Last ${k.eodDays} trading days, NSE closing prices. There is no fuller history for this stock.` : "",
     k.lastSession ? `Showing the last session, ${escapeHtml(k.lastSession)}.${k.shutToday ? " NSE was closed today." : ""}` : "",
   ].filter(Boolean).map((t) => `<p class="s2-chart-note">${t}</p>`).join("");

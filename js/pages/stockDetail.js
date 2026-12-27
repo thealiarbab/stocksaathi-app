@@ -985,7 +985,7 @@ function render(inst, symbol) {
   const historyLoading = !liveHistory;
   // Real bars only. The seeded walk is never drawn as a price chart (D2).
   const history = liveHistory?.ohlc?.length ? liveHistory.ohlc : [];
-  const noChart = !historyLoading && inst.kind !== "MF" && (liveHistory?.ohlc?.length || 0) < 2;
+  const noChart = !historyLoading && (liveHistory?.ohlc?.length || 0) < (inst.kind === "MF" ? 1 : 2);
   const eodOnly = liveHistory?.source === "nse_eod";
   // Funds: the move since the previous NAV. There is no intraday feed, so
   // the old "₹0 (0.00%) today" was a placeholder, not a fact.
@@ -997,9 +997,18 @@ function render(inst, symbol) {
   // (the old rule, kept for when that day is unknown) an unchanged NAV, or past
   // prices a day older or newer than the fund list, took the wrong day.
   const navKey = inst.kind === "MF" && inst.nav_date ? String(inst.nav_date).slice(0, 10) : "";
-  const navBefore = navKey && curPrice > 0 ? navs.filter((b) => b.c > 0 && navDayKey(b.t) < navKey).pop() : null;
+  // A saved copy that ends before the NAV's own day may miss days in between:
+  // no move is shown rather than several days' move under one day's name.
+  const navGap = !!liveHistory?.stale && !(navKey && navs.length && navDayKey(navs[navs.length - 1].t) >= navKey);
+  // A fund with no prices drew an empty box and said nothing. "none": the source did not answer.
+  const fundNote = inst.kind !== "MF" ? null
+    : noChart ? (liveHistory.source === "none"
+      ? ["The chart did not load", "The service that sends past fund prices did not answer. Your money and orders are not affected. Pick a range to try again."]
+      : ["No past prices for these dates", "Pick another range."])
+    : navGap && navs.length ? ["", `Prices up to ${fmtNavDay(navDayKey(navs[navs.length - 1].t))}. Newer ones may be missing.`] : null;
+  const navBefore = navKey && !navGap && curPrice > 0 ? navs.filter((b) => b.c > 0 && navDayKey(b.t) < navKey).pop() : null;
   if (navBefore) mfPrev = navBefore.c;
-  else if (inst.kind === "MF" && !navKey && navs.length >= 2 && curPrice > 0) {
+  else if (inst.kind === "MF" && !navKey && !navGap && navs.length >= 2 && curPrice > 0) {
     const lastBar = navs[navs.length - 1];
     mfPrev = Math.abs(lastBar.c - curPrice) < 1 ? navs[navs.length - 2].c : lastBar.c;
   }
@@ -1234,7 +1243,7 @@ function render(inst, symbol) {
       ? { lowPaise: Math.round(liveFundamentals.fifty_two_week_low * 100), highPaise: Math.round(liveFundamentals.fifty_two_week_high * 100) }
       : null,
     chart: {
-      fs: _chartFs, fsAnimate: _chartFsAnimate, loading: historyLoading, terminated: wound, none: noChart,
+      fs: _chartFs, fsAnimate: _chartFsAnimate, loading: historyLoading, terminated: wound, none: noChart, fundNote,
       line: !!line || lineKept, dim: lineKept, lineZoom: lineZoomText(),
       svg: historyLoading || noChart || wound || onLine ? "" : chartSvg2(inst, chartView, chartXAxisRange, dayBase),
       eodDays: eodOnly && !noChart ? liveHistory.ohlc.length : 0,
@@ -1376,7 +1385,7 @@ function render(inst, symbol) {
               <div class="skeleton" style="width: 100%; height: 75%;" aria-label="Loading chart"></div>
               <div class="dim text-xs">Loading ${ui.timeframe} chart…</div>
             </div>
-          ` : inst.kind === "MF"
+          ` : inst.kind === "MF" && (!noChart || isTerminatedFund(inst).terminated)
             ? (isTerminatedFund(inst).terminated
                 ? `<div style="height: 300px; display: grid; place-items: center; gap: var(--sp-2); padding: var(--sp-4); text-align: center;">
                      <div style="font-size: 32px; opacity: 0.5;" aria-hidden="true">${lineIcon("hourglass", { size: 32 })}</div>
@@ -1393,11 +1402,12 @@ function render(inst, symbol) {
               ? `<div id="stock-chart-host" style="height: clamp(200px, 30vh, 260px); width: 100%; display: grid; place-items: center; text-align: center; padding: var(--sp-4);">
                    <div>
                      <div style="font-size: 28px; opacity: .5;" aria-hidden="true">${lineIcon("fall", { size: 28 })}</div>
-                     <div class="font-semi" style="color: var(--text-strong);">Chart not available for this stock yet</div>
-                     <div class="dim text-sm" style="max-width: 360px; margin-top: 4px;">Our price-history source doesn't cover it. A chart appears once enough daily closes are recorded.</div>
+                     <div class="font-semi" style="color: var(--text-strong);">${fundNote ? fundNote[0] : "Chart not available for this stock yet"}</div>
+                     <div class="dim text-sm" style="max-width: 360px; margin-top: 4px;">${fundNote ? fundNote[1] : "Our price-history source doesn't cover it. A chart appears once enough daily closes are recorded."}</div>
                    </div>
                  </div>`
               : `<div id="stock-chart-host" style="height: clamp(260px, 44vh, 360px); width: 100%;">${stockChart(chartView, { height: computeChartHeight(), mode: ui.chartMode, width: computeChartWidth(), xAxisRange: chartXAxisRange, base: dayBase })}</div>`}
+          ${fundNote && !noChart ? `<div class="dim text-xs">${fundNote[1]}</div>` : ""}
           ${eodOnly && !noChart ? `
             <div class="dim text-xs" style="margin-top: 6px; padding: 4px 8px; background: var(--bg-soft); border-radius: var(--r-sm); display: inline-flex; align-items: center; gap: 6px;">
               <span aria-hidden="true">${lineIcon("calendar", { size: 16 })}</span>

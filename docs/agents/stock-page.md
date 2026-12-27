@@ -41,6 +41,10 @@ With the new look on (`docs/agents/design.md`), `render()` hands its numbers to 
 
 `js/pages/portfolio.js` redraws through `morphHtml` on every state change and price tick. Its one in-flight control is Cancel on a queued order: the ids being cancelled live in `pfCancelling`, and the template draws `disabled data-busy` and "Cancelling…" from it. Before 3 Dec 2026 the handler set them on the node, and the next redraw put "Cancel" back while the request was still running.
 
+## A fund's past prices
+
+`/api/mf-history` asks mfapi.in, which has slow hours. Each good answer is kept in `public.mf_nav_history` (server only) and served with `stale: true` when mfapi.in takes over 2 s. A stale copy that ends before the NAV's own day shows no day move: it could be several days' move under one day's name. A fund with no prices says so (`fundNote` in `stockDetail.js`). Test: `fund_chart_missing` in `scripts/test-stock-taps.py`.
+
 ## Feedback rules
 
 - A tap is answered in the control that was tapped, within the same frame. No "Processing…" toast: it fired on every tap, vanished after 1.5 s while the button still looked idle, and people tapped the toast.

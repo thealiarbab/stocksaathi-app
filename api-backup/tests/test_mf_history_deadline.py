@@ -96,3 +96,60 @@ def test_limit_is_below_the_browser_limit():
     js = (ROOT / "js" / "data" / "marketData.js").read_text(encoding="utf-8")
     browser_s = int(re.search(r"const FETCH_TIMEOUT_MS = ([\d_]+);", js).group(1).replace("_", "")) / 1000
     assert mf.MFAPI_DEADLINE_S + 1 <= browser_s
+
+
+# The saved copy: past NAVs never change, so an earlier answer is served while
+# mfapi.in is slow, marked stale.
+def _store(monkeypatch, rows):
+    """A made-up mf_nav_history table: rows = {code: body}."""
+    calls = []
+
+    def request(method, path, body=None, headers=None, timeout=3.0):
+        calls.append(method)
+        if method == "POST":
+            row = json.loads(body)
+            rows[row["amfi_code"]] = row["body"]
+            return 201, b""
+        code = re.search(r"amfi_code=eq\.(\d+)", path).group(1)
+        return 200, json.dumps([{"body": rows[code]}] if code in rows else []).encode()
+    monkeypatch.setattr(mf._supa_http, "request", request)
+    monkeypatch.setattr(mf, "_saved_day", {})
+    return calls
+
+
+def test_good_answer_is_saved_once_a_day_and_not_marked_stale(upstream, monkeypatch):
+    rows = {}
+    calls = _store(monkeypatch, rows)
+    assert "stale" not in json.loads(_reply()["body"])
+    _reply()
+    assert calls == ["POST"]
+    assert rows["118718"]["data"][0]["nav"] == "12.5" and "stale" not in rows["118718"]
+
+
+def test_slow_source_serves_the_saved_copy(upstream, monkeypatch):
+    calls = _store(monkeypatch, {"118718": {"scheme_name": "F", "scheme_category": "", "fund_house": "",
+                                            "data": [{"date": "23-12-2026", "nav": "11"}]}})
+    upstream["gap"] = 0.3
+    monkeypatch.setattr(mf, "SAVED_AFTER_S", 0.2)
+    t = time.monotonic()
+    out = _reply()
+    d = json.loads(out["body"])
+    assert time.monotonic() - t < 1
+    assert out["status"] == 200 and d["stale"] is True and d["latest_nav_paise"] == 1100
+    assert "s-maxage=300," in out["headers"]["Cache-Control"]
+    assert calls == ["GET"]            # an old copy is never written back as new
+
+
+def test_no_copy_still_waits_for_a_late_answer(upstream, monkeypatch):
+    _store(monkeypatch, {})
+    upstream["gap"] = 0.05             # about 0.5 s in all
+    monkeypatch.setattr(mf, "SAVED_AFTER_S", 0.1)
+    out = _reply()
+    assert out["status"] == 200 and "stale" not in json.loads(out["body"])
+
+
+def test_store_down_changes_nothing(upstream, monkeypatch):
+    def boom(*a, **k):
+        raise OSError("down")
+    monkeypatch.setattr(mf._supa_http, "request", boom)
+    assert _reply()["status"] == 200
