@@ -57,11 +57,12 @@ async function makeNonce() {
 
 /**
  * @param main      page root
- * @param onError   (message) => void
- * @param onSignedIn async () => void, runs after Supabase has the session
+ * @param onError   (message, error) => void
+ * @param onSignedIn async (user) => void, runs after Supabase has the session
+ * @param onStep    ("open" | "back") => void: Google's window opened, Google answered
  * @param text      "continue_with" | "signup_with" (Google's button wording)
  */
-export async function wireGoogleButton(main, onError, onSignedIn, text = "continue_with", onShown = null) {
+export async function wireGoogleButton(main, onError, onSignedIn, text = "continue_with", onShown = null, onStep = null) {
   const wrap = main.querySelector("#auth-google");
   const slot = main.querySelector("#auth-google-gis");
   const btn = main.querySelector("#auth-google-btn");
@@ -79,11 +80,12 @@ export async function wireGoogleButton(main, onError, onSignedIn, text = "contin
     window.addEventListener("pageshow", (e) => { if (e.persisted) btn.disabled = false; });
     btn.addEventListener("click", async () => {
       btn.disabled = true;
+      onStep?.("open");
       try {
         await signInWithGoogle();              // navigates away to Google
       } catch (err) {
         btn.disabled = false;
-        onError?.(err.message || "Couldn't open Google sign-in. Try again.");
+        onError?.(err.message || "Couldn't open Google sign-in. Try again.", err);
       }
     });
   };
@@ -108,12 +110,13 @@ export async function wireGoogleButton(main, onError, onSignedIn, text = "contin
       slot.style.opacity = "0.5";
       slot.style.pointerEvents = "none";
       try {
-        await signInWithGoogleIdToken(resp.credential, nonce.raw);
-        await onSignedIn?.();
+        onStep?.("back");
+        const user = await signInWithGoogleIdToken(resp.credential, nonce.raw);
+        await onSignedIn?.(user);
       } catch (err) {
         slot.style.opacity = "";
         slot.style.pointerEvents = "";
-        onError?.(err.message || "Google sign-in didn't finish. Try again.");
+        onError?.(err.message || "Google sign-in didn't finish. Try again.", err);
       }
     },
   });
@@ -127,5 +130,6 @@ export async function wireGoogleButton(main, onError, onSignedIn, text = "contin
     shape: "pill",
     logo_alignment: "center",
     width,
+    click_listener: () => onStep?.("open"),
   });
 }

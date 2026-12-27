@@ -310,8 +310,9 @@ export const GOOGLE_CLIENT_ID = "84599335055-ihl81mub9uiak46o0obppt2ao9l8ihvo.ap
 export async function signInWithGoogleIdToken(idToken, rawNonce) {
   const client = await sb();
   if (!client) throw new Error("Couldn't reach StockSaathi's servers. Check your connection and try again.");
-  const { error } = await client.auth.signInWithIdToken({ provider: "google", token: idToken, nonce: rawNonce });
+  const { data, error } = await client.auth.signInWithIdToken({ provider: "google", token: idToken, nonce: rawNonce });
   if (error) throw new Error(prettifySbError(error.message));
+  return data?.user || null;
 }
 
 /**

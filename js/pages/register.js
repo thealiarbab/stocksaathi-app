@@ -13,6 +13,7 @@ import { suggestEmail, checkEmailDomain, inboxLinkFor } from "../auth/emailCheck
 import { googleButtonHtml, wireGoogleButton } from "../components/googleButton.js";
 import { triesBarHtml, runLockCountdown } from "../components/triesBar.js";
 import { logEvent } from "../features/telemetry.js";
+import { openSignup, signupStep, signupStepOnce, signupReady, signupError, justMade } from "../features/signupSteps.js";
 import { icon as lineIcon } from "../components/icons.js";
 
 export function renderRegister(main) {
@@ -43,6 +44,9 @@ export function renderRegister(main) {
   // valid 10 minutes; after an hour the student gets the form again.
   const PENDING_KEY = "ss.otpPending";
   const PENDING_MAX_MS = 60 * 60 * 1000;
+  // From the link in the email, which opens a tab of its own: not a new start.
+  const byLink = new URLSearchParams(location.search).has("confirmed");
+  if (!byLink) openSignup();
 
   // From the login page: an account that never confirmed. Send a fresh code
   // and go straight to the code screen. (The address comes via
@@ -56,7 +60,7 @@ export function renderRegister(main) {
       stage = "otp";
       sendState = "sending";
       sendPromise = resendSignupOtp(email)
-        .then(() => { if (sendRound) return; sentAt.push(new Date()); sendState = "sent"; savePending(); updateOtpStatus(); })
+        .then(() => { if (sendRound) return; signupStep("code_sent"); sentAt.push(new Date()); sendState = "sent"; savePending(); updateOtpStatus(); })
         .catch(() => { if (sendRound) return; sendState = "unknown"; updateOtpStatus(); });
       savePending();
       startResendTimer();
@@ -108,6 +112,7 @@ export function renderRegister(main) {
       if (!client) return;
       const { data } = await client.auth.getSession();
       if (data?.session?.user) {
+        if (byLink || stage === "otp") signupReady("email");
         const { refreshCurrentUser } = await import("../auth/accounts.js");
         await refreshCurrentUser();
         const { bootSync, loadAllFromDb } = await import("../db/sync.js");
@@ -129,8 +134,10 @@ export function renderRegister(main) {
 
   function renderForm() {
     // Drawn folded from the start when Google was on last time: folding it
-    // after the check came back made the form flash for a moment.
-    const foldEmail = googleSignInLikely();
+    // after the check came back made the form flash for a moment. Open when
+    // somebody comes back to it, after a sign-up that failed or "Change email":
+    // from 8 November to 27 December 2026 the reason stood in the folded form.
+    const foldEmail = googleSignInLikely() && !pendingFormError && !typed.email;
     main.innerHTML = `
       <div class="auth-wrap">
         <div class="auth-card">
@@ -229,15 +236,22 @@ export function renderRegister(main) {
     const openEmail = (focus) => {
       regForm.hidden = false;
       emailToggle.hidden = true;
+      if (focus) signupStepOnce("pick_email");
       if (focus) { try { main.querySelector("#r-name")?.focus(); } catch {} }
     };
     emailToggle.addEventListener("click", () => openEmail(true));
-    wireGoogleButton(main, (msg) => { openEmail(false); showErr(msg); }, finishSignIn, "signup_with", () => {
+    regForm.addEventListener("focusin", () => signupStepOnce("pick_email"));   // the form can stand open from the start
+    const googleDone = async (user) => {
+      if (justMade(user)) signupReady("google"); else signupStep("google_known");
+      await finishSignIn();
+    };
+    const googleStep = (s) => { if (s === "open") signupStepOnce("pick_google"); signupStep(`google_${s}`); };
+    wireGoogleButton(main, (msg, err) => { signupError(err, "google"); openEmail(false); showErr(msg); }, googleDone, "signup_with", () => {
       const typed = [...regForm.querySelectorAll("input")].some(i => i.type !== "checkbox" && i.value.trim());
       if (typed || regForm.contains(document.activeElement) || errBox.textContent.trim()) return;
       regForm.hidden = true;
       emailToggle.hidden = false;
-    }).then((shown) => { if (shown === false) openEmail(false); });   // Google is off: the form is the only way
+    }, googleStep).then((shown) => { if (shown === false) openEmail(false); });   // Google is off: the form is the only way
 
     // Start loading the database client now, not when Create account is
     // pressed: the sign-up call used to wait for it first.
@@ -320,18 +334,18 @@ export function renderRegister(main) {
 
       main.querySelectorAll(".input-missing").forEach((el) => el.classList.remove("input-missing"));
       termsBox.classList.remove("reg-terms-missing");
-      if (!name || name.length < 2) return showErr("Please enter your full name.", "#r-name");
-      if (!username) return showErr("Pick a username.", "#r-username");
-      if (!email) return showErr("Enter your email address. Your sign-up code goes there.", "#r-email");
-      if (!pw) return showErr("Choose a password (at least 8 characters).", "#r-pw");
-      const uerr = validateUsername(username); if (uerr) return showErr(uerr, "#r-username");
+      if (!name || name.length < 2) return showErr("Please enter your full name.", "#r-name", "name");
+      if (!username) return showErr("Pick a username.", "#r-username", "username");
+      if (!email) return showErr("Enter your email address. Your sign-up code goes there.", "#r-email", "email");
+      if (!pw) return showErr("Choose a password (at least 8 characters).", "#r-pw", "password");
+      const uerr = validateUsername(username); if (uerr) return showErr(uerr, "#r-username", "username");
       // A likely typo stops the submit once; the user picks the fix or keeps it.
       if (showSuggestion(true)) { hint.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
-      if (!validateEmail(email)) return showErr("Enter a valid email address.", "#r-email");
-      const perr = validatePassword(pw); if (perr) return showErr(perr, "#r-pw");
+      if (!validateEmail(email)) return showErr("Enter a valid email address.", "#r-email", "email");
+      const perr = validatePassword(pw); if (perr) return showErr(perr, "#r-pw", "password");
       if (!main.querySelector("#r-terms").checked) {
         termsBox.classList.add("reg-terms-missing");
-        return showErr("Tick the box above to agree to the Terms, then press Create account.");
+        return showErr("Tick the box above to agree to the Terms, then press Create account.", null, "terms");
       }
 
       btn.disabled = true;
@@ -349,7 +363,7 @@ export function renderRegister(main) {
         if (domainState === "nomx") keptAsTyped.add(email.toLowerCase());   // second press goes through
         return showErr(domainState === "nodomain"
           ? `"${domain}" isn't a real email domain, so your code could never arrive. Check the part after the @.`
-          : `"${domain}" doesn't seem to accept email. Check the part after the @, or press Create account again if you're sure.`);
+          : `"${domain}" doesn't seem to accept email. Check the part after the @, or press Create account again if you're sure.`, null, "email");
       }
       // Show the code screen now; the account is created and the email
       // sent in the background (the email alone is ~3 s on Supabase's side).
@@ -367,6 +381,7 @@ export function renderRegister(main) {
       // counts these, not presses of the button (a press the checks stop is
       // not a sign-up attempt). Counted in api/_ops.js opsSignupFlow.
       logEvent("form_submit", "reg-sent");
+      signupStep("email_sent");
       const signupPromise = registerAccount({ username, email, password: pw, displayName: name });
       sendPromise = signupPromise.then(() => {}, () => {});
       // Slow is not failed: past 15 s the email usually still arrives, so
@@ -379,6 +394,7 @@ export function renderRegister(main) {
         clearTimeout(slowNote);
         if (res && res.needsConfirmation) {
           if (round !== sendRound) return;
+          signupStep("code_sent");
           sentAt.push(new Date());
           sendState = "sent";
           savePending();
@@ -388,11 +404,13 @@ export function renderRegister(main) {
         // Already signed in (email confirmation off)
         sendState = "sent";
         clearPending();
+        signupReady("email");
         await finishSignIn();
       } catch (err) {
         clearTimeout(slowNote);
         if (round !== sendRound) return;
         sendState = "idle";
+        signupError(err);
         clearPending();
         if (stage === "otp") {
           if (resendTimer) { clearInterval(resendTimer); resendTimer = null; }
@@ -426,8 +444,9 @@ export function renderRegister(main) {
     // student who sees nothing happen taps again (92 rapid repeat taps on
     // Create account, 18 Oct). Bring it into view.
     // field: the input to mark and focus. The message sits right above the
-    // button, where the eye already is.
-    function showErr(msg, field) {
+    // button, where the eye already is. why: its name in the sign-up steps.
+    function showErr(msg, field, why) {
+      if (why) signupStep(`error_${why}`);
       errBox.innerHTML = `<div class="error-msg">${escapeHtml(msg)}</div>`;
       const el = field ? main.querySelector(field) : null;
       if (el) { el.classList.add("input-missing"); try { el.focus({ preventScroll: true }); } catch {} }
@@ -516,7 +535,7 @@ export function renderRegister(main) {
     // Fires when the user clicks the confirmation link (either in this tab
     // via emailRedirectTo or in another tab — the session is written to
     // localStorage key ss.sb.session.v1 and the storage event propagates).
-    let authUnsub = null;
+    let authUnsub = null, checking = false;
     (async () => {
       const { sb } = await import("../db/supabase.js");
       const client = await sb();
@@ -536,6 +555,8 @@ export function renderRegister(main) {
     async function onSignedIn() {
       if (stage !== "otp") return;
       clearPending();
+      if (checking) { checking = false; signupStep("code_ok"); }      // Supabase says so before verifySignupOtp returns
+      signupReady("email");
       try {
         if (resendTimer) clearInterval(resendTimer);
         authUnsub?.();
@@ -568,9 +589,12 @@ export function renderRegister(main) {
         const round = sendRound;
         if (sendState === "sending" || sendState === "slow") await sendPromise;
         if (stage !== "otp" || round !== sendRound) return;
+        checking = true;
         await verifySignupOtp({ email: pendingEmail, code });
         await onSignedIn();
       } catch (err) {
+        checking = false;
+        if (err.code === "invalid_code") signupStep("code_wrong"); else signupError(err);
         // Supabase's "Token has expired or is invalid" (15 times on 18 Oct)
         // reads like a fault; it is almost always a typo or the code from an
         // older email after Resend.
@@ -604,6 +628,7 @@ export function renderRegister(main) {
       try {
         await resendSignupOtp(pendingEmail);
         if (round !== sendRound) return;
+        signupStep("code_sent");
         sentAt.push(new Date());
         sendState = "sent";
         savePending();
@@ -613,6 +638,7 @@ export function renderRegister(main) {
       } catch (err) {
         if (round !== sendRound) return;
         sendState = sentAt.length ? "sent" : "unknown";
+        signupError(err);
         updateOtpStatus();
         errBox.innerHTML = `<div class="error-msg">${escapeHtml(err.message)}</div>`;
         resendBtn.disabled = false;

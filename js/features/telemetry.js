@@ -15,6 +15,7 @@
 import { currentUser } from "../auth/accounts.js";
 import { sb } from "../db/supabase.js";
 import { createLoadWatch } from "./loadWatch.js";
+import { isUi2 } from "./ui2.js";
 
 const ENDPOINT = "/api/ai?op=ev";
 const VID_KEY = "ss.vid.v1";
@@ -82,6 +83,8 @@ function browserName(ua) {
   if (/safari/i.test(ua)) return "Safari";
   return "Other";
 }
+// The look this page load has: 2 the new one, 1 the old one.
+const look = () => (isUi2() ? 2 : 1);
 const UA = navigator.userAgent || "";
 const DEV = device(), OS = osName(UA), BR = browserName(UA);
 
@@ -148,6 +151,7 @@ function startSession() {
     cores: navigator.hardwareConcurrency || "",
     touch: navigator.maxTouchPoints || 0,
     signed: currentUser() ? 1 : 0,
+    ui: look(),
   };
   queue.push([Date.now(), "session_start", location.pathname, pageTitle(), p, sid]);
 }
@@ -202,7 +206,7 @@ function openPage(from) {
   page = { path, start: Date.now(), visibleMs: 0, visibleSince: document.hidden ? 0 : Date.now(), maxScroll: scrollPct() };
   // Only the NAMES of query parameters: values can be secrets (reset links).
   const keys = [...new URLSearchParams(location.search).keys()].join(",").slice(0, 120);
-  ev("page", pageTitle(), { from: from || "", qk: keys, dev: DEV }, path);
+  ev("page", pageTitle(), { from: from || "", qk: keys, dev: DEV, ui: look() }, path);
 }
 function onRoute() {
   if (page && page.path === location.pathname) return;
@@ -623,7 +627,10 @@ function sendPerf() {
   perfSent = true;
   const nav = performance.getEntriesByType("navigation")[0];
   const fcp = performance.getEntriesByName("first-contentful-paint")[0];
-  ev("perf", null, {
+  // The look is also the target: web_event_daily keeps targets, not props, so
+  // page loads and visitors per day and look outlive the raw rows.
+  ev("perf", `ui${look()}`, {
+    ui: look(),
     ttfb: nav ? Math.round(nav.responseStart) : "",
     fcp: fcp ? Math.round(fcp.startTime) : "",
     lcp: perf.lcp || "", cls: Math.round(perf.cls * 1000) / 1000, inp: perf.inp || "",
@@ -691,6 +698,7 @@ export function startTelemetry() {
   addEventListener("error", onError, true);
   addEventListener("unhandledrejection", onRejection);
   // styles.js says so just before it reloads the page onto the new build.
+  addEventListener("ss:look", (e) => ev("look", `${e.detail?.from}>${e.detail?.to}`, { from: e.detail?.from, to: e.detail?.to }));
   addEventListener("ss:recovering", (e) => loadWatch.recovering(e.detail?.how || "reload"));
   // On document, not window: the browser leaves the window out of the path of
   // an element's load event, so a window listener never sees a stylesheet load.

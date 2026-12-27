@@ -23,7 +23,7 @@ const PERSON_KEYS = [
   "ss.chat.sessions.v1", "ss.chat.meta.v1", "ss.coachchat.v1", "ss.chat.owner.v1",
   "ss.chat.projects.v1", "ss.search.recent.v1", "ss.guides.v1", "ss.refund.taken",
 ];
-const TAB_KEYS = ["ss.sw-update-chat-draft.v1", "ss.verifyEmail", "ss.otpPending", "ss.wantedPage"];
+const TAB_KEYS = ["ss.sw-update-chat-draft.v1", "ss.verifyEmail", "ss.otpPending", "ss.wantedPage", "ss.signupSteps"];
 
 const drop = (store, key) => { try { store.removeItem(key); } catch {} };
 function keys() {

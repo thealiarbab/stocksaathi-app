@@ -57,6 +57,21 @@ export function cleanUrlFromLegacyHash(hash) {
   return path + search + frag;
 }
 
+// Google's own page sends people back to /login with the session, or the reason
+// it did not work, in the fragment. supabase-js reads and clears it as soon as
+// it starts, which can be before the login page's file has arrived: the page
+// then found nothing and left a signed-in student on the login form. So it is
+// noted here, when the first scripts run. Never the tokens.
+let handoff = typeof location !== "undefined" && location.pathname === "/login" && /access_token=|error_description=/.test(location.hash)
+  ? { why: new URLSearchParams(location.hash.slice(1)).get("error_description") } : null;
+
+/** Did this page load come back from Google? Answers once: { why } or null. */
+export function takeGoogleReturn() {
+  const h = handoff;
+  handoff = null;
+  return h;
+}
+
 /**
  * Rewrite a legacy "#/…" URL in place. Returns true if it did.
  * Uses replaceState so the old form never lands in the back stack.

@@ -5,10 +5,12 @@
 import { loginAccount, readEmailLinkParams, verifyEmailLink } from "../auth/accounts.js";
 import { switchUser } from "../state.js";
 import { navigate } from "../router.js";
+import { takeGoogleReturn } from "../navigation.js";
 import { googleButtonHtml, wireGoogleButton } from "../components/googleButton.js";
 import { triesBarHtml, runLockCountdown } from "../components/triesBar.js";
 import { icon as lineIcon } from "../components/icons.js";
 import { takeWanted } from "../features/wantedPage.js";
+import { signupStep, signupReady, signupError, backFromGoogle, justMade } from "../features/signupSteps.js";
 
 // Shared by password login, Google sign-in (which returns to /login with the
 // session in the URL fragment) and the signup page.
@@ -82,7 +84,10 @@ export function renderLogin(main) {
   // Show / hide password toggle. Critical on mobile where users can't
   // see what swipe-input / autocorrect actually typed.
   wirePasswordToggle(main, "#l-pw", "#l-pw-toggle");
-  wireGoogleButton(main, (msg) => { errBox.innerHTML = `<div class="error-msg">${escapeHtml(msg)}</div>`; }, finishSignIn);
+  wireGoogleButton(main, (msg) => { errBox.innerHTML = `<div class="error-msg">${escapeHtml(msg)}</div>`; }, async (user) => {
+    if (justMade(user)) signupReady("google");      // Google made the account here, without the sign-up page
+    await finishSignIn();
+  });
 
   // Sign-in, invite and email-change links from our emails land here with
   // ?token_hash=&type= (read and cleared from the address bar at once).
@@ -108,15 +113,23 @@ export function renderLogin(main) {
 
   // Back from Google: supabase-js reads the session from the URL fragment
   // when the client starts. Finish the sign-in instead of showing the form.
-  if (/access_token=|error_description=/.test(location.hash)) {
+  const back = takeGoogleReturn();
+  if (back) {
     (async () => {
       try {
         const { sb } = await import("../db/supabase.js");
         const client = await sb();
         const { data } = client ? await client.auth.getSession() : { data: null };
-        if (data?.session?.user) { await finishSignIn(); return; }
-        const why = new URLSearchParams(location.hash.slice(1)).get("error_description");
-        if (why) errBox.innerHTML = `<div class="error-msg">Google sign-in didn't finish: ${escapeHtml(why)}. Try again.</div>`;
+        const user = data?.session?.user, fromSignup = backFromGoogle();
+        if (user) {
+          if (fromSignup) signupStep("google_back");
+          if (justMade(user)) signupReady("google");
+          else if (fromSignup) signupStep("google_known");
+          await finishSignIn();
+          return;
+        }
+        if (fromSignup) signupError(null, "google");
+        if (back.why) errBox.innerHTML = `<div class="error-msg">Google sign-in didn't finish: ${escapeHtml(back.why)}. Try again.</div>`;
       } catch (e) {
         console.warn("google return failed:", e);
       }

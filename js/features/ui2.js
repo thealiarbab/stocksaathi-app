@@ -33,6 +33,8 @@ export function canSwitchLook() {
 
 /** The student's own choice, kept in this browser. Loads the page again. */
 export function chooseLook(on) {
+  // telemetry.js writes the switch down before the page goes.
+  try { dispatchEvent(new CustomEvent("ss:look", { detail: { from: isUi2() ? 2 : 1, to: on ? 2 : 1 } })); } catch {}
   try { localStorage.setItem(UI2_KEY, on ? "1" : "0"); } catch {}
   const u = new URL(location.href);
   u.searchParams.delete("ui2");

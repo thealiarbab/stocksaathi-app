@@ -4188,6 +4188,8 @@ const EV_KINDS = new Set([
   "trade_headsup", // before-trade line: shown / placed / cancelled (stockDetail.js, coach/headsUp.js)
   "heard",       // how-did-you-hear card: shown / more / other_text (heardPopup.js)
   "recovered",   // a stylesheet that failed and then loaded, or was fixed by a reload (loadWatch.js)
+  "signup_step", // open / pick_google / … / ready_email, with the look: "open/ui1" (signupSteps.js)
+  "look",        // the look was switched: "1>2" or "2>1" (ui2.js)
   "report_card", // the card page: story:open / story:N / send:open / send:share / send:save / part:<key> / how
 ]);
 const EV_BOT = /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|preview|facebookexternalhit|whatsapp|python-requests|curl|wget/i;
