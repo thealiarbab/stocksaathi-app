@@ -139,6 +139,8 @@ Read before touching: `js/coach/reportCard*.js`, `js/pages/reportCard*.js`, `rep
 - **Saved weeks:** table `report_card_weeks` (migration `2026-11-28a`; one
   row per user per IST week; users read their own, only the server writes).
   The page shows the last four; "Show all N weeks" opens a sheet with all.
+  Beside a whole mark stands the exact difference to the week before, "same"
+  only for 0. The rule of 3 marks (`MOVE_MARKS`) is for the single parts.
   The card page calls `/api/ai?op=report-card-week` with the user's token:
   the server scores that user with `scoreCardFor` (the same modules; also
   behind the admin view), saves this week's row (again at most every 30

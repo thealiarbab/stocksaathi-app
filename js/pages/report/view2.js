@@ -123,10 +123,11 @@ function weeks(vm, k, o) {
       <p class="r2-read" data-read aria-live="off">&nbsp;</p>
       <svg class="r2-chart" data-chart width="100%" height="132" role="img" aria-label="${esc(T(`Your marks, week by week. From ${all[0].score} marks to ${vm.score} marks.`, `Tumhare marks, hafte dar hafte. ${all[0].score} se ${vm.score} marks.`))}" data-says="${esc(JSON.stringify(all.map((w) => `${w.score} marks, ${k.fullDay(w.week)}`)))}">${goal ? `<line class="goal" x1="0" x2="100%" y1="${pct(y(goal))}" y2="${pct(y(goal))}"/>` : ""}${lines}${dots}</svg>`;
   }
+  // Whole marks beside each other: the exact difference, "same" only for none (MOVE_MARKS is for single parts).
   const rows = all.slice(-4).reverse().map((w) => {
     const before = all[all.indexOf(w) - 1];
     const by = before ? w.score - before.score : null, open = o.week === w.week;
-    const delta = by == null ? "" : Math.abs(by) < W.MOVE_MARKS ? `<span class="r2-by">${T("same", "utna hi")}</span>` : `<span class="r2-by ${by > 0 ? "up" : "down"}">${icon(by > 0 ? "rise" : "drop", { size: 14 })}${Math.abs(by)}</span>`;
+    const delta = by == null ? "" : !by ? `<span class="r2-by">${T("same", "utna hi")}</span>` : `<span class="r2-by ${by > 0 ? "up" : "down"}">${icon(by > 0 ? "rise" : "drop", { size: 14 })}${Math.abs(by)}</span>`;
     const plating = W.cardPlating(w.grade);
     return `<li><button type="button" class="r2-week" data-rc="week:${w.week}" aria-expanded="${open}">${sealSvg(w.grade, 44, plating)}<span class="mid"><b>${w.now ? T("This week", "Yeh hafta") : esc(day(w.week, true))}</b><span>${esc([w.grade, plating === "plain" ? T("a plain card", "saada card") : T(`a ${plating === "platinum" ? "rainbow" : plating} card`, `${plating === "platinum" ? "rainbow" : plating} card`)].join(", "))}</span></span><span class="end"><b class="u-num">${w.score}</b>${delta}</span><i class="chev">${icon("next", { size: 20 })}</i></button>
       ${open ? `<dl class="r2-wparts">${W.PART_KEYS.filter((key) => Number.isFinite(w.parts?.[key])).map((key) => `<div><dt>${esc(k.NAME[key])}</dt><dd class="u-num">${w.parts[key]}</dd></div>`).join("")}</dl>` : ""}</li>`;

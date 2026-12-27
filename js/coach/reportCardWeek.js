@@ -110,7 +110,7 @@ export function partsOf(rc) {
   return out;
 }
 
-export const MOVE_MARKS = 3;      // a part that moved less than this "held"
+export const MOVE_MARKS = 3;      // a part that moved less than this "held". Not for the whole mark: beside another week's it shows every mark
 /** Parts that moved 3 marks or more since `prev`, biggest move first. */
 export function changesSince(prev, now) {
   const out = [];

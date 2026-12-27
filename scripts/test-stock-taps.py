@@ -1523,6 +1523,40 @@ def new_look_report(browser):
     ctx.close()
 
 
+def report_weeks(browser):
+    """The whole mark beside that of the week before: 1 and 2 are said, "same" is only for none."""
+    print("\n-- report card, week by week, both looks")
+    more = [ui_stub.trade(i, "INFY", "BUY" if i % 2 else "SELL", 1, 151000 + i * 900, "2026-12-%02dT05:30:00Z" % (4 + i)) for i in range(1, 7)]
+    weeks = [{"week": w, "score": s, "grade": "A" if s > 69 else "B+", "parts": {"discipline": s}} for w, s in
+             (("2026-11-09", 70), ("2026-11-16", 71), ("2026-11-23", 71), ("2026-11-30", 69), ("2026-12-07", 74), ("2026-12-14", 73))]
+    for look in (1, 2):
+        for hi in (False, True):
+            name = "look %d%s" % (look, ", Hinglish" if hi else "")
+            same = "utna hi" if hi else "same"
+            ctx = ui_stub.new_context(browser, BASE, 360, 668, trades=more)
+            ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); localStorage.setItem('ss.rcWeeks.v2', JSON.stringify({ uid: %s, at: Date.now(), weeks: %s })); } catch (e) {}"
+                                % (look - 1, json.dumps(ui_stub.UID), json.dumps(weeks)))
+            page = ctx.new_page()
+            page.goto(BASE + "/report-card", wait_until="domcontentloaded")
+            page.wait_for_selector(".r2-meter" if look == 2 else '[data-rc="weeks"]', timeout=30000)
+            if hi:
+                page.evaluate("import('/js/state.js').then((m) => m.setSetting('hinglish', true))")
+                page.wait_for_function("document.querySelector('#main').innerText.includes('Hafte') || document.querySelector('#main').innerText.includes('hafte')", timeout=10000)
+            if look == 2:
+                page.locator("#r2-t-weeks").click()
+                page.wait_for_selector(".r2-week")
+                rows = page.evaluate("[...document.querySelectorAll('.r2-week')].map((r) => { const d = r.querySelector('.r2-by'); return (d.classList.contains('down') ? '-' : d.classList.contains('up') ? '+' : '') + d.innerText.trim(); })")
+                check(name + ": the last weeks say every mark", rows[1:] == ["-1", "+5", "-2"], rows)
+            page.locator('[data-rc="weeks"]').click()
+            page.wait_for_selector(".rc4-aw li")
+            page.wait_for_timeout(400)
+            rows = page.evaluate("[...document.querySelectorAll('.rc4-aw .end small')].map((e) => e.innerText.trim())")
+            check(name + ": the list of all weeks says every mark", rows[1:] == ["-1", "+5", "-2", same, "+1", ""], rows)
+            if os.environ.get("WEEKS_SHOTS") and not hi:
+                page.screenshot(path=os.path.join(os.environ["WEEKS_SHOTS"], "report-weeks-list-%s.png" % ("new" if look == 2 else "old")))
+            ctx.close()
+
+
 def new_look_search(browser):
     print("\n-- new look: matches under the search box")
     ctx = new_context(browser, BASE, 360, 668, log={})
@@ -3054,7 +3088,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

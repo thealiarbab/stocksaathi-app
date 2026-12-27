@@ -607,6 +607,20 @@ function clean(x, pathName = "rc") {
   ok("parts of a card: locked is null", W.partsOf(rcLike).research === null && W.partsOf(rcLike).discipline === 80);
   ok("standouts leave vs Nifty out", W.standouts(rcLike).best.key === "discipline" && W.standouts(rcLike).low.key === "learning");
 
+  // the list of weeks, new look: both whole marks stand there, so the difference is exact
+  {
+    const { page2 } = await import("../js/pages/report/view2.js");
+    const marks = [74, 71, 71, 69, 70], weeks = marks.slice(0, 4).map((score, i) => ({ week: ["2026-10-19", "2026-10-26", "2026-11-02", "2026-11-09"][i], score, grade: "B+", parts: {} }));
+    const list = (hi) => {
+      const k = { T: (en, h) => (hi ? h : en), esc: String, day: String, fullDay: String, hinglish: () => hi, marks: (n) => n + " marks", NAME: {}, PLATE: {}, CARD_WORD: {}, cardOf: () => ({ building: { have: 0, need: 5 }, stats: [] }) };
+      const vm = { graded: true, wk: "2026-11-16", score: marks[4], grade: "B+", saved: weeks, weeksKnown: true, road: [], next: null };
+      return page2(vm, { pillars: {} }, k, { tab: "weeks", remarks: "", achievements: "" }).split('class="r2-weeks"')[1];
+    };
+    const said = (html) => [...html.matchAll(/class="r2-by( up| down)?">(?:<svg[^]*?<\/svg>)?([^<]*)</g)].map((m) => (m[1] === " up" ? "+" : m[1] ? "-" : "") + m[2]);
+    ok("weeks: 1 and 2 marks are said, 'same' is only for none", said(list(false)).join() === "+1,-2,same,-3", said(list(false)));
+    ok("weeks, Hinglish: the same numbers", said(list(true)).join() === "+1,-2,utna hi,-3", said(list(true)));
+  }
+
   // the drawings
   const stats = W.PART_KEYS.map((k) => ({ key: k, score: nowP[k], dir: W.dirOf(prev[k], nowP[k]) }));
   const card = A.cardSvg({ score: 64, grade: "B+", name: `<Aarav & "co">`, plating: "silver", art: { key: "discipline", tier: "gold" }, stats, label: "Report card: 64 marks, grade B+" });

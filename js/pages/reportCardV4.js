@@ -367,7 +367,7 @@ function openWeeks(vm) {
   const name = (w) => (w.now ? T("This week", "Yeh hafta") : fullDay(w.week));
   const row = (w, i) => {
     const plating = W.cardPlating(w.grade), by = i ? w.score - all[i - 1].score : 0;
-    const change = !i ? "" : Math.abs(by) < W.MOVE_MARKS ? T("same", "utna hi") : `${by > 0 ? "+" : "-"}${Math.abs(by)}`;
+    const change = !i ? "" : !by ? T("same", "utna hi") : `${by > 0 ? "+" : "-"}${Math.abs(by)}`;
     return `<li><button type="button" data-w="${i}" aria-expanded="false">${sealSvg(w.grade, 40, plating)}<span><b>${esc(name(w))}</b><small>${esc([w.grade, PLATE[plating]].filter(Boolean).join(", "))}</small></span><span class="end"><b>${w.score}</b><small>${change}</small></span></button></li>`;
   };
   const sheet = openSheet({ title: T("Week by week", "Hafte dar hafte"), html: `
