@@ -296,6 +296,9 @@ def cancel_button(browser, look2=False):
         words = wait_row.inner_text()
         check("the waiting order is one row and says what is set aside",
               "1 order is waiting" in words and "₹2,640.00 is set aside for it." in words and page.locator("[data-cancel-order]").count() == 0, words)
+        # 27 Dec 2026: the loading shapes' class had the same name, so the icon, the words and the arrow stood under each other.
+        mids = wait_row.evaluate("e => ['.u-ico', '.who', '.chev'].map((s) => { const r = e.querySelector(s).getBoundingClientRect(); return Math.round(r.top + r.height / 2); })")
+        check("the waiting order's icon, words and arrow stand side by side", max(mids) - min(mids) <= 4, mids)
         wait_row.tap()
     page.wait_for_selector("[data-cancel-order]", timeout=25000)
     # The page is laid out once more when the first prices land; tap after that.

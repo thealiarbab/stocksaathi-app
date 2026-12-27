@@ -155,7 +155,7 @@ function ordersBlock(c) {
   // One row, so the holdings stay on the first screen. A tap opens the list.
   const n = c.orders.length, them = n === 1 ? "it" : "them";
   const head = `
-      <button type="button" class="u-row p2-wait" data-orders-toggle aria-expanded="${c.ordersOpen}" data-track="p2_orders">
+      <button type="button" class="u-row p2-queued" data-orders-toggle aria-expanded="${c.ordersOpen}" data-track="p2_orders">
         <span class="u-ico">${icon("hourglass", { size: 20 })}</span>
         <span class="who"><b>${n === 1 ? "1 order is waiting" : `${n} orders are waiting`}</b><span class="u-num">${c.asidePaise > 0 ? `${formatPrice(c.asidePaise)} is set aside for ${them}.` : `Nothing is set aside for ${them}.`}</span></span>
         <span class="chev">${icon("next", { size: 20 })}</span>
