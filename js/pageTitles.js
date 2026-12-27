@@ -8,7 +8,7 @@ export const PAGE_TITLES = {
   "/crash-replay/GFC_2008": "Global Financial Crisis (2008) Replay: Hold or Panic-Sell?",
   "/crash-replay/DEMO_2016": "Demonetisation Shock (2016) Replay: Hold or Panic-Sell?",
   "/chat": "Ask Saathi: Free AI Stock Market Coach | StockSaathi",
-  "/news": "Indian Stock Market News with Sentiment | StockSaathi",
+  "/news": "Indian Stock Market News, Explained | StockSaathi",
   "/learn-stock-market": "How to Learn the Stock Market as a Teenager in India",
   "/for-students": "Stock Market Simulator for School Students | StockSaathi",
   "/about": "About StockSaathi: Founded by Ali Arbab, Student Developer",

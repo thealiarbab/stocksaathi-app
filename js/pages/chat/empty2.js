@@ -17,7 +17,7 @@ import { getHistory, getMfHistory, getQuoteBatch, getCachedQuotes, subscribeToQu
 import { pfDay, loadPfDay, pfDayWindow, dayChangePaise, heldNow } from "../../data/portfolioDay.js";
 import { listPendingOrders } from "../../features/limitOrders.js";
 import { loadSearchSnapshot, searchSnapshotAsOf } from "../../features/stockSearch.js";
-import { reportedMove, latestSession } from "../../data/companyNews.js";
+import { reportedMove, latestSession } from "../../data/news.js";
 import { formatPrice, formatPct } from "../../money.js";
 import { digits, rollDigits } from "../../components/figures.js";
 import { icon } from "../../components/icons.js";

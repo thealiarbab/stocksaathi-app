@@ -2,8 +2,9 @@
 // NEWS → STOCK MATCHING — which listed companies a headline is about.
 //
 // Built once from the stock list (universeFull.json, ~4,400 companies), so a
-// headline about any of them is tagged, not only the ~45 big names of the hand
-// list in news.js. Used by the news page of the new look (news/view2.js).
+// headline about any of them is found. This is about NAMES in a piece of text.
+// Whether the story is about that company is decided in newsAbout.js, the only
+// file that uses this one.
 //
 // A wrong company is worse than none, so each name has a kind:
 //   sure    picked by hand ("Asian Paints"): anywhere, in any letters.
@@ -296,7 +297,7 @@ const CAPS_WITH_SHARES = words("epl kse mps bpl pds fdc dcw efc bsl avax ems");
 // In A HEADLINE ALL IN CAPITALS these are words.
 const CAPS_ALSO_A_WORD = words("sail rec hal bel gail take rites pakka sonam nava cams");
 // Houses that write about other companies' shares.
-const ADVISERS = words("MOTILALOFS JMFINANCIL ANGELONE NUVAMA GEOJITFSL EMKAY ANANDRATHI ICRA CRISIL CARERATING CHOICEIN");
+export const ADVISERS = words("MOTILALOFS JMFINANCIL ANGELONE NUVAMA GEOJITFSL EMKAY ANANDRATHI ICRA CRISIL CARERATING CHOICEIN");
 const ADVICE = words("target targets upside buy sell rating ratings picks sees says coverage upgrades downgrades recommends stocks");
 
 const SHARE = words("share shares stock");
@@ -391,13 +392,25 @@ export function breather() {
 const RIGHTS = /-RE\d*$/;
 const SECOND_PAPER = /PP$|DVR|CCPS$/;
 
+/** (text) => could it name one of these companies? Quick and generous: it only
+ *  saves reading the other stories. */
+export function couldName(rows) {
+  const first = new Set();
+  const add = (name) => { const t = tokens(name)[0]; if (t) first.add(t.key); };
+  const syms = new Set(rows.map((r) => r.symbol));
+  for (const r of rows) { add(cleanName(r.name)); for (const n of ALIASES[r.symbol] || []) add(n); }
+  for (const [sym, n] of MORE_NAMES) if (syms.has(sym)) add(n);
+  return (text) => tokens(text).some((w) => first.has(w.key));
+}
+
 /**
  * Build a matcher from the stock list. rows: [{symbol, name, kind}].
  * texts: the headlines it will be asked about. Only companies whose first word
  * stands in one of them are looked at, which is 10 times faster and changes
  * nothing: two names can only be mistaken for each other when they begin with
  * the same word. rest: called now and then, may wait (see breather).
- * Resolves to (text) => [symbols].
+ * Resolves to (text) => [symbols]. match.at(text) also says where each name
+ * stands the first time: [{sym, from, to}].
  */
 export async function buildMatcher(rows, texts, rest = () => {}) {
   const inTexts = new Set(tokens(texts.join("\n")).map((w) => w.key));
@@ -459,7 +472,10 @@ export async function buildMatcher(rows, texts, rest = () => {}) {
 
   // One piece of text at a time: call it for the headline and the summary
   // separately, because whether capitals mean anything depends on the piece.
-  return (text) => companiesIn(String(text || ""), byFirst);
+  const at = (text) => companiesIn(String(text || ""), byFirst);
+  const match = (text) => at(text).map((x) => x.sym);
+  match.at = at;
+  return match;
 }
 
 function companiesIn(text, byFirst) {
@@ -560,5 +576,13 @@ function companiesIn(text, byFirst) {
       isMore = true;
     }
   }
-  return [...new Set(taken.filter((p) => p.state === 2).map((p) => p.c.sym))];
+  const out = new Map();
+  for (const p of taken) {
+    if (p.state !== 2) continue;
+    const from = w[p.a].from, had = out.get(p.c.sym);
+    // In the order they were always given; the place is the first one in the text.
+    if (!had) out.set(p.c.sym, { sym: p.c.sym, from, to: w[p.b - 1].to });
+    else if (from < had.from) { had.from = from; had.to = w[p.b - 1].to; }
+  }
+  return [...out.values()];
 }

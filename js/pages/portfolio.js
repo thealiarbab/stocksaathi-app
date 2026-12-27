@@ -30,7 +30,7 @@ import { marketStatus } from "../data/prices.js";
 import { getQuoteBatch, getDataSource, subscribeToQuotes, getCachedQuotes } from "../data/marketData.js";
 import { listPendingOrders, cancelOrder, onOrdersChanged } from "../features/limitOrders.js";
 import { go } from "../navigation.js";
-import { getNews, fmtRelativeTime, labelSentiment } from "../data/news.js";
+import { getNews, nameCompanies, storiesTouching, fmtRelativeTime, labelSentiment } from "../data/news.js";
 import { openStory, storySymbol } from "./news/view2.js";
 import { rollDigits, clock24 } from "../components/figures.js";
 import { mountValueChart } from "../components/valueChart.js";
@@ -495,9 +495,12 @@ export function renderPortfolio(main) {
     let all = [];
     try { all = await getNews({ limit: syms.length ? 1000 : 5 }); } catch (e) { console.warn("news load failed:", e); }
     if (cancelled) return;
-    const mine = all.filter(n => n.symbols?.some(s => syms.includes(s)));
+    const mine = await storiesTouching(all, syms);
+    if (cancelled) return;
     newsFailed = !all.length;
     if (all.length) newsItems = (mine.length ? mine : all).slice(0, 5);
+    if (!mine.length) await nameCompanies(newsItems);   // for the logo beside each
+    if (cancelled) return;
     newsAsked = true;
   }
   function onNewsClick(e) {
@@ -783,7 +786,7 @@ export function renderPortfolio(main) {
       newsAsked, newsFailed,
       news: newsItems.slice(0, 5).map(n => ({
         id: n.id, symbol: storySymbol(n), source: n.source, when: fmtRelativeTime(n.ts),
-        sentiment: n.sentiment, sentimentLabel: labelSentiment(n.sentiment), headline: n.headline,
+        headline: n.headline,
       })),
     }) : `
       <div class="portfolio-hero">
@@ -949,7 +952,7 @@ export function renderPortfolio(main) {
                   <a href="/news" class="news-item" style="padding: 12px;" data-nid="${escapeAttr(n.id)}">
                     <div class="meta">
                       <span class="news-source">${escapeHtml(n.source)} · ${fmtRelativeTime(n.ts)}</span>
-                      <span class="sentiment ${n.sentiment}">${labelSentiment(n.sentiment)}</span>
+                      ${n.sentiment ? `<span class="sentiment ${n.sentiment}">${labelSentiment(n.sentiment)}</span>` : ""}
                     </div>
                     <div class="headline" style="font-size: var(--text-sm);">${escapeHtml(n.headline)}</div>
                   </a>`).join("")}</div>`

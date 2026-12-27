@@ -223,6 +223,10 @@ jobs:
       # Which companies a headline names. A wrong one is worse than none.
       - name: News, company names in headlines
         run: node scripts/test-news-names.mjs
+      # Whose news it is: a tax credit called ITC, a bank that is only quoted,
+      # Saathi's note. And one finished day's reports, kept for good.
+      - name: News, which company a story is about
+        run: node scripts/test-news-about.mjs && python3 scripts/test-news-day.py
 
   prompt-version-sync:
     name: CURRENT_PROMPT_VERSION matches across customCrash.js and pregen-crashes.mjs

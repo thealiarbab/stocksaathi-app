@@ -188,7 +188,7 @@ def main():
                         errs.append("main is empty")
                 report.append({"path": path, "status": status, "final": page.url.replace(BASE, ""),
                                "ok": ok, "errors": errs, "bad_requests": bad,
-                               "warnings": [w for w in warn if "rss2json" not in w]})
+                               "warnings": warn})
                 if not ok:
                     failures.append(path)
                 page.close()

@@ -11,11 +11,10 @@
 
 import { getState, subscribe, accountKnown } from "../../state.js";
 import { currentUser } from "../../auth/accounts.js";
-import { getInstrument, getAllInstruments } from "../../data/universe.js";
-import { breather, buildMatcher } from "../../data/newsMatch.js";
+import { getInstrument } from "../../data/universe.js";
 import { ensureUniverseLoaded } from "../../data/universeLoader.js";
 import { getQuoteBatch } from "../../data/marketData.js";
-import { fmtRelativeTime } from "../../data/news.js";
+import { aboutOf, fmtRelativeTime, nameCompanies, touches } from "../../data/news.js";
 import { formatPct, formatPrice, formatQty, deltaClass } from "../../money.js";
 import { icon } from "../../components/icons.js";
 import { morphHtml } from "../../components/morph.js";
@@ -24,7 +23,7 @@ import { toast } from "../../components/toast.js";
 import { go } from "../../navigation.js";
 import { escapeHtml, escapeAttr } from "../stock/html.js";
 import { pin, shortName } from "../stock/view2.js";
-import { askTake, fetchStories, onTake, openArticle, storyTickers, takeOf } from "../news.js";
+import { askTake, fetchStories, onTake, openArticle, takeOf } from "../news.js";
 import { kindOf, sceneHtml, scenesHtml } from "./scenes.js";
 
 const PAGE = 30;
@@ -43,34 +42,23 @@ const known = (sym) => { const i = getInstrument(sym); return i && !i._stub ? i 
 const nameOf = (sym) => shortName(getInstrument(sym), sym);
 const held = () => Object.keys(getState().holdings || {}).filter((s) => !s.startsWith("MF_"));
 const watched = () => getState().watchlist || [];
-// Which companies a story names. Every listed company is looked for once the
-// company list is here, in the headline first; the lines below it count only when
-// they name a single one. Until then the ~45 names of the short list.
-const found = new WeakMap();   // story -> its companies
+// Which companies a story is about (data/newsAbout.js). Until the company list is
+// here the answer is none, and the page waits for it before it sorts.
+const lookedUp = new Set();    // lists that have been asked about
 async function lookUp(list) {
-  if (!list.length || found.has(list[0]) || !known("RELIANCE")) return;
-  try {
-    const rest = breather();
-    const match = await buildMatcher(getAllInstruments(), list.flatMap((n) => [n.headline, n.body || ""]), rest);
-    const got = [];
-    for (const n of list) {
-      let s = match(n.headline);
-      if (!s.length) { s = match(n.body); if (s.length > 1) s = []; }
-      got.push(s);
-      if (got.length % 10 === 0) await rest();
-    }
-    list.forEach((n, i) => found.set(n, got[i]));   // all at once: the list is sorted once
-  } catch (e) { console.warn("[news] company names:", e); }
+  // A slow company list holds nothing up: this is asked again when it is here.
+  if (!list.length || !known("RELIANCE")) return;
+  try { await nameCompanies(list); } catch (e) { console.warn("[news] company names:", e); }
+  lookedUp.add(list[0].id);
 }
-const names = (n) => {
-  const own = found.get(n);
-  return [...new Set(own ? [...own, ...(takeOf(n)?.impacts || []).map((x) => x.ticker)] : storyTickers(n))].filter((s) => known(s) || !known("RELIANCE"));
-};
+const names = (n) => aboutOf(n).filter(known);
+// And the ones it matters for: Saathi's note knows more than the names in it.
+const reach = (n) => touches(n).filter(known);
 const quoteOf = (sym) => { const q = quotes[sym]; return q && q.source !== "synthetic" && q.pricePaise > 0 ? q : null; };
 const changeOf = (sym) => { const c = quoteOf(sym)?.changePct; return Number.isFinite(c) ? c : null; };
 
 /** For Home: the stock whose logo stands beside a story, or "". */
-export const storySymbol = (n) => { const all = names(n); const mine = held(); return all.find((s) => mine.includes(s)) || all[0] || ""; };
+export const storySymbol = (n) => { const mine = held(); return reach(n).find((s) => mine.includes(s)) || names(n)[0] || ""; };
 
 // ---- Which stories, and in which order --------------------------------------------
 // Worked out once for each list. Saathi's note can name more companies in a story
@@ -81,22 +69,24 @@ function sortOut() {
   if (kept === stories && sorted.of === stories) return sorted;
   const mine = held();
   const seen = watched();
-  const key = [stories.length, stories[0]?.id, stories[stories.length - 1]?.id, savedAt, mine.join(), seen.join(), !!known("RELIANCE"), found.has(stories[0])].join("|");
+  const key = [stories.length, stories[0]?.id, stories[stories.length - 1]?.id, savedAt, mine.join(), seen.join(), !!known("RELIANCE"), lookedUp.has(stories[0]?.id)].join("|");
   if (sorted.key === key) return sorted;
   const sym = new Map();
   for (const n of stories) {
-    const list = names(n);
-    sym.set(n, list.find((s) => mine.includes(s)) || list.find((s) => seen.includes(s)) || list[0] || "");
+    const list = reach(n);
+    sym.set(n, list.find((s) => mine.includes(s)) || list.find((s) => seen.includes(s)) || names(n)[0] || "");
   }
   const news = [...stories].sort((a, b) => b.ts - a.ts);
   const rank = (n) => { const s = sym.get(n); return mine.includes(s) ? 0 : seen.includes(s) ? 1 : 2; };
   const used = new Set();
   const top = [0, 1, 2].flatMap((g) => news.filter((n) => rank(n) === g)).filter((n) => !used.has(sym.get(n)) && used.add(sym.get(n))).slice(0, FIVE);
+  // Without the company list nothing is known about any story: the newest five.
+  if (!known("RELIANCE")) top.splice(0, top.length, ...news.slice(0, FIVE));
   const lead = !top.length || rank(top[0]) === 2 ? "Buy a stock and its news comes first here" : rank(top[0]) === 0 ? "Your own stocks first" : "Your watchlist first";
   sorted = { key, of: stories, top, rest: news.filter((n) => !top.includes(n)), sym, lead };
   return sorted;
 }
-const about = (sym) => stories.filter((n) => names(n).includes(sym)).sort((a, b) => b.ts - a.ts);
+const about = (sym) => stories.filter((n) => reach(n).includes(sym)).sort((a, b) => b.ts - a.ts);
 
 // ---- Drawing ------------------------------------------------------------------
 function cardHtml(n, big, sym) {
@@ -149,9 +139,12 @@ export function openStory(n) {
     if (t?.tldr) return `<div class="n2-note"><b>Saathi's note</b><p>${escapeHtml(t.tldr)}</p></div>`;
     return t?.loading ? `<div class="n2-note" role="status"><b>Saathi's note</b><p>Analysing...</p><i class="skeleton"></i><i class="skeleton"></i></div>` : "";
   };
+  const named = (x) => names(x).slice(0, 4);
   const stocksHtml = () => {
-    const list = names(n).slice(0, 4);
-    return list.length ? `<h3>Named in this story</h3>${list.map(stockRow).join("")}` : "";
+    const list = named(n);
+    // The student's own stock can be here because the note says the news reaches it.
+    const own = reach(n).filter((s) => !names(n).includes(s) && (held().includes(s) || watched().includes(s))).slice(0, 2);
+    return (list.length ? `<h3>Named in this story</h3>${list.map(stockRow).join("")}` : "") + (own.length ? `<h3>This news also affects</h3>${own.map(stockRow).join("")}` : "");
   };
   askTake(n);
   const sheet = openSheet({
@@ -168,9 +161,13 @@ export function openStory(n) {
     morphHtml(sheet.card.querySelector("[data-note]"), noteHtml());
     morphHtml(sheet.card.querySelector("[data-named]"), stocksHtml());
   };
-  const off = onTake(patch);
-  const need = names(n).slice(0, 4).filter((s) => !quoteOf(s));
-  if (need.length) getQuoteBatch(need).then((q) => { quotes = { ...quotes, ...q }; patch(); }).catch(() => {});
+  const prices = () => {
+    const need = [...new Set([...named(n), ...reach(n).filter((s) => held().includes(s) || watched().includes(s))])].slice(0, 6).filter((s) => !quoteOf(s));
+    if (need.length) getQuoteBatch(need).then((q) => { quotes = { ...quotes, ...q }; patch(); }).catch(() => {});
+  };
+  // The note can bring another company, and that one needs its price too.
+  const off = onTake(() => { patch(); prices(); });
+  prices();
   sheet.card.addEventListener("click", (e) => {
     if (e.target.closest("[data-read]")) { openArticle(n); return; }
     const a = e.target.closest("a.n2-stock");
@@ -208,7 +205,7 @@ export function renderNews2(main) {
   let first = !stories.length;
   // The five are chosen from what the student holds and from the companies in
   // the headlines. Until both are known the grey shapes stay, at most four seconds.
-  let names2 = !!known("RELIANCE") && (!stories.length || found.has(stories[0]));
+  let names2 = !!known("RELIANCE") && (!stories.length || lookedUp.has(stories[0].id));
   let late = false;
   const settled = () => late || (names2 && (!currentUser() || accountKnown(getState())));
   kept = null;

@@ -9,8 +9,8 @@
 // =============================================================================
 
 import { getAllInstruments, ensureUniverseLoaded } from "./universeLoader.js";
-import { buildMatcher, cleanName } from "./newsMatch.js";
-import { getNews } from "./news.js";
+import { storyReader } from "./newsAbout.js";
+import { getNews } from "./newsFeed.js";
 import { isTip } from "./newsTips.js";
 import { isNseTradingDay } from "./nseCalendar.js";
 
@@ -26,21 +26,23 @@ const tidy = (s) => String(s || "").replace(/(\d)\s*(?:per\s?cent|percent)\b/gi,
  * headline itself names the company (else only the summary does).
  */
 export async function keepAbout(sym, items, rows, brand = "") {
-  const match = await buildMatcher(rows, items.flatMap((n) => [n.headline, n.summary || ""]));
+  const read = await storyReader(rows, items);
   // A brand the papers use and the stock list does not know ("OYO").
   const re = brand ? new RegExp(`(?<![\\p{L}\\p{N}])${esc(brand)}(?![\\p{L}\\p{N}])`, "u") : null;
-  const says = (t) => match(t).includes(sym) || !!re?.test(t);
-  const two = cleanName(rows.find((r) => r.symbol === sym)?.name || "").split(" ").slice(0, 2).join(" ");
-  const short = two.length >= 7 ? new RegExp(`(?<![\\p{L}\\p{N}])${esc(two)}(?![\\p{L}\\p{N}])`, "iu") : null;
   const out = [];
   for (const n of items) {
-    const inHeadline = says(n.headline);
+    const own = read(n).find((c) => c.sym === sym);
+    const inHeadline = !!own?.inHeadline || !!re?.test(n.headline);
     // "Capri Global shares rebound": the summary has the full name, the
     // headline its beginning.
-    if (inHeadline || says(n.summary || "")) out.push({ ...n, inHeadline: inHeadline || !!short?.test(n.headline) });
+    if (own || inHeadline || re?.test(n.summary || "")) out.push({ ...n, inHeadline: inHeadline || !!own?.isBegun });
   }
   return out;
 }
+
+const asItems = (list) => list.filter((n) => !isTip(n.h, n.s, n.u))
+  .map((n) => ({ headline: tidy(n.h), summary: tidy(n.s), source: n.src, url: n.u, ts: n.ts }));
+const rowsOf = async () => { try { await ensureUniverseLoaded(); } catch { /* the hand-picked names still match */ } return getAllInstruments(); };
 
 async function load(sym, timeoutMs) {
   const ctrl = new AbortController();
@@ -52,8 +54,7 @@ async function load(sym, timeoutMs) {
     if (r.ok && j?.ok) {
       brand = j.brand || "";
       searched = true;
-      items = j.items.filter((n) => !isTip(n.h, n.s, n.u))
-        .map((n) => ({ headline: tidy(n.h), summary: tidy(n.s), source: n.src, url: n.u, ts: n.ts }));
+      items = asItems(j.items);
     }
   } catch { /* the general feed below */ }
   finally { clearTimeout(t); }
@@ -64,8 +65,7 @@ async function load(sym, timeoutMs) {
       .map((n) => ({ headline: tidy(n.headline), summary: tidy(n.summary), source: n.source, url: n.url, ts: n.ts }));
     if (!items.length) return null;
   }
-  try { await ensureUniverseLoaded(); } catch { /* the hand-picked names still match */ }
-  const kept = await keepAbout(sym, items, getAllInstruments(), brand);
+  const kept = await keepAbout(sym, items, await rowsOf(), brand);
   // Nothing in three days of general headlines is not "no news": say unknown.
   return kept.length || searched ? kept : null;
 }
@@ -79,6 +79,24 @@ export function getCompanyNews(sym, { timeoutMs = 9000 } = {}) {
   _cache.set(sym, { ts: Date.now(), p });
   p.then((v) => { if (!v && _cache.get(sym)?.p === p) _cache.delete(sym); });
   return p;
+}
+
+/**
+ * The stories around one finished session, from the server's own store: it keeps
+ * a day for good, while the search forgets it after about 45 days. Asking is
+ * also what saves the day. [] when nothing is known or it is too early to ask.
+ */
+export async function getNewsOfDay(sym, day, { timeoutMs = 7000, now = Date.now() } = {}) {
+  if (now < Date.parse(`${day}T00:00:00+05:30`) + 36 * HOUR) return [];
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(`/api/news?sym=${encodeURIComponent(sym)}&day=${day}`, { signal: ctrl.signal });
+    const j = await r.json();
+    if (!r.ok || !j?.ok) return [];
+    return await keepAbout(sym, asItems(j.items), await rowsOf(), j.brand || "");
+  } catch { return []; }
+  finally { clearTimeout(t); }
 }
 
 const HOUR = 3_600_000;

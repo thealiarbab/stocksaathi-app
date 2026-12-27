@@ -14,14 +14,13 @@ import { buildDossier } from "../coach/dossier.js";
 import { morphHtml } from "../components/morph.js";
 import { turnSystem, turnLangNote, askedPrefixes } from "../coach/turnSystem.js";
 import { normalizeLookupProvenance, withLookupProvenance } from "../coach/lookupProvenance.js";
-import { getNews } from "../data/news.js";
+import { getNews, reportedMove } from "../data/news.js";
 import { isUi2 } from "../features/ui2.js";
 import { icon } from "../components/icons.js";
 import { openPickSheet } from "../components/pickSheet.js";
 import { emptyHtml2, mountEmpty2 } from "./chat/empty2.js";
 import { nextStep } from "./chat/slash.js";
 import { shortName } from "./stock/view2.js";
-import { reportedMove } from "../data/companyNews.js";
 import {
   loadSessions, saveSessions, getActiveSession, setActiveSession,
   createNewSession, deleteSessionById, touchActive,
@@ -1890,9 +1889,10 @@ async function liveStarters() {
   try {
     const news = await getNews({ limit: 30 });
     const picked = (news || [])
-      .filter(n => n?.headline && n.headline.length < 90 && n.source !== "Offline cache")   // not the made-up two of data/news.js
+      .filter(n => n?.headline && n.headline.length < 90)
       .slice(0, 12)
-      .sort((a, b) => (b.sentiment !== "neutral") - (a.sentiment !== "neutral"))
+      // First the ones Saathi's note calls good or bad.
+      .sort((a, b) => /^b/.test(b.sentiment || "") - /^b/.test(a.sentiment || ""))
       .slice(0, 2);
     for (const n of picked) {
       const h = n.headline.replace(/\s+/g, " ").trim();

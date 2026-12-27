@@ -14,7 +14,7 @@
 // =============================================================================
 
 import { getHistory, getQuote } from "../data/marketData.js";
-import { getCompanyNews, newsForSession, MOVE_RE } from "../data/companyNews.js";
+import { getCompanyNews, getNewsOfDay, newsForSession, MOVE_RE } from "../data/companyNews.js";
 import { getInstrument } from "../data/universe.js";
 import { marketStatus } from "../data/prices.js";
 import { SHARE_EVENTS } from "../data/shareEvents.js";
@@ -102,7 +102,7 @@ export function describeMove({ sym, name, bars, quote = null, open = false, nift
   const live = open && bar.day === today;
   const out = {
     ok: true, symbol: sym, name,
-    session: dayName(bar.day), session_is: live ? "in progress now" : at === list.length - 1 ? "the latest finished session" : "an earlier session",
+    session: dayName(bar.day), session_date: bar.day, session_is: live ? "in progress now" : at === list.length - 1 ? "the latest finished session" : "an earlier session",
     [live ? "price_now" : "close"]: rupees(bar.c), previous_close: prev ? rupees(prev) : null, change_pct: move,
     day_high: rupees(bar.h), day_low: rupees(bar.l),
   };
@@ -194,8 +194,17 @@ export async function getMoveReason(sym, { when = "", movePct = null } = {}) {
   ]);
   const bars = (hist?.ohlc || []).filter((b) => b && b.c > 0 && b.t);
   if (!bars.length) return { ok: false, error: `No daily prices on record for ${sym}, so its move cannot be checked. Say that; do not explain a move you cannot see.` };
-  return describeMove({
+  const describe = (stories) => describeMove({
     sym, name: inst?.name || sym, bars, quote: quote && quote.source !== "synthetic" ? quote : null, open: marketStatus().open,
-    nifty, sector, news, splits: SHARE_EVENTS[sym] || [], dividends: dividends || [], when, movePct,
+    nifty, sector, news: stories, splits: SHARE_EVENTS[sym] || [], dividends: dividends || [], when, movePct,
   });
+  const out = describe(news);
+  // A finished day has its own store on the server, and asking keeps it there.
+  const asked = out.ok && inst?.kind !== "ETF" ? getNewsOfDay(sym, out.session_date) : [];
+  // With reports of that session in hand there is nothing to wait for.
+  if (out.news_around_that_session) return out;
+  const saved = await within(asked, 5000) || [];
+  const had = new Set((news || []).map((n) => n.url));
+  const more = saved.filter((n) => !had.has(n.url));
+  return more.length ? describe([...(news || []), ...more]) : out;
 }

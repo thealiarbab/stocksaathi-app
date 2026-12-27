@@ -1206,6 +1206,68 @@ def new_look_fund(browser):
     ctx.close()
 
 
+def news_about(browser):
+    print("\n-- news, both looks: whose news a story is")
+    now = int(time.time() * 1000)
+    take = lambda mood, about, hit=(): {"sentiment": mood, "tldr": "A note.", "about": about, "impacts": [{"ticker": t, "effect": "bearish", "why": "x"} for t in hit]}
+    rows = [("GSTAT allows ITC to Bharti Airtel for services used at cell sites", None),
+            ("ITC shares fall 3% as GST on cigarettes goes up", None),
+            ("Mehul Shah sees the group up on supply hopes", None),
+            ("Banks get new rules for home loans", take("bearish", [], ["HDFCBANK", "CARLSBERG"])),
+            ("Nagpur tech firm launches a tool", None)]
+    items = [{"h": h, "s": "", "src": "Mint", "u": "https://example.com/a%d" % i, "ts": now - i * 60000, **({"take": t} if t else {})} for i, (h, t) in enumerate(rows)]
+    fresh = {"Nagpur": take("bullish", ["Virtual Galaxy Infotech"]), "GSTAT": take("bullish", ["Bharti Airtel"]), "ITC": take("bearish", ["ITC"]), "Mehul": take("neutral", [])}
+    def note(route):
+        h = json.loads(route.request.post_data)["headline"]
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(next(v for k, v in fresh.items() if h.startswith(k))))
+    for look in ("2", "1"):
+        ctx = ui_stub.new_context(browser, BASE, 360, 740)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%s'); } catch (e) {}" % ("1" if look == "2" else "0"))
+        ctx.route("**/api/news*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "items": items})))
+        ctx.route("**/api/ai?op=news-tldr*", note)
+        page = ctx.new_page()
+        errs = []
+        page.on("pageerror", lambda e: errs.append(str(e)))
+        page.goto(BASE + "/news", wait_until="domcontentloaded")
+        if look == "2":
+            page.wait_for_selector(".n2-five .n2-card", timeout=25000)
+            five = page.locator(".n2-five").inner_text()
+            check("a story the note says reaches a share he holds stands with his own", "Your own stocks first" in page.locator(".n2-hello").inner_text() and five.index("Banks get new rules") < five.index("ITC shares"), five)
+            def opened(start):
+                card = page.locator(".n2-card", has_text=start)
+                if not card.count():
+                    page.locator("[data-open]").click()
+                card.first.click()
+                page.wait_for_selector(".n2-note p", timeout=8000)
+                page.wait_for_timeout(600)
+                got = page.evaluate("[...document.querySelectorAll('.n2-named h3, .n2-named a')].map((e) => e.tagName === 'H3' ? e.textContent : e.getAttribute('href').split('/').pop())")
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(500)
+                return got
+            check("the tax credit ITC is not the company", opened("GSTAT") == ["Named in this story", "BHARTIARTL"])
+            check("ITC the company is", opened("ITC shares") == ["Named in this story", "ITC"])
+            check("the note brings the company the headline leaves out", opened("Nagpur") == ["Named in this story", "VGINFOTECH"])
+            check("nobody's news shows no company", opened("Mehul") == [])
+            check("a held share that is only affected stands apart", opened("Banks get") == ["This news also affects", "HDFCBANK"])
+        else:
+            page.wait_for_function("document.querySelectorAll('.news-item .pill').length > 0", timeout=25000)
+            page.wait_for_timeout(300)
+            cards = page.evaluate("[...document.querySelectorAll('.news-item')].map((c) => [c.querySelector('.headline').textContent.slice(0, 5), [...c.querySelectorAll('.pill')].map((x) => x.textContent).join()])")
+            check("old look: the same companies", cards[:3] == [["GSTAT", "BHARTIARTL"], ["ITC s", "ITC"], ["Mehul", ""]], cards)
+            page.locator(".news-item").nth(3).scroll_into_view_if_needed()
+            page.wait_for_timeout(2500)
+            verdict = page.locator(".news-item").nth(3).locator("[data-verdict]")
+            check("old look: good or bad comes from the note", verdict.text_content() == "Bearish", verdict.inner_text())
+            check("old look: a code no company has is not shown", "CARLSBERG" not in page.locator("body").inner_text())
+            check("old look: the holdings tab counts his Airtel and the reached HDFC Bank", "My holdings (2)" in page.locator("[data-filter=holdings]").inner_text(), page.locator("[data-filter=holdings]").inner_text())
+        check("no script errors", not errs, errs[:3])
+        if os.environ.get("NEWS_SHOTS"):
+            page.evaluate("scrollTo(0, 0)")
+            page.wait_for_timeout(400)
+            page.screenshot(path=os.path.join(os.environ["NEWS_SHOTS"], "news-look%s.png" % look))
+        ctx.close()
+
+
 def new_look_news(browser):
     print("\n-- new look: news, one story, and the news on Home")
     now = int(time.time() * 1000)
@@ -1223,7 +1285,6 @@ def new_look_news(browser):
     ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
     ctx.route("**/api/news*", feed)
     ctx.route("**/api/ai?op=news-tldr*", note)
-    ctx.route(lambda u: "rss2json" in u, lambda r: r.abort())
     page = ctx.new_page()
     errs = []
     page.on("pageerror", lambda e: errs.append(str(e)))
@@ -2402,7 +2463,6 @@ def leaving(browser):
     ctx = ui_stub.new_context(browser, BASE, 360, 668)
     ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
     ctx.route("**/api/news*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "items": items})))
-    ctx.route(lambda u: "rss2json" in u, lambda r: r.abort())
     page = ctx.new_page()
     page.goto(BASE + "/news", wait_until="domcontentloaded")
     page.wait_for_selector(".n2-card", timeout=25000)
@@ -2715,7 +2775,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

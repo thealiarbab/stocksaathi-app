@@ -133,6 +133,19 @@ message, a 5,000-word rulebook, reply checkers that rerun the turn). Rules:
   long rulebook passed 20 of 20 and the short brief 17 of 20, so it stays
   owner-only. A case with `hinglish: true` on its turn runs with the Hinglish
   switch on (passed into `runtimeFacts` and `turnLangNote`).
+- **News has one door: `js/data/news.js` (27 Dec 2026).** Latest stories
+  (`newsFeed.js`), which company a story is about (`newsAbout.js`), news about one
+  company (`companyNews.js`), why a stock moved (`coach/whyMove.js`). Pages and
+  Saathi import from the door only. `newsMatch.js` finds NAMES in a text;
+  `newsAbout.js` decides whose news it is: Saathi's note first (`about`, names
+  from the whole article, looked up in the company list), else rules for a second
+  meaning (ITC the tax credit), a bank that is only quoted, a list of examples.
+  Not sure = no company. Do not add another list of names or a word count for
+  good and bad: only the note's `sentiment` is shown, and no note means no label.
+  Tests: `test-news-names.mjs`, `test-news-about.mjs`, `test-news-day.py`.
+- **A finished day's reports are kept for good:** `/api/news?sym=X&day=Y`
+  (bucket `news_day`), saved from noon of the next day, closed after 48 hours,
+  never saved empty. `getMoveReason` asks for it, and that is what saves it.
 - **Company news and "why did it move" (26 Dec 2026).** One path:
   `/api/news?sym=X` (`handlers/news.py`: a news search for that company,
   cached 15 min) -> `js/data/companyNews.js` (keeps only stories that name the

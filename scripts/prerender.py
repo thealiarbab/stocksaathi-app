@@ -1097,10 +1097,10 @@ def chat_main():
 def news_main():
     return f"""<article class="container static-page">
   {crumbs_html([("Home", "/"), ("News", "/news")])}
-  <h1 class="tight">Indian stock market news, tagged by sentiment</h1>
+  <h1 class="tight">Indian stock market news, explained</h1>
   <p class="lede">
-    A feed of Indian market headlines from major business news sources, each tagged bullish, bearish or neutral
-    by a simple keyword scorer, so you can read the mood of the market before you practise a trade.
+    A feed of Indian market headlines from major business news sources. Saathi reads the article behind a story,
+    says in one sentence what it means, and marks it bullish, bearish or neutral.
     Headlines link to the original publishers.
   </p>
 </article>"""
@@ -1453,8 +1453,8 @@ def build_pages():
         crumbs=[("Home", "/"), ("AI coach", "/chat")], main=chat_main())
 
     add(path="/news", file="news.html", index=False, priority="0.3", changefreq="daily",
-        title="Indian Stock Market News with Sentiment | StockSaathi",
-        description="Indian market headlines from major business news sources, tagged bullish, bearish or neutral.",
+        title="Indian Stock Market News, Explained | StockSaathi",
+        description="Indian market headlines from major business news sources, with a one-sentence note from Saathi on what each story means.",
         crumbs=[("Home", "/"), ("News", "/news")], main=news_main())
 
     # Guides carry a visible byline and Article markup authored by the founder.

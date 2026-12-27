@@ -17,7 +17,8 @@ That is one Supabase read per CDN refresh, not one per visitor.
 
 Reply: {"ok": true, "n": <count>, "items": [{"h": headline, "s": summary,
         "src": source, "u": url, "ts": ms, "img": thumbnail|null,
-        "take": {"sentiment", "tldr", "impacts": [{"ticker", "effect", "why"}]}|absent}]}
+        "take": {"sentiment", "tldr", "impacts": [{"ticker", "effect", "why"}],
+                 "about": [company names]|absent}|absent}]}
 ?lang=hi returns the Hinglish takes instead (cached separately).
 ?n=60 returns only the newest 60 (coach panel, portfolio card), ~12 KB
 instead of ~190 KB; any n from 1 to 1000 works, each is its own CDN copy.
@@ -29,6 +30,10 @@ about half of a day's biggest movers; this finds the report on the other half.
 Only a listed symbol is accepted (404 otherwise), so this is not an open
 search proxy. The results still hold loosely related stories: the browser
 keeps those that name the company (js/data/companyNews.js).
+
+?sym=SJVN&day=2026-12-23 returns the stories around one finished trading day,
+and keeps them for good (ai_response_cache, bucket news_day): the search forgets
+a story after about 45 days. See company_day().
 
 Stock tips ("5 stocks to buy", target prices, brokers' ratings) never leave
 here, in either reply: is_tip() below, with the rules in js/data/newsTips.js.
@@ -45,7 +50,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from email.utils import parsedate_to_datetime
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 from itertools import islice
 
@@ -254,6 +259,8 @@ def load_takes(keys):
             if p.get("tldr") and p.get("sentiment"):
                 found[row["cache_key"]] = {"sentiment": p["sentiment"], "tldr": p["tldr"],
                                            "impacts": p.get("impacts") or []}
+                if isinstance(p.get("about"), list):
+                    found[row["cache_key"]]["about"] = p["about"]
     return found
 
 
@@ -312,6 +319,7 @@ NOT_NEWS = re.compile(
 NOT_NEWS_URL = re.compile(r"//(?:www\.)?msn\.com/|/stockpricequote/|/share-price/|/stock-share-price", re.I)
 
 _names = None
+_short = {}      # {SYMBOL: every short name the papers use}, filled by company_names()
 
 
 def _js_text(name):
@@ -353,6 +361,7 @@ def company_names():
     block = re.search(r"export const ALIASES = \{(.*?)\n\};", _js_text("newsMatch.js"), re.S)
     for m in re.finditer(r'^\s*"?([A-Z0-9&-]+)"?: \[([^\]]*)\]', block.group(1) if block else "", re.M):
         names = re.findall(r'"([^"]+)"', m.group(2))
+        _short[m.group(1)] = names
         if m.group(1) in out and names:
             # The longest name says most: "Tata Consultancy" over "TCS".
             best = max(names, key=len) if len(names[0]) < 4 else names[0]
@@ -423,11 +432,111 @@ def build_company(sym):
     return items[:SYM_MAX_ITEMS]
 
 
+# ---- One finished day of one company (?sym=&day=) ------------------------------
+DAY_RE = re.compile(r"^\d{4}-\d\d-\d\d$")
+DAY_MAX_ITEMS = 12
+HOUR = 3600
+IST = timezone(timedelta(hours=5, minutes=30))
+_holidays = None
+
+
+def _midnight(day):
+    return datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=IST)
+
+
+def is_session(day):
+    """Was this a trading day? Holidays from js/data/nseCalendar.js."""
+    global _holidays
+    if _holidays is None:
+        _holidays = set(re.findall(r'"(\d{4}-\d\d-\d\d)":', _js_text("nseCalendar.js")))
+    return _midnight(day).weekday() < 5 and day not in _holidays
+
+
+def day_window(day):
+    """(from, to) in ms: after the close of the session before, until the second
+    midnight after the day. The same as newsForSession() in js/data/companyNews.js."""
+    before = _midnight(day) - timedelta(days=1)
+    while not is_session(before.strftime("%Y-%m-%d")):
+        before -= timedelta(days=1)
+    start = before.timestamp() + 15.5 * HOUR
+    return int(start * 1000), int((_midnight(day).timestamp() + 48 * HOUR) * 1000)
+
+
+def day_state(day, now):
+    """'open': too early to keep anything. The evening papers and the next morning
+    still bring reports, so a day is kept from noon of the day after ('early')
+    and closed 48 hours after its midnight ('done')."""
+    age = now - _midnight(day).timestamp()
+    return "open" if age < 36 * HOUR else "early" if age < 48 * HOUR else "done"
+
+
+def _names_it(sym, item):
+    # Whole words, capitals as they are: "TCS" but not "Mehul" for HUL.
+    text = item["h"] + " " + item["s"]
+    names = company_names()[sym] + _short.get(sym, [])
+    names += [" ".join(n.split()[:2]) for n in names if len(n.split()) > 2]
+    return any(re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", text) for n in names)
+
+
+def _day_row(sym, day):
+    key = _supa_key()
+    if not key:
+        return None
+    q = ("/rest/v1/ai_response_cache?select=payload&bucket=eq.news_day&cache_key=eq."
+         + urllib.parse.quote(f"{sym}:{day}", safe=""))
+    try:
+        status, body = _supa_http.request("GET", q, headers={"apikey": key, "Authorization": "Bearer " + key}, timeout=4)
+        rows = json.loads(body) if status == 200 else []
+        return rows[0]["payload"] if rows else None
+    except Exception as e:
+        print(f"[news] saved day not read: {e}", flush=True)
+        return None
+
+
+def _save_day(sym, day, payload):
+    key = _supa_key()
+    if not key:
+        return
+    body = json.dumps({"bucket": "news_day", "cache_key": f"{sym}:{day}", "display_key": f"{sym} {day}",
+                       "payload": payload}, ensure_ascii=False).encode("utf-8")
+    try:
+        status, _ = _supa_http.request("POST", "/rest/v1/ai_response_cache", body=body, timeout=4, headers={
+            "apikey": key, "Authorization": "Bearer " + key, "Content-Type": "application/json",
+            "Prefer": "resolution=merge-duplicates,return=minimal"})
+        if status >= 300:
+            print(f"[news] saved day not written: {status}", flush=True)
+    except Exception as e:
+        print(f"[news] saved day not written: {e}", flush=True)
+
+
+def company_day(sym, day, now=None):
+    """(items, is_final) of one session. None as items: the search did not answer
+    and nothing is saved. An empty day is never saved: tomorrow's search may know more."""
+    now = now or time.time()
+    state = day_state(day, now)
+    saved = _day_row(sym, day) if state != "open" else None
+    if saved and saved.get("done"):
+        return saved["items"], True
+    old = (saved or {}).get("items") or []
+    found = build_company(sym) if now * 1000 - day_window(day)[0] < SYM_MAX_AGE_MS else []
+    if found is None:
+        return (old, False) if old else (None, False)
+    start, end = day_window(day)
+    seen, items = set(), []
+    for it in old + [x for x in found if start <= x["ts"] < end and _names_it(sym, x)]:
+        if it["u"] not in seen and not seen.add(it["u"]):
+            items.append(it)
+    items = sorted(items, key=lambda x: x["ts"], reverse=True)[:DAY_MAX_ITEMS]
+    if items and state != "open" and (state == "done" or len(items) > len(old)):
+        _save_day(sym, day, {"items": items, "done": state == "done"})
+    return items, bool(items) and state == "done"
+
+
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query, keep_blank_values=True)
         if "sym" in qs:
-            self._company((qs["sym"][0] or "").strip().upper())
+            self._company((qs["sym"][0] or "").strip().upper(), (qs.get("day") or [""])[0].strip())
             return
         hinglish = (qs.get("lang") or [""])[0] == "hi"
         try:
@@ -445,13 +554,26 @@ class handler(BaseHTTPRequestHandler):
             return
         self._json(200, {"ok": True, "n": len(items), "feeds": feeds_ok, "items": items}, cache=True)
 
-    def _company(self, sym):
+    def _company(self, sym, day=""):
         # Browser 5 min, CDN 15 min, an old copy up to 6 h while it refetches.
         ok_cache = "public, max-age=300, s-maxage=900, stale-while-revalidate=21600"
         if not SYM_RE.match(sym) or sym not in company_names():
             self._json(404, {"ok": False, "error": "unknown_symbol"}, cache="public, max-age=3600, s-maxage=86400")
             return
-        items = build_company(sym)
+        if day:
+            try:
+                now = time.time()
+                ok = DAY_RE.match(day) and "2026-01-01" <= day and is_session(day) and _midnight(day).timestamp() <= now
+            except ValueError:
+                ok = False
+            if not ok:
+                self._json(404, {"ok": False, "error": "no_session"}, cache="public, max-age=3600")
+                return
+            items, is_final = company_day(sym, day, now)
+            if is_final:
+                ok_cache = "public, max-age=86400, s-maxage=2592000"
+        else:
+            items = build_company(sym)
         if items is None:
             self._json(502, {"ok": False, "error": "search_failed"}, cache=False)
             return

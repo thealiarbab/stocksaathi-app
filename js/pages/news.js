@@ -1,8 +1,8 @@
 // =============================================================================
-// NEWS — Real-time Indian market news with sentiment + AI retail-angle tag.
+// NEWS: the latest Indian market headlines with Saathi's note on each.
 // =============================================================================
 
-import { getNews, fmtRelativeTime, labelSentiment, withUtm, withoutUtm, findSameStory } from "../data/news.js";
+import { getNews, nameCompanies, aboutOf, touches, fmtRelativeTime, labelSentiment, withUtm, withoutUtm, findSameStory } from "../data/news.js";
 import { track } from "../features/track.js";
 import { getState, subscribe } from "../state.js";
 import { aiLang } from "../features/aiLang.js";
@@ -14,14 +14,15 @@ import { renderNews2 } from "./news/view2.js";
 
 // Tickers the AI names are only linked when they are real listed symbols.
 let knownSymbols = null;
-function isKnownSymbol(t) {
+function hasFullList() {
   if (!knownSymbols) {
     const all = getAllInstruments();
     if (all.length < 1000) return false;   // full list not loaded yet
     knownSymbols = new Set(all.map(i => i.symbol));
   }
-  return knownSymbols.has(t);
+  return true;
 }
+const isKnownSymbol = (t) => hasFullList() && knownSymbols.has(t);
 
 let filter = "all";    // all | holdings | watchlist
 let newsCache = [];
@@ -66,10 +67,10 @@ try { localStorage.removeItem("ss_news_takes_v1"); } catch {}
 function loadStoredTakes() {
   try { return JSON.parse(localStorage.getItem(TAKES_LS) || "{}") || {}; } catch { return {}; }
 }
-function storeTake(tag, hk, sentiment, tldr, impacts) {
+function storeTake(tag, hk, { sentiment, tldr, impacts, about }) {
   try {
     const all = loadStoredTakes();
-    all[tag + hk] = { s: sentiment, t: tldr, i: impacts || [], at: Date.now() };
+    all[tag + hk] = { s: sentiment, t: tldr, i: impacts, ...(about ? { a: about } : {}), at: Date.now() };
     const keys = Object.keys(all);
     if (keys.length > TAKES_MAX) {
       keys.sort((a, b) => (all[a].at || 0) - (all[b].at || 0));
@@ -80,27 +81,24 @@ function storeTake(tag, hk, sentiment, tldr, impacts) {
 }
 function langTag() { return aiLang() ? "hi:" : ""; }
 
-// Fill aiTags from the feed's server-side takes and this browser's store.
+// One form for a note from the feed, from this browser or fresh from the server.
+// about: whose news it is, by name; null in notes from before 27 Dec 2026.
+const asTake = (sentiment, tldr, impacts, about) => ({ sentiment: sentiment || "neutral", tldr, impacts: impacts || [], about: Array.isArray(about) ? about : null });
+// Fill aiTags from the feed's server-side takes and this browser's store. The
+// story carries its note too: data/newsAbout.js reads whose news it is there.
 function seedTakes(items) {
   const stored = loadStoredTakes();
   const tag = langTag();
   for (const n of items) {
     const hk = headlineKey(n.headline);
-    if (aiTags.get(hk)?.tldr) continue;
-    if (n.take?.tldr) {
-      aiTags.set(hk, { sentiment: n.take.sentiment || "neutral", tldr: n.take.tldr, impacts: n.take.impacts || [], loading: false });
-    } else if (stored[tag + hk]?.t) {
-      const s = stored[tag + hk];
-      aiTags.set(hk, { sentiment: s.s || "neutral", tldr: s.t, impacts: s.i || [], loading: false });
+    const s = stored[tag + hk];
+    let take = aiTags.get(hk);
+    if (!take?.tldr) {
+      take = n.take?.tldr ? asTake(n.take.sentiment, n.take.tldr, n.take.impacts, n.take.about) : s?.t ? asTake(s.s, s.t, s.i, s.a) : null;
+      if (take) aiTags.set(hk, take);
     }
+    if (take) n.take = take;
   }
-}
-
-// Stocks a story is about: the keyword matcher's tickers plus every listed
-// company the Saathi take judged. Drives the holdings / watchlist tabs.
-export function storyTickers(n) {
-  const fromAi = (aiTags.get(headlineKey(n.headline))?.impacts || []).map(x => x.ticker);
-  return [...(n.symbols || []), ...fromAi];
 }
 
 // ---- For the new look (news/view2.js): the same stories, notes and links ----
@@ -169,6 +167,9 @@ async function loadNews(main, token, force = false) {
   if (token.cancelled) return;
   loading = false;
   render(main);
+  // The stories are on screen; which companies they are about follows.
+  await nameCompanies(newsCache);
+  if (!token.cancelled) render(main);
 }
 
 function render(main) {
@@ -181,19 +182,19 @@ function render(main) {
     if (holdings.length === 0) {
       visible = [];
     } else {
-      visible = newsCache.filter(n => storyTickers(n).some(s => holdings.includes(s)));
+      visible = newsCache.filter(n => touches(n).some(s => holdings.includes(s)));
     }
   } else if (filter === "watchlist") {
     if (wl.length === 0) {
       visible = [];
     } else {
-      visible = newsCache.filter(n => storyTickers(n).some(s => wl.includes(s)));
+      visible = newsCache.filter(n => touches(n).some(s => wl.includes(s)));
     }
   }
 
   const countAll = newsCache.length;
-  const countHoldings = holdings.length ? newsCache.filter(n => storyTickers(n).some(s => holdings.includes(s))).length : 0;
-  const countWatchlist = wl.length ? newsCache.filter(n => storyTickers(n).some(s => wl.includes(s))).length : 0;
+  const countHoldings = holdings.length ? newsCache.filter(n => touches(n).some(s => holdings.includes(s))).length : 0;
+  const countWatchlist = wl.length ? newsCache.filter(n => touches(n).some(s => wl.includes(s))).length : 0;
 
   main.innerHTML = `
     <div style="margin-bottom: var(--sp-5);">
@@ -315,17 +316,18 @@ function renderNewsItem(n) {
   const aiBlock = ai && ai.tldr
     ? `<div class="news-ai-take sentiment-${escapeAttr(ai.sentiment)}" data-ai-hk="${escapeAttr(hk)}">${takeInner(ai)}</div>`
     : `<div class="news-ai-take loading" data-ai-hk="${escapeAttr(hk)}"><span class="news-ai-label">Saathi take</span><span class="news-ai-body dim">Analysing…</span></div>`;
+  const about = aboutOf(n);
   return `
     <article class="news-item" data-newsurl="${escapeAttr(n.url)}" tabindex="0" role="link" aria-label="${escapeAttr(n.headline)}">
       <div class="meta">
         <span class="news-source">${escapeHtml(n.source)} · ${fmtRelativeTime(n.ts)}</span>
-        <span class="sentiment ${ai?.sentiment || n.sentiment}">${labelSentiment(ai?.sentiment || n.sentiment)}</span>
+        ${ai?.sentiment ? `<span class="sentiment ${ai.sentiment}" data-verdict>${labelSentiment(ai.sentiment)}</span>` : `<span data-verdict></span>`}
       </div>
       <div class="headline">${escapeHtml(n.headline)}</div>
       ${n.summary ? `<div class="summary">${escapeHtml(n.summary)}</div>` : ""}
       ${aiBlock}
       <div class="flex gap-1 wrap items-center justify-between" style="margin-top: 6px;">
-        ${n.symbols?.length ? `<div class="flex gap-1 wrap">${n.symbols.slice(0, 4).map(s => `<span class="pill pill-neutral" style="font-size: 10px;">${s}</span>`).join("")}</div>` : `<span></span>`}
+        ${about.length ? `<div class="flex gap-1 wrap">${about.slice(0, 4).map(s => `<span class="pill pill-neutral" style="font-size: 10px;">${s}</span>`).join("")}</div>` : `<span></span>`}
         ${n.url && n.url !== "#" ? `<span class="text-xs brand">Read →</span>` : ""}
       </div>
     </article>
@@ -336,7 +338,8 @@ function renderNewsItem(n) {
 // stock, ▼ bad, • no clear effect; hover shows its one-line reason. Real
 // tickers link to their stock page.
 function takeInner(ai) {
-  const chips = (ai.impacts || []).map(x => {
+  // The model sometimes writes a code no company has ("CARLSBERG").
+  const chips = (ai.impacts || []).filter(x => !hasFullList() || isKnownSymbol(x.ticker)).map(x => {
     const eff = ["bullish", "bearish"].includes(x.effect) ? x.effect : "neutral";
     const label = `${escapeHtml(x.ticker)} ${eff === "bullish" ? "▲" : eff === "bearish" ? "▼" : "•"}`;
     const title = escapeAttr(x.why || labelSentiment(eff));
@@ -402,7 +405,7 @@ async function fetchAiTag({ main, n, hk, ctrl }) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        headline: n.headline, source: n.source, symbols: n.symbols || [],
+        headline: n.headline, source: n.source, symbols: aboutOf(n),
         summary: n.summary || "", url: withoutUtm(n.url), related,
       }),
       signal: ctrl.signal,
@@ -411,9 +414,12 @@ async function fetchAiTag({ main, n, hk, ctrl }) {
     if (!r.ok) throw new Error("http_" + r.status);
     const j = await r.json();
     if (!j?.tldr) throw new Error("no_tldr");
-    storeTake(tag, hk, j.sentiment || "neutral", j.tldr, j.impacts || []);
+    const take = asTake(j.sentiment, j.tldr, j.impacts, j.about);
+    storeTake(tag, hk, take);
     if (aiTags.get(hk) !== asked) return;
-    aiTags.set(hk, { sentiment: j.sentiment || "neutral", tldr: j.tldr, impacts: j.impacts || [], loading: false });
+    aiTags.set(hk, take);
+    n.take = take;
+    await nameCompanies([n]);   // the note may know better whose news it is
     patchNewsItem(main, hk);
     tellTakes();
   } catch (e) {
@@ -442,11 +448,8 @@ function patchNewsItem(main, hk) {
   if (!el) return;
   el.className = `news-ai-take sentiment-${ai.sentiment}`;
   el.innerHTML = takeInner(ai);
-  // Also update the top-right sentiment pill on the same card to match
-  // what the AI concluded (often more accurate than the keyword-based
-  // sentiment from data/news.js).
-  const card = el.closest(".news-item");
-  const sentPill = card?.querySelector(".sentiment");
+  // The good/bad label at the top right comes with the note.
+  const sentPill = el.closest(".news-item")?.querySelector("[data-verdict]");
   if (sentPill) {
     sentPill.className = `sentiment ${ai.sentiment}`;
     sentPill.textContent = labelSentiment(ai.sentiment);

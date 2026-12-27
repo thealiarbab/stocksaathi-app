@@ -617,8 +617,9 @@ async function opExplain(req, origin, url) {
 const SYSTEM_NEWS_TLDR = `You are Saathi. You get one Indian business news story: its headline, publisher summary and article text, and often the same story as reported by other publishers. Cross-check them: rely on facts the reports agree on, and treat a claim only one report makes with care. The other reports were matched by shared words, so ignore any that turn out to be about a different event or company. Return strict JSON:
 { "sentiment": "bullish" | "bearish" | "neutral",
   "tldr": "<single sentence, ≤ 25 words, Indian retail-investor context, no hedges>",
+  "about": [ "<company name as the article writes it, e.g. Tata Steel>" ],
   "impacts": [ { "ticker": "<NSE symbol, e.g. TATASTEEL>", "effect": "bullish" | "bearish" | "neutral", "why": "<≤ 12 words>" } ] }
-Rules: base everything on what the articles actually say (numbers, names, reasons), not just the headline. impacts: up to 4 NSE-listed companies the story really affects, directly or as a clear competitor, supplier or customer; judge each separately (good news for one can be bad for another); use [] when no listed company is affected. sentiment is the overall effect on the stocks or sector involved. No "it depends". Return ONLY the JSON.`;
+Rules: base everything on what the articles actually say (numbers, names, reasons), not just the headline. about: the companies whose own news this is, up to 6, main one first: they did it, it happened to them, or it is about their shares or results. Leave out a bank or broker that is only quoted, a company named only as an example or comparison, and one that is merely affected. Read short forms by their meaning: in a tax story ITC is input tax credit and TCS is tax collected at source, not the companies. Use [] when the story is about no particular company. impacts: up to 4 NSE-listed companies the story really affects, directly or as a clear competitor, supplier or customer; judge each separately (good news for one can be bad for another); use [] when no listed company is affected. sentiment is the overall effect on the stocks or sector involved. No "it depends". Return ONLY the JSON.`;
 
 // Only these publishers' pages are fetched (they are the /api/news feeds), so
 // this endpoint can't be used to make the server fetch arbitrary URLs.
@@ -717,7 +718,7 @@ async function opNewsTldr(req, origin) {
     `Headline: ${headline}`,
     source ? `Source: ${source}` : null,
     summary ? `Publisher summary: ${summary}` : null,
-    symbols.length ? `Tickers our keyword matcher spotted: ${symbols.join(", ")}` : null,
+    symbols.length ? `Companies our name finder thinks it is about (check this): ${symbols.join(", ")}` : null,
     article ? `Article text:\n${article}` : `(This publisher's page could not be read.)`,
     ...related.map((r, i) => [
       `\n--- Same story, other report ${i + 1}${r.source ? ` (${r.source})` : ""} ---`,
@@ -730,7 +731,7 @@ async function opNewsTldr(req, origin) {
   try {
     const text = await callLlm({ op: "news-tldr", hinglish: hinglishOf(req),
       messages: [{ role: "system", content: SYSTEM_NEWS_TLDR }, { role: "user", content: userMsg }],
-      max_tokens: 400, temperature: 0.3, response_format: { type: "json_object" }, profile: "json", effort: "low",
+      max_tokens: 480, temperature: 0.3, response_format: { type: "json_object" }, profile: "json", effort: "low",
     });
     const parsed = parseJsonLoose(text);
     if (!parsed) return j(502, { error: "non_json" }, origin);
@@ -746,9 +747,14 @@ async function opNewsTldr(req, origin) {
       }))
       .filter(x => /^[A-Z0-9][A-Z0-9&-]{0,19}$/.test(x.ticker))
       .slice(0, 4);
+    // Names, not tickers: the browser looks each up in the list of companies
+    // (js/data/newsAbout.js), so a made-up one leads nowhere. Left out when the
+    // model did not answer: "no company" and "did not say" are not the same.
+    const about = Array.isArray(parsed.about)
+      ? parsed.about.filter(x => typeof x === "string" && x.trim()).map(x => x.trim().slice(0, 60)).slice(0, 6) : null;
     const read = [article ? "article" : (summary ? "summary" : "headline"),
                   ...relatedText.map(t => t ? "article" : "summary")];
-    const out = { sentiment, tldr, impacts, read };
+    const out = { sentiment, tldr, impacts, ...(about ? { about } : {}), read };
     // AWAITED: a fire-and-forget write is killed when the Edge function
     // returns, so most takes were never stored and every visitor paid for a
     // fresh generation of the same headline. /api/news reads these rows.
