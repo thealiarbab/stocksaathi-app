@@ -1,0 +1,130 @@
+"""The Sunday email reaches everyone who is due, once, over the three runs.
+
+3,200 made-up students, a made-up database and a made-up Resend. The internet
+is closed for this script, so it cannot send a real email.
+"""
+import importlib.util
+import json
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "handlers"))
+
+
+def closed(*a, **k):
+    raise AssertionError("this test may not use the internet")
+
+
+urllib.request.urlopen = closed
+spec = importlib.util.spec_from_file_location("weekly", ROOT / "handlers" / "weekly-report.py")
+W = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(W)
+W.SEND_ON, W.RESEND_KEY = True, "made-up"
+
+bad = []
+
+
+def check(name, got, want):
+    if got != want:
+        bad.append(name)
+        print(f"FAIL  {name}\n      got {got!r}, right {want!r}")
+
+
+class World:
+    """batch_s: seconds one batch takes; faults: {(what, nth call): error}."""
+
+    def __init__(self, people=3200, batch_s=0.5, faults=None):
+        self.now, self.batch_s, self.faults = 0.0, batch_s, dict(faults or {})
+        self.people = [{"user_id": f"u{i:05d}", "email": f"u{i}@example.com", "display_name": "Asha", "value_now": 10200000,
+                        "value_then": 10000000, "trades": 2, "best_symbol": "TCS", "best_pct": 3.1,
+                        "worst_symbol": "ITC", "worst_pct": -1.2} for i in range(people)]
+        self.marked, self.inbox, self.keys, self.calls, self.failed = set(), {}, {}, {}, 0
+
+    def fault(self, what):
+        self.calls[what] = self.calls.get(what, 0) + 1
+        return self.faults.get((what, self.calls[what]))
+
+    def rpc(self, name, args, timeout=30):
+        if name == "weekly_report_due":
+            self.now += 4
+            if (e := self.fault("due")):
+                raise e
+            return [p for p in self.people if p["user_id"] not in self.marked][:min(args["p_limit"], W.PAGE)]
+        if name == "mark_weekly_report_sent":
+            if (e := self.fault("mark")):
+                raise e
+            self.marked |= {m["user_id"] for m in args["p_rows"]}
+        if name == "log_send_failed":
+            self.failed += len(args["p_rows"])
+        return 0
+
+    def resend(self, items, key):
+        self.now += self.batch_s
+        e = self.fault("send")
+        if e and e != "answer lost":
+            raise e
+        if key not in self.keys:              # Resend: same key, same emails, sent once
+            self.keys[key] = [i["to"][0] for i in items]
+            for to in self.keys[key]:
+                self.inbox[to] = self.inbox.get(to, 0) + 1
+        if e:
+            raise TimeoutError("answer lost")
+        return {"data": [{"id": to} for to in self.keys[key]]}
+
+    def runs(self, n):
+        W._rpc, W._resend_batch = self.rpc, self.resend
+        W.time = type("T", (), {"monotonic": lambda _=None: self.now, "sleep": lambda s, _=None: setattr(self, "now", self.now + s)})
+        out, self.took = [], []
+        for _ in range(n):
+            start = self.now
+            try:
+                out.append(W.run(send=True)[0])
+            except Exception as e:
+                out.append({"ok": False, "error": str(e)})
+            self.took.append(self.now - start)
+        return out
+
+    def once(self):
+        return (len(self.inbox), max(self.inbox.values(), default=0))
+
+
+w = World(); w.runs(1)
+check("3,200 students in one normal run", w.once(), (3200, 1))
+check("inside the 60 s limit", max(w.took) < 58, True)
+
+w = World(batch_s=2.0); w.runs(3)
+check("a slow morning: three runs reach all", w.once(), (3200, 1))
+check("a slow morning: no run is cut off", max(w.took) < 58, True)
+
+slow = urllib.error.HTTPError("x", 500, "statement timeout", {}, None)
+w = World(faults={("due", 1): slow}); w.runs(1)
+check("the list fails once", w.once(), (3200, 1))
+w = World(faults={("due", i): slow for i in (1, 2, 3)})
+check("the list fails for a whole run", w.runs(1)[0]["ok"], False)
+w.runs(1)
+check("and the next run sends", w.once(), (3200, 1))
+
+w = World(faults={("send", 3): "answer lost"}); w.runs(3)
+check("Resend's answer gets lost: nobody gets two", w.once(), (3200, 1))
+w = World(faults={("mark", 2): slow}); w.runs(3)
+check("marking fails once: nobody gets two", w.once(), (3200, 1))
+w = World(faults={("send", i): slow for i in (4, 5, 6)}); w.runs(1)
+check("a batch refused three times is logged", w.failed, 100)
+w.runs(1)
+check("and the next run sends it", w.once(), (3200, 1))
+
+w = World(batch_s=12, faults={("send", i): TimeoutError() for i in range(1, 99)}); w.runs(1)
+check("Resend is down: the run still ends in time", max(w.took) < 58, True)
+
+w = World(); w.runs(1); n = w.calls["send"]; w.runs(2)
+check("the later runs send nothing when all have it", w.calls["send"], n)
+
+crons = [c["schedule"] for c in json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))["crons"]
+         if c["path"] == "/api/weekly-report?send=1"]
+check("three runs on Sunday, ten minutes apart", crons, ["30 4 * * 0", "40 4 * * 0", "50 4 * * 0"])
+
+print("weekly email: " + (f"{len(bad)} failed" if bad else "ok"))
+sys.exit(1 if bad else 0)

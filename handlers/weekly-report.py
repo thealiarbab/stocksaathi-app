@@ -28,6 +28,8 @@ import hashlib
 import html
 import json
 import os
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -48,7 +50,10 @@ REPLY_TO = "business@stocksaathi.co.in"
 SITE = "https://stocksaathi.co.in"
 SETTINGS = f"{SITE}/settings#notifications"
 UTM = "utm_source=email&utm_medium=recap&utm_campaign=weekly_report"
-MAX_USERS = 2500          # 25 batches of 100: well inside the 60 s limit
+MAX_USERS = 5000          # the most weekly_report_due() lists
+SEND_FOR = 40             # seconds; the function is cut off at 60. The cron runs
+                          # three times, ten minutes apart: the next run takes
+                          # whoever is still due (nobody, on a normal day).
 PAGE = 1000               # PostgREST's max rows per response
 BATCH = 100
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -182,12 +187,34 @@ def _resend_batch(items, key):
         "https://api.resend.com/emails/batch", data=json.dumps(items).encode("utf-8"), method="POST",
         headers={"Authorization": f"Bearer {RESEND_KEY}", "Content-Type": "application/json",
                  "Idempotency-Key": key, "User-Agent": "stocksaathi-weekly-report/1"})
-    with urllib.request.urlopen(req, timeout=25) as r:
+    with urllib.request.urlopen(req, timeout=12) as r:
         return json.loads(r.read().decode("utf-8") or "{}")
 
 
+def _again(call, tries=3, pause=1.5, until=None):
+    """The answer of call(), asked again when it fails. Only for calls that
+    may run twice: reads, marks (on conflict do nothing), and a Resend batch
+    under its idempotency key. No new try after `until`: a run cut off between
+    sending and marking would send those students the email twice."""
+    for left in range(tries - 1, -1, -1):
+        try:
+            return call()
+        except Exception as e:
+            refused = isinstance(e, urllib.error.HTTPError) and 400 <= e.code < 500 and e.code not in (408, 409, 429)
+            if not left or refused or (until and time.monotonic() > until):
+                raise
+            time.sleep(pause)
+
+
+def _due():
+    # The list takes about 4 s and the database stops a question at 8 s, so a
+    # slow morning can fail the first time.
+    return _again(lambda: _rpc("weekly_report_due", {"p_limit": MAX_USERS})) or []
+
+
 def run(send=False, preview=False):
-    due = (_rpc("weekly_report_due", {"p_limit": MAX_USERS}) or [])[:MAX_USERS]
+    stop_at = time.monotonic() + SEND_FOR
+    due = _due()
     if preview:
         return ({"ok": True, "due_users": 0}, None) if not due else (None, render(due[0])[1])
     if not send:
@@ -201,21 +228,22 @@ def run(send=False, preview=False):
     skipped = _rpc("log_weekly_skips", {})
     tried = set()
     while due:
-        sent, errors = _send_round(due, week, sent, errors)
+        sent, errors = _send_round(due, week, sent, errors, stop_at)
         tried.update(u["user_id"] for u in due)
         # The database API returns at most 1,000 rows per call, so on 25 Oct
         # exactly 1,000 went out and the rest were never asked for. Sent users
         # drop out of weekly_report_due, so ask again until a short page;
         # users from a failed batch are not retried in the same run.
-        if len(due) < PAGE or len(tried) >= MAX_USERS:
+        if len(due) < PAGE or time.monotonic() > stop_at:
             break
-        due = [u for u in (_rpc("weekly_report_due", {"p_limit": MAX_USERS}) or [])
-               if u["user_id"] not in tried][:MAX_USERS - len(tried)]
+        due = [u for u in _due() if u["user_id"] not in tried]
     return {"ok": not errors, "sent_users": sent, "due_users": len(tried), "skips_logged": skipped, "errors": errors}, None
 
 
-def _send_round(due, week, sent, errors):
+def _send_round(due, week, sent, errors, stop_at):
     for i in range(0, len(due), BATCH):
+        if time.monotonic() > stop_at:
+            break
         chunk = due[i:i + BATCH]
         items, marks = [], []
         for u in chunk:
@@ -228,7 +256,7 @@ def _send_round(due, week, sent, errors):
             marks.append({"user_id": u["user_id"], "email_id": eid, "subject": subject, "title": title, "body": bell})
         key = f"weekly-{week}-" + hashlib.sha256(",".join(sorted(m["user_id"] for m in marks)).encode()).hexdigest()[:32]
         try:
-            res = _resend_batch(items, key)
+            res = _again(lambda: _resend_batch(items, key), until=stop_at)
         except Exception as e:
             errors.append(str(e)[:200])
             try:
@@ -241,7 +269,7 @@ def _send_round(due, week, sent, errors):
         rids = [d.get("id") for d in (res.get("data") or [])] if isinstance(res, dict) else []
         for m, rid in zip(marks, rids + [None] * len(marks)):
             m["resend_id"] = rid
-        _rpc("mark_weekly_report_sent", {"p_rows": marks})
+        _again(lambda: _rpc("mark_weekly_report_sent", {"p_rows": marks}, timeout=5))
         sent += len(chunk)
     return sent, errors
 
