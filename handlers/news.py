@@ -29,6 +29,9 @@ about half of a day's biggest movers; this finds the report on the other half.
 Only a listed symbol is accepted (404 otherwise), so this is not an open
 search proxy. The results still hold loosely related stories: the browser
 keeps those that name the company (js/data/companyNews.js).
+
+Stock tips ("5 stocks to buy", target prices, brokers' ratings) never leave
+here, in either reply: is_tip() below, with the rules in js/data/newsTips.js.
 """
 
 import gzip
@@ -44,6 +47,7 @@ from concurrent.futures import ThreadPoolExecutor
 from email.utils import parsedate_to_datetime
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler
+from itertools import islice
 
 import _supa_http
 
@@ -193,6 +197,24 @@ def _fetch(feed):
     return out
 
 
+_tip = None
+
+
+def is_tip(headline, summary="", url=""):
+    """Does this story tell people what to buy or sell? Same rules and same
+    answer as isTip() in js/data/newsTips.js, read from that file. Without the
+    rules nothing goes out: the reply is an error, and the site then reads its
+    backup feeds, which it checks itself."""
+    global _tip
+    if _tip is None:
+        rules = re.findall(r"String\.raw`([^`]*)`", _js_text("newsTips.js"))
+        if not rules:
+            raise RuntimeError("js/data/newsTips.js not found: no news without the tip rules")
+        _tip = re.compile("|".join(rules), re.I)
+    slug = re.sub(r"[-_/]+", " ", re.sub(r"^https?://[^/]*", "", re.split(r"[?#]", url or "")[0], flags=re.I))
+    return any(_tip.search(t or "") for t in (headline, summary, slug))
+
+
 def take_key(headline, hinglish):
     # Must match sha12() + opNewsTldr in api/ai.js: headline trimmed and cut
     # to 300, then lowercased, whitespace collapsed, SHA-256, first 12 bytes.
@@ -251,7 +273,8 @@ def build(hinglish, limit=MAX_ITEMS):
             continue
         items.append(it)
     items.sort(key=lambda x: x["ts"], reverse=True)
-    items = items[:limit]
+    # Tips go out here, newest first until the reply is full: the next story moves up.
+    items = list(islice((it for it in items if not is_tip(it["h"], it["s"], it["u"])), limit))
     keys = [take_key(it["h"], hinglish) for it in items]
     takes = load_takes(keys)
     for it, k in zip(items, keys):
@@ -359,7 +382,10 @@ def _bing(query, flt):
         h = _clean(_field(block, "title"))
         if not h or not real.startswith("http") or NOT_NEWS.search(h) or NOT_NEWS_URL.search(real):
             continue
-        out.append({"h": h, "s": _clean(_field(block, "description"))[:320],
+        about = _clean(_field(block, "description"))[:320]
+        if is_tip(h, about, real):
+            continue
+        out.append({"h": h, "s": about,
                     "src": _clean(_field(block, "News:Source")) or urllib.parse.urlparse(real).netloc,
                     "u": real, "ts": _ts(_field(block, "pubDate"))})
     return out

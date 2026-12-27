@@ -14,6 +14,8 @@ node "%~dp0check-design-tokens.mjs" || exit /b 1
 node "%~dp0test-shared-chat.mjs" || exit /b 1
 node "%~dp0check-op-access.mjs" || exit /b 1
 node "%~dp0test-logout-cleanup.mjs" || exit /b 1
+node "%~dp0test-news-tips.mjs" || exit /b 1
+"%PY%" "%~dp0test-news-tips.py" || exit /b 1
 node "%~dp0test-share-events.mjs" || exit /b 1
 node "%~dp0test-day-value.mjs" || exit /b 1
 node "%~dp0test-value-line.mjs" || exit /b 1

@@ -11,6 +11,7 @@
 import { getAllInstruments, ensureUniverseLoaded } from "./universeLoader.js";
 import { buildMatcher, cleanName } from "./newsMatch.js";
 import { getNews } from "./news.js";
+import { isTip } from "./newsTips.js";
 import { isNseTradingDay } from "./nseCalendar.js";
 
 const TTL_MS = 10 * 60_000;
@@ -51,7 +52,8 @@ async function load(sym, timeoutMs) {
     if (r.ok && j?.ok) {
       brand = j.brand || "";
       searched = true;
-      items = j.items.map((n) => ({ headline: tidy(n.h), summary: tidy(n.s), source: n.src, url: n.u, ts: n.ts }));
+      items = j.items.filter((n) => !isTip(n.h, n.s, n.u))
+        .map((n) => ({ headline: tidy(n.h), summary: tidy(n.s), source: n.src, url: n.u, ts: n.ts }));
     }
   } catch { /* the general feed below */ }
   finally { clearTimeout(t); }

@@ -191,6 +191,10 @@ jobs:
       # in the browser; a new saved key must be listed as personal or device.
       - name: Logout clears the browser
         run: node scripts/test-logout-cleanup.mjs
+      # Tips on what to buy or sell never reach News or Saathi; server and
+      # browser read the same rules.
+      - name: No stock tips in News
+        run: node scripts/test-news-tips.mjs && python3 scripts/test-news-tips.py
       - name: Share splits never draw as a crash
         run: node scripts/test-share-events.mjs
       - name: The 1D value chart is worked out from real prices

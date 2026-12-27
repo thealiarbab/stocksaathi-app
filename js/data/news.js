@@ -6,6 +6,8 @@
 // Sentiment is a keyword scorer.
 // =============================================================================
 
+import { isTip } from "./newsTips.js";
+
 const RSS2JSON = "https://api.rss2json.com/v1/api.json?rss_url=";
 const FETCH_TIMEOUT_MS = 7_000;
 
@@ -275,6 +277,9 @@ export async function getNews({ limit = 40, filterSymbols = null, lang = "", for
   }
   let items = await fetchServerNews(lang, force, small);
   if (!items.length) items = (await Promise.all(FEEDS.map(fetchOneFeed))).flat();
+  // The server drops stock tips already. This is for the backup feeds, and for
+  // a copy of its reply from before a rule was added.
+  items = items.filter((it) => !isTip(it.headline, it.summary, it.url));
   // Dedupe by headline
   const seen = new Set();
   const out = [];
