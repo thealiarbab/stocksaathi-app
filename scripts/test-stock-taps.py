@@ -2556,7 +2556,11 @@ def first_questions(browser):
         page.wait_for_function("location.pathname === '/onboarding'", timeout=8000)
         page.wait_for_timeout(500)
         page.evaluate("history.back()")
-        page.wait_for_timeout(2000)
+        try:
+            page.wait_for_function("location.pathname !== '/onboarding'", timeout=12000)   # a slow PC loads the page anew
+        except Exception:
+            pass
+        page.wait_for_timeout(2000)     # and it stays there
         at = page.evaluate("location.pathname")
         check("%s: Back from the questions leaves them" % ("new look" if ui2 else "old look"), at == "/stocks", at)
         ctx.close()
@@ -2930,7 +2934,11 @@ def leaving_orders(browser):
         page.mouse.down()
         page.mouse.move(tb["x"] + tb["width"] - 6, kb["y"] + 20, steps=8)
         page.mouse.up()
-        page.wait_for_timeout(900)
+        for _ in range(40):
+            if held:
+                break
+            page.wait_for_timeout(250)
+        page.wait_for_timeout(500)      # one order, not two
         check("%s: the order is on its way" % to, len(held) == 1, len(held))
         page.evaluate(go, to)
         page.wait_for_function("(to) => location.pathname === to", arg=to, timeout=8000)
