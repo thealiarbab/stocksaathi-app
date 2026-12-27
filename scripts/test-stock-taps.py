@@ -995,7 +995,7 @@ FINISH2 = r"""() => {
   return { chart: !!line && line.width > 300, axisText: host ? host.querySelectorAll('.chart-axis-label, .chart-grid').length : -1, says: host?.getAttribute('aria-label') || '',
     ranges: btns.map((b) => b.textContent.trim()),
     cut: btns.filter((b) => { const r = b.getBoundingClientRect(); return r.left < rr.left - 1 || r.right > rr.right + 1 || b.scrollWidth > b.clientWidth; }).length,
-    facts: facts.length, badFacts: facts.filter((t) => !/^₹[\d,]+\.\d\d( L Cr| Cr| L)?$/.test(t)),
+    facts: facts.length, badFacts: facts.filter((t) => !/^₹\d{1,3}(,\d\d)*(,\d{3})?\.\d\d( L Cr| Cr| L)?$/.test(t)),
     modeIcon: mode ? Math.round(mode.getBoundingClientRect().width) : 0,
     spans: document.querySelectorAll('.s2-span').length,
     ask: !!document.querySelector('.s2-ask[data-s2-saathi]'), barIcon: !!document.querySelector('.s2-bar [data-s2-saathi]') };
@@ -1017,6 +1017,11 @@ def new_look(browser):
     page = ctx.new_page()
     page.errors = []
     page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+    # The facts have fixed numbers, whichever server stands behind the test: with
+    # the size of the company and the earnings alone there were only two in rupees.
+    page.route("**/api/fundamentals?**", lambda r: json_route(r, {
+        "ok": True, "symbol": "RELIANCE", "market_cap": 17968504915071.6, "pe_ratio": 27.3, "pb_ratio": 1.78, "beta": 0.97, "dividend_yield": 0.0041,
+        "eps": 51.4, "fifty_two_week_high": 1611.8, "fifty_two_week_low": 1261.7, "fifty_day_average": 1405.5, "two_hundred_day_average": 1412}))
     page.clock.install(time=last_weekday_at(11, 0))
     page.goto(URL, wait_until="domcontentloaded")
     page.wait_for_selector('.s2 [data-open-side="BUY"]', timeout=25000)
@@ -1057,7 +1062,7 @@ def new_look(browser):
     page.wait_for_timeout(800)
     check("eight ranges show on a phone and none is cut", f["ranges"] == ["1D", "1W", "1M", "3M", "6M", "1Y", "5Y", "All"] and f["cut"] == 0, f)
     check("the line / candles switch is drawn at full size", f["modeIcon"] >= 18, f["modeIcon"])
-    check("every rupee fact has two decimals and commas", f["facts"] >= 3 and not f["badFacts"], f)
+    check("every rupee fact has two decimals and commas", f["facts"] == 4 and not f["badFacts"], f)
     check("low and high are drawn as bars", f["spans"] >= 1, f["spans"])
     check("Saathi is a named row under the chart, not an icon in the bar", f["ask"] and not f["barIcon"], f)
 
