@@ -114,7 +114,8 @@ function ask(o) {
     const close = (v) => { if (!enabling) done(v); };
     const onKey = (e) => { if (e.key === "Escape") close("dismiss"); };
     document.addEventListener("keydown", onKey);
-    const gone = openLayer(() => done("dismiss"), { stays: true, alive: () => root.isConnected });
+    // Back takes the box away; once "Turn on" is tapped its answer still counts.
+    const gone = openLayer(() => { if (enabling) root.remove(); else done("dismiss"); }, { stays: true, alive: () => root.isConnected });
     overlay.addEventListener("click", (e) => { if (e.target === overlay) { tappedAt ??= Date.now(); close("dismiss"); } });
     root.querySelector('[data-pa="no"]').addEventListener("click", () => { tappedAt ??= Date.now(); close("not_now"); });
     root.querySelector('[data-pa="yes"]').addEventListener("click", async (e) => {

@@ -2884,6 +2884,7 @@ def leaving(browser):
     page.wait_for_timeout(300)
     page.evaluate("window.scrollTo(0, 900)")
     page.wait_for_timeout(300)
+    left = page.evaluate("scrollY")   # late at night the list is shorter and ends before 900
     page.evaluate(go, "/settings")
     page.wait_for_function("location.pathname === '/settings'")
     page.wait_for_timeout(1500)
@@ -2891,7 +2892,7 @@ def leaving(browser):
     page.wait_for_selector(".n2-card", timeout=15000)
     page.wait_for_timeout(1500)
     y = page.evaluate("scrollY")
-    check("Back in the news: the list stands where it was left", abs(y - 900) < 60, y)
+    check("Back in the news: the list stands where it was left", left > 500 and abs(y - left) < 30, [left, y])
 
     page.evaluate(go, "/portfolio")
     page.wait_for_function("location.pathname === '/portfolio'")
@@ -3101,6 +3102,43 @@ def back_boxes(browser):
             _covers(page, "%s look, %s" % (look, name), lambda: page.evaluate(code), sel, leave=(lambda: page.evaluate("document.querySelector('#cmdk-root').click()")) if "cmdk" in sel else "Escape", backs=backs)
         _then_leaves(page, "%s look, boxes" % look)
         ctx.close()
+
+
+def back_rare(browser):
+    """What comes up by itself or rarely: alerts after an order, the human check, the console's jump box, the value sheet."""
+    print("\n-- Back closes what is on top: what comes up rarely")
+    init = """window.PushManager ||= class {}; Object.defineProperty(navigator.serviceWorker, 'ready', { get: () => Promise.resolve({ pushManager: { getSubscription: async () => null } }) });
+      Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'default' }); Notification.requestPermission = () => new Promise((r) => { window.__answer = r; });"""
+    said = []
+    ctx, page = _walk_in(browser, "/report-card", "#main h1", "new", init=init, routes=lambda c: c.route("**/api/ai?op=explain*", lambda r: r.fulfill(status=503, content_type="application/json", body='{"challenge": true, "error": "challenge"}')))
+    page.on("request", lambda r: said.append(r.post_data or "") if r.method == "POST" else None)
+    ask = lambda: page.evaluate("() => { localStorage.removeItem('ss.pushAsk.v1'); import('/js/features/pushAsk.js').then((m) => m.offerPushAfterOrder({ symbol: 'ITC', path: 'limit' })); }")
+    _covers(page, "alerts after an order", ask, ".modal-overlay")
+    ask()
+    page.wait_for_selector("[data-pa=yes]", timeout=8000)
+    page.locator("[data-pa=yes]").click()
+    page.wait_for_timeout(300)
+    page.go_back()
+    page.wait_for_timeout(500)
+    check("Back while the browser asks about alerts: the box goes, the page stays", page.locator(".modal-overlay").count() == 0 and page.evaluate(SPOT)["layer"] == 0 and "/report-card" in page.url)
+    page.evaluate("window.__answer('denied')")
+    page.wait_for_timeout(16000)   # the records leave every 15 seconds
+    asks = re.findall(r'"outcome":\s*"(\w+)"', " ".join(said).replace("\\", ""))
+    check("... and the browser's answer is the one that counts", asks[-1:] == ["blocked"], asks)
+    value = """import('/js/pages/portfolio/valueSheet.js').then((m) => { const day = 864e5, now = Date.now(); m.openValueSheet({ pick() {}, get: () => ({ big: 100000, ranges: [], boxes: [],
+      line: { key: '1M', pts: [4, 3, 2, 1].map((i) => ({ t: now - i * day, v: 90000 - i * 100 })), span: [now - 5 * day, now], start: 90000, stamp: String } }) }); })"""
+    _covers(page, "Value over time", lambda: page.evaluate(value), ".p2v")
+    _covers(page, "the console's jump box", lambda: page.evaluate("import('/js/pages/adminDeck.js').then((m) => { m.ensureDeckStyle(); m.openJump(() => [{ name: 'A', hint: 'b' }], () => {}); })"), ".adm-jump-veil")
+    was = _spot(page)
+    page.evaluate("""() => { window.turnstile = { render: (el, o) => o['before-interactive-callback']() }; window.__got = 0;
+      fetch('/api/ai?op=explain', { method: 'POST', body: '{}' }).then((r) => { window.__got = r.status; }); }""")
+    page.wait_for_selector(".hc-overlay:not([hidden])", timeout=8000)
+    page.wait_for_timeout(300)
+    page.go_back()
+    page.wait_for_timeout(600)
+    check("the human check: Back closes it, and what waited for it goes on", page.locator(".hc-overlay").count() == 0 and page.evaluate(SPOT) == was and page.evaluate("window.__got") == 503, [was, page.evaluate(SPOT)])
+    _then_leaves(page, "rare boxes")
+    ctx.close()
 
 
 def back_old_look(browser):
@@ -3641,7 +3679,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

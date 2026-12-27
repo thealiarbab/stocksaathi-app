@@ -86,6 +86,15 @@ const tests = {
     await wait(120);
     assert.equal(t.now(), "/page");
   },
+  async "Forward onto a closed sheet after the page changed its address: the page keeps the new one"() {
+    const t = await tab(), s = t.sheet();
+    s.close();
+    await wait();
+    history.replaceState(null, "", "/page/2");
+    history.go(1);
+    await wait(120);
+    assert.deepEqual([t.now(), t.h.at, t.h.seen], ["/page/2", 1, []]);
+  },
   async "a page opened from a sheet: Back leads to the page, once"() {
     const t = await tab(), a = t.sheet(), b = t.sheet();
     b.close(); a.close();
@@ -122,6 +131,14 @@ const tests = {
     await t.back();
     assert.equal(t.now(), "/before");
   },
+  async "a page in the place of this one closes a sheet that nobody closed"() {
+    const t = await tab(), s = t.sheet();
+    t.go("/login", { replace: true });
+    await wait(120);
+    assert.deepEqual([s.open, s.how, t.now()], [false, "leave", "/login"]);
+    await t.back();
+    assert.equal(t.now(), "/before");
+  },
   async "an order that is being sent stays, however often Back is pressed"() {
     const t = await tab();
     let busy = true;
@@ -148,6 +165,48 @@ const tests = {
     await t.back();
     await wait(120);
     assert.deepEqual([t.now(), history.state], ["/page?part=3", { mine: 2 }]);
+  },
+  async "a new address under two sheets stays when one of them closes"() {
+    for (const way of ["cross", "Back"]) {
+      const t = await tab(), a = t.sheet();
+      await wait();
+      const b = t.sheet();
+      history.replaceState({ mine: 1 }, "", "/other/2");
+      if (way === "cross") { b.close(); await wait(); } else await t.back();
+      assert.deepEqual([a.open, b.open, t.now(), history.state.mine], [true, false, "/other/2*", 1], way);
+      const c = t.sheet();
+      assert.equal(t.now(), "/other/2**", "the next sheet gets a step of its own");
+      await t.back();
+      assert.deepEqual([a.open, c.open], [true, false]);
+      await t.back();
+      assert.deepEqual([a.open, t.now(), history.state, t.h.seen], [false, "/other/2", { mine: 1 }, []]);
+      await t.back();
+      assert.equal(t.now(), "/before");
+      await wait(120);
+    }
+  },
+  async "two new addresses under three sheets: Back still closes one by one"() {
+    const t = await tab(), a = t.sheet();
+    history.replaceState(null, "", "/page?p=2");
+    const b = t.sheet();
+    history.replaceState(null, "", "/page?p=3");
+    const c = t.sheet();
+    for (const left of [[true, true, false], [true, false, false], [false, false, false]]) {
+      await t.back();
+      assert.deepEqual([[a.open, b.open, c.open], t.now().replace(/\*/g, "")], [left, "/page?p=3"]);
+    }
+  },
+  async "the cross and Back in the same moment: the new address stays"() {
+    for (const n of [1, 2]) {
+      const t = await tab(), s = [t.sheet(), n > 1 ? t.sheet() : null].filter(Boolean);
+      history.replaceState({ mine: 1 }, "", "/page?p=2");
+      history.back();
+      s.at(-1).close();
+      await wait(120);
+      assert.deepEqual([t.now(), history.state.mine, t.h.seen], ["/page?p=2" + "*".repeat(n - 1), 1, []]);
+      while (n > 1 && s[0].open) await t.back();
+      await wait(120);
+    }
   },
   async "loaded again with two sheets open: no step is left"() {
     const t = await tab([{ url: "/before", state: null }, { url: "/page", state: { mine: 1 } }, { url: "/page", state: { mine: 1, ssLayer: 1 } }, { url: "/page", state: { mine: 1, ssLayer: 2 } }]);
