@@ -233,6 +233,10 @@ jobs:
       - name: Report card — score, ledger and copy
         run: node scripts/test-report-card.mjs
 
+      # The weekly card saved by the server and the page: one student, one mark.
+      - name: Report card, page and saved card agree
+        run: node scripts/test-report-card-week.mjs
+
       # Which companies a headline names. A wrong one is worse than none.
       - name: News, company names in headlines
         run: node scripts/test-news-names.mjs

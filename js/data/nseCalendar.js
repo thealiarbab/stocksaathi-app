@@ -46,6 +46,18 @@ export function isNseTradingDay(ymd, weekday) {
   return day !== "sat" && day !== "sun" && !nseHolidayName(ymd);
 }
 
+/** When the last trading day that is over closed (15:30 India time), in ms. */
+export function lastNseCloseMs(now = Date.now()) {
+  const DAY = 86_400_000, IST = 5.5 * 3_600_000;
+  const today = Math.floor((now + IST) / DAY) * DAY;          // the Indian date, as midnight UTC
+  for (let back = 0; back < 12; back++) {
+    const day = new Date(today - back * DAY);
+    const close = day.getTime() - IST + 15.5 * 3_600_000;
+    if (close <= now && isNseTradingDay(day.toISOString().slice(0, 10), ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][day.getUTCDay()])) return close;
+  }
+  return null;
+}
+
 // "2026", then "2026 and 2027" once next year's list is published.
 export function nseHolidayYearsLabel() {
   return NSE_HOLIDAY_YEARS.join(" and ");

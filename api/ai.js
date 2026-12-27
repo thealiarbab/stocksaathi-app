@@ -68,6 +68,7 @@ import { scoreReportCard, benchmarkPl } from "../js/coach/reportCardCore.js";
 import { tradesWithFlags } from "../js/coach/biasLedger.js";
 import { factText, unlockText, pillarName, overallSummary } from "../js/coach/reportCardCopy.js";
 import { computeTradeStats, returnSummary } from "../js/data/tradeStats.js";
+import { fromFor as niftyFrom } from "../js/data/indexCloses.js";
 import { PART_KEYS, partsOf, partPlating, stickyGrade, smoothedPl, weekStartIso, cardPlating, bestPart } from "../js/coach/reportCardWeek.js";
 import { cardSvg, ogSvg, artDefs } from "../js/coach/reportCardArt.js";
 import { pinDefs } from "../js/achievements/pins.js";
@@ -2628,8 +2629,14 @@ async function rcUniverse(req) {
 
 // The report card of one user, scored on the server by the same modules the
 // page runs. Used by the admin user view and by the weekly saved card.
-async function scoreCardFor(req, origin, { userId, profile, portfolio, holdings, transactions, limitOrders }) {
+// activeNow: the student is in the app at this moment, so this week counts as
+// a week they opened it, as on their page. Not set for the admin view.
+// `missing` names every read that failed: a card scored without it shows
+// other marks than the page and must not be saved as the week's card.
+async function scoreCardFor(req, origin, { userId, profile, portfolio, holdings, transactions, limitOrders, activeNow = false }) {
+  const missing = [];
   const uni = await rcUniverse(req);
+  if (!uni.size) missing.push("companies");
   const kindOf = (s) => (String(s).startsWith("MF_") ? "MF" : uni.get(s)?.kind === "ETF" ? "ETF" : "STOCK");
   const tx = (transactions || []).map((t) => ({
     id: t.id, ts: Date.parse(t.created_at), symbol: t.symbol, side: t.side,
@@ -2645,11 +2652,13 @@ async function scoreCardFor(req, origin, { userId, profile, portfolio, holdings,
   const px = {};
   if (syms.length) {
     const r = await sbAdminFetch(`/rest/v1/quote_cache?select=symbol,price_paise&symbol=in.(${syms.map(encodeURIComponent).join(",")})`);
-    if (r.ok) for (const q of await r.json()) if (Number(q.price_paise) > 0) px[q.symbol] = Number(q.price_paise);
+    if (r.ok) { for (const q of await r.json()) if (Number(q.price_paise) > 0) px[q.symbol] = Number(q.price_paise); }
+    else missing.push("prices");
   }
   if (mfs.length) {
     const r = await sbAdminFetch(`/rest/v1/mf_master?select=symbol,nav&symbol=in.(${mfs.map(encodeURIComponent).join(",")})`);
-    if (r.ok) for (const m of await r.json()) if (Number(m.nav) > 0) px[m.symbol] = Math.round(Number(m.nav) * 100);
+    if (r.ok) { for (const m of await r.json()) if (Number(m.nav) > 0) px[m.symbol] = Math.round(Number(m.nav) * 100); }
+    else missing.push("fund prices");
   }
   let paper = 0;
   const positions = held.map((h) => {
@@ -2674,12 +2683,12 @@ async function scoreCardFor(req, origin, { userId, profile, portfolio, holdings,
     if (Array.isArray(sg?.r)) research = sg.r;
     if (Array.isArray(sg?.cv)) curve = sg.cv;
   }
+  if (!activity || !research || !curve) missing.push("signals");
 
   let market = null;
   if (trades.length) {
     const IST = 5.5 * 3600_000;
-    const first = new Date(trades[0].ts + IST);
-    const from = `${first.toISOString().slice(0, 8)}01`;
+    const from = niftyFrom(trades[0].ts);       // at most 700 days back: opHistory refuses more than two years
     const today = new Date(Date.now() + IST).toISOString().slice(0, 10);
     const hr = await opHistory(req, origin, new URL(`https://x/api/ai?op=history&symbol=%5ENSEI&from=${from}&to=${today}`));
     if (hr.ok) {
@@ -2693,10 +2702,11 @@ async function scoreCardFor(req, origin, { userId, profile, portfolio, holdings,
   const valuePaise = cash + reserved + positions.reduce((s, p) => s + p.valuePaise, 0);
   const rc = scoreReportCard({
     now, accountCreatedAt: Date.parse(profile?.created_at || "") || trades[0]?.ts || null,
-    trades, stats, portfolio: { cashPaise: cash + reserved, positions }, activity, research, curve,
+    trades, stats, portfolio: { cashPaise: cash + reserved, positions }, activity, activeNow, research, curve,
     profit: { plPaise: ret.plPaise, scorePlPaise: smoothedPl(ret.plPaise, valuePaise, curve, now) }, market,
   });
-  return { rc, tradesSeen: tx.length };
+  if (rc.pillars.market.state === "pending") missing.push("nifty");
+  return { rc, tradesSeen: tx.length, missing };
 }
 
 async function adminReportCardV2(req, origin, who) {
@@ -2733,36 +2743,53 @@ async function supabaseUserId(req) {
 // saves it as this week's row (again at most every 30 minutes), then returns
 // the saved weeks, oldest first. A past week keeps the last card saved in it.
 // Scored here, not taken from the browser, so a later pin for a better grade
-// can be awarded from this table.
+// can be awarded from this table. Scored like the page: this week counts as
+// opened, every trade is read, and nothing is saved when a read failed.
 const RC_WEEK_RESCORE_MS = 30 * 60_000;
+// Every row of a list. The database gives at most 1,000 in one answer; `path`
+// carries the order. Throws when a page of it could not be read: half a list
+// must never pass for all of it.
+async function sbAdminAll(path, max = 20_000) {
+  const PAGE = 1000, rows = [];
+  for (let at = 0; at < max; at += PAGE) {
+    const r = await sbAdminFetch(`${path}&limit=${PAGE}&offset=${at}`);
+    const got = r.ok ? await r.json() : null;
+    if (!Array.isArray(got)) throw new Error(`read_failed ${path.split("?")[0].split("/").pop()} ${r.status}`);
+    rows.push(...got);
+    if (got.length < PAGE) break;
+  }
+  return rows;
+}
 async function opReportCardWeek(req, origin) {
   const userId = await supabaseUserId(req);
   if (!userId) return j(401, { error: "unauthorized" }, origin);
   const uid = encodeURIComponent(userId);
   const wk = weekStartIso();
-  const pr = await sbAdminFetch(`/rest/v1/report_card_weeks?select=week_start,score,grade,parts,scored_at&user_id=eq.${uid}&order=week_start.desc&limit=16`);
-  if (!pr.ok) return j(502, { error: "weeks_unavailable" }, origin);
-  const rows = (await pr.json()).reverse();
+  // All of them: the best week and "since" look back to the first card.
+  let rows;
+  try { rows = (await sbAdminAll(`/rest/v1/report_card_weeks?select=week_start,score,grade,parts,scored_at&user_id=eq.${uid}&order=week_start.desc`)).reverse(); }
+  catch { return j(502, { error: "weeks_unavailable" }, origin); }
   const cur = rows.find((r) => r.week_start === wk);
   let state = cur ? "kept" : "none";
   if (!cur || !(Date.now() - Date.parse(cur.scored_at) < RC_WEEK_RESCORE_MS)) {
     try {
-      const [profRes, portRes, holdRes, txRes, orderRes] = await Promise.all([
-        sbAdminFetch(`/rest/v1/profiles?select=id,created_at&id=eq.${uid}&limit=1`),
-        sbAdminFetch(`/rest/v1/portfolios?select=cash_paise,starting_cash_paise&user_id=eq.${uid}&limit=1`),
-        sbAdminFetch(`/rest/v1/holdings?select=symbol,qty,avg_cost_paise&user_id=eq.${uid}&limit=500`),
-        sbAdminFetch(`/rest/v1/transactions?select=id,created_at,symbol,side,qty,price_paise,value_paise,bias_flags&user_id=eq.${uid}&order=created_at.desc&limit=1000`),
-        sbAdminFetch(`/rest/v1/limit_orders?select=status,side,reserved_cash&user_id=eq.${uid}&status=eq.pending&limit=500`),
+      const [profiles, portfolios, holdings, transactions, limitOrders] = await Promise.all([
+        sbAdminAll(`/rest/v1/profiles?select=id,created_at&id=eq.${uid}&order=id`),
+        sbAdminAll(`/rest/v1/portfolios?select=cash_paise,starting_cash_paise&user_id=eq.${uid}&order=user_id`),
+        sbAdminAll(`/rest/v1/holdings?select=symbol,qty,avg_cost_paise&user_id=eq.${uid}&order=symbol`),
+        sbAdminAll(`/rest/v1/transactions?select=id,created_at,symbol,side,qty,price_paise,value_paise,bias_flags&user_id=eq.${uid}&order=created_at.desc,id.desc`),
+        sbAdminAll(`/rest/v1/limit_orders?select=status,side,reserved_cash&user_id=eq.${uid}&status=eq.pending&order=id`),
       ]);
-      const { rc } = await scoreCardFor(req, origin, {
-        userId,
-        profile: profRes.ok ? (await profRes.json())[0] : null,
-        portfolio: portRes.ok ? (await portRes.json())[0] : null,
-        holdings: holdRes.ok ? await holdRes.json() : [],
-        transactions: txRes.ok ? await txRes.json() : [],
-        limitOrders: orderRes.ok ? await orderRes.json() : [],
+      const { rc, missing } = await scoreCardFor(req, origin, {
+        userId, profile: profiles[0] || null, portfolio: portfolios[0] || null, holdings, transactions, limitOrders, activeNow: true,
       });
-      if (rc.overall.state === "graded" && Number.isFinite(rc.overall.score)) {
+      // The Nifty closes come from outside and can be away for hours. The page
+      // then has no mark for that part either, so a first card is saved without
+      // it, but it never takes the mark off a card that has one.
+      const failed = missing.filter((m) => m !== "nifty");
+      if (failed.length) throw new Error(`read_failed ${failed.join(", ")}`);
+      if (missing.length && Number.isFinite(cur?.parts?.market)) state = "kept";
+      else if (rc.overall.state === "graded" && Number.isFinite(rc.overall.score)) {
         const parts = partsOf(rc);
         const platings = {};
         for (const k of PART_KEYS) platings[k] = parts[k] == null ? null : partPlating(k, parts[k], rc.pillars[k].detail);
@@ -2819,14 +2846,15 @@ async function opReportCardShare(req, origin) {
   const [wr, pr, sr] = await Promise.all([
     sbAdminFetch(`/rest/v1/report_card_weeks?select=score,grade,parts,platings&${mine}&limit=1`),
     sbAdminFetch(`/rest/v1/profiles?select=display_name,username&id=eq.${uid}&limit=1`),
-    sbAdminFetch(`/rest/v1/report_card_shares?select=token&${mine}&limit=1`),
+    sbAdminFetch(`/rest/v1/report_card_shares?select=token,active&${mine}&limit=1`),
   ]);
   if (!wr.ok || !sr.ok) return j(502, { error: "share_unavailable" }, origin);
   const week = (await wr.json())[0];
   if (!week || !Number.isFinite(week.score) || !week.grade) return j(409, { error: "no_card" }, origin);
   const prof = pr.ok ? (await pr.json())[0] : null;
-  const had = (await sr.json())[0]?.token;
-  const token = had || newShareToken();
+  // A link that was switched off stays dead: sharing again makes a new one.
+  const had = (await sr.json())[0];
+  const token = had?.active ? had.token : newShareToken();
   const row = {
     token, user_id: userId, week_start: wk,
     name: String(prof?.display_name || prof?.username || "").trim().slice(0, 22),

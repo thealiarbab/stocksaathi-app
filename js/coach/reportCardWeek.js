@@ -133,6 +133,13 @@ export function weekRow(saved, live, thisWeek = weekStartIso(), keep = 3) {
   if (live && Number.isFinite(live.score) && live.grade) past.push({ week: thisWeek, score: live.score, grade: live.grade, plating: cardPlating(live.grade), now: true });
   return past;
 }
+/** Every saved week before this one with its parts, then this week live. Oldest first. */
+export function allWeeks(saved, live, thisWeek = weekStartIso()) {
+  const all = (saved || []).filter((w) => w && w.week < thisWeek && Number.isFinite(w.score) && w.grade)
+    .map((w) => ({ week: w.week, score: w.score, grade: w.grade, parts: w.parts || {}, now: false }));
+  if (live && Number.isFinite(live.score) && live.grade) all.push({ week: thisWeek, score: live.score, grade: live.grade, parts: live.parts || {}, now: true });
+  return all;
+}
 /** The best part of a saved card (vs Nifty left out), from its saved marks; null when none is scored. */
 export function bestPart(parts) {
   let best = null;

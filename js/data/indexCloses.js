@@ -22,8 +22,9 @@ const STALE_OK_DAYS = 7;            // a failed refresh may reuse closes this ol
 
 const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
 
-function fromFor(sinceTs) {
-  const now = Date.now();
+/** The first day to ask closes for, given the first trade. The server asks for
+ *  the same day (api/ai.js scoreCardFor), or the saved card and the page differ. */
+export function fromFor(sinceTs, now = Date.now()) {
   const start = Math.max(Number.isFinite(sinceTs) ? sinceTs - 10 * DAY : now - 60 * DAY, now - MAX_BACK_DAYS * DAY);
   return istDate(start).slice(0, 8) + "01";
 }

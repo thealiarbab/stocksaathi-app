@@ -218,6 +218,7 @@ export function renderReportCardV4(main) {
       if (want !== tab2) { tab2 = want; ev("tab:" + want); render(); }
       if (act === "road") main.querySelector(".r2-tabbed")?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     }
+    else if (act === "weeks" && last.vm.graded) { ev("weeks"); openWeeks(last.vm); }
     else if (act === "week") { week2 = week2 === key ? "" : key; render(); }
     else if (act === "pillar" && last.rc.pillars[key]) { ev("part:" + key); if (u2) openPart2(last.rc.pillars[key], last); else K.openPillar(last.rc.pillars[key], last); }
     else if (act === "how") { ev("how"); K.openHow(last.rc, { card: true }); }
@@ -344,9 +345,34 @@ function changed(vm, hi) {
 }
 
 function weeksRow(vm, hi) {
+  const n = W.allWeeks(vm.saved, vm, vm.wk).length;
   const items = vm.row.map((w) => `<li class="${w.now ? "now" : ""}">${miniSvg({ score: w.score, grade: w.grade, plating: w.plating, label: `${w.now ? T("This week", "Yeh hafta") : day(w.week)}: ${w.score}, ${w.grade}` })}<span>${w.now ? T("This week", "Yeh hafta") : esc(day(w.week))}</span></li>`).join("");
   const nx = vm.next ? `<li class="nx">${miniSvg({ score: vm.next.at, grade: vm.next.grade, next: true })}<span>${esc(T(`${PLATE[vm.next.plating] || vm.next.grade} at ${vm.next.at}`, `${vm.next.at} par ${PLATE[vm.next.plating] || vm.next.grade}`))}</span></li>` : "";
-  return `<section class="rc4-sec"><h2>${T("Your card, week by week", "Tumhara card, hafte dar hafte")}</h2><ol class="rc4-wk">${items}${nx}</ol></section>`;
+  return `<section class="rc4-sec"><h2>${T("Your card, week by week", "Tumhara card, hafte dar hafte")}</h2><ol class="rc4-wk">${items}${nx}</ol>${n > vm.row.length ? `<button type="button" class="btn btn-ghost btn-sm rc4-all" data-rc="weeks">${T(`Show all ${n} weeks`, `Saare ${n} hafte dekho`)}</button>` : ""}</section>`;
+}
+
+// Every week, newest first. A sheet built once on the tap and not a part of the
+// page: the page is drawn again on every new price, with years of weeks in it
+// that would get slow. The parts of a week are only made when it is opened.
+function openWeeks(vm) {
+  const all = W.allWeeks(vm.saved, vm, vm.wk), best = all.reduce((a, b) => (b.score > a.score ? b : a));
+  const name = (w) => (w.now ? T("This week", "Yeh hafta") : fullDay(w.week));
+  const row = (w, i) => {
+    const plating = W.cardPlating(w.grade), by = i ? w.score - all[i - 1].score : 0;
+    const change = !i ? "" : Math.abs(by) < W.MOVE_MARKS ? T("same", "utna hi") : `${by > 0 ? "+" : "-"}${Math.abs(by)}`;
+    return `<li><button type="button" data-w="${i}" aria-expanded="false">${sealSvg(w.grade, 40, plating)}<span><b>${esc(name(w))}</b><small>${esc([w.grade, PLATE[plating]].filter(Boolean).join(", "))}</small></span><span class="end"><b>${w.score}</b><small>${change}</small></span></button></li>`;
+  };
+  const sheet = openSheet({ title: T("Week by week", "Hafte dar hafte"), html: `
+    <p class="rc4-quiet">${esc(T(`Highest so far: ${marks(best.score)}, ${best.now ? "this week" : `week of ${fullDay(best.week)}`}.`, `Ab tak sabse zyada: ${marks(best.score)}, ${best.now ? "is hafte" : `${fullDay(best.week)} ka hafta`}.`))}</p>
+    <ul class="rc4-aw">${all.map(row).reverse().join("")}</ul>` });
+  sheet.card.querySelector(".rc4-aw").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-w]");
+    if (!b) return;
+    const open = b.getAttribute("aria-expanded") !== "true", li = b.parentNode, w = all[Number(b.dataset.w)];
+    b.setAttribute("aria-expanded", String(open));
+    if (!li.querySelector("dl")) li.insertAdjacentHTML("beforeend", `<dl>${W.PART_KEYS.filter((k) => Number.isFinite(w.parts[k])).map((k) => `<div><dt>${esc(NAME[k])}</dt><dd>${w.parts[k]}</dd></div>`).join("")}</dl>`);
+    li.querySelector("dl").hidden = !open;
+  });
 }
 
 function six(vm, rc, hi) {
@@ -750,6 +776,22 @@ button.rc4-obj:focus-visible{outline:2px solid var(--brand);outline-offset:6px}
 .rc4-wk span{font-size:11.5px;color:var(--text-dim);line-height:1.2;white-space:nowrap}
 .rc4-wk li.now span{color:var(--text);font-weight:600}
 .rc4-wk .is-next{color:var(--text-dim)}
+.rc4-all{margin-top:14px}
+.rc4-aw{list-style:none;margin:8px 0 0;padding:0;overflow-y:auto;overscroll-behavior:contain;max-height:min(60dvh,480px)}
+.rc4-aw li{content-visibility:auto;contain-intrinsic-size:auto 60px}
+.rc4-aw li+li{border-top:1px solid var(--border)}
+.rc4-aw button{display:flex;gap:12px;align-items:center;width:100%;min-height:60px;padding:8px 0;border:0;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.rc4-aw button:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.rc4-aw svg{flex:none}
+.rc4-aw span{flex:1;min-width:0}
+.rc4-aw .end{flex:none;text-align:right;font-variant-numeric:tabular-nums}
+.rc4-aw b{display:block;font-size:var(--text-base);font-weight:600}
+.rc4-aw small{display:block;font-size:var(--text-sm);color:var(--text-muted)}
+.rc4-aw dl{display:grid;grid-template-columns:1fr 1fr;gap:6px 20px;margin:0;padding:0 0 12px 52px;font-size:var(--text-sm)}
+.rc4-aw dl[hidden]{display:none}
+.rc4-aw dl div{display:flex;justify-content:space-between}
+.rc4-aw dt{color:var(--text-muted)}
+.rc4-aw dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
 .rc4-six{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 6px}
 .rc4-six button,.rc4-off{display:grid;justify-items:center;text-align:center;width:100%;line-height:1.25;padding:4px 0;border:0;background:none;border-radius:12px;font:inherit;color:inherit;box-sizing:border-box}
 .rc4-six button{cursor:pointer;-webkit-tap-highlight-color:transparent}

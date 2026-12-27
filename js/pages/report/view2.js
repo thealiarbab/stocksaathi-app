@@ -109,7 +109,7 @@ function partRows(vm, rc, k, hi) {
 // ---- Weeks --------------------------------------------------------------------
 function weeks(vm, k, o) {
   const { T, esc, day } = k;
-  const all = [...vm.saved.filter((w) => w && w.week < vm.wk && Number.isFinite(w.score) && w.grade), { week: vm.wk, score: vm.score, grade: vm.grade, parts: vm.parts, now: true }];
+  const all = W.allWeeks(vm.saved, vm, vm.wk);
   let chart;
   if (!vm.weeksKnown) chart = `<p class="r2-quiet">${T("Earlier weeks are not loaded yet.", "Pichhle hafte abhi load nahi hue.")}</p>`;
   else if (all.length < 2) chart = `<p class="r2-quiet">${T("This is your first saved card. The line starts next week.", "Yeh tumhara pehla saved card hai. Line agle hafte se shuru hogi.")}</p>`;
@@ -118,7 +118,7 @@ function weeks(vm, k, o) {
     const lo = Math.min(...all.map((w) => w.score), goal ?? 100) - 4, hiY = Math.max(...all.map((w) => w.score), goal ?? 0) + 4;
     const x = (i) => 4 + (i / (all.length - 1)) * 92, y = (v) => 100 - ((v - lo) / Math.max(1, hiY - lo)) * 100;
     const lines = all.slice(1).map((w, i) => `<line x1="${pct(x(i))}" y1="${pct(y(all[i].score))}" x2="${pct(x(i + 1))}" y2="${pct(y(w.score))}"/>`).join("");
-    const dots = all.map((w, i) => `<circle cx="${pct(x(i))}" cy="${pct(y(w.score))}" r="${i === all.length - 1 ? 4.5 : 3}"/>`).join("");
+    const dots = all.map((w, i) => `<circle cx="${pct(x(i))}" cy="${pct(y(w.score))}" r="${i === all.length - 1 ? 4.5 : all.length > 26 ? 1.5 : 3}"/>`).join("");
     chart = `${goal ? `<p class="r2-quiet">${T(`The dashed line is ${vm.next.grade} at ${goal}.`, `Dashed line ${goal} par ${vm.next.grade} hai.`)}</p>` : ""}
       <p class="r2-read" data-read aria-live="off">&nbsp;</p>
       <svg class="r2-chart" data-chart width="100%" height="132" role="img" aria-label="${esc(T(`Your marks, week by week. From ${all[0].score} marks to ${vm.score} marks.`, `Tumhare marks, hafte dar hafte. ${all[0].score} se ${vm.score} marks.`))}" data-says="${esc(JSON.stringify(all.map((w) => `${w.score} marks, ${k.fullDay(w.week)}`)))}">${goal ? `<line class="goal" x1="0" x2="100%" y1="${pct(y(goal))}" y2="${pct(y(goal))}"/>` : ""}${lines}${dots}</svg>`;
@@ -131,7 +131,7 @@ function weeks(vm, k, o) {
     return `<li><button type="button" class="r2-week" data-rc="week:${w.week}" aria-expanded="${open}">${sealSvg(w.grade, 44, plating)}<span class="mid"><b>${w.now ? T("This week", "Yeh hafta") : esc(day(w.week, true))}</b><span>${esc([w.grade, plating === "plain" ? T("a plain card", "saada card") : T(`a ${plating === "platinum" ? "rainbow" : plating} card`, `${plating === "platinum" ? "rainbow" : plating} card`)].join(", "))}</span></span><span class="end"><b class="u-num">${w.score}</b>${delta}</span><i class="chev">${icon("next", { size: 20 })}</i></button>
       ${open ? `<dl class="r2-wparts">${W.PART_KEYS.filter((key) => Number.isFinite(w.parts?.[key])).map((key) => `<div><dt>${esc(k.NAME[key])}</dt><dd class="u-num">${w.parts[key]}</dd></div>`).join("")}</dl>` : ""}</li>`;
   }).join("");
-  return `<div class="r2-say"><h2>${T("Your marks, week by week", "Tumhare marks, hafte dar hafte")}</h2>${chart}</div><ul class="r2-weeks">${rows}</ul>`;
+  return `<div class="r2-say"><h2>${T("Your marks, week by week", "Tumhare marks, hafte dar hafte")}</h2>${chart}</div><ul class="r2-weeks">${rows}</ul>${all.length > 4 ? `<button type="button" class="u-more" data-rc="weeks">${T(`Show all ${all.length} weeks`, `Saare ${all.length} hafte dekho`)}</button>` : ""}`;
 }
 
 // ---- Road ---------------------------------------------------------------------

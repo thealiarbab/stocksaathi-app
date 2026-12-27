@@ -36,6 +36,19 @@ Read before touching: `js/coach/reportCard*.js`, `js/pages/reportCard*.js`, `rep
   letter holds until 3 shown marks under its cut (`HOLD_MARKS`). Rows in
   `report_card_weeks` / `report_card_shares` hold stretched marks (the rows
   saved before this were converted in SQL on 28 Nov).
+- **One mark for one week (27 Dec 2026).** The saved card and the page must
+  agree, so the server scores like the page: `activeNow` (this week counts as
+  opened; not in the admin view), Nifty closes from `fromFor()` in
+  `js/data/indexCloses.js` (at most 700 days back, for both), every trade
+  (`sbAdminAll`, 1,000 a page) and all saved weeks. A failed read saves
+  nothing (`state: "score_failed"`); without the Nifty closes a card that has
+  a Nifty mark is left as it is. Prices still move between the two: the saved
+  row is made again at most every 30 minutes.
+  `scripts/test-report-card-week.mjs` feeds one student to both.
+- "Asked Saathi" needs the company's code as a whole word (migration
+  `2026-12-31d`): "switch" and "kitchen" are not ITC.
+- Real daily prices (`js/data/realCloses.js`) are dropped once a newer trading
+  day has closed, so no note and no saved flag rests on old prices.
 - Server inputs: `report_card_signals()` (migration `2026-11-13d`) returns
   learning weeks, per-buy research and the daily account value in one call;
   `js/features/learning.js` caches it.
@@ -94,7 +107,8 @@ Read before touching: `js/coach/reportCard*.js`, `js/pages/reportCard*.js`, `rep
   `/api/ai?op=report-card-share` (`action: "on" | "off"`) copies this week's
   row from `report_card_weeks` into `report_card_shares` (migration
   2026-11-28b; service role only, no policies) under a 12-letter token, made
-  only when the student taps something that needs it. `/c/<token>`
+  only when the student taps something that needs it. A link switched off
+  stays dead, sharing again makes a new one. `/c/<token>`
   (vercel.json rewrite to `op=card-page`) is a public page with the name,
   grade and marks only, `noindex`, and a "Get my own card" button.
   Its preview picture: `op=card-og-svg` draws `ogSvg()` (1200 x 630) and
@@ -121,6 +135,7 @@ Read before touching: `js/coach/reportCard*.js`, `js/pages/reportCard*.js`, `rep
     quotes the live profit). This one applies to everyone, mark sheet too.
 - **Saved weeks:** table `report_card_weeks` (migration `2026-11-28a`; one
   row per user per IST week; users read their own, only the server writes).
+  The page shows the last four; "Show all N weeks" opens a sheet with all.
   The card page calls `/api/ai?op=report-card-week` with the user's token:
   the server scores that user with `scoreCardFor` (the same modules; also
   behind the admin view), saves this week's row (again at most every 30
