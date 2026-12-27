@@ -1304,6 +1304,12 @@
 "kind": "shot",
 "site": "www.aptus-pharma.com"
 },
+"APPLCONTNR.webp": {
+"from": "https://www.applcontainers.com/assets/images/favicon/apple-touch-icon.webp",
+"judge": "ai",
+"kind": "apple",
+"site": "www.applcontainers.com"
+},
 "APRAMEYA.webp": {
 "from": "as shown on www.aelhealth.com",
 "kind": "shot",
