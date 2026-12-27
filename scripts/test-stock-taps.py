@@ -1544,12 +1544,19 @@ def new_look_report(browser):
     grade = page.locator(".r2-meter b").first.inner_text()
     check("the meter and the card say the same letter", ("grade " + grade + ".") in page.locator(".r2-card").get_attribute("aria-label"), grade)
     check("Parts is open first, one row per part", page.locator(".r2-part").count() == 6, page.locator(".r2-part").count())
-    page.locator("#r2-t-weeks").evaluate("e => scrollBy(0, e.getBoundingClientRect().top - 52)")
+    # "instant": the page scrolls softly by itself, and a place read half way there is not the student's place.
+    page.locator("#r2-t-weeks").evaluate("e => scrollBy({ top: e.getBoundingClientRect().top - 52, behavior: 'instant' })")
+    page.wait_for_timeout(300)
     page.evaluate("window.__card = document.querySelector('.r2-card')")
-    y = page.evaluate("scrollY")
-    page.locator("#r2-t-weeks").click()
-    page.wait_for_timeout(200)
-    check("a tab changes its own part and the page stays put", page.evaluate("scrollY") == y and page.evaluate("document.contains(window.__card)"))
+    place = "[Math.round(scrollY), Math.round(document.querySelector('#r2-t-weeks').getBoundingClientRect().top)]"
+    y = page.evaluate(place)
+    moves = []
+    for t in ("road", "parts", "weeks"):
+        page.locator("#r2-t-" + t).click()
+        page.wait_for_timeout(700)
+        if page.evaluate(place) != y or page.locator("#r2-t-%s[aria-selected=true]" % t).count() != 1:
+            moves.append([t, page.evaluate(place)])
+    check("a tab changes its own part and the page stays put", y[0] > 200 and y[1] == 52 and not moves and page.evaluate("document.contains(window.__card)"), [y, moves])
     check("newest week first", page.locator(".r2-week").count() == 3 and "This week" in page.locator(".r2-week").first.inner_text())
     page.locator(".r2-week").nth(1).click()
     check("a week opens its saved marks", "91" in page.locator(".r2-wparts").inner_text(), page.locator(".r2-wparts").inner_text())
