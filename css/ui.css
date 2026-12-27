@@ -2771,6 +2771,9 @@ html[data-ui="2"] .is-empty .composer-input:placeholder-shown ~ .composer-btn:no
   html[data-ui="2"] body.chat-app .cc-main:has(.cc-panel:not(.is-empty)) .cc-id::before { font-size: var(--fs-17); font-weight: 600; line-height: 1.25; }
   html[data-ui="2"] body.chat-app .cc-messages.chat-messages { padding-left: 16px; padding-right: 16px; }
   html[data-ui="2"] body.chat-app .cc-act { min-width: 48px; min-height: 48px; }
+  /* with the version arrows in front the buttons were wider than a 360 px phone */
+  html[data-ui="2"] body.chat-app .cc-actions-row:not(.cc-actions-user) { flex-wrap: wrap; }
+  html[data-ui="2"] body.chat-app .cc-ver ~ .cc-act { min-width: 40px; }
   html[data-ui="2"] body.chat-app .cc-act svg { width: 20px; height: 20px; }
   html[data-ui="2"] body.chat-app .cc-actions-row:not(.cc-actions-user) { margin-left: -14px; gap: 0; }
   html[data-ui="2"] body.chat-app .cc-actions-user .cc-act { order: -1; }
