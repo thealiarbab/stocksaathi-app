@@ -48,9 +48,17 @@ const CARD_WORD = {
   platinum: ["A rainbow card.", "Rainbow card."], gold: ["A gold card.", "Gold card."],
   silver: ["A silver card.", "Silver card."], bronze: ["A bronze card.", "Bronze card."], plain: ["", ""],
 };
-const day = (isoDay, long = false) => {
-  try { return new Date(isoDay + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: long ? "long" : "short", timeZone: "UTC" }); } catch { return isoDay; }
+// One formatter for each kind and each date written once: the page is drawn
+// again on every new price, with a date for every saved week.
+const dated = (locale, opts) => {
+  const fmt = new Intl.DateTimeFormat(locale, { day: "numeric", timeZone: "UTC", ...opts }), kept = new Map();
+  return (isoDay) => {
+    if (!kept.has(isoDay)) { try { kept.set(isoDay, fmt.format(new Date(isoDay + "T00:00:00Z"))); } catch { return isoDay; } }
+    return kept.get(isoDay);
+  };
 };
+const dayShort = dated("en-IN", { month: "short" }), dayLong = dated("en-IN", { month: "long" });
+const day = (isoDay, long = false) => (long ? dayLong : dayShort)(isoDay);
 const marks = (n) => T(`${n} mark${n === 1 ? "" : "s"}`, `${n} mark${n === 1 ? "" : "s"}`);
 
 const ic = (d, w = 3) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -294,7 +302,7 @@ export function renderReportCardV4(main) {
 
 // ---- New look (report/view2.js) -------------------------------------------------
 let tab2 = "parts", week2 = "";      // kept, so that Back finds the same tab
-const fullDay = (d) => { try { return new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); } catch { return d; } };
+const fullDay = dated("en-GB", { month: "short", year: "numeric" });
 const KIT2 = { T, esc, NAME, PLATE, CARD_WORD, day, fullDay, marks, cardOf, hinglish };
 function openPart2(p, { vm, input }) {
   const hi = hinglish(), name = pillarName(p.key, hi);
