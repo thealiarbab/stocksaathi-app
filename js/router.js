@@ -411,7 +411,7 @@ export function mountRouter() {
         main.innerHTML = `
           <div class="empty-state">
             <h3>No internet</h3>
-            <p class="dim">This page is not on your phone yet. It opens when you are online again.</p>
+            <p class="dim">This page is not saved here yet. It opens when you are online again.</p>
           </div>`;
         window.addEventListener("online", () => { if (location.pathname === routePath) location.reload(); }, { once: true });
         syncBootCompanion(main, false);
