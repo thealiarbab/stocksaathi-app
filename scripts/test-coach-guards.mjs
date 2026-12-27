@@ -68,9 +68,12 @@ async function dossierChecks() {
   // dossier.js also imports these two since 2 Dec (Reality Mode). They are
   // pure functions, so the real ones are handed in.
   const { isRealityAccount, realityBrief } = await import(pathToFileURL(path.join(ROOT, "js/coach/realityBrief.js")).href);
+  // And these two for the morning of a split (data/splitDay.js). `wait`: shares without a new price yet.
+  let wait = [];
+  const fitting = (_s, sym, list) => (wait.includes(sym) ? [] : list), pricesOnWay = () => wait;
   const mk = (getState, getInstrument, getQuoteBatch, getCachedQuotes = () => ({})) =>
-    new Function("getState", "getInstrument", "getQuoteBatch", "getCachedQuotes", "computeTradeStats", "returnSummary", "isRealityAccount", "realityBrief",
-      src + "; return { buildDossier, isCorrupt };")(getState, getInstrument, getQuoteBatch, getCachedQuotes, computeTradeStats, returnSummary, isRealityAccount, realityBrief);
+    new Function("getState", "getInstrument", "getQuoteBatch", "getCachedQuotes", "computeTradeStats", "returnSummary", "isRealityAccount", "realityBrief", "fitting", "pricesOnWay",
+      src + "; return { buildDossier, isCorrupt };")(getState, getInstrument, getQuoteBatch, getCachedQuotes, computeTradeStats, returnSummary, isRealityAccount, realityBrief, fitting, pricesOnWay);
 
   const state = {
     isAuthed: true, username: "aarav", profile: { age: 15, riskProfile: "balanced" },
@@ -109,6 +112,9 @@ async function dossierChecks() {
   const t0 = Date.now();
   const hungText = await hung.buildDossier();
   const hungMs = Date.now() - t0;
+  wait = ["VEDL"];
+  const splitText = await m.buildDossier();
+  wait = [];
 
   return [
     ["hung quote batch: dossier returns within 5 s", hungMs < 5000, true],
@@ -120,6 +126,7 @@ async function dossierChecks() {
     ["realised P&L walk: (1000-1200)*500 paise", computeTradeStats(state.transactions).realisedPaise, -100000],
     // Profit = booked + on paper, not value minus starting cash.
     ["profit since start = booked + on paper", text.includes("Profit since the start"), true],
+    ["split this morning: no total, no profit, no old price", /NOT KNOWN YET: the number of shares of VEDL/.test(splitText) && !/TOTAL ₹|Profit since the start|Unrealised|438\.20/.test(splitText), true],
     ["signed out yields no dossier at all", emptyText, ""],
   ];
 }
