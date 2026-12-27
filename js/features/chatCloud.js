@@ -108,25 +108,30 @@ export function shareSnapshot(messages, { hideAmounts = false } = {}) {
     });
 }
 
+// A link that was turned off stays dead: nothing turns it on again, sharing the
+// chat again makes a new one. A deleted chat has no link.
+
 /** Create or refresh the share link for a thread. Returns { id, url } or throws. */
 export async function upsertShare({ threadId, title, messages, hideAmounts, showUsername, existingId }) {
   const client = await sb();
   if (!client) throw new Error("Sign in to share a chat.");
+  // Deleted on another device or in another tab, and still open here.
+  const { data: thread } = await client.from("chat_threads").select("trashed").eq("id", threadId).maybeSingle();
+  if (thread?.trashed) throw new Error("This chat was deleted, so it can't be shared.");
   const row = {
     thread_id: threadId,
     title: String(title || "StockSaathi chat").slice(0, 120),
     messages: shareSnapshot(messages, { hideAmounts }),
     hide_amounts: !!hideAmounts,
     show_username: !!showUsername,
-    revoked: false,
     updated_at: new Date().toISOString(),
   };
-  const q = existingId
-    ? client.from("chat_shares").update(row).eq("id", existingId).select("id").single()
-    : client.from("chat_shares").insert(row).select("id").single();
-  const { data, error } = await q;
-  if (error) throw new Error(error.message);
-  return { id: data.id, url: `${location.origin}/share/${data.id}` };
+  const done = ({ data, error }) => {
+    if (error) throw new Error(error.message);
+    return data && { id: data.id, url: `${location.origin}/share/${data.id}` };
+  };
+  return (existingId && done(await client.from("chat_shares").update(row).eq("id", existingId).eq("revoked", false).select("id").maybeSingle()))
+    || done(await client.from("chat_shares").insert(row).select("id").single());
 }
 
 /** The links that are on. null when they could not be read. */
@@ -152,6 +157,30 @@ export async function revokeShare(id) {
   if (!client) return false;
   const { error } = await client.from("chat_shares").update({ revoked: true, updated_at: new Date().toISOString() }).eq("id", id);
   return !error;
+}
+
+/** At Delete: every link of this chat goes off. Not reached: deadLinksOff() does it at a later visit. */
+export async function unlinkThread(threadId) {
+  try {
+    const client = await sbSignedIn();
+    if (!client) return false;
+    const { error } = await client.from("chat_shares").update({ revoked: true, updated_at: new Date().toISOString() }).eq("thread_id", threadId).eq("revoked", false);
+    return !error;
+  } catch { return false; }
+}
+
+/** Links that are still on although their chat is deleted: here (`gone`, a set of ids), on another device or in the app. */
+export async function deadLinksOff(gone) {
+  try {
+    const client = await sbSignedIn();
+    if (!client) return;
+    const { data: on } = await client.from("chat_shares").select("id,thread_id").eq("revoked", false).limit(1000);
+    if (!on?.length) return;
+    const { data: bin } = await client.from("chat_threads").select("id").in("id", [...new Set(on.map((x) => x.thread_id))]).eq("trashed", true);
+    const deleted = new Set([...gone, ...(bin || []).map((x) => x.id)]);
+    const dead = on.filter((x) => deleted.has(x.thread_id)).map((x) => x.id);
+    if (dead.length) await client.from("chat_shares").update({ revoked: true, updated_at: new Date().toISOString() }).in("id", dead);
+  } catch (e) { console.warn("[chat-cloud] links not checked:", e?.message || e); }
 }
 
 /** Public read of a shared chat (works signed out). null if missing or revoked; throws when it could not be read. */

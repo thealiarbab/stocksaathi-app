@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Deleting a chat: it goes from this browser's chats and stays away, the server
 // hears of it even when it could not be reached at first, and lines the server has
-// erased do not come back as empty chats.
+// erased do not come back as empty chats. Its shared link goes off with it and stays dead.
 // Runs the site's own code with a stand-in browser and a stand-in server.
 // Run: node scripts/test-chat-erase.mjs
 import { register } from "node:module";
@@ -35,11 +35,31 @@ put("fetch", async () => { throw new Error("offline"); });
 // One table of chats. `offline`: every call fails, as without internet.
 const server = new Map();
 let offline = false, unreadable = false, saves = 0;
+// The shared links, asked the way the site asks: .eq() and .in() count, and a
+// question or a change without them would show here as too many rows.
+const links = [];
+let made = 0, linkWrites = 0;
+const tableOf = (name) => (name === "chat_shares" ? links : [...server.values()]);
+function ask(name) {
+  const where = [], q = { patch: null, add: null, one: null };
+  const run = async () => {
+    if (offline) return { data: null, error: { message: "offline" } };
+    if (q.add) { const r = { revoked: false, ...q.add, id: "link" + ++made }; links.push(r); return { data: r, error: null }; }
+    const hit = tableOf(name).filter((r) => where.every((f) => f(r)));
+    if (q.patch) { linkWrites++; for (const r of hit) Object.assign(r, q.patch); }
+    if (q.one === "single" && hit.length !== 1) return { data: null, error: { message: "0 rows" } };
+    return { data: q.one ? structuredClone(hit[0] || null) : structuredClone(hit), error: null };
+  };
+  const b = { select: () => b, order: () => b, limit: () => b, eq: (k, v) => { where.push((r) => r[k] === v); return b; }, in: (k, v) => { where.push((r) => v.includes(r[k])); return b; },
+    update: (p) => { q.patch = p; return b; }, insert: (p) => { q.add = p; return b; }, single: () => { q.one = "single"; return b; }, maybeSingle: () => { q.one = "maybe"; return b; }, then: (ok, no) => run().then(ok, no) };
+  return b;
+}
 globalThis.testClient = () => ({
   auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } } }), onAuthStateChange() {} },
-  from: () => ({
+  from: (name) => (name === "chat_shares" ? ask(name) : {
+    ...ask(name),
     upsert: async (row) => { if (offline) return { error: { message: "offline" } }; saves++; server.set(row.id, { ...server.get(row.id), ...row }); return { error: null }; },
-    select: () => ({ order: () => ({ limit: async () => (offline || unreadable ? { data: null, error: { message: "offline" } } : { data: structuredClone([...server.values()]), error: null }) }) }),
+    select: (cols) => (/doc/.test(cols) ? { order: () => ({ limit: async () => (offline || unreadable ? { data: null, error: { message: "offline" } } : { data: structuredClone([...server.values()]), error: null }) }) } : ask(name)),
   }),
 });
 store.setItem("ss_public_config", JSON.stringify({ supabaseUrl: "http://127.0.0.1:9", supabaseAnonKey: "k" }));
@@ -85,6 +105,40 @@ unreadable = true; saves = 0; await page.syncFromCloud(); await new Promise((r) 
 same("the list could not be read: nothing is sent, a chat deleted on another device stays deleted", [saves, server.get("c_keepkeep1").trashed], [0, true]);
 unreadable = false; server.clear(); await page.syncFromCloud(); await tick();
 same("the server has no whole chat at all: it still hears of the deleted ones", ["c_gonegone1", "c_longago01"].map((id) => server.get(id)?.trashed), [true, true]);
+
+// ---- its link -----------------------------------------------------------------------
+{
+  const on = () => links.filter((x) => !x.revoked).map((x) => x.id);
+  const link = (id, thread_id, revoked = false) => links.push({ id, thread_id, revoked, title: "t", messages: [], show_username: false });
+  const put1 = (id, trashed) => server.set(id, { id, title: "T", trashed, archived: false, pinned: false, folder: null, doc: { messages: messages("KEEP"), pruned: [] }, created_at: new Date(T).toISOString(), updated_at: new Date(T + 1).toISOString() });
+  server.clear(); put1("c_keepkeep1", false); put1("c_gonegone1", true); put1("c_elsewhere", true);
+  link("one", "c_gonegone1"); link("two", "c_gonegone1"); link("keep", "c_keepkeep1"); link("old", "c_keepkeep1", true);
+  // At Delete itself, without internet and with it.
+  offline = true;
+  same("Delete without internet: it says that nothing was reached", [await cloud.unlinkThread("c_gonegone1"), on()], [false, ["one", "two", "keep"]]);
+  offline = false;
+  same("Delete: every link of that chat goes off at once, the others stay", [await cloud.unlinkThread("c_gonegone1"), on()], [true, ["keep"]]);
+  // Not reached then: the next visit does it.
+  for (const x of links) if (x.thread_id === "c_gonegone1") x.revoked = false;
+  link("other", "c_elsewhere");
+  await page.syncFromCloud(); await tick();
+  same("the next visit turns off what is still on: deleted here without internet, and on another device", on(), ["keep"]);
+  linkWrites = 0; await page.syncFromCloud(); await tick();
+  same("nothing left to turn off: nothing is written", linkWrites, 0);
+  server.delete("c_gonegone1"); links.find((x) => x.id === "one").revoked = false;
+  await page.syncFromCloud(); await tick();
+  same("deleted here, and the server has no such chat: its link goes off all the same", on(), ["keep"]);
+  // Back in the list (another device saved it again): the old link stays dead.
+  put1("c_elsewhere", false);
+  await page.syncFromCloud(); await tick();
+  same("a chat that is back does not get its old link back", on(), ["keep"]);
+  // Sharing again.
+  const share = (threadId, existingId) => cloud.upsertShare({ threadId, title: "t", messages: messages("KEEP"), existingId }).then((r) => r.id, (e) => e.message);
+  same("a link that is on is brought up to date and stays the same link", [await share("c_keepkeep1", "keep"), on()], ["keep", ["keep"]]);
+  same("a tab that still holds a dead link makes a new one", [await share("c_elsewhere", "other"), on()], ["link1", ["keep", "link1"]]);
+  put1("c_elsewhere", true);
+  same("a deleted chat still open in a tab gets no link", [await share("c_elsewhere"), await share("c_elsewhere", "link1"), links.length], ["This chat was deleted, so it can't be shared.", "This chat was deleted, so it can't be shared.", 6]);
+}
 
 // ---- the next start: a deleted chat is not made again from the log ------------------------
 const row = (sid, role, payload, i) => ({ id: "r" + i, user_id: "u1", event_type: "chat_" + role, session_id: sid, surface: "chat_page", payload, created_at: new Date(T + i * 1000).toISOString() });

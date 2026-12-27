@@ -35,7 +35,7 @@ import os
 import re
 import time
 import sys
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote, urlparse
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -2462,6 +2462,78 @@ def share_and_records(browser):
     ctx.close()
 
 
+def deleted_chat_link(browser):
+    print("\n-- a chat that is deleted: its shared link goes off with it")
+    chat = lambda i, title: {"id": i, "title": title, "pinned": False, "archived": False, "trashed": False, "folder": None,
+                             "created_at": "2026-12-25T05:00:00Z", "updated_at": "2026-12-25T05:01:00Z", "doc": {"messages": [
+                                 {"role": "user", "text": title, "ts": 1798174800000}, {"role": "assistant", "text": "An answer.", "ts": 1798174801000}]}}
+    for look in ("1", "2"):
+        ctx = new_context(browser, BASE, 360, 740)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%s') } catch (e) {}" % ("1" if look == "2" else "0"))
+        page = ctx.new_page()
+        page.on("dialog", lambda d: d.accept())      # the old look asks with the browser's own box
+        sent, down = [], [False]
+        rows = [{"id": "link%d" % i, "thread_id": "c%d" % i, "title": "t", "revoked": False, "views": 0} for i in (1, 2)]
+        threads = [chat("c1", "What is a share?"), chat("c2", "What is an index?")]
+
+        def shares(route):
+            req = route.request
+            if req.method == "OPTIONS":
+                return route.fulfill(status=204, headers=ui_stub.CORS)
+            if down[0]:
+                return route.abort()
+            ask = {k: v[0] for k, v in parse_qs(urlparse(req.url).query).items()}
+            hit = [r for r in rows if not (ask.get("revoked") == "eq.false" and r["revoked"]) and ask.get("thread_id", "eq." + r["thread_id"]) == "eq." + r["thread_id"]
+                   and ("id" not in ask or r["id"] in re.findall(r"\w+", ask["id"])[1:])]
+            if req.method == "PATCH":
+                sent.append(ask)
+                for r in hit:
+                    r.update(req.post_data_json)
+            json_route(route, hit)
+
+        def chats(route):
+            req = route.request
+            if req.method == "OPTIONS":
+                return route.fulfill(status=204, headers=ui_stub.CORS)
+            if down[0]:
+                return route.abort()
+            if req.method == "POST":
+                body = req.post_data_json
+                for b in body if isinstance(body, list) else [body]:
+                    for t in threads:
+                        if t["id"] == b["id"]:
+                            t.update(b)
+                return json_route(route, [], 201)
+            ask = parse_qs(urlparse(req.url).query)
+            json_route(route, [t for t in threads if ask.get("trashed", [""])[0] != "eq.true" or t["trashed"]])
+
+        page.route(re.compile(r"/rest/v1/chat_shares"), shares)
+        page.route(re.compile(r"/rest/v1/chat_threads"), chats)
+        page.goto(BASE + "/chat", wait_until="domcontentloaded")
+        page.wait_for_selector('.cc-item[data-id="c2"]', state="attached", timeout=20000)
+        page.wait_for_timeout(800)
+
+        def delete(i):
+            page.evaluate("(i) => document.querySelector(`.cc-item[data-id=\"${i}\"] [data-more]`).click()", i)
+            page.evaluate("(i) => document.querySelector(`.cc-item[data-id=\"${i}\"] [data-act=\"delete\"]`).click()", i)
+            page.wait_for_timeout(300)
+            if look == "2":
+                page.locator("#choice-overlay button", has_text="Delete").click()
+            page.wait_for_function("(i) => !document.querySelector(`.cc-item[data-id=\"${i}\"]`)", arg=i)
+            page.wait_for_timeout(600)
+
+        delete("c1")
+        check("look %s: the link is off at once, the other one stays on" % look, [r["revoked"] for r in rows] == [True, False] and threads[0]["trashed"], [rows, sent])
+        down[0] = True
+        delete("c2")
+        check("look %s: without internet the server knows nothing yet" % look, not rows[1]["revoked"] and not threads[1]["trashed"])
+        down[0] = False
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_timeout(4000)
+        check("look %s: at the next visit it is told, and the link is off" % look, rows[1]["revoked"] and threads[1]["trashed"], rows)
+        ctx.close()
+
+
 TWICE = ["/", "/portfolio", "/stocks", "/stocks?tab=mf", "/stocks/RELIANCE", "/news", "/chat", "/crash-replay", "/crash-replay/COVID_2020", "/report-card", "/settings", "/friends",
          "/learn", "/learn/what-is-a-share", "/portfolio?view=more", "/for-students", "/about", "/contact", "/privacy", "/terms", "/grievance"]
 
@@ -3088,7 +3160,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()
