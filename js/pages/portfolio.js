@@ -981,7 +981,7 @@ export function renderPortfolio(main) {
         ],
       };
       if (waiting2) setNavSub(navHours(msNow));
-      else setNavSub(navHours(msNow), { total: formatPrice(pfValue), move: dayPaise != null && holdings.length ? formatPrice(dayPaise, { sign: true }) : "", cls: deltaClass(dayPaise || 0) });
+      else setNavSub(navHours(msNow), { total: onWay.length ? PRICE_ON_ITS_WAY : formatPrice(pfValue), move: dayPaise != null && holdings.length ? formatPrice(dayPaise, { sign: true }) : "", cls: deltaClass(dayPaise || 0) });
       setTimeout(() => { if (!cancelled) syncPfLine(pfLine2); }, 0);
     }
     // Same page as the last draw (a price tick with no change, a state

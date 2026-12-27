@@ -1205,6 +1205,8 @@ function holdingsHtml(c) {
  */
 export function rememberHoldings(pf) {
   try {
+    // A split this morning: no card until its first new price, also not the one from before.
+    if (pf?.total_not_known_yet) { _lastHoldings = null; return; }
     const hold = pf && pf.ok !== false ? holdingsCardFrom(pf) : null;
     if (hold) {
       _lastHoldings = { card: hold, at: Date.now() };

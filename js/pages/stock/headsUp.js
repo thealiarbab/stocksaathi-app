@@ -8,7 +8,7 @@ import { markShown } from "../../components/tradeNote.js";
 import { marketStatus } from "../../data/prices.js";
 import { isOwner } from "../../features/preview.js";
 import { logEvent } from "../../features/telemetry.js";
-import { getState } from "../../state.js";
+import { getState, pricesOnWay } from "../../state.js";
 import { escapeHtml } from "./html.js";
 import { ui, qtySelectorHandle } from "./store.js";
 
@@ -35,6 +35,7 @@ const headsUpInPanel = () => (isOwner() || headsUpQa()) && !!getState()?.isAuthe
 
 function headsUpFor(inst, symbol, order) {
   if (!order || !getState()?.isAuthed) return null;
+  if (pricesOnWay().length) return null;      // a split this morning: price and average do not belong together yet
   try {
     const { results, facts } = previewDecision({ symbol, ...order });
     const pick = pickHeadsUp(results, facts, { hasCopy: hasHeadsUpCopy });

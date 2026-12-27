@@ -632,6 +632,7 @@ function renderAiCard() {
 
 function maybeFetchAiCard(state, rc, input) {
   if (!(state.transactions || []).length) return Promise.resolve(null);   // nothing to write about yet
+  if (pricesOnWay(state).length) return Promise.resolve(savedAiCard(state, rc));   // the return is not known this morning
   const saved = savedAiCard(state, rc);
   const sig = basisKey(aiCardBasis(state, rc));
   if (saved) { aiCard = saved; aiCardSignature = sig; return Promise.resolve(saved); }

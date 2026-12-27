@@ -465,9 +465,10 @@ export function mountOrderSteps(el, first) {
         if (total > 0) text = `After this, ${name} is ${Math.min(100, (after / total) * 100).toFixed(1)}% of your money.`;
       } else if (c.holding) {
         const pl = Math.round(p.qty * (price - c.holding.avgCostPaise));
+        const known = !pricesOnWay().includes(c.symbol);      // the average is of the new shares, the price still of the old one
         const left = +(held() - p.qty).toFixed(4);
         if (p.path === "mf") text = `${left > 0 ? `You keep ${formatQty(left, "MF")} units.` : `This redeems all your ${name}.`} ${pl >= 0 ? "Profit" : "Loss"} on these: ${formatPrice(Math.abs(pl))}.`;
-        else text = `${left > 0 ? `You keep ${formatQty(left, c.inst.kind)} ${plural(left, "share", "shares")}.` : `This sells all your ${name}.`} ${pl >= 0 ? "Profit" : "Loss"} on these: ${formatPrice(Math.abs(pl))}.`;
+        else text = `${left > 0 ? `You keep ${formatQty(left, c.inst.kind)} ${plural(left, "share", "shares")}.` : `This sells all your ${name}.`}${known ? ` ${pl >= 0 ? "Profit" : "Loss"} on these: ${formatPrice(Math.abs(pl))}.` : ""}`;
       }
     }
     const box = $(".o2-say");

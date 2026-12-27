@@ -631,6 +631,12 @@ async function execGetUserPortfolio() {
       const q = isFund ? null : fitting(state, sym, [await getQuote(sym)])[0];
       // A synthetic chart walk is not a price; use the last real one, else cost.
       const real = q && q.source !== "synthetic" ? q.pricePaise : getRealPricePaise(sym);
+      // A split this morning and no new price yet: no price, no worth, no profit.
+      if (!(real > 0) && pricesOnWay(state).includes(sym)) {
+        holdings.push({ symbol: sym, name: inst.name, qty: h.qty, sector: inst.sector || null, kind: inst.kind || "EQ",
+          avg_cost_inr: +(h.avgCostPaise / 100).toFixed(2), new_price_on_its_way: true });
+        continue;
+      }
       const curPx = Number.isFinite(real) && real > 0 ? real : h.avgCostPaise;
       holdings.push({
         symbol: sym, name: inst.name, qty: h.qty,
@@ -682,7 +688,7 @@ async function execGetUserPortfolio() {
   // into each holding, its share of the whole, a total, and how the money is
   // split. Holdings with broken data stay out of every sum.
   const good = holdings.filter((h) => !suspect.includes(h.symbol));
-  if (good.length) {
+  if (good.length && !onWay.length) {
     const worth = good.reduce((a, h) => a + h.value_inr, 0);
     let put = 0;
     for (const h of good) {
@@ -1079,7 +1085,7 @@ async function execGetProfitAndLoss() {
     const skip = new Set(leftOut);
     const mine = tx.filter((t) => t && t.symbol && !skip.has(t.symbol) && t.qty > 0 && t.pricePaise > 0 && (t.side === "BUY" || t.side === "SELL"));
     const first = mine.find((t) => t.side === "BUY");
-    if (first) {
+    if (first && !pf.total_not_known_yet) {
       const [{ niftyCloses }, { benchmarkPl }] = await Promise.all([import("../data/indexCloses.js"), import("./reportCardCore.js")]);
       const bench = benchmarkPl(mine, await niftyCloses(first.ts));
       if (bench && bench.peakInvestedPaise > 0) {

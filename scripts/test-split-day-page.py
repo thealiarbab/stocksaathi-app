@@ -59,6 +59,7 @@ class Day:
         self.ctx.route(re.compile(r"/rest/v1/holdings"), lambda r, _q: json_route(r, self.rows["holdings"]))
         self.ctx.route("**/api/**", self.api)
         self.ctx.route("**/js/data/shareEvents.js*", self.events)
+        self.ctx.route("**/js/coach/agent.js*", self.agent)
         self.page = self.ctx.new_page()
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
@@ -67,6 +68,14 @@ class Day:
     def events(self, route, request):
         text = (ROOT / "js/data/shareEvents.js").read_text(encoding="utf-8")
         route.fulfill(status=200, content_type="text/javascript", body=text.replace("export const SHARE_EVENTS = {", 'export const SHARE_EVENTS = {\n  "HDFCBANK": [["2026-12-28", 2]],', 1))
+
+    def agent(self, route, request):
+        # The lookups Saathi can make, reachable from here.
+        text = (ROOT / "js/coach/agent.js").read_text(encoding="utf-8")
+        route.fulfill(status=200, content_type="text/javascript", body=text + "\nexport { EXECUTORS as lookups };\n")
+
+    def looked_up(self, name):
+        return self.page.evaluate("(n) => import('/js/coach/agent.js').then((m) => m.lookups[n]({}))", name)
 
     def split(self, when):
         h = next(x for x in self.rows["holdings"] if x["symbol"] == "HDFCBANK")
@@ -126,7 +135,15 @@ def morning(browser, look):
         d.page.screenshot(path=str(Path(SHOTS) / ("split-look%d.png" % look)))
     told = d.page.evaluate("import('/js/coach/dossier.js').then((m) => (m.buildDossier || m.buildUserDossier || Object.values(m).find((f) => typeof f === 'function' && /dossier/i.test(f.name)))()).then((x) => typeof x === 'string' ? x : JSON.stringify(x))")
     check(name + ": Saathi gets no total", "NOT KNOWN YET" in told and "1,10,780" not in told and "TOTAL ₹" not in told, told[:600])
+    d.page.evaluate("localStorage.setItem('ss.nifty50.v1', JSON.stringify({ from: '2026-09-01', day: '2026-12-28', rows: [['2026-09-28', 24000], ['2026-10-06', 24100], ['2026-10-21', 24200], ['2026-11-03', 24300], ['2026-11-17', 24400], ['2026-12-24', 24500]] }))")
+    pf, pl = d.looked_up("get_user_portfolio"), d.looked_up("get_profit_and_loss")
+    held = next(h for h in pf["holdings"] if h["symbol"] == "HDFCBANK")
+    check(name + ": Saathi's lookup has no price, worth or profit for it", pf["total_value_inr"] is None and held["qty"] == 24 and not [k for k in held if k in ("current_price_inr", "value_inr", "pl_pct", "day_change_pct", "share_of_holdings_pct")], held)
+    check(name + ": nor a sum over all holdings, nor a card of them", "holdings_summary" not in pf and "how_to_show" not in pf, list(pf))
+    check(name + ": nor a profit beside the Nifty's", not [k for k in pl if k in ("against_nifty_50", "yearly_return_xirr_pct")] and pl["paper_profit_on_holdings_inr"] is None, pl)
     if look == 2:
+        bar = d.page.evaluate("document.querySelector('[data-nav-sub]')?.textContent || ''")
+        check(name + ": the bar at the top has no total either", WAY in bar and "\u20b9" not in bar, bar)
         d.go("/portfolio?view=more")
         more = d.page.evaluate("document.querySelector('#main [data-pf-value]')?.textContent || document.querySelector('#main').innerText.slice(0, 200)")
         check(name + ": More says it too", WAY in more, more)
@@ -138,8 +155,35 @@ def morning(browser, look):
     d.traded = at(28, 9, 16, 30)
     d.page.clock.fast_forward(75000)
     check(name + ": with the first new price the total is right", d.wait_total(RIGHT), d.total())
+    pf, pl = d.looked_up("get_user_portfolio"), d.looked_up("get_profit_and_loss")
+    check(name + ": and Saathi has it all again", pf["total_value_inr"] == 99980 and "holdings_summary" in pf and "against_nifty_50" in pl, [pf["total_value_inr"], list(pf), list(pl)])
     d.page.wait_for_timeout(500)
     never_wrong(d, name)
+    d.ctx.close()
+
+
+def sale(browser, look):
+    """In the minute before the open an order can already be queued: new shares, yesterday's price."""
+    if look == 1:
+        return            # the old look names no profit before a sale
+    name = "a sale at 9:14, look %d" % look
+    d = Day(browser, look, at(28, 9, 14, 8))
+    d.split(at(28, 9, 14, 4))
+    d.page.goto(BASE + "/stocks/HDFCBANK", wait_until="domcontentloaded")
+    d.page.wait_for_selector('.s2 [data-open-side="SELL"]', timeout=20000)
+    d.page.wait_for_function("import('/js/state.js').then((m) => m.getState().holdings.HDFCBANK?.qty === 24)", timeout=15000)
+    d.page.locator('.s2 [data-open-side="SELL"]').first.click()
+    d.page.wait_for_selector("#o2")
+    d.page.wait_for_timeout(600)
+    d.page.locator('[data-o2-type="LIMIT"]').click()
+    d.page.locator(".o2-next").click()
+    try:
+        d.page.wait_for_function("document.querySelector('#o2')?.dataset.step === '2'", timeout=10000)
+    except Exception:
+        pass
+    said = d.page.evaluate("document.querySelector('#o2')?.dataset.step === '2' ? document.querySelector('.o2-said').textContent : 'not there: ' + document.querySelector('#o2')?.innerText")
+    check(name + ": it names no profit that is not there", "You keep 23 shares." in said and "Profit" not in said and "Loss" not in said, said)
+    check(name + ": no error on the page", not d.errors, d.errors[:2])
     d.ctx.close()
 
 
@@ -174,8 +218,8 @@ def main():
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
-            for look in (1, 2):
-                for part in (morning, left_open, other_day):
+            for look in [int(x) for x in os.environ.get("SPLIT_LOOKS", "12")]:
+                for part in (morning, sale, left_open, other_day):
                     try:
                         part(browser, look)
                     except Exception as e:
