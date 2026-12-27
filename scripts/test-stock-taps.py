@@ -2604,6 +2604,37 @@ def order_troubles(browser):
     ctx.close()
 
 
+def wide_sale(browser):
+    """On a computer Sell is a tab in the order box: the next redraw
+    emptied the box, and the sale that caused it ended without a word."""
+    print("\n-- new look, a computer: a sale picked with the Sell tab is said when it is done")
+    late = []
+    hold = lambda name, route: name == "apply_trade" and (late.append(route) or True)
+    ctx = new_context(browser, BASE, 1366, 768, on_rpc=hold)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    page = ctx.new_page()
+    errs = []
+    page.on("console", lambda m: errs.append(m.text[:200]) if "after the fill" in m.text else None)
+    page.clock.install(time=last_weekday_at(11, 0))
+    page.goto(URL, wait_until="domcontentloaded")
+    page.wait_for_selector("#o2 [data-o2-side]", timeout=25000)
+    page.wait_for_timeout(2500)
+    page.locator('[data-o2-side="SELL"]').click()
+    page.locator('[data-o2-key="2"]').click()
+    page.locator(".o2-next").click()
+    page.wait_for_function("document.querySelector('#o2').dataset.step === '2'", timeout=12000)
+    page.wait_for_timeout(600)
+    _slide(page)
+    page.wait_for_timeout(900)
+    check("the sale is sent once", len(late) == 1, len(late))
+    for r in late:
+        json_route(r, {"trade_id": "t-1", "cash_after": 6500000})
+    page.wait_for_timeout(2500)
+    said = page.evaluate(TOASTS)
+    check("the sale is said, without a script error", any("Sold 2 RELIANCE" in t for t in said) and not errs, [said, errs])
+    ctx.close()
+
+
 def _slide(page):
     kb, tb = page.locator(".o2-knob").bounding_box(), page.locator(".o2-slide").bounding_box()
     page.mouse.move(kb["x"] + 20, kb["y"] + 20)
@@ -2957,7 +2988,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

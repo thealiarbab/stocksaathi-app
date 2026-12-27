@@ -696,7 +696,7 @@ export function mountOrderSteps(el, first) {
       st.into = ui.orderType === "LIMIT" ? "price" : "qty";
       paintS1();
     } else if (t.dataset.o2Side) {
-      if (ui.side !== t.dataset.o2Side) { ui.side = t.dataset.o2Side; reset(); }
+      if (ui.side !== t.dataset.o2Side) { st.side = ui.side = t.dataset.o2Side; reset(); }
     } else if (t.hasAttribute("data-o2-back")) toStep1("steps_back");
     else if (t.hasAttribute("data-o2-close")) { toStep1("steps_close"); c.onClose?.(); }
     else if (t === next) goNext();
@@ -741,7 +741,8 @@ export function mountOrderSteps(el, first) {
 
   function sync() {
     if (fund()?.closed && buy()) ui.side = "SELL";
-    if (st.side !== ui.side) { st.side = ui.side; if (st.qty !== 1 || st.step !== 1 || fund()) reset(); }
+    // Never under an order that is on its way: its answer still has to be said here.
+    if (st.side !== ui.side && !st.sending && !st.done) { st.side = ui.side; if (st.qty !== 1 || st.step !== 1 || fund()) reset(); }
     if (st.step === 1) paintS1();
     // The market opened or closed meanwhile: the order on this screen is another kind now.
     else if (!st.sending && !st.done && !fund() && st.wasOpen !== open()) toStep1("steps_market");
