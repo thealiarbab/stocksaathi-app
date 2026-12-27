@@ -688,7 +688,13 @@ export function rebuildChatSessionsFromDb(coachMessagesRows, userId = null) {
     if (!cur) startNew = true;
     else if (rowSid && cur.id !== rowSid) startNew = true;
     else if (!rowSid && ts - lastTs > SESSION_GAP_MS) startNew = true;
-    if (startNew) {
+    // Back in an earlier chat after another one: its lines go on in that chat.
+    // A second one with the same id stood twice in the list, each with a part.
+    const known = startNew && rowSid ? sessions.findIndex((s) => s.id === rowSid) : -1;
+    if (known >= 0) {
+      cur = sessions.splice(known, 1)[0];
+      sessions.push(cur);
+    } else if (startNew) {
       cur = {
         id: rowSid || `legacy_${ts}`,
         title: "New chat",

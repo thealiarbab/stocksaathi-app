@@ -134,6 +134,14 @@ function keepRunning(data) {
   return data;
 }
 
+// Which chat is open is this tab's business (C17). The stored one is the last
+// that was tapped, here or in another tab: not the one a link has just opened.
+function keepOpen(data) {
+  const open = sessionsData?.activeId;
+  if (data.sessions.some((s) => s.id === open)) data.activeId = open;
+  return data;
+}
+
 // Cross-tab sync: when another tab writes a new sessions envelope to
 // localStorage, the browser fires a `storage` event on every OTHER tab
 // for the same origin. We use that to pull in the remote change so the
@@ -146,11 +154,7 @@ window.addEventListener("storage", (e) => {
   try {
     const fresh = JSON.parse(e.newValue);
     if (!fresh || !Array.isArray(fresh.sessions) || !fresh.sessions.length) return;
-    // Which chat is open is this tab's business: switching chats in another
-    // tab must not switch this one (C17).
-    const mineActive = sessionsData?.activeId;
-    if (mineActive && fresh.sessions.some((s) => s.id === mineActive)) fresh.activeId = mineActive;
-    sessionsData = keepRunning(fresh);
+    sessionsData = keepRunning(keepOpen(fresh));
     chatLog = getActiveSession(sessionsData).messages;
     // Only re-render if the chat page is currently mounted. renderChat
     // sets up DOM with #chat-messages, so presence of that element is a
@@ -172,7 +176,7 @@ window.addEventListener("ss:coach-sync", () => {
   if (m_pending && m_authed && !getState().isAuthed) stopStream();
   if (typeof m_pending !== "undefined" && m_pending) return;
   try {
-    sessionsData = keepRunning(healStopped(loadSessions()));
+    sessionsData = keepRunning(keepOpen(healStopped(loadSessions())));
     chatLog = getActiveSession(sessionsData).messages;
     const repaint = () => {
       if (!document.getElementById("chat-messages")) return;
@@ -465,7 +469,6 @@ export function renderChat(main, opts = {}) {
       end: oldInput.selectionEnd,
     } : null);
     updateDraft = null;
-    renderedActiveId = getActiveSession(sessionsData)?.id || null;
     const state = getState();
     if (wantId && sessionsData.sessions?.some((x) => x.id === wantId)) {
       sessionsData.activeId = wantId;
@@ -473,6 +476,7 @@ export function renderChat(main, opts = {}) {
       rebindActiveChatLog();   // or the next question is written into the chat that was open before
     }
     const active = getActiveSession(sessionsData);
+    renderedActiveId = active?.id || null;
     // Keep the address bar on this chat's own link (a new, empty chat is
     // plain /chat), so a chat can be bookmarked, shared or reopened.
     if (!embedded && active && !wantId) syncChatUrl();

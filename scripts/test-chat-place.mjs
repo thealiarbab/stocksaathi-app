@@ -275,6 +275,19 @@ async function run() {
   call().end("In A."); await calm(); document.dispatchEvent(new CustomEvent("ss:chat-sessions-sync")); await calm();
   is("asked while the link was loading: stays in that chat", [page.__data().activeId, texts("A").slice(-2), texts("B").length], ["A", ["Where am I?", "In A."], 2]);
 
+  // The chats of this student come from the server a moment after the link was opened.
+  const line = (id, m, i) => ({ event_type: "chat_" + m.role, session_id: id, surface: "chat_page", payload: { text: m.text, ts: m.ts }, created_at: new Date(m.ts).toISOString(), id: "l" + id + i });
+  await open([ONE(), TWO()], { id: "B" });
+  localStorage.setItem("ss.chat.owner.v1", "u1");
+  sync.rebuildChatSessionsFromDb([...ONE().messages.map((m, i) => line("A", m, i)), ...TWO().messages.map((m, i) => line("B", m, i))], "u1"); await calm();
+  is("link, then the server's chats arrive: still the chat of the link", [page.__data().activeId, main.dataset.chatId], ["B", "B"]);
+  ask("Still here?"); await calm(); call().end("In B again."); await calm();
+  is("and the next question goes into it", [texts("B").slice(-2), texts("A").length], [["Still here?", "In B again."], 4]);
+  // A, then B, then A again: the log has the lines of A in two pieces.
+  win.on = {}; localStorage.clear(); localStorage.setItem("ss.chat.owner.v1", "u1");
+  sync.rebuildChatSessionsFromDb([line("A", U("One", 10), 1), line("A", A("1", 11), 2), line("B", U("Two", 20), 3), line("B", A("2", 21), 4), line("A", U("Three", 30), 5), line("A", A("3", 31), 6)], "u1");
+  is("back in an earlier chat: it is one chat, whole", JSON.parse(localStorage.getItem(KEY)).sessions.map((s) => [s.id, s.messages.map((m) => m.text)]), [["B", ["Two", "2"]], ["A", ["One", "1", "Three", "3"]]]);
+
   // ---- an edited question ----
   const quoted = () => chatOf("A", U("What does this mean?", 10, { quote: "P/E of 30" }), A("It is dear.", 11), U("Why?", 20), A("Growth.", 21));
   await open([quoted(), TWO()]);
