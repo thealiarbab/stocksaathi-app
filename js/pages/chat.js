@@ -26,12 +26,12 @@ import {
   createNewSession, deleteSessionById, touchActive,
   renameSession, togglePin,
   SESSIONS_KEY,
-  displayOrder, setArchived, notePruned, setFolder,
+  displayOrder, setArchived, notePruned, setFolder, STOPPED,
 } from "../features/chatSessions.js";
 import { nextTs, repairTurnOrder } from "../features/chatOrder.js";
 import { isPreview, useLeanBrief } from "../features/preview.js";
 import { listProjects, getProject, createProject, renameProject, setInstructions, removeProject, syncProjects, projectNote } from "../features/chatProjects.js";
-import { forkAt, showVersion, branchInfo, stripVers } from "../features/chatBranches.js";
+import { forkAt, showVersion, dropVersion, branchInfo, stripVers, covers, holdsMore, joinLogs } from "../features/chatBranches.js";
 import { pushThread, pullThreads, upsertShare, listShares, revokeShare, setShareName, sendFeedback } from "../features/chatCloud.js";
 import { COMMANDS, isCommand, runCommand, cardHtml, hydrateCards, guideHtml, guideCompactHtml, CHART_TOOL_NOTE, hideChartMarkers, extractChartMarker, rememberTable, cardRecord } from "../features/chatCards.js";
 import { toast } from "../components/toast.js";
@@ -107,8 +107,32 @@ function stripScaffolding(text) {
 // chatLog is ALWAYS a live reference to the active session's messages array
 // so existing push/pop/splice logic throughout this file keeps working —
 // the array is mutated in place and chatSessions.saveSessions persists it.
-let sessionsData = loadSessions();
+let sessionsData = healStopped(loadSessions());
 let chatLog = getActiveSession(sessionsData).messages;
+
+// An "Answer again" that was cut off by closing the page: the old answer is
+// still in the chat as a version, so it comes back.
+function healStopped(data) {
+  for (const s of data.sessions || []) settleVersion(s, (s.messages || []).findIndex((m) => m?.streaming && m.vers?.length > 1));
+  return data;
+}
+function settleVersion(sess, i) {
+  const log = sess.messages, m = log?.[i];
+  if (!m) return;
+  if (String(m.text || "").trim() && !m.status) { m.streaming = false; m.status = false; }
+  else if (i === log.length - 1) { dropVersion(log, i, m.vers.length - 2); notePruned(sess, [m], log); }
+  else { m.text = STOPPED; m.streaming = false; m.status = false; }   // something was written after it: nothing may go
+}
+
+// Chats read again while an answer is still on its way (or was just stopped
+// and has not ended yet): its chat stays the one the answer is written into.
+function keepRunning(data) {
+  for (const own of m_running.values()) {
+    const i = data.sessions.findIndex((x) => x.id === own.id);
+    if (i >= 0) data.sessions[i] = own;
+  }
+  return data;
+}
 
 // Cross-tab sync: when another tab writes a new sessions envelope to
 // localStorage, the browser fires a `storage` event on every OTHER tab
@@ -126,7 +150,7 @@ window.addEventListener("storage", (e) => {
     // tab must not switch this one (C17).
     const mineActive = sessionsData?.activeId;
     if (mineActive && fresh.sessions.some((s) => s.id === mineActive)) fresh.activeId = mineActive;
-    sessionsData = fresh;
+    sessionsData = keepRunning(fresh);
     chatLog = getActiveSession(sessionsData).messages;
     // Only re-render if the chat page is currently mounted. renderChat
     // sets up DOM with #chat-messages, so presence of that element is a
@@ -143,9 +167,12 @@ window.addEventListener("storage", (e) => {
 // same-tab writes, so we listen for the custom 'ss:coach-sync' event
 // that sync.js dispatches. Reload sessions + re-render if mounted.
 window.addEventListener("ss:coach-sync", () => {
+  // Logged out: the chats of this browser are gone, and an answer that is
+  // still on its way may not write them back.
+  if (m_pending && m_authed && !getState().isAuthed) stopStream();
   if (typeof m_pending !== "undefined" && m_pending) return;
   try {
-    sessionsData = loadSessions();
+    sessionsData = keepRunning(healStopped(loadSessions()));
     chatLog = getActiveSession(sessionsData).messages;
     const repaint = () => {
       if (!document.getElementById("chat-messages")) return;
@@ -443,6 +470,7 @@ export function renderChat(main, opts = {}) {
     if (wantId && sessionsData.sessions?.some((x) => x.id === wantId)) {
       sessionsData.activeId = wantId;
       wantId = null;
+      rebindActiveChatLog();   // or the next question is written into the chat that was open before
     }
     const active = getActiveSession(sessionsData);
     // Keep the address bar on this chat's own link (a new, empty chat is
@@ -590,6 +618,7 @@ export function renderChat(main, opts = {}) {
       if (m_pending) return;
       const text = input.value.trim();
       if (!text) return;
+      wantId = null;   // a question asked while a link is still loading belongs to the chat on screen
       // The chart button fills in "Read the 3-month chart of " for the student
       // to finish. Sent as is (25 Oct), Saathi had no stock to read.
       if (/\bchart of$/i.test(text)) {
@@ -614,34 +643,8 @@ export function renderChat(main, opts = {}) {
       messagesEl._follow = true;    // sending always goes back to the end
       rerender();
       refreshSide();
-      const replyPromise = produceReply(text);
-      try {
-        await replyPromise;
-      } catch (e) {
-        console.error("[chat] reply failed:", e);
-        const session = sessionsData.sessions.find((s) => s.id === submittedSessionId);
-        const userIndex = session?.messages.findIndex((m) => m.role === "user" && m.ts === userMessage.ts) ?? -1;
-        if (session && userIndex >= 0) {
-          const next = session.messages.slice(userIndex + 1).find((m) => m.role === "user" || m.role === "assistant");
-          if (!next || next.role === "user" || (next.streaming && !next.text)) {
-            const replyText = "I hit a snag before I could finish that reply. Please try again.";
-            if (next?.role === "assistant") {
-              next.text = replyText;
-              next.streaming = false;
-            } else {
-              session.messages.splice(userIndex + 1, 0, { role: "assistant", text: replyText, ts: userMessage.ts + 1 });
-            }
-            saveSessions(sessionsData);
-            logChatTurn({
-              userText: "", assistantText: replyText, model: "client-error",
-              sessionId: submittedSessionId, surface: "chat_page", replyTs: userMessage.ts + 1,
-            });
-          }
-        }
-      }
-      rerender();
-      refreshSide();
-      cloudSave(true);
+      try { await produceReply(text); } catch (e) { addSnag(submittedSessionId, userMessage.ts, e); }
+      afterTurn(submittedSessionId);
       const cur = getActiveSession(sessionsData);
       const h = main.querySelector(".cc-title"), sub = main.querySelector(".cc-sub");
       if (h && cur?.messages?.length) h.textContent = cur.title || noTitle();
@@ -921,15 +924,20 @@ export function renderChat(main, opts = {}) {
       box.addEventListener("input", grow);
       const send = async () => {
         const text = box.value.trim();
+        if (m_pending) return;
         if (!text || text === m.text) { rerender(); return; }
+        // Look the question up again: a sync may have changed the list while he typed.
+        const at = chatLog.findIndex((x) => x === m || (x.role === "user" && x.ts && x.ts === m.ts));
+        if (at < 0) { rerender(); input.value = text; fit(); return; }
         logEvent("coach", "edit", { surface: "chat_page" });
         const sess = getActiveSession(sessionsData);
-        const removed = forkAt(chatLog, i, { role: "user", text, ts: Date.now() });
+        const ts = nextTs(chatLog);
+        const removed = forkAt(chatLog, at, { role: "user", text, ts, ...(m.quote ? { quote: m.quote } : {}) });
+        delete sess.fromLog;   // as in pushUser
         notePruned(sess, removed, chatLog);
         saveChat(); rerender(); refreshSide();
-        await produceReply(text);
-        notePruned(sess, [], chatLog);
-        saveChat(); rerender(); refreshSide(); cloudSave(true);
+        try { await produceReply(text); } catch (e) { addSnag(sess.id, ts, e); }
+        afterTurn(sess.id);
       };
       col.querySelector("[data-edit-cancel]").addEventListener("click", () => rerender());
       col.querySelector("[data-edit-send]").addEventListener("click", send);
@@ -939,28 +947,48 @@ export function renderChat(main, opts = {}) {
       });
     }
 
-    // Regenerate: the old answer becomes version n-1 of a branch point.
+    // Regenerate: the old answer becomes a version, and the new one is written
+    // as the next. So the old one is in the saved chat all the time, also when
+    // another chat is opened or the page is closed half way.
     async function regenerate(i) {
       const head = chatLog[i];
       const q = chatLog[i - 1];
       if (!head || head.role !== "assistant" || !q || q.role !== "user") return;
       logEvent("coach", "regenerate", { surface: "chat_page" });
       const sess = getActiveSession(sessionsData);
-      const vers = Array.isArray(head.vers) && head.vers.length ? head.vers.slice() : [];
-      const vi = Number.isInteger(head.vi) && vers.length ? head.vi : 0;
-      vers[vi] = [stripVers(head), ...chatLog.slice(i + 1)];
-      const removed = chatLog.splice(i);
-      notePruned(sess, removed, []);
+      const was = head.vers?.length && Number.isInteger(head.vi) ? head.vi : 0;
+      const removed = forkAt(chatLog, i, { role: "assistant", text: "", ts: (q.ts || Date.now()) + 1, streaming: true, status: true });
+      const live = chatLog[i];
+      delete sess.fromLog;   // as in pushUser
+      notePruned(sess, removed, chatLog);
       saveChat(); rerender();
-      await produceReply(q.text);
-      const nh = chatLog[i];
-      if (nh && nh.role === "assistant") {
-        vers.push([stripVers(nh), ...chatLog.slice(i + 1)]);
-        nh.vers = vers;
-        nh.vi = vers.length - 1;
+      try { await produceReply(q.text, live); }
+      catch (e) {
+        console.error("[chat] reply failed:", e);
+        Object.assign(live, { text: SNAG, streaming: false, status: false, failed: true });
       }
-      notePruned(sess, [], chatLog);
-      saveChat(); rerender(); cloudSave(true);
+      const mine = chatById(sess.id);
+      const at = mine ? mine.messages.indexOf(live) : -1;
+      const none = live.failed || live.text === STOPPED;
+      if (at >= 0 && none && at === mine.messages.length - 1) {
+        dropVersion(mine.messages, at, was);     // no new answer: the old one stands again
+        notePruned(mine, [live], mine.messages);
+        if (live.failed && sessionsData.activeId === mine.id && messagesEl.isConnected) toast({ kind: "error", message: live.text });
+      } else if (at >= 0) live.vers[live.vi] = [stripVers(live), ...mine.messages.slice(at + 1)];
+      afterTurn(sess.id);
+    }
+
+    // The answer has ended, in the chat it was asked in. The student may have
+    // opened another chat meanwhile: only the chat of the question is saved.
+    function afterTurn(id) {
+      const mine = chatById(id);
+      if (mine) notePruned(mine, [], mine.messages);
+      saveSessions(sessionsData);
+      rebindActiveChatLog();
+      // The chat on screen was deleted in another tab: show the one that is open now.
+      if (main.querySelector("#chat-messages") && main.dataset.chatId !== sessionsData.activeId) render();
+      else { rerender(); refreshSide(); }
+      cloudSave(true, chatById(id));   // null when it was deleted: nothing to save
     }
 
     main.querySelector("#cc-back")?.addEventListener("click", (e) => {
@@ -982,12 +1010,6 @@ export function renderChat(main, opts = {}) {
       });
     });
 
-    const stopStream = () => {
-      if (m_abortController) { try { m_abortController.abort(); } catch {} }
-      m_abortController = null;
-      m_pending = false;
-      m_turn++;   // the stopped turn may still finish; it must not free the box of the next one
-    };
     const newChat = (folder = null) => {
       wantId = null;   // his own choice counts more than the link the page still waits for
       stopStream();
@@ -1404,7 +1426,15 @@ let m_abortController = null;
 // One answer at a time. Each turn has a number, and only the newest one may
 // free the box: a stopped turn ends later than the next one begins.
 let m_turn = 0;
-function startTurn() { m_pending = true; return ++m_turn; }
+let m_authed = false;          // was the student signed in when it was asked?
+const m_running = new Map();   // turn -> the chat it is answered in, until it has ended
+function startTurn(sess) { m_pending = true; m_authed = !!getState().isAuthed; m_running.set(++m_turn, sess); return m_turn; }
+function stopStream() {
+  if (m_abortController) { try { m_abortController.abort(); } catch {} }
+  m_abortController = null;
+  m_pending = false;
+  m_turn++;   // the stopped turn may still finish; it must not free the box of the next one
+}
 function endTurn(turn) {
   if (turn !== m_turn) return false;
   m_pending = false;
@@ -1488,7 +1518,7 @@ function dayLine() {
   return `<p class="cc-dayline">${back === 0 ? "Today" : back === 1 ? "Yesterday" : d.toLocaleDateString("en-IN", { day: "numeric", month: "short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) })}</p>`;
 }
 
-const STOPPED = "I stopped that reply.";
+const SNAG = "I hit a snag before I could finish that reply. Please try again.";
 function renderBubble(m) {
   const streamAttr = m.streaming ? ` data-streaming="1"` : "";
   const preview = isPreview();
@@ -1654,9 +1684,38 @@ function askFromCard(q) {
   form.requestSubmit();
 }
 
-function cloudSave(now = false) {
+const chatById = (id) => sessionsData.sessions.find((s) => s.id === id) || null;   // null: deleted meanwhile
+const lastQuestion = (log) => log.filter((m) => m?.role === "user").pop();
+const isRunning = (id) => [...m_running.values()].some((s) => s.id === id);
+
+function cloudSave(now = false, sess = getActiveSession(sessionsData)) {
   if (!isPreview()) return;
-  try { pushThread(getActiveSession(sessionsData), { now }); } catch {}
+  try { pushThread(sess, { now }); } catch {}
+}
+
+// Put an answer right after its question; more may have been asked since.
+function putAnswer(sess, question, reply) {
+  const i = sess.messages.indexOf(question);
+  if (i < 0) return;     // the question was changed meanwhile
+  if (i === sess.messages.length - 1) sess.messages.push({ ...reply, ts: nextTs(sess.messages) });
+  else sess.messages.splice(i + 1, 0, { ...reply, ts: (question.ts || Date.now()) + 1 });
+}
+
+// The page itself failed while the answer to the question of `askedTs` was on its way.
+function addSnag(sessionId, askedTs, e) {
+  console.error("[chat] reply failed:", e);
+  const session = chatById(sessionId);
+  const userIndex = session?.messages.findIndex((m) => m.role === "user" && m.ts === askedTs) ?? -1;
+  if (!session || userIndex < 0) return;
+  const next = session.messages.slice(userIndex + 1).find((m) => m.role === "user" || m.role === "assistant");
+  if (next && next.role !== "user" && !(next.streaming && !next.text)) return;
+  if (next?.role === "assistant") Object.assign(next, { text: SNAG, streaming: false, status: false });
+  else session.messages.splice(userIndex + 1, 0, { role: "assistant", text: SNAG, ts: askedTs + 1 });
+  saveSessions(sessionsData);
+  logChatTurn({
+    userText: "", assistantText: SNAG, model: "client-error",
+    sessionId, surface: "chat_page", replyTs: askedTs + 1,
+  });
 }
 
 // The cloud copy (chat_threads) wins for every chat it has; chats only this
@@ -1666,6 +1725,9 @@ function syncFromCloud() {
   if (_cloudSyncing) return _cloudSyncing;
   _cloudSyncing = (async () => {
     const threads = await pullThreads();
+    // Not read is not "the server has none": going on would send every chat of
+    // this device up, over newer ones.
+    if (!threads) return false;
     let changed = false;
     const byId = new Map(sessionsData.sessions.map((x) => [x.id, x]));
     const cloudIds = new Set();
@@ -1673,6 +1735,7 @@ function syncFromCloud() {
       cloudIds.add(t.id);
       const local = byId.get(t.id);
       if (repairTurnOrder(t.messages)) pushThread(t);   // stored flipped before 19 Oct
+      if (!isRunning(t.id)) healStopped({ sessions: [t] });
       if (t.trashed) {
         if (local) { deleteSessionById(sessionsData, t.id); changed = true; }
         continue;
@@ -1683,11 +1746,21 @@ function syncFromCloud() {
       // up above their questions in chat_threads.
       const cloudNewestTs = Math.max(0, ...t.messages.map((m) => Number(m?.ts) || 0));
       const hasUnuploadedUser = local?.messages?.some((m) => m.role === "user" && (m.ts || 0) > cloudNewestTs);
-      if (local && !local.fromLog
-          && ((local.updatedAt || 0) > t.updatedAt + 2000 || hasUnuploadedUser)
-          && (local.messages || []).length >= t.messages.length) {
-        pushThread(local);            // this device is newer: send it up
-        continue;
+      // An answer is being written into it: it is sent up when that ends.
+      const running = !!local && isRunning(t.id);
+      if (running || (local && !local.fromLog && ((local.updatedAt || 0) > t.updatedAt + 2000 || hasUnuploadedUser || holdsMore(local.messages, t.messages)))) {
+        // This device is newer: send it up. It may show fewer messages (an
+        // edited question), so what counts is that it holds all the server has.
+        if (covers(local.messages, t.messages)) { if (!running) pushThread(local); continue; }
+        const joined = joinLogs(local.messages, t.messages);
+        if (joined) {
+          local.messages.splice(0, local.messages.length, ...joined);   // in place, an answer may be written into it
+          notePruned(local, (t.pruned || []).map((k) => ({ role: k.split(":")[0], ts: k.split(":")[1] })), local.messages);
+          if (!running) pushThread(local);
+          changed = true;
+          continue;
+        }
+        if (running) continue;
       }
       if (local) delete local.fromLog;
       const next = { ...(local || {}), id: t.id, title: t.title, pinned: t.pinned, archived: t.archived, folder: t.folder,
@@ -1703,7 +1776,7 @@ function syncFromCloud() {
       } else { sessionsData.sessions.push(next); changed = true; }
     }
     for (const x of sessionsData.sessions) {
-      if (!cloudIds.has(x.id) && (x.messages || []).length) { repairTurnOrder(x.messages); pushThread(x); }
+      if (!cloudIds.has(x.id) && (x.messages || []).length && !isRunning(x.id)) { repairTurnOrder(x.messages); pushThread(x); }
     }
     if (changed) {
       saveSessions(sessionsData);
@@ -1715,33 +1788,40 @@ function syncFromCloud() {
 }
 
 // A typed question or a slash command.
-async function produceReply(text) {
-  if (isPreview() && isCommand(text)) return runCommandReply(text);
-  return sendAndReply(text);
+// `live`: the bubble the answer goes into, when it is there already (Answer again).
+async function produceReply(text, live = null) {
+  const sess = getActiveSession(sessionsData);
+  if (isPreview() && isCommand(text)) return runCommandReply(text, sess, live);
+  return sendAndReply(text, sess, live);
 }
 
-async function runCommandReply(text) {
-  const turn = startTurn();
+async function runCommandReply(text, sess, live) {
+  const turn = startTurn(sess);
   nameNewChat();
-  const sess = getActiveSession(sessionsData);
+  const question = lastQuestion(sess.messages);
+  const answer = (reply) => {
+    if (live) Object.assign(live, reply, { streaming: false, status: false });
+    else putAnswer(sess, question, reply);
+    sess.updatedAt = Date.now();
+    saveSessions(sessionsData);
+    return live || (sess.messages.includes(question) ? sess.messages[sess.messages.indexOf(question) + 1] : null);
+  };
   const typing = document.getElementById("chat-messages");
-  typing?.insertAdjacentHTML("beforeend", renderTyping());
+  if (!live) typing?.insertAdjacentHTML("beforeend", renderTyping());
   try {
     const res = await runCommand(text);
-    if (res.text == null && res.ask) return sendAndReply(res.ask);   // not awaited here: its errors go to the caller
-    sess.messages.push({ role: "assistant", text: res.text || "I didn't catch that command. Type /help to see them.", card: res.card || undefined, next: res.next || undefined, ts: nextTs(sess.messages) });
-    sess.updatedAt = Date.now();
-    saveChat();
-    const reply = sess.messages.at(-1);
+    // Another chat opened meanwhile: the question may not go into that one.
+    const ask = res.text == null && res.ask;
+    if (ask && turn === m_turn) return sendAndReply(res.ask, sess, live);   // not awaited here: its errors go to the caller
+    const reply = answer({ role: "assistant", text: res.text || (ask ? STOPPED : "I didn't catch that command. Type /help to see them."), card: res.card || undefined, next: res.next || undefined });
     logChatTurn({ userText: "", assistantText: reply?.text || "", model: "command", sessionId: sess.id, surface: "chat_page", replyTs: reply?.ts });
   } catch (e) {
     console.warn("[chat] command failed:", e);
     const replyText = "That command didn't work just now. Try again in a moment.";
-    const reply = { role: "assistant", text: replyText, ts: nextTs(sess.messages) };
-    sess.messages.push(reply);
-    saveChat();
-    logChatTurn({ userText: "", assistantText: replyText, model: "command-error", sessionId: sess.id, surface: "chat_page", replyTs: reply.ts });
+    const reply = answer({ role: "assistant", text: replyText, ...(live ? { failed: true } : {}) });
+    logChatTurn({ userText: "", assistantText: replyText, model: "command-error", sessionId: sess.id, surface: "chat_page", replyTs: reply?.ts });
   } finally {
+    m_running.delete(turn);
     endTurn(turn);
   }
 }
@@ -2085,6 +2165,7 @@ let _justSent = null;
 function pushUser(text, quote = null) {
   const sess = getActiveSession(sessionsData);
   if (sess) delete sess.fromLog;   // this device is writing it now
+  rebindActiveChatLog();
   const message = { role: "user", text, ts: nextTs(chatLog), ...(quote ? { quote } : {}) };
   _justSent = { message, at: Date.now() };   // its bubble rises in once (renderMessage)
   chatLog.push(message);
@@ -2117,23 +2198,22 @@ function restoreComposer() {
   }
 }
 
-async function sendAndReply(userText) {
-  const turn = startTurn();
+async function sendAndReply(userText, sess, live) {
+  const turn = startTurn(sess);
   nameNewChat();
-  try { return await answerTurn(userText, turn); }
-  finally { if (endTurn(turn)) restoreComposer(); }   // also when it threw
+  try { return await answerTurn(userText, turn, sess, live); }
+  finally { m_running.delete(turn); if (endTurn(turn)) restoreComposer(); }   // also when it threw
 }
 
-async function answerTurn(userText, turn) {
+async function answerTurn(userText, turn, ownerSession, live) {
   m_abortController = new AbortController();
   const signal = m_abortController.signal;
 
-  // Capture the OWNER session at send time. If the user switches sessions
+  // ownerSession is the chat the question was asked in. If the user switches sessions
   // or hits + New while the stream is running, we still write tokens into
   // the session that owns the user's message — avoiding cross-session
   // corruption. Re-renders, on the other hand, only fire if the owner is
   // still the active session.
-  const ownerSession = getActiveSession(sessionsData);
   const ownerMessages = ownerSession.messages;
   const ownerSessionId = ownerSession.id;
   // A reply that never finished (closed tab, error mid-turn) left a
@@ -2141,11 +2221,18 @@ async function answerTurn(userText, turn) {
   // the old one and showed up empty or doubled (24 Nov). Settle them first.
   for (let i = ownerMessages.length - 1; i >= 0; i--) {
     const m = ownerMessages[i];
-    if (m?.role !== "assistant" || !m.streaming) continue;
+    if (m?.role !== "assistant" || !m.streaming || m === live) continue;
+    if (m.vers?.length > 1) { settleVersion(ownerSession, i); continue; }
     if (String(m.text || "").trim() && !m.status) { m.streaming = false; m.status = false; }
-    else ownerMessages.splice(i, 1);
+    else { ownerMessages.splice(i, 1); notePruned(ownerSession, [m], []); }   // or the saved copy puts it back
   }
   const isOwnerActive = () => sessionsData.activeId === ownerSessionId;
+  // The answer is stamped just after ITS question, not when it finished: chats
+  // are re-sorted by ts on sync, so a slow answer used to land below a later
+  // question's answer. From the start, so that a copy saved half way is the
+  // same message and not a second one.
+  const question = lastQuestion(ownerMessages);
+  const replyTs = question ? (question.ts || Date.now()) + 1 : Date.now();
 
   // Manually toggle the form DOM so the input disables + Send becomes Stop
   // without a full re-render (a full re-render would re-attach listeners
@@ -2211,8 +2298,9 @@ async function answerTurn(userText, turn) {
 
   const state = getState();
   // Preserve full session history without arbitrary truncation
-  const asked = askedPrefixes(chatLog);
-  const messages = chatLog.map((m, i) => ({
+  const log = ownerMessages.filter((m) => m !== live);
+  const asked = askedPrefixes(log);
+  const messages = log.map((m, i) => ({
     role: m.role === "user" ? "user" : "assistant",
     content: asked[i] + withLookupProvenance(
       (m.role === "user" && m.quote ? `> ${String(m.quote).replace(/\n+/g, "\n> ")}\n\n(The student quoted the lines above from the chat and asks:)\n` : "") +
@@ -2245,13 +2333,13 @@ async function answerTurn(userText, turn) {
   };
   // Live bubble: a status line while tools run ("Checking TCS price…"),
   // then the answer as it streams. The finished reply replaces its text.
-  let live = null;
   // GR-1-style thinking row (components/thoughtSteps.js): rotating word,
   // the model's narration, the lookups as ticked steps with receipts.
   const trace = createTrace();
+  if (live) live.trace = trace;
   const showLive = (t, isStatus) => {
     if (!live) {
-      live = { role: "assistant", text: "", ts: nextTs(ownerMessages), streaming: true, status: true, trace };
+      live = { role: "assistant", text: "", ts: replyTs, streaming: true, status: true, trace };
       ownerMessages.push(live);
       reRenderOuter();
       requestAnimationFrame(() => paintLive());
@@ -2355,14 +2443,6 @@ async function answerTurn(userText, turn) {
     ...(unfinished && cleanedReply?.trim() ? { unfinished: true } : {}),
     ...(!cleanedReply?.trim() && finalText !== STOPPED ? { failed: true } : {}),
   };
-  // Stamp the reply just after ITS question, not when it finished: chats
-  // are re-sorted by ts on sync, so a slow answer used to land below a
-  // later question's answer.
-  let qIdx = -1;
-  for (let i = ownerMessages.length - 1; i >= 0; i--) {
-    if (ownerMessages[i]?.role === "user" && ownerMessages[i].text === userText) { qIdx = i; break; }
-  }
-  const replyTs = qIdx >= 0 ? (ownerMessages[qIdx].ts || Date.now()) + 1 : Date.now();
   clearInterval(traceTick);
   endTurn(turn);
   restoreForm();
@@ -2374,10 +2454,6 @@ async function answerTurn(userText, turn) {
     const provenance = normalizeLookupProvenance(lookupProvenance);
     if (provenance.length) live.lookupProvenance = provenance;
   }
-  else if (qIdx >= 0) ownerMessages.splice(qIdx + 1, 0, {
-    role: "assistant", text: finalText, ts: replyTs, ...chartExtra,
-    ...(lookupProvenance.length ? { lookupProvenance: normalizeLookupProvenance(lookupProvenance) } : {}),
-  });
   else ownerMessages.push({
     role: "assistant", text: finalText, ts: replyTs, ...chartExtra,
     ...(lookupProvenance.length ? { lookupProvenance: normalizeLookupProvenance(lookupProvenance) } : {}),
@@ -2395,7 +2471,7 @@ async function answerTurn(userText, turn) {
     logChatTurn({
       userText: "", assistantText: finalText, model: "gemini-chat",
       sessionId: ownerSession.id, surface: "chat_page",
-      userTs: qIdx >= 0 ? ownerMessages[qIdx]?.ts : undefined, replyTs,
+      userTs: question?.ts, replyTs,
       lookupProvenance,
     });
   }

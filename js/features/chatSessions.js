@@ -124,6 +124,14 @@ export function loadSessions() {
 // chats leave tombstones so a merge cannot bring them back.
 const msgKey = (m) => `${m?.role}:${m?.ts}`;
 
+// The words under a question whose answer was stopped before it had any.
+export const STOPPED = "I stopped that reply.";
+// Two tabs, one chat: this tab may hold only the "still working" or stopped
+// copy of an answer that the other tab has finished since.
+const nVers = (m) => (Array.isArray(m.vers) ? m.vers.length : 0);
+const isHalf = (m) => m.streaming || m.failed || m.text === STOPPED;
+const finishes = (theirs, mine) => theirs.role === "assistant" && isHalf(mine) && !isHalf(theirs) && !!theirs.text && nVers(theirs) >= nVers(mine);
+
 function mergeStored(data) {
   let stored;
   try { stored = JSON.parse(localStorage.getItem(SESSIONS_KEY) || "null"); } catch { return; }
@@ -156,6 +164,7 @@ function mergeStored(data) {
       if (!m || (m.ts || 0) <= clearedAt || pruned.has(msgKey(m))) continue;
       const existing = have.get(msgKey(m));
       if (existing) {
+        if (finishes(m, existing)) { s.messages[s.messages.indexOf(existing)] = m; have.set(msgKey(m), m); continue; }
         if ((!Array.isArray(existing.lookupProvenance) || !existing.lookupProvenance.length) &&
             Array.isArray(m.lookupProvenance) && m.lookupProvenance.length) {
           existing.lookupProvenance = m.lookupProvenance;

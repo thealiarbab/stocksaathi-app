@@ -79,5 +79,53 @@ export function allMessages(log) {
   return out;
 }
 
+/**
+ * Take the version on screen at log[i] away and show version `to` (counted
+ * without the one that goes) again. For an "Answer again" that brought no answer.
+ */
+export function dropVersion(log, i, to) {
+  const head = log?.[i];
+  if (!head || !Array.isArray(head.vers) || head.vers.length < 2) return false;
+  const vers = head.vers.filter((_, j) => j !== (head.vi ?? 0));
+  const vi = Math.max(0, Math.min(vers.length - 1, to));
+  const [nh, ...rest] = vers[vi];
+  log.splice(i, log.length - i, { ...stripVers(nh), ...(vers.length > 1 ? { vers, vi } : {}) }, ...rest);
+  return true;
+}
+
 /** Keys of messages that must not come back through a cross-tab merge. */
 export const msgKey = (m) => `${m?.role}:${m?.ts}`;
+
+// A bubble whose answer never came holds nothing to keep.
+const kept = (log) => allMessages(log).filter((m) => m && !(m.streaming && !String(m.text || "").trim()));
+
+/** Has `mine` more messages than `theirs`, old versions counted? */
+export const holdsMore = (mine, theirs) => kept(mine).length > kept(theirs).length;
+
+/** Does `mine` hold every message of `theirs`, on screen or as an old version? */
+export function covers(mine, theirs) {
+  const have = new Set(allMessages(mine).map(msgKey));
+  return kept(theirs).every((m) => have.has(msgKey(m)));
+}
+
+/**
+ * Two copies of one chat that both hold something the other lacks: `theirs`
+ * with the messages only `mine` has added. null when `mine` adds nothing.
+ */
+export function joinLogs(mine, theirs) {
+  const words = (m) => `${m?.role}|${String(m?.text || "").trim()}`;
+  const nVers = (m) => (Array.isArray(m?.vers) ? m.vers.length : 0);
+  const all = kept(theirs);
+  const keys = new Set(all.map(msgKey)), said = new Set(all.map(words));
+  const newest = Math.max(0, ...all.map((m) => Number(m.ts) || 0));
+  const byKey = new Map(mine.map((m) => [msgKey(m), m]));
+  let own = 0;
+  const base = theirs.filter((m) => m && !(m.streaming && !m.text && !nVers(m))).map((m) => {
+    const l = byKey.get(msgKey(m));
+    if (l && nVers(l) > nVers(m)) { own++; return l; }
+    return m;
+  });
+  // The words count too: before 19 Oct one message could have two times.
+  const extra = mine.filter((m) => !keys.has(msgKey(m)) && ((m.ts || 0) > newest || !said.has(words(m))));
+  return own || extra.length ? [...base, ...extra] : null;
+}

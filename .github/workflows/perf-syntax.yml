@@ -187,6 +187,15 @@ jobs:
       - name: Shared chat draws values as text
         run: node scripts/test-shared-chat.mjs
 
+      # An answer, an edited question or "Answer again" stays in its own chat,
+      # and nothing saved goes missing (another chat, two tabs, no internet).
+      - name: Chat messages stay in their chat
+        run: node scripts/test-chat-place.mjs
+
+      # The old look says "Reviewed on a confirmation step": limit orders too.
+      - name: A limit order asks first
+        run: node scripts/test-order-asks.mjs
+
       # Logging out or deleting the account leaves nothing about the student
       # in the browser; a new saved key must be listed as personal or device.
       - name: Logout clears the browser

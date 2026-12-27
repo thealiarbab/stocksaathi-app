@@ -10,6 +10,7 @@ import { getState, setState, subscribe as subscribeState } from "../state.js";
 import { refreshCurrentUser, currentUser } from "../auth/accounts.js";
 import { go } from "../navigation.js";
 import { byTurn, repairTurnOrder } from "../features/chatOrder.js";
+import { allMessages } from "../features/chatBranches.js";
 import { normalizeLookupProvenance } from "../coach/lookupProvenance.js";
 import { rememberWanted } from "../features/wantedPage.js";
 
@@ -472,12 +473,16 @@ const usableMsg = (m) => m && !m.streaming && (m.role === "user" || m.role === "
 // card and put the log's (then misordered) turns on screen. A chat taken
 // from the log is marked fromLog, so the cloud copy (chat_threads) wins over
 // it on the chat page.
+// An edited question shows fewer lines than the log, which keeps every old
+// line and never gets the edit. Such a chat stays too when each line of the
+// log is in it, on screen or as an old version.
 function keepRicherLocal(sessions) {
   const local = readLocalJson(SESSIONS_LS_KEY);
   const byId = new Map((local?.sessions || []).filter(x => x?.id && Array.isArray(x.messages)).map(x => [x.id, x]));
   for (let i = 0; i < sessions.length; i++) {
     const db = sessions[i], ls = byId.get(db.id);
-    if (ls && ls.messages.filter(usableMsg).length >= db.messages.length) {
+    const have = ls ? new Set(allMessages(ls.messages).filter(usableMsg).map(chatMsgKey)) : null;
+    if (ls && (ls.messages.filter(usableMsg).length >= db.messages.length || db.messages.every((m) => have.has(chatMsgKey(m))))) {
       const dbMessages = new Map(db.messages.map(m => [chatMsgKey(m), m]));
       for (const message of ls.messages) {
         const logged = dbMessages.get(chatMsgKey(message));

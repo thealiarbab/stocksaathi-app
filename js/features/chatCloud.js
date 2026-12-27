@@ -60,15 +60,15 @@ export function flushThreads() {
   return Promise.all(runs.map((run) => run()));
 }
 
-/** All of the user's conversations, newest first ([] on any failure). */
+/** All of the user's conversations, newest first. null when they could not be read: that is not "none". */
 export async function pullThreads() {
   try {
     const client = await sbSignedIn();
-    if (!client) return [];
+    if (!client) return null;
     const { data, error } = await client.from("chat_threads")
       .select("id,title,pinned,archived,trashed,folder,doc,created_at,updated_at")
       .order("updated_at", { ascending: false }).limit(300);
-    if (error) { console.warn("[chat-cloud] load failed:", error.message); return []; }
+    if (error) { console.warn("[chat-cloud] load failed:", error.message); return null; }
     return (data || []).map((r) => ({
       id: r.id,
       title: r.title || "New chat",
@@ -83,7 +83,7 @@ export async function pullThreads() {
     }));
   } catch (e) {
     console.warn("[chat-cloud] load failed:", e?.message || e);
-    return [];
+    return null;
   }
 }
 

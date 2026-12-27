@@ -219,6 +219,12 @@ message, a 5,000-word rulebook, reply checkers that rerun the turn). Rules:
 - Branching: `js/features/chatBranches.js` (`vers`/`vi` on a branch point).
   Messages moved off screen are tombstoned in `session.pruned` so the
   cross-tab merge in chatSessions.js cannot bring them back.
+- An answer belongs to the chat it was asked in: `produceReply` hands that chat
+  on, and `afterTurn` saves it, not the one on screen. "Answer again" writes into
+  a new version from its first moment, so the old answer is in every saved copy;
+  without a new answer the old one stands again. `syncFromCloud` sends a chat up
+  only when it holds all the server has (`covers`), else it joins the two
+  (`joinLogs`). Test: `scripts/test-chat-place.mjs`.
 - Slash commands and cards: `js/features/chatCards.js` (/chart /compare
   /whatif /portfolio /explain /help); real exchange data only. A command
   with the stock missing answers with choices to tap (`next`); a name it does
