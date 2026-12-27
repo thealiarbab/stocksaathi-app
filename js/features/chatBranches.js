@@ -70,6 +70,7 @@ export function allMessages(log) {
   const out = [];
   const walk = (arr) => {
     for (const m of arr || []) {
+      if (!m) continue;
       out.push(stripVers(m));
       // Versions other than the one on screen (that one IS the rest of `arr`).
       if (Array.isArray(m?.vers)) m.vers.forEach((v, j) => { if (j !== (m.vi ?? 0)) walk(v); });
@@ -97,15 +98,20 @@ export function dropVersion(log, i, to) {
 export const msgKey = (m) => `${m?.role}:${m?.ts}`;
 
 // A bubble whose answer never came holds nothing to keep.
-const kept = (log) => allMessages(log).filter((m) => m && !(m.streaming && !String(m.text || "").trim()));
+const kept = (log) => allMessages(log).filter((m) => m && !(m.streaming && (m.status || !String(m.text || "").trim())));
 
-/** Has `mine` more messages than `theirs`, old versions counted? */
-export const holdsMore = (mine, theirs) => kept(mine).length > kept(theirs).length;
-
-/** Does `mine` hold every message of `theirs`, on screen or as an old version? */
+/**
+ * Does `mine` hold every message of `theirs`, on screen or as an old version?
+ * Counted, because an answer and its "Answer again" have the same key.
+ */
 export function covers(mine, theirs) {
-  const have = new Set(allMessages(mine).map(msgKey));
-  return kept(theirs).every((m) => have.has(msgKey(m)));
+  const have = new Map();
+  for (const m of allMessages(mine)) have.set(msgKey(m), (have.get(msgKey(m)) || 0) + 1);
+  return kept(theirs).every((m) => {
+    const n = have.get(msgKey(m)) || 0;
+    have.set(msgKey(m), n - 1);
+    return n > 0;
+  });
 }
 
 /**

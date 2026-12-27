@@ -26,12 +26,12 @@ import {
   createNewSession, deleteSessionById, touchActive,
   renameSession, togglePin,
   SESSIONS_KEY,
-  displayOrder, setArchived, notePruned, setFolder, STOPPED,
+  displayOrder, setArchived, notePruned, setFolder, STOPPED, writing,
 } from "../features/chatSessions.js";
 import { nextTs, repairTurnOrder } from "../features/chatOrder.js";
 import { isPreview, useLeanBrief } from "../features/preview.js";
 import { listProjects, getProject, createProject, renameProject, setInstructions, removeProject, syncProjects, projectNote } from "../features/chatProjects.js";
-import { forkAt, showVersion, dropVersion, branchInfo, stripVers, covers, holdsMore, joinLogs } from "../features/chatBranches.js";
+import { forkAt, showVersion, dropVersion, branchInfo, stripVers, covers, joinLogs } from "../features/chatBranches.js";
 import { pushThread, pullThreads, upsertShare, listShares, revokeShare, setShareName, sendFeedback } from "../features/chatCloud.js";
 import { COMMANDS, isCommand, runCommand, cardHtml, hydrateCards, guideHtml, guideCompactHtml, CHART_TOOL_NOTE, hideChartMarkers, extractChartMarker, rememberTable, cardRecord } from "../features/chatCards.js";
 import { toast } from "../components/toast.js";
@@ -119,7 +119,7 @@ function healStopped(data) {
 function settleVersion(sess, i) {
   const log = sess.messages, m = log?.[i];
   if (!m) return;
-  if (String(m.text || "").trim() && !m.status) { m.streaming = false; m.status = false; }
+  if (String(m.text || "").trim() && !m.status) { m.streaming = false; m.status = false; m.unfinished = true; }
   else if (i === log.length - 1) { dropVersion(log, i, m.vers.length - 2); notePruned(sess, [m], log); }
   else { m.text = STOPPED; m.streaming = false; m.status = false; }   // something was written after it: nothing may go
 }
@@ -959,6 +959,7 @@ export function renderChat(main, opts = {}) {
       const was = head.vers?.length && Number.isInteger(head.vi) ? head.vi : 0;
       const removed = forkAt(chatLog, i, { role: "assistant", text: "", ts: (q.ts || Date.now()) + 1, streaming: true, status: true });
       const live = chatLog[i];
+      writing.add(live);
       delete sess.fromLog;   // as in pushUser
       notePruned(sess, removed, chatLog);
       saveChat(); rerender();
@@ -967,6 +968,7 @@ export function renderChat(main, opts = {}) {
         console.error("[chat] reply failed:", e);
         Object.assign(live, { text: SNAG, streaming: false, status: false, failed: true });
       }
+      writing.delete(live);
       const mine = chatById(sess.id);
       const at = mine ? mine.messages.indexOf(live) : -1;
       const none = live.failed || live.text === STOPPED;
@@ -1748,9 +1750,10 @@ function syncFromCloud() {
       const hasUnuploadedUser = local?.messages?.some((m) => m.role === "user" && (m.ts || 0) > cloudNewestTs);
       // An answer is being written into it: it is sent up when that ends.
       const running = !!local && isRunning(t.id);
-      if (running || (local && !local.fromLog && ((local.updatedAt || 0) > t.updatedAt + 2000 || hasUnuploadedUser || holdsMore(local.messages, t.messages)))) {
-        // This device is newer: send it up. It may show fewer messages (an
-        // edited question), so what counts is that it holds all the server has.
+      if (running || (local && !local.fromLog && ((local.updatedAt || 0) > t.updatedAt + 2000 || hasUnuploadedUser || !covers(t.messages, local.messages)))) {
+        // This device is newer, or has something the server lacks: send it up.
+        // It may show fewer messages (an edited question), so what counts is
+        // that it holds all the server has.
         if (covers(local.messages, t.messages)) { if (!running) pushThread(local); continue; }
         const joined = joinLogs(local.messages, t.messages);
         if (joined) {
@@ -2223,7 +2226,7 @@ async function answerTurn(userText, turn, ownerSession, live) {
     const m = ownerMessages[i];
     if (m?.role !== "assistant" || !m.streaming || m === live) continue;
     if (m.vers?.length > 1) { settleVersion(ownerSession, i); continue; }
-    if (String(m.text || "").trim() && !m.status) { m.streaming = false; m.status = false; }
+    if (String(m.text || "").trim() && !m.status) { m.streaming = false; m.status = false; m.unfinished = true; }   // it may still be on its way in another tab
     else { ownerMessages.splice(i, 1); notePruned(ownerSession, [m], []); }   // or the saved copy puts it back
   }
   const isOwnerActive = () => sessionsData.activeId === ownerSessionId;
@@ -2340,6 +2343,7 @@ async function answerTurn(userText, turn, ownerSession, live) {
   const showLive = (t, isStatus) => {
     if (!live) {
       live = { role: "assistant", text: "", ts: replyTs, streaming: true, status: true, trace };
+      writing.add(live);
       ownerMessages.push(live);
       reRenderOuter();
       requestAnimationFrame(() => paintLive());
@@ -2451,6 +2455,7 @@ async function answerTurn(userText, turn, ownerSession, live) {
     live.trace = freezeTrace(trace);
     live.text = finalText; live.streaming = false; live.status = false; live.ts = replyTs;
     Object.assign(live, chartExtra);
+    writing.delete(live);
     const provenance = normalizeLookupProvenance(lookupProvenance);
     if (provenance.length) live.lookupProvenance = provenance;
   }

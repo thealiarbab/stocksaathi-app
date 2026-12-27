@@ -15,6 +15,7 @@
 // =============================================================================
 
 import { byTurn, repairTurnOrder } from "./chatOrder.js";
+import { allMessages } from "./chatBranches.js";
 export const SESSIONS_KEY = "ss.chat.sessions.v1";
 // Renames, pins and deletions live in their own key. For a signed-in user the
 // sessions envelope is rebuilt from coach_messages on every boot, which used
@@ -130,7 +131,37 @@ export const STOPPED = "I stopped that reply.";
 // copy of an answer that the other tab has finished since.
 const nVers = (m) => (Array.isArray(m.vers) ? m.vers.length : 0);
 const isHalf = (m) => m.streaming || m.failed || m.text === STOPPED;
-const finishes = (theirs, mine) => theirs.role === "assistant" && isHalf(mine) && !isHalf(theirs) && !!theirs.text && nVers(theirs) >= nVers(mine);
+// 0: no answer, 1: part of one, 2: the whole answer.
+const done = (m) => (isHalf(m) || !m.text ? 0 : m.unfinished ? 1 : 2);
+// The bubbles this tab is writing into right now (chat.js). No copy may take their place.
+export const writing = new WeakSet();
+const finishes = (theirs, mine) => theirs.role === "assistant" && !writing.has(mine) && nVers(theirs) >= nVers(mine) &&
+  (done(theirs) > done(mine) || (done(theirs) === 1 && done(mine) === 1 && theirs.text.length > mine.text.length));
+
+/** Does `theirs` hold all of `mine`, old versions counted, each whole answer word for word? */
+function holdsAll(theirs, mine) {
+  const all = allMessages(theirs), keys = new Set(all.map(msgKey)), words = new Set(all.map((m) => msgKey(m) + m.text));
+  return allMessages(mine).every((m) => m.streaming || (done(m) === 2 ? words.has(msgKey(m) + m.text) : keys.has(msgKey(m))));
+}
+// Nearly every chat is the same in both copies: say so without building any list.
+const same = (a, b) => a.length === b.length && a.every((m, i) => {
+  const x = b[i];
+  return m === x || (!!m && !!x && m.ts === x.ts && m.role === x.role && m.text === x.text && nVers(m) === nVers(x) &&
+    (!nVers(m) || m.vers.every((v, j) => same(v || [], x.vers[j] || []))));
+});
+const isNewer = (theirs, mine) => !same(theirs, mine) && holdsAll(theirs, mine) && !holdsAll(mine, theirs);
+
+// The other tab has edited a question or answered again while this one was busy
+// and did not hear of it: `head` holds old versions this tab still shows. Those
+// leave the screen here too, but only what is really in `head`.
+function takeOffScreen(s, head, pruned) {
+  if (s.messages.some((m) => m?.streaming)) return;     // an answer is being written here
+  const inside = new Set(allMessages([head]).slice(1).map(msgKey));
+  for (let i = s.messages.length - 1; i >= 0; i--) {
+    const m = s.messages[i];
+    if (m && m !== head && !nVers(m) && pruned.has(msgKey(m)) && inside.has(msgKey(m))) s.messages.splice(i, 1);
+  }
+}
 
 function mergeStored(data) {
   let stored;
@@ -158,12 +189,32 @@ function mergeStored(data) {
     // flat list. Without this, the copy still in storage came straight back.
     const pruned = new Set([...(s.pruned || []), ...(other.pruned || [])]);
     if (pruned.size) s.pruned = [...pruned].slice(-500);
+    // This tab was busy and did not hear what the other one did here since: its
+    // copy is the same chat, only older.
+    if (!clearedAt && other.messages.some((m) => nVers(m || {}) > 1) && !s.messages.some((m) => writing.has(m)) &&
+        isNewer(other.messages, s.messages) && !allMessages(other.messages).some((m) => m.streaming)) {
+      s.messages.splice(0, s.messages.length, ...other.messages);
+      s.pruned = other.pruned || [];
+      s.updatedAt = Math.max(s.updatedAt || 0, other.updatedAt || 0);
+      continue;
+    }
     const have = new Map(s.messages.map((m) => [msgKey(m), m]));
+    let held = null;       // every message of this chat, old versions too
+    const holds = (key) => (held ||= new Set(allMessages(s.messages).map(msgKey))).has(key);
     let added = false;
     for (const m of other.messages) {
-      if (!m || (m.ts || 0) <= clearedAt || pruned.has(msgKey(m))) continue;
+      if (!m || (m.ts || 0) <= clearedAt) continue;
       const existing = have.get(msgKey(m));
+      // A tombstone hides what this chat holds as an old version, and a bubble
+      // that never got an answer. A finished message it holds nowhere is kept:
+      // the bubble cleared away here may be the answer the other tab has now.
+      if (pruned.has(msgKey(m)) && !existing && (isHalf(m) || holds(msgKey(m)))) continue;
       if (existing) {
+        if (nVers(m) > 1 && !isHalf(m) && !writing.has(existing) && isNewer([m], [existing])) {
+          s.messages[s.messages.indexOf(existing)] = m; have.set(msgKey(m), m);   // it has more versions
+          takeOffScreen(s, m, new Set(other.pruned || []));
+          continue;
+        }
         if (finishes(m, existing)) { s.messages[s.messages.indexOf(existing)] = m; have.set(msgKey(m), m); continue; }
         if ((!Array.isArray(existing.lookupProvenance) || !existing.lookupProvenance.length) &&
             Array.isArray(m.lookupProvenance) && m.lookupProvenance.length) {
@@ -174,6 +225,7 @@ function mergeStored(data) {
       s.messages.push(m);
       have.set(msgKey(m), m);
       added = true;
+      if (nVers(m) > 1) takeOffScreen(s, m, new Set(other.pruned || []));
     }
     if (added) {
       s.messages.sort(byTurn);

@@ -150,6 +150,78 @@ const keepsAll = (name, id, before) => {
 };
 const untouched = (name, id, before) => is(`${name}: the other chat is as it was`, [chat(id)?.messages, chat(id)?.updatedAt, stored(id)?.messages, T.saves.some((r) => r.id === id)], [before.messages, before.updatedAt, before.messages, false]);
 
+// ---- two real tabs: each has its own page, and hears only what the other one saves ----
+const plainSet = localStorage.setItem;
+let tabs = [], now = null;
+Error.stackTraceLimit = 60;       // the page that saves is read from the stack
+localStorage.setItem = (k, v) => {
+  const was = localStorage.getItem(k); plainSet(k, v);
+  if (k !== KEY || was === String(v)) return;
+  const by = /chat\.js\?(\d+)/.exec(new Error().stack)?.[1];
+  for (const t of tabs) if (t.id !== by) setImmediate(() => { const back = now; use(t); for (const g of (t.win.storage || []).slice()) g({ key: KEY, newValue: String(v) }); use(back); });
+};
+function use(t) { if (t) { now = t; main = t.main; page = t.page; win.on = t.win; doc.on = t.doc; } }
+async function tab(id) {
+  const t = { win: {}, doc: {}, main: new El() }; win.on = t.win; doc.on = t.doc; main = t.main; now = null;
+  location.href = "http://127.0.0.1/chat" + (id ? "/" + id : "");
+  t.id = String(++n); t.page = page = await import(url("pages/chat.js") + "?" + n); now = t;
+  page.syncFromCloud._started = true; page.renderChat(main, id ? { id } : {}); tabs.push(t); await calm(); return t;
+}
+/** Both chats on the device, and tabs opened on the given ones. */
+async function twoTabs(ids, sessions = [ONE(), TWO()]) { await open(sessions); tabs = []; const out = []; for (const id of ids) out.push(await tab(id)); return out; }
+const asks = async (t, text) => { use(t); ask(text); await calm(); return call(); };
+const ends = async (t, c, text) => { use(t); c.end(text); await calm(); await calm(); };
+const thumb = async (i) => { tap($("#chat-messages"), { fb: "1", idx: String(i) }).catch(() => {}); await calm(); };
+const flip = async (i, dir) => { tap($("#chat-messages"), { ver: String(i), dir: String(dir) }); await calm(); };
+/** Each of these texts is still in the chat, on screen or as an old version: in the browser and in every tab. */
+const allThere = (name, id, want) => {
+  const miss = (log) => { const have = allMessages(log || []).map((m) => m.text); return want.filter((w) => !have.includes(w)); };
+  is(name, [miss(stored(id)?.messages), ...tabs.map((t) => miss(t.page.__data().sessions.find((x) => x.id === id)?.messages))], [[], ...tabs.map(() => [])]);
+};
+async function runTabs() {
+  const base = ONE().messages.map((m) => m.text);
+  // The page saves while an answer is on its way (a thumb on an old answer); the other tab asks in the same chat.
+  for (const half of ["", "Wor"]) {
+    const [a] = await twoTabs(["A"]), c = await asks(a, "Q-a"); if (half) c.say(half); await calm(); await thumb(3);
+    const b = await tab("A"), d = await asks(b, "Q-b");
+    await ends(a, c, "Worked."); await ends(b, d, "ans-b");
+    allThere(`two tabs ask in one chat, the first had ${half ? "a part" : "nothing"} yet: both whole answers stay`, "A", [...base, "Q-a", "Worked.", "Q-b", "ans-b"]);
+    is("two tabs ask in one chat: no half answer beside the whole one", texts("A").filter((x) => x === "Wor" || !x), []);
+  }
+  // One tab is busy in B and does not hear what the other one does in A.
+  for (const [name, i, does, want, screen] of [
+    ["edit", 0, () => edit(0, "And TCS now?"), ["And TCS now?", "New."], ["And TCS now?", "New."]],
+    ["again", 3, () => again(3), ["New."], [...base.slice(0, 3), "New."]],
+    ["again on an older answer", 1, () => again(1), ["New."], [base[0], "New."]]]) {
+    const [a, b] = await twoTabs(["A", "B"]), d = await asks(b, "Q-b");
+    use(a); does(); await calm(); await ends(a, call(), "New.");
+    await ends(b, d, "ans-b");
+    allThere(`${name} in one tab, the other busy in another chat: all versions stay`, "A", [...base, ...want]);
+    is(`${name} in one tab, the other busy: the chat on screen`, [stored("A").messages.map((m) => m.text), stored("A").messages[i]?.vers?.length, stored("B").messages.slice(-2).map((m) => m.text)], [screen, 2, ["Q-b", "ans-b"]]);
+  }
+  {
+    const [a, b] = await twoTabs(["A", "B"]); use(a); await edit(2, "And Wipro?"); await ends(a, call(), "Told.");
+    const d = await asks(b, "Q-b"); use(a); again(3); await calm(); await ends(a, call(), "Told again."); await flip(2, -1);
+    await ends(b, d, "ans-b");
+    allThere("an old version put on screen in one tab, the other busy: the newer versions stay", "A", [...base, "And Wipro?", "Told.", "Told again."]);
+  }
+  {
+    const [a] = await twoTabs(["A"]); again(3); await calm(); const c = call();
+    const b = await tab("A"), d = await asks(b, "Q-b");
+    await ends(a, c, "New."); await ends(b, d, "ans-b");
+    allThere("a tab opened during Answer again asks too: all of it stays", "A", [...base, "New.", "Q-b", "ans-b"]);
+  }
+  tabs = [];
+  // ---- two devices ----
+  const more = (up, ...m) => { const s = ONE(); s.messages.push(...m); s.updatedAt = T0 + up; return s; };
+  await open([more(5000, U("Phone Q", 40), A("Phone A", 41)), TWO()], { cloud: [more(9000, U("Laptop Q", 50), A("Laptop A", 51)), TWO()] });
+  await page.syncFromCloud(); await wait(1300);
+  is("asked on both devices, this one had no internet: the server gets both", ["Laptop Q", "Laptop A", "Phone Q", "Phone A"].filter((x) => !saysCloud("A")?.includes(x)), []);
+  const laptop = ONE(); laptop.messages[3] = { ...A("Laptop again", 21), vers: [[A("Also one.", 21)], [A("Laptop again", 21)]], vi: 1 }; laptop.updatedAt = T0 + 5000;
+  await open([more(9000, U("Phone Q", 40), A("Phone A", 41)), TWO()], { cloud: [laptop, TWO()] });
+  await page.syncFromCloud(); await wait(1300);
+  is("Answer again on the laptop, a question here: the server keeps both answers", [...base, "Laptop again", "Phone Q", "Phone A"].filter((x) => !allMessages(lastSave("A")?.doc.messages).some((m) => m.text === x)), []);
+}
 async function run() {
   // ---- a question, then another chat ----
   await open([ONE(), TWO()]);
@@ -327,7 +399,7 @@ async function run() {
     is("logged out while it answers: his chats do not come back", [stored("A"), page.__data().sessions.some((s) => s.messages.length)], [undefined, false]);
   } else is("the test could sign in", false, true);
 }
-doc.documentElement.dataset["@data-ui"] = "1"; await run();
-look = "new look, "; doc.documentElement.dataset["@data-ui"] = "2"; await run();
+doc.documentElement.dataset["@data-ui"] = "1"; await run(); await runTabs();
+look = "new look, "; doc.documentElement.dataset["@data-ui"] = "2"; await run(); await runTabs();
 say(bad ? `test-chat-place: ${bad} of ${checks} failed` : `test-chat-place: ok (${checks} checks, both looks)`);
 process.exit(bad ? 1 : 0);

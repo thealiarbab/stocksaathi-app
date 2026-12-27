@@ -224,7 +224,9 @@ message, a 5,000-word rulebook, reply checkers that rerun the turn). Rules:
   a new version from its first moment, so the old answer is in every saved copy;
   without a new answer the old one stands again. `syncFromCloud` sends a chat up
   only when it holds all the server has (`covers`), else it joins the two
-  (`joinLogs`). Test: `scripts/test-chat-place.mjs`.
+  (`joinLogs`). Two tabs: `mergeStored` takes the other tab's copy when it holds
+  all of this one and more, and never replaces a bubble this tab is writing
+  (`writing`). Test: `scripts/test-chat-place.mjs`.
 - Slash commands and cards: `js/features/chatCards.js` (/chart /compare
   /whatif /portfolio /explain /help); real exchange data only. A command
   with the stock missing answers with choices to tap (`next`); a name it does
