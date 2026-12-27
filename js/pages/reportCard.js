@@ -16,7 +16,7 @@
 // Badges are unchanged from v1 on purpose: achievements replace them.
 // =============================================================================
 
-import { getState, subscribe, getReturnSummary, getRealPricePaise, getReservedCashPaise, setSetting } from "../state.js";
+import { getState, subscribe, getReturnSummary, getRealPricePaise, pricesOnWay, getReservedCashPaise, setSetting } from "../state.js";
 import { getInstrument, ensureUniverseLoaded } from "../data/universe.js";
 import { getQuoteBatch } from "../data/marketData.js";
 import { computeTradeStats } from "../data/tradeStats.js";
@@ -120,6 +120,7 @@ function buildInput(state, extras) {
   }
   const bench = extras.nifty ? benchmarkPl(trades, extras.nifty) : null;
   const plPaise = getReturnSummary(state).plPaise;
+  const onWay = pricesOnWay(state).length > 0;      // a split this morning: the profit is not known yet
   const sig = extras.activity;      // { weeks, research, curve } from report_card_signals()
   const now = Date.now();
   const cashPaise = (state.portfolio?.cashPaise || 0) + getReservedCashPaise(state);
@@ -136,8 +137,8 @@ function buildInput(state, extras) {
     curve: sig?.curve ?? null,
     // Only once real prices are in: a holding valued at cost would read as
     // breaking even. The score reads the middle of the last five days.
-    profit: extras.pricesReady ? { plPaise, scorePlPaise: smoothedPl(plPaise, valuePaise, sig?.curve, now) } : null,
-    market: bench ? { userPlPaise: plPaise, ...bench } : null,
+    profit: extras.pricesReady && !onWay ? { plPaise, scorePlPaise: smoothedPl(plPaise, valuePaise, sig?.curve, now) } : null,
+    market: bench && !onWay ? { userPlPaise: plPaise, ...bench } : null,
   };
 }
 

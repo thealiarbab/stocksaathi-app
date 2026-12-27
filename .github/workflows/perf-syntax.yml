@@ -210,6 +210,8 @@ jobs:
         run: node scripts/test-news-tips.mjs && python3 scripts/test-news-tips.py
       - name: Share splits never draw as a crash
         run: node scripts/test-share-events.mjs
+      - name: On the morning of a split no old price meets the new number of shares
+        run: node scripts/test-split-day.mjs
       - name: The 1D value chart is worked out from real prices
         run: |
           node scripts/test-day-value.mjs

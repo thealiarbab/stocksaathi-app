@@ -10,7 +10,8 @@
 // orders, notices) is written into its own place.
 // =============================================================================
 
-import { getState, subscribe, setSettings, getPortfolioValue, accountKnown } from "../state.js";
+import { getState, subscribe, setSettings, getPortfolioValue, pricesOnWay, accountKnown } from "../state.js";
+import { PRICE_ON_ITS_WAY } from "../data/splitDay.js";
 import { marketStatus } from "../data/prices.js";
 import { getQuoteBatch, onQuotesUpdated } from "../data/marketData.js";
 import { heldNow, dayChangePaise } from "../data/portfolioDay.js";
@@ -118,7 +119,7 @@ export function renderMore(main) {
 
   function money() {
     const st = getState(), held = heldNow(st), total = getPortfolioValue(st), known = accountKnown(st);
-    put("[data-pf-value]", known ? escapeHtml(formatPrice(total)) : "…");
+    put("[data-pf-value]", !known ? "…" : pricesOnWay(st).length ? PRICE_ON_ITS_WAY : escapeHtml(formatPrice(total)));
     const ready = held.every((h) => h.priceReady), ms = marketStatus();
     const day = ready && held.length ? dayChangePaise(held, st.transactions) : null;
     put("[data-day]", !known ? "&nbsp;" : !held.length ? "Nothing bought yet. All of it is cash."

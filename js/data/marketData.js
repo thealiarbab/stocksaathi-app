@@ -13,6 +13,7 @@
 // =============================================================================
 
 import { getSeries as synthSeries, getPriceAt as synthPriceAt } from "./prices.js";
+import { serverNow } from "./serverTime.js";
 import { getInstrument } from "./universe.js";
 import { nseHolidayName } from "./nseCalendar.js";
 import { adjustBars, adjustPrevClose } from "./shareEvents.js";
@@ -243,6 +244,7 @@ function normalizeFromApi(payload, symbol) {
   return {
     symbol,
     pricePaise,
+    gotAt: +serverNow(),       // when we got it; ts is when it was traded (splitDay.js)
     prevClosePaise: paise(prevClose),
     changePct: prevClose === payload.prev_close ? (payload.change_pct ?? 0) : payload.price / prevClose - 1,
     high: paise(payload.day_high),
@@ -923,6 +925,7 @@ async function fetchYahooQuote(symbol) {
   return {
     symbol,
     pricePaise: Math.round(price * 100),
+    gotAt: +serverNow(),
     prevClosePaise: Math.round(prevClose * 100),
     changePct: prevClose ? (price - prevClose) / prevClose : 0,
     high: Math.round((meta.regularMarketDayHigh || price) * 100),

@@ -6,6 +6,7 @@
 // =============================================================================
 
 import { sb, signInState, notDone, NO_ANSWER, isSupabaseEnabled } from "./supabase.js";
+import { serverNow } from "../data/serverTime.js";
 import { getState, setState, subscribe as subscribeState } from "../state.js";
 import { refreshCurrentUser, currentUser } from "../auth/accounts.js";
 import { go } from "../navigation.js";
@@ -173,6 +174,7 @@ async function loadOnce() {
     }
     if (!uid) return;
 
+    const readAt = +serverNow();      // before the reading: a split in between counts as not seen (data/splitDay.js)
     const [pf, holdings, txns, wl, msgs, hist, held] = await Promise.all([
       client.from("portfolios").select("*").eq("user_id", uid).maybeSingle(),
       client.from("holdings").select("*").eq("user_id", uid),
@@ -227,6 +229,7 @@ async function loadOnce() {
         qty: Number(h.qty),
         avgCostPaise: Number(h.avg_cost_paise),
         firstBoughtAt: new Date(h.first_bought_at).getTime(),
+        updatedAt: h.updated_at ? new Date(h.updated_at).getTime() : undefined,
       };
     }
 
@@ -259,6 +262,7 @@ async function loadOnce() {
       ...s,
       portfolio: nextPortfolio,
       holdings: nextHoldings,
+      holdingsAt: holdings.error ? s.holdingsAt : readAt,
       transactions: nextTxns,
       watchlist: nextWatchlist,
       coachMessages: nextCoachMessages,

@@ -19,6 +19,7 @@ import { getCachedQuotes, getQuoteBatch, getHistory, getMfHistory, subscribeToQu
 import { primeRealCloses } from "../../data/realCloses.js";
 import { computeTradeStats } from "../../data/tradeStats.js";
 import { inTodaysShares } from "../../data/shareEvents.js";
+import { sizeFits } from "../../data/splitDay.js";
 import { fundRowName } from "../../data/funds.js";
 import { formatPrice, formatPct, formatQty, deltaClass } from "../../money.js";
 import { biasCopy } from "../../coach/biasCopy.js";
@@ -67,7 +68,8 @@ export const amountWords = (qty, sym) => {
 let quotes = {};
 export function quoteOf(sym) {
   const q = quotes[sym];
-  return q && q.source !== "synthetic" && q.pricePaise > 0 ? q.pricePaise : null;
+  // A trade is counted in today's shares, so a price from before a split does not fit it.
+  return q && q.source !== "synthetic" && q.pricePaise > 0 && sizeFits(sym, null, undefined, q) ? q.pricePaise : null;
 }
 export function takeQuotes(more) { quotes = { ...quotes, ...(more || {}) }; }
 

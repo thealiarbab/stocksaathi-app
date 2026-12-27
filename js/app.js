@@ -9,7 +9,9 @@ import { mountEventMarquee } from "./components/eventMarquee.js";
 import { mountRouter } from "./router.js";
 import { installAds } from "./ads.js";
 import { currentUser, refreshCurrentUser } from "./auth/accounts.js";
-import { bootSync } from "./db/sync.js";
+import { bootSync, loadAllFromDb } from "./db/sync.js";
+import { sharesToReadAgain } from "./data/splitDay.js";
+import { onQuotesUpdated } from "./data/marketData.js";
 import { startOrderEvents } from "./features/limitOrders.js";
 import { startTelemetry } from "./features/telemetry.js";
 import { installHumanCheck } from "./features/humanCheck.js";
@@ -139,6 +141,17 @@ componentStylesReady.catch((error) => {
     startOrderEvents();
   } catch (e) { console.warn("Supabase boot skipped:", e); }
 })();
+
+// The morning of a split: a page that was open before it still has the old number
+// of shares. Read them again as soon as a price comes in, once a minute at most.
+let splitReadAt = 0;
+const splitCheck = () => {
+  if (Date.now() - splitReadAt < 60_000 || !sharesToReadAgain(getState())) return;
+  splitReadAt = Date.now();
+  loadAllFromDb().catch(() => {});
+};
+onQuotesUpdated(splitCheck);
+window.addEventListener("ss:navigate", splitCheck);
 
 // PRIVACY: drop any cached coach transcript that does not belong to whoever
 // is signed in on this device right now.

@@ -15,7 +15,7 @@ import { priceBand } from "../data/valueLine.js";
 import { lineChart, stockChart, attachStockChartHover } from "../components/charts.js";
 import { attachChartZoom, intervalForScale } from "../components/chartZoom.js";
 import { formatRupees, formatPrice, formatPct, deltaClass, formatQty, dayMovePaise } from "../money.js";
-import { getState, subscribe, recordCoachMessage, addToWatchlist, removeFromWatchlist, setSetting } from "../state.js";
+import { getState, subscribe, recordCoachMessage, addToWatchlist, removeFromWatchlist, setSetting, pricesOnWay } from "../state.js";
 import { coach } from "../coach/orchestrator.js";
 import { primeRealCloses, primeOnTouch } from "../data/realCloses.js";
 import { valueHolding } from "../data/valuation.js";
@@ -1231,7 +1231,7 @@ function render(inst, symbol) {
   const lineKept = onLine && historyLoading && _line?.symbol === symbol;
   const blocked = _blockReason.get(symbol) || "";
   const html = u2 ? stockView2({
-    inst, symbol, ui, ms, holding,
+    inst, symbol, ui, ms, holding, onWay: !!holding && pricesOnWay(state).includes(symbol),
     isAuthed: !!state.isAuthed,
     cashPaise: state.portfolio?.cashPaise ?? 0,
     priceLoading, noPrice: priceLoading && _noPrice, curPrice, change, dayChangeVal, mfChange, mfDelta,

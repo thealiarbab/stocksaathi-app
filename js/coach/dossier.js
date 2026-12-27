@@ -39,7 +39,8 @@
 // stays a tool.
 // =============================================================================
 
-import { getState } from "../state.js";
+import { getState, pricesOnWay } from "../state.js";
+import { fitting } from "../data/splitDay.js";
 import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
 import { getInstrument } from "../data/universe.js";
 import { getQuoteBatch, getCachedQuotes } from "../data/marketData.js";
@@ -222,7 +223,7 @@ export async function buildDossier() {
   for (const sym of symbols) {
     const h = holdings[sym];
     if (isCorrupt(h)) { corrupt.push(sym); continue; }
-    const q = quotes[sym];
+    const q = fitting(s, sym, [quotes[sym]])[0];
     // A "synthetic" quote is a chart walk, not a price — treat it as missing.
     const last = q && q.source !== "synthetic" && Number.isFinite(q.pricePaise) ? q.pricePaise : null;
     const cost = Math.round(h.avgCostPaise * h.qty);
@@ -282,10 +283,12 @@ export async function buildDossier() {
       ? `Do not invent positions. They HAVE placed the pending orders listed below; those are not holdings until filled.`
       : `Do not invent positions. If asked what they own, say they have not bought anything yet.`);
   } else {
-    L.push(`Cash ${inr(cash)}${reserved > 0 ? ` (${inr(reserved)} reserved by pending orders)` : ""} · Holdings ${inr(holdingsValue)} · TOTAL ${inr(total)}`);
-    if (vsStart != null) L.push(`Profit since the start (booked + on paper): ${signed(vsStart)} (${pct(vsStartPct)} on ${inr(ret.capitalPaise)} put in` +
+    const onWay = pricesOnWay(s);
+    if (onWay.length) L.push(`Cash ${inr(cash)}. TOTAL AND PROFIT NOT KNOWN YET: the number of shares of ${onWay.join(", ")} has changed and the first new price is on its way. Say that the total comes with it. Never give a total, a profit or a share of the portfolio now.`);
+    else L.push(`Cash ${inr(cash)}${reserved > 0 ? ` (${inr(reserved)} reserved by pending orders)` : ""} · Holdings ${inr(holdingsValue)} · TOTAL ${inr(total)}`);
+    if (vsStart != null && !onWay.length) L.push(`Profit since the start (booked + on paper): ${signed(vsStart)} (${pct(vsStartPct)} on ${inr(ret.capitalPaise)} put in` +
       (ret.outsidePaise > 100 ? `: the ${inr(started)} start plus ${inr(ret.outsidePaise)} received outside trades, which is NOT profit)` : `)`));
-    L.push(`Unrealised ${signed(unrealised)} (${pct(unrealisedPct)}) · Realised to date ${signed(realised)}`);
+    if (!onWay.length) L.push(`Unrealised ${signed(unrealised)} (${pct(unrealisedPct)}) · Realised to date ${signed(realised)}`);
 
     L.push(`Positions (${priced.length + unpriced}) — qty · avg cost · LAST PRICE · market value · P&L:`);
     for (const r of priced.slice(0, MAX_POSITIONS_SHOWN)) {
@@ -299,7 +302,7 @@ export async function buildDossier() {
     for (const r of rows.filter((x) => x.mkt == null).slice(0, 4)) {
       L.push(`  ${r.sym} ${r.h.qty} · avg ${inr(r.h.avgCostPaise)} · NO PRICE AVAILABLE — say the price could not be fetched, do not estimate it.`);
     }
-    if (biggest && total > 0) {
+    if (biggest && total > 0 && !onWay.length) {
       L.push(`Biggest position ${biggest.sym} ${((biggest.mkt / total) * 100).toFixed(1)}% of portfolio.` +
         (best ? ` Best ${best.sym} ${pct(best.plPct)}.` : "") +
         (worst && worst !== best ? ` Worst ${worst.sym} ${pct(worst.plPct)}.` : ""));

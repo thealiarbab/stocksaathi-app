@@ -10,7 +10,8 @@ import { getQuote, getQuoteBatch, getFundamentals, getHistory } from "../data/ma
 import { listPendingOrders, listAllOrders } from "../features/limitOrders.js";
 import { getNews, getCompanyNews, getMoveReason } from "../data/news.js";
 import { search as searchStocks, loadSearchSnapshot, companyNamed } from "../features/stockSearch.js";
-import { getState, getPortfolioValue, getReturnSummary, getRealPricePaise } from "../state.js";
+import { getState, getPortfolioValue, getReturnSummary, getRealPricePaise, pricesOnWay } from "../state.js";
+import { fitting } from "../data/splitDay.js";
 import { computeTradeStats } from "../data/tradeStats.js";
 import { inTodaysShares, sharesSince } from "../data/shareEvents.js";
 import { SYSTEM_PROMPT } from "./persona.js";
@@ -627,7 +628,7 @@ async function execGetUserPortfolio() {
     try {
       const isFund = inst.kind === "MF" || sym.startsWith("MF_");
       // The quote feed has no funds; a fund's price is its latest NAV.
-      const q = isFund ? null : await getQuote(sym);
+      const q = isFund ? null : fitting(state, sym, [await getQuote(sym)])[0];
       // A synthetic chart walk is not a price; use the last real one, else cost.
       const real = q && q.source !== "synthetic" ? q.pricePaise : getRealPricePaise(sym);
       const curPx = Number.isFinite(real) && real > 0 ? real : h.avgCostPaise;
@@ -646,7 +647,7 @@ async function execGetUserPortfolio() {
       });
     } catch {}
   }
-  const total = getPortfolioValue(state);
+  const total = getPortfolioValue(state), onWay = pricesOnWay(state);
 
   // Sanity guard. A corrupted account (seeded/admin rows with qty in the
   // billions and a zero average cost) produced a portfolio worth more than
@@ -666,6 +667,9 @@ async function execGetUserPortfolio() {
     total_value_inr: +totalInr.toFixed(2),
     // On the money put in; cash received outside trades is not a return.
     return_pct: +(getReturnSummary(state).pct * 100).toFixed(2),
+    // A split this morning: no total until its first new price is here.
+    ...(onWay.length ? { total_value_inr: null, return_pct: null,
+      total_not_known_yet: `The number of shares of ${onWay.join(", ")} has changed and the first new price is on its way. Say that the total comes with it. Do not give a total or a profit.` } : {}),
     holdings, holdings_count: holdings.length,
     trade_count: state.transactions.length,
   };
@@ -1049,9 +1053,10 @@ async function execGetProfitAndLoss() {
     booked_profit_inr: rs(realised),
     booked_on_shares_held_under_1_year_inr: rs(shortTerm),
     booked_on_shares_held_over_1_year_inr: rs(longTerm),
-    paper_profit_on_holdings_inr: unreal.toFixed(2),
+    paper_profit_on_holdings_inr: pf.total_not_known_yet ? null : unreal.toFixed(2),
+    ...(pf.total_not_known_yet ? { total_not_known_yet: pf.total_not_known_yet } : {}),
     total_return_pct: pf.return_pct,
-    portfolio_value_inr: Number(pf.total_value_inr).toFixed(2),
+    portfolio_value_inr: pf.total_value_inr == null ? null : Number(pf.total_value_inr).toFixed(2),
     cash_inr: Number(pf.cash_inr).toFixed(2),
     trades: tx.length, sells_closed: closed,
     win_rate_pct: closed ? +(wins / closed * 100).toFixed(1) : null,

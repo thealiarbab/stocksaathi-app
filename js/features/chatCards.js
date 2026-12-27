@@ -17,7 +17,8 @@ import { isUi2 } from "./ui2.js";
 import { getHistory, getQuoteBatch } from "../data/marketData.js";
 import { getInstrument, getAllInstruments, ensureUniverseLoaded } from "../data/universe.js";
 import { companyNamed } from "./stockSearch.js";
-import { getState, getRealPricePaise, getPortfolioValue, getReservedCashPaise } from "../state.js";
+import { getState, getRealPricePaise, getPortfolioValue, pricesOnWay, getReservedCashPaise } from "../state.js";
+import { PRICE_ON_ITS_WAY } from "../data/splitDay.js";
 import { niftyCloses, cachedNiftyCloses } from "../data/indexCloses.js";
 import { glossaryLookup } from "../data/glossary.js";
 
@@ -243,7 +244,13 @@ export async function runCommand(raw) {
     const atCost = rows.reduce((n, r) => n + (r.px == null ? r.qty * (r.avg || 0) : 0), 0);
     const total = getPortfolioValue(st);
     const missing = rows.filter((r) => r.px == null).map((r) => r.sym);
-    const card = { type: "portfolio", at: Date.now(), cash, invested, pl, missing, total, reserved, rows: rows.slice(0, 8) };
+    const onWay = pricesOnWay(st);
+    const card = { type: "portfolio", at: Date.now(), cash, invested, pl, missing, total, reserved, onWay, rows: rows.slice(0, 8) };
+    if (onWay.length) return {
+      card,
+      text: L(`Portfolio: the number of shares of ${onWay.join(", ")} has changed, and the first new price is on its way. Your total comes with it. Cash: ${rs(cash)}.`,
+        `Portfolio: ${onWay.join(", ")} ke shares ki ginti badli hai, naya price aa raha hai. Total uske saath aayega. Cash: ${rs(cash)}.`),
+    };
     const extra = (en) => [
       missing.length ? (en ? `${rs(atCost)} at cost for ${missing.length} with no price yet` : `${rs(atCost)} cost par, ${missing.length} ka price nahi mila`) : "",
       reserved > 0 ? (en ? `${rs(reserved)} held for pending orders` : `${rs(reserved)} pending orders ke liye rakha`) : "",
@@ -415,7 +422,9 @@ function portfolioHtml(c) {
       <span class="${(r.pl ?? 0) >= 0 ? "up" : "down"}">${r.pl == null ? "—" : (r.pl >= 0 ? "+" : "−") + rs(Math.abs(r.pl))}</span></div>`).join("");
   return `<div class="ss-card ss-card-portfolio">
     <div class="ss-card-kicker">Portfolio · ${esc(new Date(c.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}</div>
-    ${(c.missing || []).length === (c.rows || []).length && (c.rows || []).length
+    ${(c.onWay || []).length
+      ? `<div class="ss-card-title">${PRICE_ON_ITS_WAY}</div><div class="ss-pf-sub">${esc(c.onWay.join(", "))} · ${rs(c.cash)} cash</div>`
+      : (c.missing || []).length === (c.rows || []).length && (c.rows || []).length
       ? `<div class="ss-card-title">${rs(c.cash)} cash</div><div class="ss-pf-sub">${L("Live prices weren't available just now, so holdings show no value. Try again in a minute.", "Live price abhi nahi mila, isliye holdings ki value nahi dikh rahi. Ek minute baad try karo.")}</div>`
       : `<div class="ss-card-title">${rs(total)}</div>
     <div class="ss-pf-sub">${rs(c.invested)} ${L("invested", "laga hai")} · ${rs(c.cash)} cash · <span class="${c.pl >= 0 ? "up" : "down"}">${c.pl >= 0 ? "+" : "−"}${rs(Math.abs(c.pl))} on paper</span>${(c.missing || []).length ? ` · ${L("no price yet for", "price nahi mila:")} ${esc(c.missing.join(", "))}` : ""}</div>`}

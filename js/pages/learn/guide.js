@@ -6,7 +6,7 @@ import { openSheet } from "../../components/pickSheet.js";
 import { toast } from "../../components/toast.js";
 import { GUIDE_SHARES } from "../../data/guideShares.js";
 import { GUIDE_WORDS } from "../../data/guideWords.js";
-import { getHoldingsValue, getPortfolioValue, getRealPricePaise, getState } from "../../state.js";
+import { getHoldingsValue, getPortfolioValue, getRealPricePaise, pricesOnWay, getState } from "../../state.js";
 import { formatPct } from "../../money.js";
 import { go } from "../../navigation.js";
 import { guideArt } from "./art.js";
@@ -110,7 +110,7 @@ function mine(slug) {
     return card("scale", "Your holdings now", `${up} above what you paid, ${list.length - up} not`, steps(up, list.length), "/portfolio");
   }
   const top = list.sort((a, b) => b.px * b.qty - a.px * a.qty)[0], total = getPortfolioValue(s);
-  if (!(total > 0) || !(getHoldingsValue(s) > 0)) return "";
+  if (!(total > 0) || !(getHoldingsValue(s) > 0) || pricesOnWay(s).length) return "";
   const share = (top.px * top.qty) / total;
   return card("pie", "Your largest holding", `<span data-name="${attr(top.symbol)}">${esc(top.symbol)}</span>, ${formatPct(share).replace("+", "")} of everything you have`,
     `<span class="n-meter" aria-hidden="true"><i data-fx="width:${Math.min(100, share * 100).toFixed(1)}%"></i></span>`, `/stocks/${encodeURIComponent(top.symbol)}`);

@@ -18,6 +18,7 @@ import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
 import { escapeHtml, escapeAttr } from "./html.js";
 import { valueHolding } from "../../data/valuation.js";
+import { PRICE_ON_ITS_WAY } from "../../data/splitDay.js";
 import { logoSrc, logoShown } from "../../features/logos.js";
 import { fundRowLine, fundRowName } from "../../data/funds.js";
 
@@ -156,7 +157,8 @@ function positionBlock(c) {
   if (!h) return "";
   const { inst } = c;
   const fund = inst.kind === "MF";
-  const v = valueHolding(h, c.priceLoading ? null : c.curPrice);   // the same sum as the portfolio page
+  const v = valueHolding(h, c.priceLoading || c.onWay ? null : c.curPrice);   // the same sum as the portfolio page
+  const wait = c.onWay ? PRICE_ON_ITS_WAY : "…";
   const worth = v.priced ? v.valuePaise : null;
   const cost = Math.round(h.qty * h.avgCostPaise);
   const pl = v.plPaise;
@@ -167,8 +169,8 @@ function positionBlock(c) {
       <div class="u-grid2">
         ${cell(fund ? "Units" : "Shares", formatQty(h.qty, inst.kind))}
         ${cell(fund ? "Average NAV" : "Average price", formatPrice(h.avgCostPaise))}
-        ${cell("Worth now", worth == null ? "…" : formatPrice(worth))}
-        ${cell("Profit", pl == null ? "…" : `${formatPrice(pl, { sign: true })} (${formatPct(plPct, { sign: true })})`, pl == null ? "" : deltaClass(pl))}
+        ${cell("Worth now", worth == null ? wait : formatPrice(worth))}
+        ${cell("Profit", pl == null ? wait : `${formatPrice(pl, { sign: true })} (${formatPct(plPct, { sign: true })})`, pl == null ? "" : deltaClass(pl))}
       </div>
     </section>`;
 }

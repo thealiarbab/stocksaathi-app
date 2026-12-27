@@ -18,6 +18,7 @@
 // rupees. A fund has no market hours and no price of its own to set: the order
 // waits for the next NAV. Max redeems all free units, not rupees turned back
 // into units, or a small rest would stay.
+import { pricesOnWay } from "../../state.js";
 import { icon } from "../../components/icons.js";
 import { clock24 } from "../../components/figures.js";
 import { fundRowName } from "../../data/funds.js";
@@ -459,7 +460,7 @@ export function mountOrderSteps(el, first) {
     if (!text) {
       const name = shortName(c.inst, c.symbol);
       if (p.side === "BUY") {
-        const total = getPortfolioValue();
+        const total = pricesOnWay().length ? 0 : getPortfolioValue();
         const after = (held() + p.qty) * price;
         if (total > 0) text = `After this, ${name} is ${Math.min(100, (after / total) * 100).toFixed(1)}% of your money.`;
       } else if (c.holding) {

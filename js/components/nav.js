@@ -2,7 +2,8 @@
 // NAV — StockSaathi top navigation, auth-aware + mobile drawer.
 // =============================================================================
 
-import { getState, subscribe, setSetting, setSettings, resolvedTheme, getPortfolioValue, accountKnown } from "../state.js";
+import { getState, subscribe, setSetting, setSettings, resolvedTheme, getPortfolioValue, pricesOnWay, accountKnown } from "../state.js";
+import { PRICE_ON_ITS_WAY } from "../data/splitDay.js";
 import { logoutAccount } from "../auth/accounts.js";
 import { formatRupees } from "../money.js";
 import { marketStatus } from "../data/prices.js";
@@ -18,7 +19,7 @@ import { icon as lineIcon } from "./icons.js";
 const mark = (name, size = 20) => lineIcon(name, { size });
 // The total in the top bar and the drawer. New look: the full figure, two decimals.
 // "…" until the account is in: every state starts from ₹1,00,000, and that is not this student's total.
-const pfText = (paise) => !accountKnown(getState()) ? "…" : formatRupees(paise, isUi2() ? { showDecimals: true } : { compact: true });
+const pfText = (paise) => !accountKnown(getState()) ? "…" : pricesOnWay().length ? PRICE_ON_ITS_WAY : formatRupees(paise, isUi2() ? { showDecimals: true } : { compact: true });
 // New look: the word a phone's top bar shows for the page it is on.
 const PAGE_TITLES = {
   portfolio: "Home", stocks: "Markets", chat: "Coach", news: "News", "crash-replay": "Time Travel",

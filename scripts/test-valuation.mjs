@@ -135,7 +135,7 @@ ok("state: getHoldingsValue uses valueHoldings", /export function getHoldingsVal
 ok("state: getReturnSummary paper uses valueHoldings", /export function getReturnSummary[\s\S]{0,400}valueHoldings\(/.test(STATE));
 
 const PAGE = src("js/pages/portfolio.js");
-ok("page: holdings priced with pickPricePaise", /const curPx = pickPricePaise\(\[getCachedQuotes\(\[sym\]\)\[sym\], quote\], navPaise\)/.test(PAGE));
+ok("page: holdings priced with pickPricePaise", /const known = \[getCachedQuotes\(\[sym\]\)\[sym\], quote\];\s+const curPx = pickPricePaise\(fitting\(state, sym, known\), navPaise\)/.test(PAGE));
 ok("page: holdings valued with valueHolding", /valueHolding\(h, curPx\)/.test(PAGE));
 
 console.log(`valuation: ${pass}/${pass + fail} passing`);

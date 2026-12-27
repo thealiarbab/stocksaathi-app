@@ -14,6 +14,7 @@ import { getInstrument } from "../../data/universe.js";
 import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
 import { escapeHtml, escapeAttr } from "../stock/html.js";
+import { PRICE_ON_ITS_WAY, onWayWords } from "../../data/splitDay.js";
 import { pin, shortName } from "../stock/view2.js";
 
 const RM_MARK = `<svg viewBox="0 0 24 22" width="15" height="14" aria-hidden="true"><path d="M12 1 23 21H1Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="miter"/><path d="M12 8v6M12 16.6v1.6" stroke="currentColor" stroke-width="2.4"/></svg>`;
@@ -36,7 +37,18 @@ function realityBadge(c) {
 }
 
 function totalBlock(c) {
+  const acts = `<div class="p2-acts">
+        <a class="u-pb buy" href="/stocks" data-track="p2_invest">${icon("plus", { size: 20 })}Invest</a>
+        <a class="u-pb line" href="/report-card" data-track="p2_report_card">${icon("card", { size: 20 })}Report card</a>
+      </div>`;
   const n = c.unpriced;
+  if (c.onWay.length) return `
+    <div class="p2-total">
+      <div class="big long">${PRICE_ON_ITS_WAY}</div>
+      ${realityBadge(c)}
+      <div class="day">${escapeHtml(onWayWords(c.onWay))}</div>
+      ${acts}
+    </div>`;
   return `
     <div class="p2-total">
       <div class="big u-num${formatPrice(c.pfValue).length > 13 ? " long" : ""}" aria-label="${formatPrice(c.pfValue)}">${digits(formatPrice(c.pfValue))}</div>
@@ -46,10 +58,7 @@ function totalBlock(c) {
       ${c.asideUnknown ? `<div class="day">Your waiting orders did not load. If you have any, the cash set aside for them is missing here.</div>` : ""}
       ${n ? `<div class="day">${n} holding${n === 1 ? " has" : "s have"} no live price yet and ${n === 1 ? "is" : "are"} counted at what you paid.</div>` : ""}
       ${c.outsidePaise > 100 ? `<div class="day">The return is on ${formatPrice(c.capitalPaise)} put in: your ${formatPrice(c.startingCashPaise)} start plus ${formatPrice(c.outsidePaise)} that came in outside trades. Money received is not profit.</div>` : ""}
-      <div class="p2-acts">
-        <a class="u-pb buy" href="/stocks" data-track="p2_invest">${icon("plus", { size: 20 })}Invest</a>
-        <a class="u-pb line" href="/report-card" data-track="p2_report_card">${icon("card", { size: 20 })}Report card</a>
-      </div>
+      ${acts}
     </div>`;
 }
 
@@ -94,7 +103,7 @@ function splitBlock(c) {
   return `
     <div class="p2-split">
       ${tile("Cash", formatPrice(c.cash), "", "/stocks", "p2_tile_cash", c.asidePaise > 0 ? `${formatPrice(c.asidePaise)} set aside` : "Ready to invest")}
-      ${tile("In stocks and funds", formatPrice(c.holdValue), "", held, "p2_tile_held", c.holdings.length ? `${c.holdings.length} holding${c.holdings.length === 1 ? "" : "s"}` : "Nothing bought yet")}
+      ${tile("In stocks and funds", c.onWay.length ? "…" : formatPrice(c.holdValue), "", held, "p2_tile_held", c.holdings.length ? `${c.holdings.length} holding${c.holdings.length === 1 ? "" : "s"}` : "Nothing bought yet")}
     </div>
     ${c.hasTrades ? `<div class="p2-split pl">
       ${tile("Booked by selling", formatPrice(c.bookedPaise, { sign: true }), deltaClass(c.bookedPaise), "#pf-activity", "p2_tile_booked", "Already in your cash")}

@@ -6,6 +6,7 @@ import { getQuoteBatch, getHistory, getCachedQuotes } from "./marketData.js";
 import { marketStatus } from "./prices.js";
 import { dayValueLine } from "./dayValue.js";
 import { pickPricePaise, valueHolding } from "./valuation.js";
+import { fitting } from "./splitDay.js";
 
 // 1D: the day worked out from every share's own prices (data/dayValue.js). The
 // prices are fetched once 1D is opened, and again while the market is open.
@@ -102,7 +103,7 @@ export function heldNow(state) {
   return own.map(([sym, h]) => {
     const inst = getInstrument(sym), fund = pfIsFund(sym);
     const nav = fund && !inst?._stub && inst?.nav > 0 ? Math.round(inst.nav * 100) : null;
-    const quote = [cache[sym], pfDay.quotes[sym]].find((q) => q && q.source !== "synthetic");
+    const quote = fitting(state, sym, [cache[sym], pfDay.quotes[sym]]).find((q) => q && q.source !== "synthetic");
     const curPx = pickPricePaise([quote], nav);
     return {
       sym, inst, h, fund, curPx, priceReady: curPx != null, value: valueHolding(h, curPx).valuePaise,

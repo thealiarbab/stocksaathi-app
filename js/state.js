@@ -222,6 +222,7 @@ export function getState() {
     },
     portfolio: us.portfolio,
     holdings: us.holdings,
+    holdingsAt: us.holdingsAt,      // when they were read from the server
     transactions: us.transactions,
     coachMessages: us.coachMessages,
     watchlist: us.watchlist,
@@ -274,6 +275,7 @@ function applyFullPatch(full, prev) {
       version: VERSION,
       portfolio: full.portfolio ?? _userState.portfolio,
       holdings: full.holdings ?? _userState.holdings,
+      holdingsAt: full.holdingsAt ?? _userState.holdingsAt,
       transactions: full.transactions ?? _userState.transactions,
       coachMessages: full.coachMessages ?? _userState.coachMessages,
       watchlist: full.watchlist ?? _userState.watchlist,
@@ -523,6 +525,7 @@ import { getPriceAt } from "./data/prices.js";
 import { getCachedQuotes } from "./data/marketData.js";
 import { computeTradeStats, returnSummary } from "./data/tradeStats.js";
 import { pickPricePaise, valueHoldings, accountValuePaise } from "./data/valuation.js";
+import { fitting, priceOnWay } from "./data/splitDay.js";
 
 // A fund's published NAV (from the fund list), else null. Never the chart walk:
 // getPriceAt returns null for a fund whose NAV has not loaded.
@@ -539,8 +542,14 @@ function _navPaise(sym) {
 // drawer, the coach and the report card cannot drift from the page again.
 // Never the seeded walk, so anything that JUDGES a user (coach bias
 // detectors, report card) can't be fed an invented number (D3).
+// On the morning of a split a price in the old share size is none (splitDay.js).
 export function getRealPricePaise(sym) {
-  return pickPricePaise([getCachedQuotes([sym])[sym]], _navPaise(sym));
+  return pickPricePaise(fitting(getState(), sym, [getCachedQuotes([sym])[sym]]), _navPaise(sym));
+}
+/** Held shares that split and have no price in the new size yet. While there is
+ *  one, a total would be wrong: the pages say "Price on its way" instead. */
+export function pricesOnWay(state = getState()) {
+  return Object.keys(state.holdings || {}).filter((sym) => priceOnWay(state, sym, [getCachedQuotes([sym])[sym]]));
 }
 const _bestKnownPxPaise = getRealPricePaise;
 

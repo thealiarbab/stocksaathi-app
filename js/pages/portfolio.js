@@ -41,6 +41,7 @@ import { fetchDigest, cachedDigest } from "../features/portfolioDigest.js";
 import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
 import { inTodaysShares } from "../data/shareEvents.js";
 import { pickPricePaise, valueHolding } from "../data/valuation.js";
+import { fitting, priceOnWay, PRICE_ON_ITS_WAY, onWayWords } from "../data/splitDay.js";
 import { pfDay, loadPfDay, pfDayWindow, dayChangePaise } from "../data/portfolioDay.js";
 import { askChoice } from "../components/askChoice.js";
 import { toast } from "../components/toast.js";
@@ -526,6 +527,8 @@ export function renderPortfolio(main) {
     if (cancelled) return;
     const state = getState();
     const userId = state.user?.id || "anon";
+    // No total to write about yet (a split this morning): the saved text stays.
+    if (Object.keys(state.holdings).some((sym) => priceOnWay(state, sym, [getCachedQuotes([sym])[sym], quoteCache[sym]]))) return;
     const holdings = Object.entries(state.holdings).map(([sym, h]) => {
       const inst = getInstrument(sym);
       const quote = quoteCache[sym];
@@ -634,7 +637,9 @@ export function renderPortfolio(main) {
         // price line" and went straight into the total and the P&L.
         const navPaise = isMf && !isBareStub && typeof inst.nav === "number" && inst.nav > 0
           ? Math.round(inst.nav * 100) : null;
-        const curPx = pickPricePaise([getCachedQuotes([sym])[sym], quote], navPaise);
+        const known = [getCachedQuotes([sym])[sym], quote];
+        const curPx = pickPricePaise(fitting(state, sym, known), navPaise);
+        const onWay = priceOnWay(state, sym, known);
         const priceReady = curPx != null;
 
         // No real price at all: valued at what was paid (atCost), so the
@@ -650,10 +655,10 @@ export function renderPortfolio(main) {
         const cachedQuote = getCachedQuotes([sym])[sym];
         const kept = cachedQuote && cachedQuote.source !== "synthetic" && (!marketStatus().open || istDay(cachedQuote.ts) === istDay(Date.now())) ? cachedQuote : null;
         const move = quote ?? kept;
-        const dayChange = Number.isFinite(move?.changePct) ? move.changePct : null;
+        const dayChange = !onWay && Number.isFinite(move?.changePct) ? move.changePct : null;
 
         return {
-          sym, inst, h, curPx, value, pl, plPct, dayChange, atCost,
+          sym, inst, h, curPx, value, pl, plPct, dayChange, atCost, onWay,
           source: quote?.source,
           priceReady, isMf, isBareStub,
         };
@@ -705,6 +710,8 @@ export function renderPortfolio(main) {
     const deltaPaise = ret.plPaise;
     const returnPct = ret.pct;
     const unpriced = holdings.filter((h) => h.atCost).length;
+    // Shares that split this morning and have no new price yet: no total.
+    const onWay = holdings.filter((h) => h.onWay).map((h) => h.sym);
     // The day's move on what is held, from real quotes only: shares held
     // before today move from yesterday's close; shares bought today move
     // from their buy price. Unknown (null) until every holding has a quote.
@@ -768,7 +775,7 @@ export function renderPortfolio(main) {
     const html = waiting2 ? portfolioWait2(accountLate) : u2 ? portfolioView2({
       rm: { look: rmLookOn(state), owner: rmOwnerSwitch(state), enter: rmEnterPending(state), account: !!state.portfolio.realityMode },
       startingCashPaise: state.portfolio.startingCashPaise,
-      cash, asidePaise: reserved, holdValue, pfValue, deltaPaise, returnPct, unpriced, dayPaise,
+      cash, asidePaise: reserved, holdValue, pfValue, deltaPaise, returnPct, unpriced, dayPaise, onWay,
       marketOpen: msNow.open,
       outsidePaise: ret.outsidePaise, capitalPaise: ret.capitalPaise,
       hasTrades: state.transactions.length > 0, bookedPaise, paperPaise, allPriced,
@@ -797,16 +804,16 @@ export function renderPortfolio(main) {
           <div class="dim text-xs uppercase" style="margin-bottom: 6px;">
             ${escapeHtml(state.user.displayName || state.user.username || "Your")} portfolio
           </div>
-          <div class="pf-value tabular">${formatRupees(pfValue)}${rmEnterPending(state)
+          <div class="pf-value tabular">${onWay.length ? PRICE_ON_ITS_WAY : formatRupees(pfValue)}${rmEnterPending(state)
             ? `<button type="button" class="pill rm-badge rm-off" data-rm-enter title="Plays once. After that this account stays in Reality Mode."><span class="pill-dot"></span>Enter Reality Mode</button>`
             : rmOwnerSwitch(state)
             ? (rmLookOn(state)
               ? `<button type="button" class="pill pill-red rm-badge" data-rm-toggle aria-pressed="true" title="Reality Mode is on for you, on this device. Tap to switch it off. Only owner accounts have this button."><span class="pill-dot"></span>Reality Mode on</button>`
               : "")
             :state.portfolio.realityMode ? `<span class="pill pill-red rm-badge" title="This account started with ${formatRupees(state.portfolio.startingCashPaise)}, not the usual ₹1,00,000."><span class="pill-dot"></span>Reality Mode</span>` : ""}</div>
-          <div class="pf-delta tabular ${deltaClass(deltaPaise)}">
+          ${onWay.length ? `<div class="pf-day">${escapeHtml(onWayWords(onWay))}</div>` : `<div class="pf-delta tabular ${deltaClass(deltaPaise)}">
             ${formatRupees(deltaPaise, { sign: true })} (${formatPct(returnPct, { sign: true })}) since start${unpriced ? `<span class="pf-unpriced" title="No live price yet for ${unpriced} holding${unpriced === 1 ? "" : "s"}: counted at what you paid until one arrives."> · ${unpriced} without a price yet</span>` : ""}
-          </div>
+          </div>`}
           ${dayPaise != null && holdings.length ? `<div class="pf-day tabular">${marketStatus().open ? "Today" : "Last session"} <strong class="${deltaClass(dayPaise)}">${formatRupees(dayPaise, { sign: true })}</strong> on what you hold</div>` : ""}
           ${ordersUnavailable && !ordersKnown && !reserved ? `<div class="pf-capital dim text-xs">Your waiting orders did not load. If you have any, the cash set aside for them is missing here.</div>` : ""}
           ${ret.outsidePaise > 100 ? `<div class="pf-capital dim text-xs">Return is on ${formatRupees(ret.capitalPaise, { compact: true })} put in: your ${formatRupees(state.portfolio.startingCashPaise, { compact: true })} start plus ${formatRupees(ret.outsidePaise, { compact: true })} that came in outside trades. Money received is not profit.</div>` : ""}
@@ -828,7 +835,7 @@ export function renderPortfolio(main) {
 
       <div class="portfolio-stats">
         <div class="stat-tile"><div class="l">Cash</div><div class="v tabular">${formatRupees(cash, { compact: true })}</div></div>
-        <div class="stat-tile"><div class="l">Invested</div><div class="v tabular">${formatRupees(holdValue, { compact: true })}</div></div>
+        <div class="stat-tile"><div class="l">Invested</div><div class="v tabular">${onWay.length ? "…" : formatRupees(holdValue, { compact: true })}</div></div>
         <div class="stat-tile"><div class="l">Holdings</div><div class="v tabular">${holdings.length}</div></div>
         <div class="stat-tile ${pendingOrders.length ? 'has-pending' : ''}"><div class="l">Queued orders</div><div class="v tabular" ${ordersUnavailable ? 'title="Could not load your queued orders just now — this is a display problem, not a cancellation. Your orders are safe."' : ''}>${ordersUnavailable ? "—" : pendingOrders.length}</div></div>
       </div>
