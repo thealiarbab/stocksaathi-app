@@ -159,6 +159,7 @@ export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orde
     throw new Error("Limit price must be greater than ₹0.");
   }
   if (side !== "BUY" && side !== "SELL") throw new Error("Side must be BUY or SELL.");
+  if (navigator.onLine === false) throw new Error(notDone("offline"));
   // Placing an order is ONE database call. There used to be an awaited
   // fetch('/api/live-quote') here, so place_limit_order would find a
   // quote_cache row. On 19 Oct that round trip to our API took 23.7 s on a
@@ -208,6 +209,7 @@ export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orde
 export async function cancelOrder(orderId) {
   const client = await sb();
   if (!client) throw new Error("Backend not configured.");
+  if (navigator.onLine === false) throw new Error(notDone("offline", "cancelled"));
   const { data, error } = await withRpcTimeout(
     () => client.rpc("cancel_limit_order", { p_order_id: orderId }), 25_000, "cancel_limit_order"
   ).catch((e) => { throw /timed out/.test(String(e?.message)) ? new Error(CANCEL_UNCLEAR) : e; });

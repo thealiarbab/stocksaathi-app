@@ -627,7 +627,8 @@ export function mountOrderSteps(el, first) {
     st.sending = false;
     slide.classList.remove("is-sending");
     const err = $(".o2-err");
-    if (!err) { toast({ kind: "error", message, duration: 6000 }); return; }
+    // The box is empty, or the student was sent to the login page: say it there.
+    if (!err || !el.isConnected || !location.pathname.startsWith("/stocks/")) { toast({ kind: "error", message, duration: 6000 }); return; }
     err.textContent = message;
     err.hidden = false;
     if (!ui.sheet && !window.matchMedia?.("(min-width: 900px)").matches) toast({ kind: "error", message, duration: 6000 });

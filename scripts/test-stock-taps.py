@@ -2531,6 +2531,67 @@ def first_questions(browser):
             ctx.close()
 
 
+def order_troubles(browser):
+    """An order without internet, and an order whose sign-in ended elsewhere."""
+    print("\n-- new look: an order without internet, and one whose sign-in has ended")
+    for path, clock in (("market", last_weekday_at(11, 0)), ("limit", None)):
+        log = {}
+        ctx = new_context(browser, BASE, 360, 668, log=log)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+        page = ctx.new_page()
+        if clock:
+            page.clock.install(time=clock)
+        page.goto(URL, wait_until="domcontentloaded")
+        page.wait_for_selector('.s2 [data-open-side="BUY"]', timeout=25000)
+        page.wait_for_timeout(2500)
+        page.locator('[data-open-side="BUY"]').tap()
+        page.wait_for_timeout(600)
+        if path == "limit":
+            page.locator('[data-o2-type="LIMIT"]').tap()
+        page.locator(".o2-next").tap()
+        page.wait_for_function("document.querySelector('#o2').dataset.step === '2'", timeout=12000)
+        page.wait_for_timeout(600)
+        ctx.set_offline(True)
+        _slide(page)
+        page.wait_for_timeout(1500)
+        said = page.evaluate("() => { const e = document.querySelector('.o2-err'); return e && !e.hidden ? e.textContent : ''; }")
+        check("no internet, %s order: said at once that nothing was placed" % path, said == "No internet. Your order was not placed.", said or page.evaluate(TOASTS))
+        check("no internet, %s order: nothing was sent" % path, not any(n in log["rpc"] for n in ("apply_trade", "place_limit_order")), log["rpc"])
+        ctx.close()
+
+    refuse = lambda name, route: name == "apply_trade" and (json_route(route, {"code": "PGRST301", "message": "JWT expired"}, 401) or True)
+    ctx = new_context(browser, BASE, 360, 668, on_rpc=refuse)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    page = ctx.new_page()
+    page.clock.install(time=last_weekday_at(11, 0))
+    page.goto(URL, wait_until="domcontentloaded")
+    page.wait_for_selector('.s2 [data-open-side="BUY"]', timeout=25000)
+    page.wait_for_timeout(2500)
+    ctx.route(re.compile(r"/auth/v1/token"), lambda r: json_route(r, {"code": 400, "error_code": "refresh_token_not_found", "msg": "Invalid Refresh Token: Refresh Token Not Found"}, 400))
+    page.locator('[data-open-side="BUY"]').tap()
+    page.wait_for_timeout(600)
+    page.locator(".o2-next").tap()
+    page.wait_for_function("document.querySelector('#o2').dataset.step === '2'", timeout=12000)
+    page.wait_for_timeout(600)
+    _slide(page)
+    try:
+        page.wait_for_function("location.pathname === '/login'", timeout=15000)
+    except Exception:
+        pass
+    page.wait_for_timeout(700)
+    said = page.evaluate(TOASTS)
+    check("the sign-in ended: the login page says why it opened", page.url.endswith("/login") and any("session expired" in t for t in said), [page.url, said])
+    ctx.close()
+
+
+def _slide(page):
+    kb, tb = page.locator(".o2-knob").bounding_box(), page.locator(".o2-slide").bounding_box()
+    page.mouse.move(kb["x"] + 20, kb["y"] + 20)
+    page.mouse.down()
+    page.mouse.move(tb["x"] + tb["width"] - 6, kb["y"] + 20, steps=8)
+    page.mouse.up()
+
+
 def leaving(browser):
     """What a page leaves behind when the student goes on: an open sheet, a
     place in a list, the notes of the student before, a page that needs a log-in."""
@@ -2876,7 +2937,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, order_troubles, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

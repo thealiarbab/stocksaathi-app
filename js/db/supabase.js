@@ -261,6 +261,7 @@ export async function sbSignedIn() {
  * (a phone clock that is behind sends one that has run out).
  */
 export async function signInState(client, { renew = false } = {}) {
+  if (navigator.onLine === false) return "offline";     // the stored sign-in would say "ok", and the order then hangs
   let timer;
   try {
     const { data, error } = renew
