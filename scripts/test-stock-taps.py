@@ -2377,7 +2377,7 @@ def share_and_records(browser):
         page.route("**/rest/v1/chat_shares*", shares)
         page.route("**/rest/v1/chat_threads*", lambda route: json_route(route, [thread]) if route.request.method == "GET" else route.fallback())
         page.goto(BASE + "/chat", wait_until="domcontentloaded")
-        page.wait_for_selector(".cc-item-open", state="attached", timeout=20000)
+        page.wait_for_selector(".cc-item-open[data-open='c1']", state="attached", timeout=20000)
         if not page.locator(".cc-bubble.cc-bot").count():
             page.evaluate("[...document.querySelectorAll('.cc-item-open')].find((b) => b.dataset.open === 'c1').click()")
         page.wait_for_selector(".cc-bubble.cc-bot", timeout=9000)
