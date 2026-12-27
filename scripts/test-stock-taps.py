@@ -2508,6 +2508,29 @@ def no_internet_page(browser):
         ctx.close()
 
 
+def first_questions(browser):
+    """A new account that has not answered the first questions (the age is one of
+    them) opened Home by its address, or reloaded there, and was never asked."""
+    print("\n-- a new account is asked its first questions, both looks")
+    for ui2 in (True, False):
+        for asked in (False, True):
+            ctx = new_context(browser, BASE, 360, 668)
+            if ui2:
+                ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+            row = dict(ui_stub.PROFILE, onboarded=asked, age=16 if asked else None)
+            ctx.route(re.compile(r"/rest/v1/profiles"), lambda r, _q, row=row: json_route(r, row if "vnd.pgrst.object" in (r.request.headers.get("accept") or "") else [row]))
+            page = ctx.new_page()
+            page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+            try:
+                page.wait_for_function("location.pathname === '/onboarding'", timeout=8000)
+            except Exception:
+                pass
+            at = page.evaluate("location.pathname")
+            check("%s: %s" % ("new look" if ui2 else "old look", "someone who answered stays on Home" if asked else "Home sends a new account to the questions"),
+                  at == ("/portfolio" if asked else "/onboarding"), at)
+            ctx.close()
+
+
 def leaving(browser):
     """What a page leaves behind when the student goes on: an open sheet, a
     place in a list, the notes of the student before, a page that needs a log-in."""
@@ -2853,7 +2876,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

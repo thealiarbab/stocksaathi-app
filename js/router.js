@@ -372,6 +372,17 @@ export function mountRouter() {
       return;
     }
     if (r.needsOnboarded && user && !state.user.onboarded) { navigate("/onboarding"); return; }
+    // On a fresh load the stored sign-in only says who it is, so the page is
+    // drawn at once. When the profile lands and the first questions (the age
+    // is one of them) were never answered, ask them now.
+    if (r.needsOnboarded && user?._pendingRefresh) {
+      const unsub = subscribe(() => {
+        const u = currentUser();
+        if (!u || u._pendingRefresh) return;
+        unsub();
+        if (u.onboarded === false && currentRoute().needsOnboarded) navigate("/onboarding");
+      });
+    }
 
     // Error boundary — a single page throw used to blank the whole UI.
     // Now the user sees a recoverable "something went wrong" card with a
