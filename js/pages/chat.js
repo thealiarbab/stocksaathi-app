@@ -1723,7 +1723,7 @@ function addSnag(sessionId, askedTs, e) {
 // The cloud copy (chat_threads) wins for every chat it has; chats only this
 // device has are uploaded. Returns true when anything on screen changed.
 let _cloudSyncing = null;
-export function syncFromCloud() {
+function syncFromCloud() {
   if (_cloudSyncing) return _cloudSyncing;
   _cloudSyncing = (async () => {
     const threads = await pullThreads();
@@ -1781,8 +1781,8 @@ export function syncFromCloud() {
       } else { sessionsData.sessions.push(next); changed = true; }
     }
     // Deleted before the server kept whole chats (19 Oct): it has only the log.
-    // Not with an empty list (it may not have loaded) or a full one (300, cut off).
-    if (threads.length && threads.length < 300) {
+    // Not with a full list (300, cut off).
+    if (threads.length < 300) {
       for (const id of gone) if (!cloudIds.has(id)) pushThread({ id, trashed: true }, { now: true });
     }
     for (const x of sessionsData.sessions) {

@@ -9,9 +9,14 @@ import { register } from "node:module";
 let bad = 0, checks = 0;
 const same = (name, got, want) => { checks++; const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) { bad++; console.error(`FAIL ${name}\n  got  ${a}\n  want ${b}`); } };
 
-// The site loads its database library by address; here it gets this one.
+// The site loads its database library by address; here it gets this one. And the
+// page's own sync, which nothing else on the site calls, is handed out.
 register("data:text/javascript," + encodeURIComponent(`export async function resolve(s, c, next) {
   return s.startsWith("/js/vendor/supabase") ? { url: "data:text/javascript,export const createClient = (...a) => globalThis.testClient(...a)", shortCircuit: true } : next(s, c);
+}
+export async function load(url, c, next) {
+  const r = await next(url, { ...c, ...(url.endsWith("/js/pages/chat.js") ? { format: "module" } : {}) });
+  return url.endsWith("/js/pages/chat.js") ? { ...r, source: r.source + "\\nexport { syncFromCloud };" } : r;
 }`));
 
 const m = new Map();
@@ -29,12 +34,12 @@ put("fetch", async () => { throw new Error("offline"); });
 
 // One table of chats. `offline`: every call fails, as without internet.
 const server = new Map();
-let offline = false, saves = 0;
+let offline = false, unreadable = false, saves = 0;
 globalThis.testClient = () => ({
   auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } } }), onAuthStateChange() {} },
   from: () => ({
     upsert: async (row) => { if (offline) return { error: { message: "offline" } }; saves++; server.set(row.id, { ...server.get(row.id), ...row }); return { error: null }; },
-    select: () => ({ order: () => ({ limit: async () => (offline ? { data: null, error: { message: "offline" } } : { data: structuredClone([...server.values()]), error: null }) }) }),
+    select: () => ({ order: () => ({ limit: async () => (offline || unreadable ? { data: null, error: { message: "offline" } } : { data: structuredClone([...server.values()]), error: null }) }) }),
   }),
 });
 store.setItem("ss_public_config", JSON.stringify({ supabaseUrl: "http://127.0.0.1:9", supabaseAnonKey: "k" }));
@@ -66,13 +71,20 @@ same("nothing of it stays in the chats of this browser, not its name and not the
 same("the other chat keeps its name", JSON.parse(store.getItem("ss.chat.meta.v1")).c_keepkeep1, { title: "KEEP my name" });
 same("the server has not heard of it", server.get("c_gonegone1").trashed, false);
 offline = false;
-await page.syncFromCloud?.(); await tick();
+await page.syncFromCloud(); await tick();
 same("back online the server is told, with nothing left out", [server.get("c_gonegone1").trashed, server.get("c_gonegone1").doc.messages.length], [true, 2]);
 same("it does not come back into the list, the other one stays", [listed(), here()], [["c_keepkeep1"], []]);
 same("one deleted before the server kept whole chats: it hears of that too, without words", [server.get("c_longago01")?.trashed, server.get("c_longago01")?.doc.messages], [true, []]);
-saves = 0; await page.syncFromCloud?.(); await tick();
+saves = 0; await page.syncFromCloud(); await tick();
 same("told once, not at every visit", saves, 0);
 same("the other chat was not touched", server.get("c_keepkeep1").trashed, false);
+
+// ---- the list cannot be read, or is empty ---------------------------------------------
+server.set("c_keepkeep1", { ...server.get("c_keepkeep1"), trashed: true });     // deleted on another device, this one has not heard of it
+unreadable = true; saves = 0; await page.syncFromCloud(); await new Promise((r) => setTimeout(r, 1400));     // a save waits 1.2 s
+same("the list could not be read: nothing is sent, a chat deleted on another device stays deleted", [saves, server.get("c_keepkeep1").trashed], [0, true]);
+unreadable = false; server.clear(); await page.syncFromCloud(); await tick();
+same("the server has no whole chat at all: it still hears of the deleted ones", ["c_gonegone1", "c_longago01"].map((id) => server.get(id)?.trashed), [true, true]);
 
 // ---- the next start: a deleted chat is not made again from the log ------------------------
 const row = (sid, role, payload, i) => ({ id: "r" + i, user_id: "u1", event_type: "chat_" + role, session_id: sid, surface: "chat_page", payload, created_at: new Date(T + i * 1000).toISOString() });
