@@ -110,7 +110,8 @@ function chartBlock(c) {
   if (k.line) {
     body = `<div class="s2-hostbox${k.dim ? " loading" : ""}"><div id="stock-chart-host" class="s2-host" data-keep></div></div>`;
   } else if (k.loading) {
-    body = `<div id="stock-chart-host" class="s2-host s2-host-wait"><div class="skeleton s2-sk-chart" aria-label="Loading chart"></div></div>`;
+    // The same box as the chart's: a redraw then fills it, and no other row becomes it.
+    body = `<div class="s2-hostbox"><div id="stock-chart-host" class="s2-host s2-host-wait"><div class="skeleton s2-sk-chart" aria-label="Loading chart"></div></div></div>`;
   } else if (k.terminated) {
     body = `<div class="s2-host s2-host-note"><div><b>Scheme wound up</b><p>No NAV has been published for this fund since ${escapeHtml(c.inst.nav_date || "it matured")}, so there is no chart to show.</p></div></div>`;
   } else if (k.none) {

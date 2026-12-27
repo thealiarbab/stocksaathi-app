@@ -2604,6 +2604,33 @@ def order_troubles(browser):
     ctx.close()
 
 
+def chart_arrives(browser):
+    """When the chart came in, the row under it was turned into the chart's box:
+    a jump of a third of the screen in Google's measure (layout shift)."""
+    print("\n-- new look: the chart takes the place that was kept for it")
+    ctx = new_context(browser, BASE, 360, 800)
+    ctx.add_init_script("""try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}
+      window.__moved = [];
+      new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) for (const s of e.sources)
+        if (s.node?.closest?.(".s2-chart-card")) __moved.push([s.node.className, Math.round(s.previousRect.y), Math.round(s.currentRect.y)]); }).observe({ type: "layout-shift", buffered: true });""")
+    wait = []
+    ctx.route("**/api/history**", lambda r: wait.append(r))
+    page = ctx.new_page()
+    page.goto(URL, wait_until="domcontentloaded")
+    page.wait_for_selector(".s2-chart-card .s2-sk-chart", timeout=25000)
+    page.wait_for_timeout(1500)
+    top = page.evaluate("Math.round(document.querySelector('.s2-chart-card').getBoundingClientRect().y)")
+    page.evaluate("__moved.length = 0")
+    ctx.unroute("**/api/history**")
+    for r in wait:
+        r.fallback()
+    page.wait_for_selector(".s2-chart-card .s2-hostbox canvas, .s2-chart-card .s2-hostbox svg", timeout=20000)
+    page.wait_for_timeout(1200)
+    moved = [m for m in page.evaluate("__moved") if abs(m[1] - m[2]) > 40]
+    check("nothing in the chart's card jumps when the chart comes", not moved, [top, moved])
+    ctx.close()
+
+
 def wide_sale(browser):
     """On a computer Sell is a tab in the order box: the next redraw
     emptied the box, and the sale that caused it ended without a word."""
@@ -2988,7 +3015,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()
