@@ -17,7 +17,11 @@
 //
 // Inline triggers for forms and toolbars: mountThemedSelect() in
 // themedSelect.js, which opens this sheet.
+//
+// Back on the phone closes the sheet on top (js/layers.js).
 // =============================================================================
+
+import { openLayer } from "../layers.js";
 
 let _uid = 0;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -36,7 +40,7 @@ export function openSheet({ title = "", html = "", onMount, className = "" } = {
     </div>`;
   const card = el.firstElementChild;
   const prevFocus = document.activeElement;
-  let done = false, resolveClosed;
+  let done = false, resolveClosed, gone = null;
   const closed = new Promise((r) => { resolveClosed = r; });
 
   const onKey = (e) => {
@@ -58,6 +62,7 @@ export function openSheet({ title = "", html = "", onMount, className = "" } = {
     document.removeEventListener("keydown", onKey, true);
     window.removeEventListener("popstate", onLeave);
     window.removeEventListener("ss:navigate", onLeave);
+    gone?.();
     el.remove();
     if (!document.querySelector(".term-pop-overlay")) {
       document.documentElement.classList.remove("term-pop-open");
@@ -77,6 +82,7 @@ export function openSheet({ title = "", html = "", onMount, className = "" } = {
   window.addEventListener("popstate", onLeave);
   window.addEventListener("ss:navigate", onLeave);
   card.focus({ preventScroll: true });
+  gone = openLayer(() => close(null), { alive: () => el.isConnected });
   try { onMount?.(card, close); } catch (e) { console.warn("[sheet] mount:", e); }
   return { card, close, closed };
 }

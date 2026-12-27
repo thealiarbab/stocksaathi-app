@@ -28,6 +28,7 @@ import { factText, unlockText, pillarName, pillarCopy, gradeTitle, overallSummar
 import { niftyCloses, cachedNiftyCloses } from "../data/indexCloses.js";
 import { loadActivity, cachedActivity } from "../features/learning.js";
 import { onBackdropClick } from "../components/backdrop.js";
+import { openLayer } from "../layers.js";
 import { smoothedPl } from "../coach/reportCardWeek.js";
 import { icon as lineIcon } from "../components/icons.js";
 
@@ -414,12 +415,14 @@ function openDialog(html, onMount) {
   function close() {
     document.removeEventListener("keydown", onKey, true);
     window.removeEventListener("ss:navigate", close);
+    gone();
     overlay.remove();
     try { prevFocus?.focus?.(); } catch {}
   }
   document.addEventListener("keydown", onKey, true);
   window.addEventListener("ss:navigate", close, { once: true });
   onBackdropClick(overlay, close);
+  const gone = openLayer(close, { alive: () => overlay.isConnected });
   overlay.querySelectorAll("[data-act=ok]").forEach((b) => b.addEventListener("click", close));
   onMount?.(overlay, close);
   // Focus the main button without scrolling to it: on a phone the sheet is

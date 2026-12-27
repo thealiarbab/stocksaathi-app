@@ -200,6 +200,10 @@ jobs:
       # in the browser; a new saved key must be listed as personal or device.
       - name: Logout clears the browser
         run: node scripts/test-logout-cleanup.mjs
+      # Back closes the sheet or box on top and the page stays; a new one that
+      # covers the page without js/layers.js fails.
+      - name: Back closes what is on top
+        run: node scripts/test-layers.mjs
       # A deleted chat goes from this browser's chats and stays away, and the
       # server hears of it later when it could not be reached.
       - name: A deleted chat goes from the browser and the server is told

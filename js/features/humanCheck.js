@@ -10,6 +10,8 @@
 // Turnstile script is not even loaded.
 // =============================================================================
 
+import { openLayer } from "../layers.js";
+
 const SITE_KEY = "0x4AAAAAAFuJdkw9VLh4szkP";
 const SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 const LLM_OPS = /^(explain|news-tldr|portfolio-digest|stock-why|trade-nudge|market-mood|market-search|report-card|crash-suggestions|command)$/;
@@ -43,7 +45,7 @@ function runCheck() {
   if (_pending) return _pending;
   if (Date.now() - _gaveUpAt < GIVE_UP_MS) return Promise.resolve(false);
   _pending = (async () => {
-    let overlay = null;
+    let overlay = null, gone = null;
     try {
       await loadScript();
       overlay = document.createElement("div");
@@ -62,7 +64,7 @@ function runCheck() {
         window.turnstile.render(overlay.querySelector(".hc-widget"), {
           sitekey: SITE_KEY,
           appearance: "interaction-only",
-          "before-interactive-callback": () => { overlay.hidden = false; },
+          "before-interactive-callback": () => { overlay.hidden = false; gone ||= openLayer(() => resolve(null), { stays: true, alive: () => overlay.isConnected }); },
           callback: (t) => resolve(t),
           "error-callback": () => resolve(null),
           "expired-callback": () => resolve(null),
@@ -77,6 +79,7 @@ function runCheck() {
     } catch {
       return false;
     } finally {
+      gone?.();
       overlay?.remove();
     }
   })().then((ok) => { if (!ok) _gaveUpAt = Date.now(); _pending = null; return ok; });

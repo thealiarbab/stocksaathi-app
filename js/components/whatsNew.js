@@ -7,6 +7,7 @@
 // =============================================================================
 
 import { googleSignInEnabled } from "../auth/accounts.js";
+import { openLayer } from "../layers.js";
 
 // Lines tagged { google: true } only show once Google sign-in is switched on.
 const RELEASES = {
@@ -203,10 +204,12 @@ export function presentWhatsNew(client, notice) {
     track.addEventListener("click", flip);
 
     let done = false;
+    const gone = openLayer(() => close(), { stays: true, alive: () => el.isConnected });
     const close = () => {
       if (done) return;
       done = true;
       document.removeEventListener("keydown", onKey, true);
+      gone();
       el.remove();
       document.documentElement.classList.remove("term-pop-open");
       document.documentElement.style.removeProperty("--term-pop-gutter");

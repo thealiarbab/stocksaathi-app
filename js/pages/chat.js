@@ -36,6 +36,7 @@ import { pushThread, pullThreads, deleteThread, deadLinksOff, upsertShare, listS
 import { COMMANDS, isCommand, runCommand, cardHtml, hydrateCards, guideHtml, guideCompactHtml, CHART_TOOL_NOTE, hideChartMarkers, extractChartMarker, rememberTable, cardRecord } from "../features/chatCards.js";
 import { toast } from "../components/toast.js";
 import { onBackdropClick } from "../components/backdrop.js";
+import { openLayer, layerSwitch } from "../layers.js";
 import { logEvent } from "../features/telemetry.js";
 
 // Defense-in-depth: strip any prompt-scaffolding patterns the model might
@@ -1042,6 +1043,7 @@ export function renderChat(main, opts = {}) {
       toggle?.setAttribute("aria-expanded", open ? "true" : "false");
       toggle?.setAttribute("aria-label", open ? "Close chat list" : "Open chat list");
       if (open && projPage) { projPage = null; refreshSide(); }
+      layerSide();
       // New look on a phone: the list is a page, and the keyboard would cover half of it.
       if (open) main.querySelector(isUi2() && hostWidth() <= 900 ? "#cc-side-close" : "#cc-search")?.focus();
     };
@@ -1066,6 +1068,8 @@ export function renderChat(main, opts = {}) {
       if (act) projectAct(act, p.id);
     });
     main.querySelector("#cc-scrim")?.addEventListener("click", () => setDrawer(false));
+    side = { setDrawer, showProject };
+    layerSide();
 
     const search = main.querySelector("#cc-search");
     search?.addEventListener("input", () => { sideQuery = search.value; refreshSide(); });
@@ -1283,12 +1287,21 @@ export function renderChat(main, opts = {}) {
     function refreshSide() {
       const l = main.querySelector("#cc-list");
       if (l) l.innerHTML = renderChatList();
+      layerSide();
       if (!isUi2()) return;
       main.querySelector("#cc-side")?.classList.toggle("is-proj", !!projNow());
       const name = main.querySelector(".cc-side-name"), back = main.querySelector("#cc-side-close");
       if (name) name.innerHTML = sideName();
       back?.setAttribute("aria-label", projNow() ? "Back to past chats" : "Close chat list");
     }
+  }
+
+  // Tells the history what of the chat list lies over the chat.
+  function layerSide() {
+    const over = drawerOpen && hostWidth() <= 900, proj = over && !!projNow();
+    if (!proj) projLayer(false);
+    drawerLayer(over);
+    if (proj) projLayer(true);
   }
 
   // New look, narrow: a project is a page of its own (its instructions, a
@@ -1452,6 +1465,12 @@ const collapsed = new Set();      // ...and ones the user closed
 let projPage = null;              // new look, narrow: the project that fills the chat list
 let sideQuery = "";
 let drawerOpen = false;
+// Narrow windows: the chat list lies over the chat, and a project over the
+// list. Back closes them one by one (js/layers.js).
+let side = null;                  // { setDrawer, showProject } of the page drawn last
+const drawerLayer = layerSwitch(() => side?.setDrawer(false));
+const projLayer = layerSwitch((how) => { if (how === "back") side?.showProject(null); });
+if (typeof window !== "undefined") window.addEventListener("ss:coach-closed", () => { if (_embedded && drawerOpen) side?.setDrawer(false); });
 let sidebarHidden = false;
 let cleanupSide = null;
 
@@ -1880,10 +1899,11 @@ function openModal(html, onWire) {
   wrap.className = "cc-modal-wrap";
   wrap.innerHTML = `<div class="cc-modal" role="dialog" aria-modal="true">${html}</div>`;
   document.body.appendChild(wrap);
-  const close = () => { wrap.remove(); document.removeEventListener("keydown", onEsc); };
+  const close = () => { gone(); wrap.remove(); document.removeEventListener("keydown", onEsc); };
   const onEsc = (e) => { if (e.key === "Escape") close(); };
   document.addEventListener("keydown", onEsc);
   onBackdropClick(wrap, close);
+  const gone = openLayer(close, { alive: () => wrap.isConnected });
   wrap.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) close(); });
   onWire?.(wrap.querySelector(".cc-modal"), close);
   wrap.querySelector("button, input")?.focus();

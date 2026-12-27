@@ -35,6 +35,7 @@ import { cardSvg, miniSvg, sealSvg, starSvg, shareSvg, artDefs, PART_PIN, C } fr
 import { v4Kit as K } from "./reportCard.js";
 import { isUi2 } from "../features/ui2.js";
 import { openSheet } from "../components/pickSheet.js";
+import { openLayer } from "../layers.js";
 import * as V2 from "./report/view2.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -514,6 +515,7 @@ function openStory(last, onSend) {
   function close() {
     document.removeEventListener("keydown", onKey, true);
     window.removeEventListener("ss:navigate", close);
+    gone();
     ov.remove();
     try { prevFocus?.focus?.({ preventScroll: true }); } catch {}
   }
@@ -533,6 +535,7 @@ function openStory(last, onSend) {
   });
   document.addEventListener("keydown", onKey, true);
   window.addEventListener("ss:navigate", close, { once: true });
+  const gone = openLayer(close, { alive: () => ov.isConnected });
   backZone.hidden = true;
   box.focus({ preventScroll: true });      // arrow keys and Escape work from here; the tap zones stay out of the tab order
   ev("story:open");

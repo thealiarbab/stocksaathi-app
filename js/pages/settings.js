@@ -9,6 +9,7 @@ import { navigate } from "../router.js";
 import { toast } from "../components/toast.js";
 import { onBackdropClick } from "../components/backdrop.js";
 import { openSheet, openPickSheet } from "../components/pickSheet.js";
+import { openLayer } from "../layers.js";
 import { isUi2 } from "../features/ui2.js";
 import * as V2 from "./settings/view2.js";
 
@@ -579,6 +580,7 @@ function confirmDialog({ title, body, confirm, danger = false, icon = "warn", ty
     const input = overlay.querySelector("#st-dlg-in");
     const done = (v) => {
       document.removeEventListener("keydown", onKey, true);
+      gone();
       overlay.remove();
       try { prevFocus?.focus?.(); } catch {}
       resolve(v);
@@ -592,6 +594,7 @@ function confirmDialog({ title, body, confirm, danger = false, icon = "warn", ty
     overlay.querySelector("[data-act=no]").addEventListener("click", () => done(false));
     yes.addEventListener("click", () => done(true));
     onBackdropClick(overlay, () => done(false));
+    const gone = openLayer(() => done(false), { alive: () => overlay.isConnected });
     (input || overlay.querySelector("[data-act=no]")).focus();
   });
 }

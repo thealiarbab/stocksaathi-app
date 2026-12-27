@@ -18,6 +18,7 @@ import { getState, setSetting } from "../state.js";
 import { biasCopy } from "../coach/biasCopy.js";
 import { NOTE_THRESHOLD } from "../coach/biasCore.js";
 import { onBackdropClick } from "./backdrop.js";
+import { openLayer } from "../layers.js";
 import { logEvent } from "../features/telemetry.js";
 import { logLearn } from "../features/learning.js";
 
@@ -188,12 +189,14 @@ export function openExplainer(result, { name, hi }) {
   const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } };
   function close() {
     document.removeEventListener("keydown", onKey, true);
+    gone();
     overlay.remove();
     try { prevFocus?.focus?.(); } catch {}
   }
   draw();
   document.addEventListener("keydown", onKey, true);
   onBackdropClick(overlay, close);
+  const gone = openLayer(close, { alive: () => overlay.isConnected });
   overlay.querySelector("[data-act=ok]").focus();
 }
 

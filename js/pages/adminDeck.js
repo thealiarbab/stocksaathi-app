@@ -11,6 +11,8 @@
 // Nothing here redraws a whole view on a tick: live events patch the number,
 // the bar and the list row they belong to.
 
+import { openLayer } from "../layers.js";
+
 const DAY = 86400000;
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -545,7 +547,8 @@ export function openJump(items, onPick) {
   document.body.appendChild(root);
   const inp = root.querySelector("input"), list = root.querySelector(".adm-jump-list");
   let shown = [], sel = 0;
-  const close = () => root.remove();
+  const gone = openLayer(() => close(), { alive: () => root.isConnected });
+  const close = () => { gone(); root.remove(); };
   const draw = () => {
     const q = inp.value.trim().toLowerCase();
     shown = items().filter((it) => !q || it.name.toLowerCase().includes(q)).slice(0, 9);

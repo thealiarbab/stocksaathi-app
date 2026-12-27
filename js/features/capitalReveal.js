@@ -38,6 +38,7 @@
 import { sb } from "../db/supabase.js";
 import { getState, setState } from "../state.js";
 import { formatRupees } from "../money.js";
+import { openLayer } from "../layers.js";
 const DEFAULT_START_PAISE = 1_00_00_000;
 const ON_PORTFOLIO = /^\/portfolio\/?$/;
 const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
@@ -580,6 +581,7 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
     for (const a of anims) { try { a.cancel(); } catch {} }
     document.removeEventListener("keydown", onKey, true);
     window.removeEventListener("ss:navigate", onNav);
+    outOfHistory();
     let gone = false;
     const done = () => {
       if (gone) return;
@@ -638,6 +640,9 @@ export function playCapitalReveal({ fromPaise = DEFAULT_START_PAISE, toPaise, pr
   document.body.appendChild(overlay);
   document.addEventListener("keydown", onKey, true);
   window.addEventListener("ss:navigate", onNav);
+  // Back does what Escape does: first to the final card, then it closes.
+  const outOfHistory = openLayer((how) => close(how === "back" ? "done" : "left"), { alive: () => overlay.isConnected,
+    hold: () => { if (isFinal) return false; finish(true); return true; } });
   card.focus({ preventScroll: true });
   _active = { promise, close };
 

@@ -592,6 +592,7 @@ export function mountOrderSteps(el, first) {
   async function commit() {
     if (st.sending || st.done || !st.plan) return;
     st.sending = true;
+    st.sentAt = Date.now();
     buzz(12);
     await runTo(1, 140);
     slide.classList.add("is-sending");
@@ -760,6 +761,8 @@ export function mountOrderSteps(el, first) {
     el,
     get: () => st.qty,
     update(next) { c = next; sync(); },
+    /** An order is on its way: the sheet stays until the answer is there, half a minute at most. */
+    busy: () => st.sending && Date.now() - st.sentAt < 30_000,
     // The sheet was opened again: start from step 1.
     open() {
       if (!st.sending && !st.done) reset();

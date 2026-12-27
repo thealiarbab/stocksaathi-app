@@ -16,6 +16,7 @@ import { endTurn, endCame, seenOf } from "../../data/dayEnd.js";
 import { SHARE_EVENTS, inTodaysShares, sharesSince } from "../../data/shareEvents.js";
 import { search } from "../../features/stockSearch.js";
 import { track } from "../../features/track.js";
+import { openLayer } from "../../layers.js";
 import { formatPrice, formatPct, formatQty, deltaClass } from "../../money.js";
 
 const RANGES = ["1D", "1W", "1M", "3M", "6M", "1Y", "5Y", "MAX", "YTD", "CUSTOM"];
@@ -389,24 +390,23 @@ export function openFullChart(o) {
 
   // ---- open and close ----
   const onKey = (e) => { if (e.key !== "Escape" || document.querySelector(".term-pop-overlay, .modal-overlay")) return; e.preventDefault(); if (st.two) acts.endtwo(); else close(); };
-  const onPop = () => { if (!history.state?.ssBigChart) close({ fromHistory: true }); };
-  const onLeave = () => close({ fromHistory: true, silent: true });
+  const onLeave = () => close({ silent: true });
   const watch = new ResizeObserver(() => { lie(); });
-  function close({ fromHistory = false, silent = false, then = null } = {}) {
+  function close({ silent = false, then = null } = {}) {
     if (dead) return;
     dead = true; _open = null;
+    gone();   // out of the history first, so Back leaves the page as usual afterwards
     clearTimeout(sayLater); clearInterval(poll); offQuotes?.(); watch.disconnect(); big?.destroy(); upright(); root.remove();
     document.body.classList.remove("f2-on");
-    document.removeEventListener("keydown", onKey); document.removeEventListener("fullscreenchange", onScreen); window.removeEventListener("popstate", onPop); window.removeEventListener("ss:navigate", onLeave);
-    const done = () => { if (!silent) { if (then) then(); else o.onClose?.({ symbol: st.symbol, range: st.range, mode: st.mode, custom: st.custom }); } };
-    // Our own entry goes first, so Back leaves the page as usual afterwards.
-    if (!fromHistory && history.state?.ssBigChart) { window.addEventListener("popstate", () => setTimeout(done, 0), { once: true }); history.back(); } else done();
+    document.removeEventListener("keydown", onKey); document.removeEventListener("fullscreenchange", onScreen); window.removeEventListener("ss:navigate", onLeave);
+    if (silent) return;
+    if (then) then(); else o.onClose?.({ symbol: st.symbol, range: st.range, mode: st.mode, custom: st.custom });
   }
   _open = close;
   document.body.classList.add("f2-on");
   document.body.appendChild(root);
-  if (!history.state?.ssBigChart) history.pushState({ ...(history.state || {}), ssBigChart: 1 }, "", location.href);
-  document.addEventListener("keydown", onKey); document.addEventListener("fullscreenchange", onScreen); window.addEventListener("popstate", onPop); window.addEventListener("ss:navigate", onLeave);
+  const gone = openLayer((how) => close({ silent: how === "leave" }));
+  document.addEventListener("keydown", onKey); document.addEventListener("fullscreenchange", onScreen); window.addEventListener("ss:navigate", onLeave);
   frame(); mount(); switches(); watch.observe(root);
   find("[data-big]").focus({ preventScroll: true });
   track("chart_interact", st.symbol, { action: "fullscreen" });

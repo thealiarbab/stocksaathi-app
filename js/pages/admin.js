@@ -35,6 +35,7 @@ import { renderIssuesTab } from "./adminIssues.js";
 import { renderAchievementsTab } from "./adminAchievements.js";
 import { renderHeardTab } from "./adminHeard.js";
 import { toast } from "../components/toast.js";
+import { layerSwitch } from "../layers.js";
 import { mountThemedSelect } from "../components/themedSelect.js";
 import { ensureDeckStyle, renderDeckTab, renderMachinesTab, renderReplayTab, deckOnEvents, deckTrades, deckKey, deckRefresh, replayKey, tickerMount, tickerPush, openJump } from "./adminDeck.js";
 
@@ -768,6 +769,11 @@ function applyFiltersAndSort(users) {
 // -----------------------------------------------------------------------------
 // User drill-down modal (14 sections)
 // -----------------------------------------------------------------------------
+const userLayer = layerSwitch(() => closeUserModal(), { alive: () => !!document.getElementById("admin-user-overlay") });
+function closeUserModal() {
+  userLayer(false);
+  document.getElementById("modal-root").innerHTML = "";
+}
 async function openUserModal(userId) {
   const host = document.getElementById("modal-root");
   host.innerHTML = `
@@ -780,9 +786,10 @@ async function openUserModal(userId) {
         <div class="modal-body" id="admin-user-body"><div class="muted">Fetching 11 parallel queries…</div></div>
       </div>
     </div>`;
-  document.getElementById("admin-close-modal").addEventListener("click", () => host.innerHTML = "");
+  userLayer(true);
+  document.getElementById("admin-close-modal").addEventListener("click", closeUserModal);
   document.getElementById("admin-user-overlay").addEventListener("click", e => {
-    if (e.target.id === "admin-user-overlay") host.innerHTML = "";
+    if (e.target.id === "admin-user-overlay") closeUserModal();
   });
   state.userDetailLoading = true;
   try {
@@ -1019,7 +1026,7 @@ function wireModalActions(profile) {
     const confirm = prompt(`DESTRUCTIVE. Type the username (${username}) to confirm:`);
     if (confirm !== username) return;
     const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
-    try { await adminPost("/api/ai?op=admin-user-delete", { userId: b.dataset.deleteUser, confirm: username, reason }); toast({ kind: "success", message: "Deleted." }); document.getElementById("modal-root").innerHTML = ""; } catch (e) { toast({ kind: "error", message: e.message }); }
+    try { await adminPost("/api/ai?op=admin-user-delete", { userId: b.dataset.deleteUser, confirm: username, reason }); toast({ kind: "success", message: "Deleted." }); closeUserModal(); } catch (e) { toast({ kind: "error", message: e.message }); }
   }));
 }
 

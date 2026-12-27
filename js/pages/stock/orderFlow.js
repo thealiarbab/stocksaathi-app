@@ -29,6 +29,7 @@ import { headsUpFor, noteHeadsUp, headsUpSlotHtml, headsUpPlaced } from "./heads
 import { escapeHtml } from "./html.js";
 import { ui, qtySelectorHandle } from "./store.js";
 import { rememberWanted } from "../../features/wantedPage.js";
+import { openLayer } from "../../layers.js";
 
 // The host page's redraw function. Until a page sets it, a redraw does nothing.
 let render = () => {};
@@ -709,7 +710,8 @@ function showConfirm(inst, symbol, plan) {
   `;
 
   const overlay = modalRoot.querySelector("#confirm-overlay");
-  const close = () => { modalRoot.innerHTML = ""; };
+  const close = () => { gone(); modalRoot.innerHTML = ""; };
+  const gone = openLayer((how) => dismiss(how), { alive: () => overlay.isConnected });
   track("trade_modal", symbol, { action: "open", side });
   const dismiss = (how) => {
     track("trade_modal", symbol, { action: how, side });

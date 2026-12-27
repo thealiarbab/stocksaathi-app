@@ -4,6 +4,7 @@
 // =============================================================================
 
 import { getState, subscribe, setSetting } from "../state.js";
+import { layerSwitch } from "../layers.js";
 
 let root;
 
@@ -32,18 +33,13 @@ export function mountCoachPanel() {
   let wasDrawerLastTick = false;
   // On phones and tablets the coach is a full-height drawer. Users couldn't
   // find their way out of it (rajveer 11 Oct, ayaan_lt 13 Oct: "chat hat hi
-  // nahi rahi"): the only exit was a small ✕. Now the phone's Back button,
-  // Esc and a swipe to the right also close it. Opening pushes a history
-  // entry carrying ssCoach; Back pops it (navigation.js skips re-rendering
-  // a same-URL pop) and the popstate listener below closes the drawer.
+  // nahi rahi"): the only exit was a small ✕. Now the phone's Back button
+  // (js/layers.js), Esc and a swipe to the right also close it.
   const closeDrawer = () => setSetting("coachPanelOpen", false);
-  let closingByNav = false;
-  window.addEventListener("popstate", () => {
-    if (!history.state?.ssCoach && wasDrawerLastTick) closeDrawer();
-  });
+  const layer = layerSwitch(closeDrawer, { stays: true });   // from 768 px it stays open while the page changes
   window.addEventListener("ss:navigate", () => {
     // A link inside the drawer moved the page underneath it: show the page.
-    if (wasDrawerLastTick && window.innerWidth < 768) { closingByNav = true; closeDrawer(); }
+    if (wasDrawerLastTick && window.innerWidth < 768) closeDrawer();
   });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !wasDrawerLastTick) return;
@@ -75,8 +71,10 @@ export function mountCoachPanel() {
       root.classList.remove("open");
       root.style.display = "none";
       document.body.classList.remove("coach-drawer-open");
+      if (wasDrawerLastTick) window.dispatchEvent(new Event("ss:coach-closed"));
       wasOpenLastTick = false;
       wasDrawerLastTick = false;
+      layer(false);
       return;
     }
     root.style.display = "";
@@ -107,16 +105,13 @@ export function mountCoachPanel() {
 
     const drawerNow = shouldOpen;   // open and not docked
     if (drawerNow && !wasDrawerLastTick) {
-      if (!history.state?.ssCoach) history.pushState({ ...(history.state || {}), ssCoach: 1 }, "", location.href);
       document.body.classList.add("coach-drawer-open");
     } else if (!drawerNow && wasDrawerLastTick) {
       document.body.classList.remove("coach-drawer-open");
-      // Closed by ✕ / Esc / swipe: drop the entry we pushed, so Back then
-      // leaves the page as usual. Not after a navigation: that would undo it.
-      if (history.state?.ssCoach && !closingByNav) history.back();
-      closingByNav = false;
+      window.dispatchEvent(new Event("ss:coach-closed"));   // the chat list inside it closes too (chat.js)
     }
     wasDrawerLastTick = drawerNow;
+    layer(drawerNow);
   };
   applyVisibility();
   window.addEventListener("resize", applyVisibility);

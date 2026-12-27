@@ -1,9 +1,10 @@
 // In-app choice box (O14). The native confirm() it replaces can be
 // dismissed by a mobile WebView with no input at all. Resolves "ok" for the
-// primary button, "cancel" for the other, "dismiss" for a tap outside, Esc or
-// leaving the page. `danger` is for a step that takes something away: red
+// primary button, "cancel" for the other, "dismiss" for a tap outside, Esc,
+// Back or leaving the page. `danger` is for a step that takes something away: red
 // button, and the safe answer has the focus.
 import { onBackdropClick } from "./backdrop.js";
+import { openLayer } from "../layers.js";
 
 function escapeHtml(s) { const d = document.createElement("div"); d.textContent = String(s ?? ""); return d.innerHTML; }
 
@@ -29,6 +30,7 @@ export function askChoice({ title, body, okLabel, cancelLabel, danger = false })
     const done = (v) => {
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("ss:navigate", onLeave);
+      gone();
       if (overlay.isConnected) modalRoot.innerHTML = "";
       resolve(v);
     };
@@ -37,6 +39,7 @@ export function askChoice({ title, body, okLabel, cancelLabel, danger = false })
     document.addEventListener("keydown", onKey);
     window.addEventListener("ss:navigate", onLeave);
     onBackdropClick(overlay, () => done("dismiss"));
+    const gone = openLayer(() => done("dismiss"), { alive: () => overlay.isConnected });
     modalRoot.querySelector("#choice-cancel").addEventListener("click", () => done("cancel"));
     modalRoot.querySelector("#choice-ok").addEventListener("click", () => done("ok"));
     setTimeout(() => modalRoot.querySelector(danger ? "#choice-cancel" : "#choice-ok")?.focus(), 50);

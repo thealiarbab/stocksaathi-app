@@ -14,6 +14,7 @@
 // =============================================================================
 
 import { navigate } from "../router.js";
+import { layerSwitch } from "../layers.js";
 import { icon as lineIcon } from "./icons.js";
 
 let mounted = false;
@@ -211,9 +212,12 @@ export function openCommandPalette(prefill = "") {
   state.error = null;
   state.loading = false;
   render();
+  layer(true);
 }
+const layer = layerSwitch(() => close());
 function close() {
   state.open = false;
+  layer(false);
   state.query = "";
   state.result = null;
   render();

@@ -25,6 +25,7 @@
 import { aiLang } from "./aiLang.js";
 import { logLearn } from "./learning.js";
 import { glossaryLookup } from "../data/glossary.js";
+import { openLayer } from "../layers.js";
 
 const TOOLTIP_ID = "ai-term-tooltip";
 const HOVER_DELAY_MS = 250;  // avoid firing on accidental hover pass-through
@@ -222,11 +223,13 @@ function hide() {
 // ---- Tap / click: centred card over a dimmed page ------------------------
 let popEl = null;
 let popReturnFocus = null;
+let popGone = null;      // takes the card out of the history (js/layers.js)
 
 function closePop() {
   const el = popEl;
   if (!el) return;
   popEl = null;
+  popGone?.(); popGone = null;
   document.documentElement.classList.remove("term-pop-open");
   document.documentElement.style.removeProperty("--term-pop-gutter");
   document.removeEventListener("keydown", onPopKey, true);
@@ -298,6 +301,8 @@ async function openPop(target) {
   document.documentElement.classList.add("term-pop-open");
   document.body.appendChild(el);
   popEl = el;
+  popGone?.();
+  popGone = openLayer(closePop, { alive: () => el.isConnected });
   document.addEventListener("keydown", onPopKey, true);
   el.querySelector(".term-pop-ok").focus({ preventScroll: true });
   const first = lang;

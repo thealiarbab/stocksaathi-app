@@ -37,6 +37,7 @@ import { stockView2 } from "./stock/view2.js";
 import { openFullChart } from "./stock/fullChart.js";
 import { icon as lineIcon } from "../components/icons.js";
 import { openPickSheet } from "../components/pickSheet.js";
+import { openLayer, layerSwitch } from "../layers.js";
 
 // The order code (./stock/orderFlow.js) redraws this page through render().
 setOrderRedraw(render);
@@ -213,6 +214,7 @@ let _chartFs = false;
 let _chartFsRerender = null;   // () => render(inst, symbol) for the open page
 let _chartFsDims = null;       // measured { w, h } of the chart box, px
 let _chartFsResizeT = null;
+const _chartFsLayer = layerSwitch(() => exitChartFs());
 let _chartFsAnimate = false;  // fade in on the opening render only, not every quote tick
 
 function enterChartFs(rerender, symbol) {
@@ -222,7 +224,7 @@ function enterChartFs(rerender, symbol) {
   _chartFsDims = null;
   _chartFsAnimate = true;
   document.body.classList.add("chart-fs-open");
-  if (!history.state?.ssChartFs) history.pushState({ ...(history.state || {}), ssChartFs: 1 }, "", location.href);
+  _chartFsLayer(true);
   try {
     const p = document.documentElement.requestFullscreen?.({ navigationUI: "hide" });
     p?.then?.(() => screen.orientation?.lock?.("landscape"))?.catch?.(() => {});
@@ -284,16 +286,14 @@ function openChart2(inst, symbol) {
   });
 }
 
-function exitChartFs({ fromHistory = false, rerender = true } = {}) {
+function exitChartFs({ rerender = true } = {}) {
   if (!_chartFs) return;
   _chartFs = false;
   _chartFsDims = null;
   document.body.classList.remove("chart-fs-open");
   try { screen.orientation?.unlock?.(); } catch {}
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-  // Closed by ✕ / Esc: drop the history entry we pushed so Back then
-  // leaves the page as usual (navigation.js ignores this same-URL pop).
-  if (!fromHistory && history.state?.ssChartFs) history.back();
+  _chartFsLayer(false);
   const r = _chartFsRerender;
   _chartFsRerender = null;
   if (isUi2()) ui.zoom = { scale: 1, centerMs: null, manualPan: false };   // the page's chart has its own zoom
@@ -301,9 +301,6 @@ function exitChartFs({ fromHistory = false, rerender = true } = {}) {
 }
 
 if (typeof window !== "undefined") {
-  window.addEventListener("popstate", () => {
-    if (_chartFs && !history.state?.ssChartFs) exitChartFs({ fromHistory: true });
-  });
   // Esc inside the browser's full screen leaves it without a keydown.
   document.addEventListener("fullscreenchange", () => {
     if (_chartFs && !document.fullscreenElement) exitChartFs();
@@ -320,9 +317,9 @@ if (typeof window !== "undefined") {
 
 // ---- New look: the order sheet a phone opens from the Sell / Buy bar ----
 // ui.sheet says whether it is open, so every redraw draws it the same way.
-// Opening pushes one history entry (same URL), so the phone's Back button
-// closes the sheet instead of leaving the page (navigation.js ignores a pop
-// that lands on the same URL).
+// The phone's Back button closes it (js/layers.js). While an order is on its
+// way it stays: the answer is said in it.
+const _sheetLayer = layerSwitch(() => closeOrderSheet(), { hold: () => !!_steps?.busy?.() });
 let _sheetRerender = null;
 let _steps = null;            // the order steps in the sheet (stock/orderSteps.js)
 
@@ -333,32 +330,30 @@ function openOrderSheet(rerender, inst, side) {
   _sheetRerender = rerender;
   _steps?.open?.();
   document.documentElement.classList.add("u2-sheet-open");
-  if (!history.state?.ssSheet) history.pushState({ ...(history.state || {}), ssSheet: 1 }, "", location.href);
+  _sheetLayer(window.innerWidth < 900);   // from 900 px the form stands beside the page
   rerender();
   document.querySelector("#main .s2-sheet")?.focus({ preventScroll: true });
 }
 
-function closeOrderSheet({ fromHistory = false, rerender = true } = {}) {
+function closeOrderSheet({ leaving = false, rerender = true } = {}) {
+  if (!leaving && ui.sheet && _steps?.busy?.()) return;
   document.documentElement.classList.remove("u2-sheet-open");
   if (!ui.sheet) return;
   ui.sheet = false;
-  if (!fromHistory && history.state?.ssSheet) history.back();
+  _sheetLayer(false);
   const r = _sheetRerender;
   _sheetRerender = null;
   if (rerender) r?.();
 }
 
 function leaveView2() {
-  closeOrderSheet({ fromHistory: true, rerender: false });
+  closeOrderSheet({ leaving: true, rerender: false });
   const d = document.documentElement;
   d.classList.remove("u2-scrolled");
   if (!/^\/stocks\/[^/]+/.test(location.pathname)) d.removeAttribute("data-u2page");
 }
 
 if (typeof window !== "undefined") {
-  window.addEventListener("popstate", () => {
-    if (ui.sheet && !history.state?.ssSheet) closeOrderSheet({ fromHistory: true });
-  });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && ui.sheet && !document.querySelector(".modal-overlay, .term-pop-overlay")) closeOrderSheet();
   });
@@ -617,7 +612,7 @@ export function renderStockDetail(main, params) {
     if (_hoverDetach) { try { _hoverDetach(); } catch {} _hoverDetach = null; }
     _wireAbort?.abort();
     _gestureActive = false;
-    exitChartFs({ fromHistory: true, rerender: false });
+    exitChartFs({ rerender: false });
     leaveView2();
     _line?.chart.destroy(); _line = null;
   };
@@ -2380,11 +2375,12 @@ function _openCustomRangeModal({ initialFrom, initialTo, onSubmit, onCancel }) {
   const fromEl  = root.querySelector("#custom-from");
   const toEl    = root.querySelector("#custom-to");
   const errEl   = root.querySelector("#custom-range-err");
-  const close = () => { root.innerHTML = ""; document.removeEventListener("keydown", onKey); };
+  const close = () => { gone(); root.innerHTML = ""; document.removeEventListener("keydown", onKey); };
   const cancel = () => { close(); onCancel?.(); };
   const onKey = (e) => { if (e.key === "Escape") cancel(); };
   document.addEventListener("keydown", onKey);
   onBackdropClick(overlay, cancel);
+  const gone = openLayer(cancel, { alive: () => overlay.isConnected });
   root.querySelector("#custom-range-cancel").addEventListener("click", cancel);
   root.querySelector("#custom-range-apply").addEventListener("click", () => {
     const from = fromEl.value;

@@ -8,6 +8,7 @@
 // =============================================================================
 
 import { go } from "../navigation.js";
+import { openLayer } from "../layers.js";
 import { isUi2 } from "../features/ui2.js";
 import { toast } from "./toast.js";
 import {
@@ -64,6 +65,7 @@ export function mountBell(slot) {
   }
 }
 
+let _gone = null;   // takes the open list out of the history (js/layers.js)
 function openPanel() {
   _panel = document.createElement("div");
   _panel.className = "nb-wrap";
@@ -74,12 +76,15 @@ function openPanel() {
   setTimeout(() => document.addEventListener("click", outside), 0);
   document.addEventListener("keydown", onEsc);
   window.addEventListener("ss:navigate", closePanel, { once: true });
+  // On a phone the list lies over the page, on a wide screen it only hangs from the bell.
+  if (window.matchMedia("(max-width: 640px)").matches) _gone = openLayer(closePanel);
   document.getElementById("nav-bell")?.setAttribute("aria-expanded", "true");
 }
 function closePanel() {
   if (!_panel) return;
   const p = _panel;
   _panel = null;
+  _gone?.(); _gone = null;
   p.classList.remove("is-open");
   setTimeout(() => p.remove(), 180);
   document.removeEventListener("click", outside);

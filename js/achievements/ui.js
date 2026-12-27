@@ -30,6 +30,7 @@ import { onBackdropClick } from "../components/backdrop.js";
 import { CATEGORIES, FAMILIES, TIERS, GRADED_TRADES, fill, progressFor, deliveryPlan } from "./core.js";
 import { isUi2 } from "../features/ui2.js";
 import { openSheet } from "../components/pickSheet.js";
+import { openLayer } from "../layers.js";
 import { icon } from "../components/icons.js";
 import { pinDefs, pinSvg, eventPinSvg, hasPin } from "./pins.js";
 
@@ -418,9 +419,6 @@ export async function openAchievements({ focus = null, routed = false } = {}) {
   const prevFocus = document.activeElement;
   const overlay = document.createElement("div");
   overlay.className = `modal-overlay ach-overlay${u2 ? " q2" : ""}`;
-  // The page under it stays where it is, with a step in the history for Back.
-  const pushed = u2 && !routed;
-  if (pushed) history.pushState(history.state, "", location.href);
   document.body.appendChild(overlay);
   _overlay = overlay;
   let lang = hinglish();
@@ -433,7 +431,7 @@ export async function openAchievements({ focus = null, routed = false } = {}) {
   let picked = null;            // the family whose story is open
   let storyOf = () => "";       // set by draw(): the story for a family key
   let nameOf = () => "";        // ... and its name
-  let sheet = null, popped = false, skipPop = false;   // new look: the open pin
+  let sheet = null;             // new look: the open pin
   let pickedFromFocus = !!focus;
   let failed = false;
   const bar2 = (hi) => `<header class="t2-bar"><button type="button" class="u-tap ach-close" aria-label="${hi ? "Wapas" : "Back"}">${icon("back")}</button><h1 id="ach-title">Achievements</h1>
@@ -690,11 +688,9 @@ export async function openAchievements({ focus = null, routed = false } = {}) {
     const name = nameOf(key);
     if (!name) return;
     const s = openSheet({ title: name, html: storyOf(key), className: "q2s" });
-    s.card.querySelectorAll("[data-go]").forEach((a) => a.addEventListener("click", () => { track("next", { action: "go", to: a.getAttribute("href") }); popped = true; s.close(); setTimeout(close, 0); }));
-    sheet = s; popped = false;
-    history.pushState(history.state, "", location.href);
-    // Closed by hand: take its step out of the history again.
-    s.closed.then(() => { sheet = null; if (!popped) { skipPop = true; history.back(); } });
+    s.card.querySelectorAll("[data-go]").forEach((a) => a.addEventListener("click", () => { track("next", { action: "go", to: a.getAttribute("href") }); s.close(); setTimeout(close, 0); }));
+    sheet = s;
+    s.closed.then(() => { sheet = null; });
   }
 
   function wireStory(li) {
@@ -757,18 +753,16 @@ export async function openAchievements({ focus = null, routed = false } = {}) {
   }
 
   const onKey = (e) => { if (e.key === "Escape" && !sheet) { e.preventDefault(); (u2 ? back : close)(); } };
-  // The phone's Back button: first the open pin, then this list.
-  const onPop = () => {
-    if (skipPop) { skipPop = false; return; }
-    if (sheet) { popped = true; sheet.close(); return; }
-    close();
-  };
-  // The arrow in the bar does the same as Back, when there is a page before.
-  function back() { if (pushed || (routed && window.navigation?.canGoBack)) history.back(); else close(); }
+  // Back closes the open pin, then this list, then leaves the page (js/layers.js).
+  // Opened by its own address in the new look the list is the page: Back goes
+  // to the one before, and so does the arrow in the bar.
+  const isPage = u2 && routed;
+  function back() { if (isPage && window.navigation?.canGoBack) history.back(); else close(); }
   function close() {
     if (_overlay !== overlay) return;
     document.removeEventListener("keydown", onKey, true);
-    window.removeEventListener("popstate", onPop);
+    window.removeEventListener("popstate", close);
+    gone?.();
     if (u2) document.documentElement.classList.remove("q2-open-page");
     unsub();
     overlay.remove();
@@ -778,7 +772,8 @@ export async function openAchievements({ focus = null, routed = false } = {}) {
   }
   const unsub = onAchievements((d) => { if (_overlay === overlay) draw(d); });
   document.addEventListener("keydown", onKey, true);
-  window.addEventListener("popstate", onPop);
+  window.addEventListener("popstate", close);
+  const gone = isPage ? null : openLayer(close, { alive: () => _overlay === overlay });
   if (u2) document.documentElement.classList.add("q2-open-page");
   onBackdropClick(overlay, u2 ? back : close);
   draw(_data);

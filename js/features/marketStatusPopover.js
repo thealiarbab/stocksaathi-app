@@ -10,12 +10,19 @@
 // Escape also closes.
 // =============================================================================
 
+import { layerSwitch } from "../layers.js";
+
 let mounted = false;
+
+// On a phone the card lies over the page (css/components.css, up to 640 px).
+const layer = layerSwitch(() => closeAll(), { alive: () => !!document.querySelector(".market-status.ms-open") });
+const covers = () => matchMedia("(max-width: 640px)").matches && !!document.querySelector(".market-status.ms-open");
 
 function closeAll(except) {
   document.querySelectorAll(".market-status.ms-open").forEach(el => {
     if (el !== except) el.classList.remove("ms-open");
   });
+  if (!except) layer(false);
 }
 
 function isTouch() {
@@ -39,6 +46,7 @@ function onClick(e) {
   closeAll(badge);
   if (!alreadyOpen) badge.classList.add("ms-open");
   else badge.classList.remove("ms-open");
+  layer(covers());
 }
 
 function onKeydown(e) {

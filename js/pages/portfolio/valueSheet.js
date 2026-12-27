@@ -64,17 +64,11 @@ export function openValueSheet({ get, pick, onClose }) {
     else if (e.target.closest("[data-unzoom]")) chart.unzoom();
   });
 
-  // Back closes it: one entry in the history while it is open (as coachPanel.js does).
-  history.pushState({ ...(history.state || {}), ssValue: 1 }, "", location.href);
-  const onPop = () => { if (!history.state?.ssValue) sheet.close("back"); };
-  const onNav = () => sheet.close("nav");
-  window.addEventListener("popstate", onPop);
+  const onNav = () => sheet.close(null);
   window.addEventListener("ss:navigate", onNav, { once: true });
-  sheet.closed.then((how) => {
-    window.removeEventListener("popstate", onPop);
+  sheet.closed.then(() => {
     window.removeEventListener("ss:navigate", onNav);
     chart?.destroy(); chart = null;
-    if (how == null && history.state?.ssValue) history.back();
     onClose?.();
   });
   return { update() { if (chart) draw(false); }, close: () => sheet.close(null) };

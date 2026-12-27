@@ -11,6 +11,7 @@ import { onQuotesUpdated, getQuoteBatch } from "../data/marketData.js";
 import { navigate, currentRoute } from "../router.js";
 import { switchUser } from "../state.js";
 import { go } from "../navigation.js";
+import { layerSwitch } from "../layers.js";
 import { isUi2, chooseLook, canSwitchLook, watchLogoTaps, u2View } from "../features/ui2.js";
 import { icon as lineIcon } from "./icons.js";
 
@@ -619,6 +620,7 @@ function openDrawer() {
   const drawer = document.getElementById("nav-drawer");
   if (!drawer) return;
   drawer.classList.add("open");
+  drawerLayer(true);
   drawer.setAttribute("aria-hidden", "false");
   document.body.classList.add("scroll-lock");
   // Opened from a page that never asked for the holdings' prices: ask once.
@@ -627,7 +629,9 @@ function openDrawer() {
   const syms = st.isAuthed ? Object.keys(st.holdings || {}) : [];
   if (syms.length) getQuoteBatch(syms).catch(() => {});
 }
+const drawerLayer = layerSwitch(() => closeDrawer());
 function closeDrawer() {
+  drawerLayer(false);
   const drawer = document.getElementById("nav-drawer");
   if (!drawer) return;
   drawer.classList.remove("open");

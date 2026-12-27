@@ -15,6 +15,7 @@ import { ensureStylesheet } from "../features/styles.js";
 import { accountKnown, getState, setState, subscribe } from "../state.js";
 import { formatPrice } from "../money.js";
 import { onBackdropClick } from "./backdrop.js";
+import { openLayer } from "../layers.js";
 import { toast } from "./toast.js";
 
 const SMALL = 100;        // paise: under one rupee
@@ -169,6 +170,10 @@ class Refund {
     this.onSize = () => this.fit();
     addEventListener("resize", this.onSize);
     this.fit();
+    // Back closes it as the cross does. Not while the server is asked for the
+    // money; while the money flies, Back goes straight to the end.
+    this.gone = openLayer(() => this.close(), { stays: true, alive: () => this.el.isConnected,
+      hold: () => { if (this.phase === "paying") { this.skip?.(); return true; } return this.phase === "asking"; } });
     this.$(".pr-take").focus({ preventScroll: true });
   }
 
@@ -430,6 +435,7 @@ class Refund {
   async close() {
     if (this.closing || this.phase === "asking") return;   // an answer is on its way, at most 15 seconds
     this.closing = true;
+    this.gone?.();
     this.unsub?.(); this.flight?.stop();
     document.removeEventListener("keydown", this.onKey, true);
     removeEventListener("resize", this.onSize); removeEventListener("storage", this.onStore); removeEventListener("online", this.onNet);

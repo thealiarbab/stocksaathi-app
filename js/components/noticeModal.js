@@ -17,6 +17,7 @@
 import { sb } from "../db/supabase.js";
 import { presentWhatsNew } from "./whatsNew.js";
 import { onBackdropClick } from "./backdrop.js";
+import { openLayer } from "../layers.js";
 
 // Guard state.
 //
@@ -249,6 +250,7 @@ function presentOne(client, notice, index = 0, total = 1) {
     const close = async () => {
       if (done) return;
       done = true;
+      gone();
       document.removeEventListener("keydown", onKey, true);
       // Let the exit animation play; skip it when motion is reduced.
       if (!reducedMotion()) {
@@ -277,6 +279,7 @@ function presentOne(client, notice, index = 0, total = 1) {
     okBtn?.addEventListener("click", close);
     ctaBtn?.addEventListener("click", () => { close(); });
     if (overlay) onBackdropClick(overlay, close);
+    const gone = openLayer(() => { close(); }, { stays: true, alive: () => !!overlay?.isConnected });
   });
 }
 

@@ -24,6 +24,8 @@ and checks that a tap is answered at once and survives the page's own redraws:
   9. The new-look Markets list: rows on the first screen, one row height,
      full prices, a price poll that rebuilds nothing, sort from a pick sheet,
      the funds tab, and a row tap that opens the stock.
+ 10. Back closes the sheet, box, drawer or chart that is on top, in both looks,
+     and leaves no empty step (the parts back_...; js/layers.js).
 
     python scripts/test-stock-taps.py <repo_root>
 
@@ -1989,8 +1991,7 @@ def new_look_more(browser):
     ctx.close()
 
 
-def new_look_pins(browser):
-    print("\n-- new look: Achievements")
+def _pins_data():
     def pin(code, family, tier, tiers, cat, metric, threshold, name):
         return {"code": code, "family": family, "tier": tier, "tiers": tiers, "category": cat, "metric": metric, "threshold": threshold, "rule": None, "sort": tier, "source": "core",
                 "status": "active", "name_en": name, "name_hi": name, "desc_en": "How to get it.", "desc_hi": "Kaise mile.", "why_en": "You got it.", "why_hi": "Mil gaya."}
@@ -1998,6 +1999,12 @@ def new_look_pins(browser):
             pin("time_traveller_silver", "time_traveller", 2, 2, "learning", "replays", 3, "Time Traveller")]
     data = {"enabled": True, "defs": defs, "earned": [{"code": c, "earned_at": "2026-12-01T05:00:00Z", "evidence": {}, "seen": True} for c in ("day_one", "time_traveller_bronze")],
             "facts": {"m": {"onboarded": 1, "replays": 2}, "ev": {}}, "calendar": {}}
+    return data
+
+
+def new_look_pins(browser):
+    print("\n-- new look: Achievements")
+    data = _pins_data()
     alive = {"v": False}
     def rpc(name, route):
         if name != "my_achievements":
@@ -2016,7 +2023,7 @@ def new_look_pins(browser):
     page.wait_for_selector(".q2 [data-again]", timeout=15000)
     check("a list that did not load never shows a zero", "0 of" not in page.locator(".q2").inner_text())
     alive["v"] = True
-    page.locator(".q2 [data-again]").click()
+    page.evaluate("() => document.querySelector('.q2 [data-again]')?.click()")   # it may have loaded by itself just now
     page.wait_for_selector(".q2 .ach-board", timeout=10000)
     check("the total counts pins and tiers", "2 of 2" in page.locator(".q2-total").inner_text() and "2 of 3" in page.locator(".q2-sub").inner_text(), page.locator(".q2-total").inner_text())
     page.locator(".q2 .ach-slot").first.click()
@@ -2352,6 +2359,7 @@ def new_look_guides(browser):
         page.locator("[data-gd=size]").click()
         page.locator("[data-paper=n-paper]").click()
         page.keyboard.press("Escape")
+        page.wait_for_timeout(300)
         page.reload(wait_until="domcontentloaded")
         page.wait_for_selector(".n-art1")
         ink = "[getComputedStyle(document.body).backgroundColor, getComputedStyle(document.querySelector('.gd-read')).backgroundColor, getComputedStyle(document.querySelector('.n-lede')).color]"
@@ -2843,10 +2851,15 @@ def leaving(browser):
     page.locator("[data-gd=parts]").first.click()
     page.wait_for_selector(".ps-overlay", timeout=5000)
     page.go_back()
+    page.wait_for_timeout(500)
+    check("Back closes the sheet and stays in the guide", page.locator(".ps-overlay").count() == 0 and page.evaluate("location.pathname") == guide, page.url)
+    page.locator("[data-gd=parts]").first.click()
+    page.wait_for_selector(".ps-overlay", timeout=5000)
+    page.evaluate("history.go(-2)")
     page.wait_for_selector(".n-rd", timeout=15000)
     page.wait_for_timeout(400)
     d = page.evaluate("[document.querySelectorAll('.ps-overlay').length, document.documentElement.classList.contains('term-pop-open')]")
-    check("Back closes the sheet of the page that is gone, and the page scrolls again", d == [0, False], d)
+    check("two steps back at once: the sheet of the page that is gone closes, and the page scrolls again", d == [0, False], d)
 
     held = page.evaluate("""async () => {
       const s = await import('/js/pages/learn/store.js'), d = await import('/js/auth/deviceData.js');
@@ -2894,6 +2907,455 @@ def leaving(browser):
     }""")
     page.wait_for_timeout(1500)
     check("logged out elsewhere: the portfolio asks for the log-in", page.evaluate("location.pathname") == "/login", page.url)
+    ctx.close()
+
+
+# Where the student is: the address, the step in the browser's history, the
+# scroll place and whether the page is still the one that was drawn before.
+SPOT = """() => ({ url: location.pathname + location.search, step: navigation.currentEntry.index, y: Math.round(scrollY),
+  same: !!window.__spot && window.__spot.isConnected, layer: history.state?.ssLayer || 0 })"""
+LINK = "(to) => { const a = document.createElement('a'); a.href = to; document.body.append(a); a.click(); a.remove(); }"
+
+
+def _spot(page):
+    page.evaluate("() => { window.__spot = document.querySelector('#main').firstElementChild; }")
+    return page.evaluate(SPOT)
+
+
+def _covers(page, name, show, sel, leave="Escape", backs=1):
+    """One thing that covers the page: Back closes it and the page stands as it
+    stood, and closed by hand it leaves no step in the history."""
+    page.wait_for_timeout(250)
+    was = _spot(page)
+    show()
+    page.wait_for_selector(sel, timeout=15000)
+    page.wait_for_timeout(350)
+    for _ in range(backs):
+        page.go_back()
+        page.wait_for_timeout(450)
+    now = page.evaluate(SPOT)
+    check(name + ": Back closes it and the page stays where it was", page.locator(sel).count() == 0 and now == was, [page.locator(sel).count(), was, now])
+    if page.locator(sel).count() or now["url"] != was["url"]:
+        return
+    show()
+    page.wait_for_selector(sel, timeout=15000)
+    page.wait_for_timeout(350)
+    if callable(leave):
+        leave()
+    else:
+        for _ in range(backs):
+            page.keyboard.press(leave)
+            page.wait_for_timeout(150)
+    page.wait_for_timeout(500)
+    now = page.evaluate(SPOT)
+    check(name + ": closed by hand it leaves no step behind", page.locator(sel).count() == 0 and now["step"] == was["step"] and now["layer"] == 0, [page.locator(sel).count(), was, now])
+
+
+def _walk_in(browser, path, wait, look, w=360, h=668, before="/settings", **o):
+    """The student comes to `path` from another page of the site."""
+    init = o.pop("init", "")
+    routes = o.pop("routes", None)
+    ctx = new_context(browser, BASE, w, h, **o)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%s'); %s } catch (e) {}" % ("1" if look == "new" else "0", init))
+    if routes:
+        routes(ctx)
+    page = ctx.new_page()
+    page.errors = []
+    page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+    page.goto(BASE + before, wait_until="domcontentloaded")
+    page.wait_for_function("document.querySelector('#main')?.innerText.length > 40", timeout=30000)
+    page.wait_for_timeout(1200)
+    page.evaluate(LINK, path)
+    page.wait_for_selector(wait, timeout=30000)
+    page.wait_for_timeout(1800)
+    return ctx, page
+
+
+def _then_leaves(page, name, before="/settings"):
+    page.go_back()
+    page.wait_for_timeout(700)
+    check(name + ": the next Back leaves the page", page.evaluate("location.pathname") == before, page.url)
+    check(name + ": no script errors", not page.errors, page.errors[:3])
+
+
+PICK = """(n) => import('/js/components/pickSheet.js').then((m) => { m.openPickSheet({ title: 'Sheet ' + n, options: ['One', 'Two', 'Three'] }).then((v) => { window.__got = v; }); })"""
+
+
+def back_rules(browser):
+    """Back and everything that covers the page (js/layers.js): the rules."""
+    print("\n-- Back closes what is on top: the rules")
+    ctx, page = _walk_in(browser, "/report-card", "#main h1", "new")
+    page.evaluate("scrollTo({ top: 300, behavior: 'instant' })")
+    page.wait_for_timeout(200)
+    was = _spot(page)
+    check("the page is long enough to see a jump", was["y"] == 300, was)
+    # Two on top of each other.
+    page.evaluate(PICK, 1)
+    page.wait_for_selector(".ps-overlay")
+    page.evaluate(PICK, 2)
+    page.wait_for_function("document.querySelectorAll('.ps-overlay').length === 2")
+    page.go_back()
+    page.wait_for_timeout(400)
+    check("two sheets: Back closes the one on top", page.locator(".ps-title").all_inner_texts() == ["Sheet 1"], page.locator(".ps-title").all_inner_texts())
+    page.go_back()
+    page.wait_for_timeout(400)
+    now = page.evaluate(SPOT)
+    check("then the other, and the page stands as it stood", page.locator(".ps-overlay").count() == 0 and now == was, [was, now])
+    # Back twice fast closes both.
+    page.evaluate(PICK, 1)
+    page.evaluate(PICK, 2)
+    page.wait_for_timeout(300)
+    page.evaluate("history.back(); setTimeout(() => history.back(), 15)")
+    page.wait_for_timeout(600)
+    check("Back twice fast: both are closed, the page stays", page.locator(".ps-overlay").count() == 0 and page.evaluate(SPOT) == was, page.evaluate(SPOT))
+    # Forward: a closed sheet does not come back.
+    page.go_forward()
+    page.wait_for_timeout(500)
+    check("Forward after Back opens nothing and stays on the page", page.locator(".ps-overlay").count() == 0 and page.evaluate(SPOT) == was, page.evaluate(SPOT))
+    # A choice, the cross, a tap beside it.
+    for way in ("choice", "cross", "beside"):
+        page.evaluate(PICK, 1)
+        page.wait_for_selector(".ps-overlay")
+        page.wait_for_timeout(200)
+        if way == "beside":
+            page.mouse.click(180, 20)
+        else:
+            page.locator(".ps-opt" if way == "choice" else ".term-pop-x").first.click()
+        page.wait_for_timeout(400)
+        check("closed by %s: no empty step" % way, page.locator(".ps-overlay").count() == 0 and page.evaluate(SPOT) == was, page.evaluate(SPOT))
+    # One closes and the next opens in the same tap: one step, not two.
+    page.evaluate("""() => import('/js/components/pickSheet.js').then((m) => { const a = m.openSheet({ title: 'A' }); a.close(); m.openSheet({ title: 'B' }); })""")
+    page.wait_for_timeout(300)
+    now = page.evaluate(SPOT)
+    check("a sheet that follows a sheet uses the same step", now["step"] == was["step"] + 1 and now["layer"] == 1, now)
+    page.go_back()
+    page.wait_for_timeout(400)
+    # The page puts something new into its address while a sheet is open.
+    page.evaluate(PICK, 1)
+    page.wait_for_timeout(200)
+    page.evaluate("history.replaceState({ kept: 7 }, '', '/report-card?part=2')")
+    page.go_back()
+    page.wait_for_timeout(500)
+    now = page.evaluate("[location.pathname + location.search, history.state?.kept, document.querySelectorAll('.ps-overlay').length, window.__spot.isConnected]")
+    check("an address that changed under a sheet stays changed", now == ["/report-card?part=2", 7, 0, True], now)
+    page.evaluate("history.replaceState(null, '', '/report-card')")
+    # Loaded again with a sheet open.
+    page.evaluate(PICK, 1)
+    page.wait_for_timeout(300)
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_selector("#main h1", timeout=30000)
+    page.wait_for_timeout(1500)
+    now = page.evaluate(SPOT)
+    check("loaded again with a sheet open: no sheet, no step left", page.locator(".ps-overlay").count() == 0 and now["layer"] == 0 and now["step"] == was["step"] and now["url"] == "/report-card", [was, now])
+    # The page loads itself again right after a sheet closed (the switch of the look does).
+    page.evaluate("window.__old = 1")
+    page.evaluate("import('/js/components/pickSheet.js').then((m) => { m.openSheet({ title: 'A' }).close(); location.reload(); })")
+    page.wait_for_function("!window.__old && document.querySelector('#main h1')", timeout=30000)
+    page.wait_for_timeout(1500)
+    now = page.evaluate(SPOT)
+    check("closed and loaded again in one go: the page does load, no step left", now["layer"] == 0 and now["step"] == was["step"], now)
+    _then_leaves(page, "after a reload")
+    ctx.close()
+
+    # From a sheet to another page: Back leads to the page, without the sheet.
+    ctx, page = _walk_in(browser, "/report-card", "#main h1", "new")
+    step = page.evaluate(SPOT)["step"]
+    page.evaluate(PICK, 1)
+    page.evaluate(PICK, 2)
+    page.wait_for_timeout(300)
+    page.evaluate(LINK, "/settings")
+    page.wait_for_timeout(1500)
+    check("a link out of a sheet opens the page, the sheets are gone", page.evaluate("location.pathname") == "/settings" and page.locator(".ps-overlay").count() == 0, page.url)
+    page.go_back()
+    page.wait_for_selector("#main h1", timeout=15000)
+    page.wait_for_timeout(1200)
+    now = page.evaluate(SPOT)
+    check("Back leads to the page and no sheet comes back", now["url"] == "/report-card" and page.locator(".ps-overlay").count() == 0 and now["layer"] == 0 and now["step"] == step, now)
+    page.evaluate(PICK, 1)
+    page.wait_for_timeout(200)
+    page.evaluate("import('/js/navigation.js').then((m) => m.go('/settings#account', { replace: true }))")
+    page.wait_for_timeout(1500)
+    check("a page that takes the place of this one takes the sheet with it", page.evaluate("[location.pathname, document.querySelectorAll('.ps-overlay').length, history.state?.ssLayer || 0, navigation.currentEntry.index]") == ["/settings", 0, 0, step], page.evaluate(SPOT))
+    ctx.close()
+
+
+def back_boxes(browser):
+    """Every box that any page can bring up, in both looks."""
+    print("\n-- Back closes what is on top: the boxes of the whole site")
+    js = lambda code: "() => { (async () => { %s })(); }" % code
+    boxes = [
+        ("a list to choose from", js("(await import('/js/components/pickSheet.js')).openPickSheet({ options: ['One', 'Two'] })"), ".ps-overlay", 1),
+        ("a question", js("(await import('/js/components/askChoice.js')).askChoice({ title: 'Sure?', body: 'x', okLabel: 'Yes', cancelLabel: 'No' })"), "#choice-overlay", 1),
+        ("the note about a trade", js("(await import('/js/components/tradeNote.js')).openExplainer({ bias: 'panic_sell', severity: 0.8, evidence: { symbol: 'ITC', sold_pct: 100, drop_pct: 2.9, drop_sessions: 1, typical_day_pct: 1.1, pl_pct: 1 } }, { name: 'ITC', hi: false })"), ".tn-overlay", 1),
+        ("a term", js("document.querySelector('#t-term')?.remove(); document.body.insertAdjacentHTML('beforeend', '<abbr class=ai-term id=t-term data-term=Dividend>x</abbr>'); document.querySelector('#t-term').click()"), ".term-pop-overlay:not(.leaving)", 1),
+        ("a message", js("(await import('/js/components/noticeModal.js')).previewNotice({ title: 'Hello', body: 'Text' })"), "#notice-overlay", 1),
+        ("what is new", js("(await import('/js/components/noticeModal.js')).previewNotice({ kind: 'whats_new', payload: {} })"), ".wn", 1),
+        ("money back", js("(await import('/js/components/noticeModal.js')).previewNotice({ kind: 'order_refund', payload: { total_paise: 5000, orders: [{ symbol: 'ITC', side: 'BUY', qty: 1, paid_paise: 30000, right_paise: 25000, refund_paise: 5000, session: '2026-12-10', rule: 'high' }] } })"), ".pr-overlay", 1),
+        ("the new starting money (first the last card, then closed)", js("(await import('/js/features/capitalReveal.js')).playCapitalReveal({ toPaise: 10000, preview: true, dock: false })"), ".cr-overlay", 2),
+        ("the search box", js("(await import('/js/components/commandPalette.js')).openCommandPalette()"), "#cmdk-root.open", 1),
+    ]
+    for look, w, h in (("new", 360, 668), ("old", 1280, 800)):
+        ctx, page = _walk_in(browser, "/report-card", "#main h1", look, w, h)
+        page.evaluate("scrollTo({ top: 200, behavior: 'instant' })")
+        for name, code, sel, backs in boxes:
+            _covers(page, "%s look, %s" % (look, name), lambda: page.evaluate(code), sel, leave=(lambda: page.evaluate("document.querySelector('#cmdk-root').click()")) if "cmdk" in sel else "Escape", backs=backs)
+        _then_leaves(page, "%s look, boxes" % look)
+        ctx.close()
+
+
+def back_old_look(browser):
+    """What covers a page in the old look."""
+    print("\n-- Back closes what is on top: the old look")
+    ctx, page = _walk_in(browser, "/stocks/RELIANCE", "#chart-fs-btn", "old")
+    click = lambda sel: (lambda: page.evaluate("(s) => document.querySelector(s).click()", sel))
+    _covers(page, "the menu", click("[data-mobile-menu]"), "#nav-drawer.open")
+    _covers(page, "the notifications on a phone", click("#nav-bell"), ".nb-wrap.is-open")
+    _covers(page, "Saathi", click(".coach-fab"), "#coach-root.open")
+    page.locator("#coach-root #cc-open-side").evaluate("e => 0") if page.locator("#coach-root #cc-open-side").count() else None
+    page.wait_for_timeout(300)
+    was = _spot(page)
+    click("#chart-fs-btn")()
+    page.wait_for_selector(".chart-fullscreen", timeout=8000)
+    page.go_back()
+    page.wait_for_timeout(700)
+    now = page.evaluate(SPOT)
+    check("the chart on the whole screen: Back closes it", page.locator(".chart-fullscreen").count() == 0 and (now["step"], now["url"], now["y"]) == (was["step"], was["url"], was["y"]), [was, now])
+    click("#chart-fs-btn")()
+    page.wait_for_selector(".chart-fullscreen", timeout=8000)
+    click("#chart-fs-close")()
+    page.wait_for_timeout(600)
+    check("the chart closed by its cross leaves no step", page.evaluate(SPOT)["step"] == was["step"] and page.locator(".chart-fullscreen").count() == 0, page.evaluate(SPOT))
+    if page.locator('.tf-btn[data-tf="CUSTOM"]').count():
+        _covers(page, "own dates", click('.tf-btn[data-tf="CUSTOM"]'), "#custom-range-overlay")
+    badge = "() => { const b = [...document.querySelectorAll('.market-status')].find((e) => e.getClientRects().length); b?.click(); return !!b; }"
+    check("the market card is on the page", page.evaluate(badge))
+    page.wait_for_timeout(300)
+    page.keyboard.press("Escape")
+    _covers(page, "the market card on a phone", lambda: page.evaluate(badge), ".market-status.ms-open")
+    _then_leaves(page, "stock page, old look")
+    ctx.close()
+
+    # Saathi open, and in it the list of chats: one after the other.
+    ctx, page = _walk_in(browser, "/stocks/RELIANCE", "#chart-fs-btn", "old")
+    was = _spot(page)
+    page.evaluate("document.querySelector('.coach-fab').click()")
+    page.wait_for_selector("#coach-root.open #cc-open-side", timeout=15000)
+    page.wait_for_timeout(800)
+    page.locator("#coach-root #cc-open-side").click()
+    page.wait_for_selector("#coach-root .is-drawer-open", timeout=5000)
+    page.wait_for_timeout(300)
+    page.go_back()
+    page.wait_for_timeout(500)
+    check("Saathi with its list of chats: Back closes the list first", page.locator("#coach-root .is-drawer-open").count() == 0 and page.locator("#coach-root.open").count() == 1)
+    page.locator("#coach-root #cc-open-side").click()
+    page.wait_for_timeout(300)
+    page.evaluate("import('/js/state.js').then((m) => m.setSetting('coachPanelOpen', false))")
+    page.wait_for_timeout(600)
+    now = page.evaluate(SPOT)
+    check("Saathi closed with the list open: both steps are gone", now["step"] == was["step"] and now["layer"] == 0 and page.locator("#coach-root.open").count() == 0, [was, now])
+    ctx.close()
+
+    # The Confirm box between the button and the order.
+    ctx = new_context(browser, BASE, 360, 668)
+    page = open_stock(ctx, clock=last_weekday_at(11, 0))
+    page.wait_for_function("() => /₹\\d/.test(document.querySelector('#os-total')?.textContent || '')", timeout=25000)
+    page.evaluate("() => { window.__spot = document.querySelector('#main'); }")
+    step = page.evaluate(SPOT)["step"]
+    page.evaluate("document.querySelector('#place-trade-btn').click()")
+    page.wait_for_selector("#confirm-overlay", timeout=15000)
+    page.go_back()
+    page.wait_for_timeout(600)
+    now = page.evaluate(SPOT)
+    check("Confirm: Back closes it and nothing was ordered", page.locator("#confirm-overlay").count() == 0 and now["step"] == step and now["layer"] == 0 and now["url"] == "/stocks/RELIANCE", now)
+    ctx.close()
+
+    ctx, page = _walk_in(browser, "/settings", "#main h1, #main h2", "old", before="/report-card")
+    page.wait_for_selector("#logout-all-btn", state="attached", timeout=15000)
+    _covers(page, "a question in Settings", click("#logout-all-btn"), ".modal-overlay")
+    _then_leaves(page, "settings, old look", before="/report-card")
+    ctx.close()
+
+
+def back_pins(browser):
+    """Achievements over the page, in both looks, and one pin over the list."""
+    print("\n-- Back closes what is on top: Achievements")
+    data = _pins_data()
+
+    def rpc(name, route):
+        if name != "my_achievements":
+            return False
+        json_route(route, data)
+        return True
+
+    for look in ("new", "old"):
+        ctx, page = _walk_in(browser, "/report-card", "#main h1", look, on_rpc=rpc)
+        show = lambda: page.evaluate("() => { import('/js/achievements/ui.js').then((m) => m.openAchievements()); }")
+        _covers(page, "%s look, the list" % look, show, ".ach-overlay")
+        if look == "new":
+            step = page.evaluate(SPOT)["step"]
+            show()
+            page.wait_for_selector(".q2 .ach-slot", timeout=10000)
+            page.locator(".q2 .ach-slot").first.click()
+            page.wait_for_selector(".q2s", timeout=5000)
+            page.go_back()
+            page.wait_for_timeout(400)
+            check("Back closes the pin, the list stays", page.locator(".q2s").count() == 0 and page.locator(".q2").count() == 1)
+            page.locator(".q2 .ach-close").click()
+            page.wait_for_timeout(500)
+            check("the arrow closes the list and leaves no step", page.locator(".q2").count() == 0 and page.evaluate(SPOT)["step"] == step, page.evaluate(SPOT))
+        _then_leaves(page, "%s look, Achievements" % look)
+        ctx.close()
+
+
+def back_new_look(browser):
+    """What covers a page in the new look."""
+    print("\n-- Back closes what is on top: the new look")
+    click = lambda sel: (lambda: page.evaluate("(s) => document.querySelector(s).click()", sel))
+    ctx, page = _walk_in(browser, "/stocks/RELIANCE", '.s2 [data-open-side="BUY"]', "new")
+    for name, sel in (("the order sheet", '[data-open-side="BUY"]'), ("the chart on the whole screen", "#chart-fs-btn")):
+        was = _spot(page)
+        open_sel = "#main .s2.is-sheet, html.u2-sheet-open" if "order" in name else ".f2"
+        for way in ("Back", "Escape"):
+            click(sel)()
+            page.wait_for_selector(open_sel, timeout=8000, state="attached")
+            page.wait_for_timeout(700)
+            check("%s has a step of its own" % name, page.evaluate(SPOT)["layer"] == 1, page.evaluate(SPOT))
+            page.go_back() if way == "Back" else page.keyboard.press("Escape")
+            page.wait_for_timeout(700)
+            now = page.evaluate(SPOT)
+            check("%s, closed with %s: the page is where it was, no step left" % (name, way), page.locator(open_sel).count() == 0 and [now[k] for k in ("url", "step", "y", "layer")] == [was[k] for k in ("url", "step", "y", "layer")], [was, now])
+    # On the big chart: its options, then the list in them, then the chart.
+    click("#chart-fs-btn")()
+    page.wait_for_selector(".f2-mid[hidden]", state="attached", timeout=15000)
+    page.wait_for_timeout(500)
+    page.locator("[data-do='options']").click()
+    page.locator("[data-what='compare']").click()
+    page.wait_for_selector(".ps-pick", timeout=5000)
+    check("a list over the chart: two steps", page.evaluate(SPOT)["layer"] == 2, page.evaluate(SPOT))
+    page.go_back()
+    page.wait_for_timeout(500)
+    check("Back closes the list, the chart stays", page.locator(".ps-overlay").count() == 0 and page.locator(".f2").count() == 1)
+    page.go_back()
+    page.wait_for_timeout(700)
+    check("Back closes the chart", page.locator(".f2").count() == 0 and page.evaluate(SPOT)["layer"] == 0)
+    _then_leaves(page, "stock page")
+    ctx.close()
+
+    weeks = [{"week": d, "score": 60 + i, "grade": "B", "parts": dict(zip(["discipline", "results", "research", "diversification", "learning", "market"], (80, 44, 30, 60, 30, 48)))}
+             for i, d in enumerate(("2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21"))]
+    kept = "localStorage.setItem('ss.rcWeeks.v2', JSON.stringify({ uid: %s, at: Date.now(), weeks: %s }));" % (json.dumps(UID), json.dumps(weeks))
+    trades = [ui_stub.trade(i, "INFY", "BUY" if i % 2 else "SELL", 1, 151000 + i * 900, "2026-12-%02dT05:30:00Z" % (4 + i)) for i in range(1, 7)]
+    ctx, page = _walk_in(browser, "/report-card", ".r2-meter", "new", trades=trades, init=kept)
+    page.evaluate("scrollTo({ top: 260, behavior: 'instant' })")
+    _covers(page, "a part of the report card", click('[data-rc="pillar:discipline"]'), ".r2-sheet")
+    _covers(page, "the story of the week", click('[data-rc="story"]'), ".rc4-story")
+    if page.locator('[data-rc="send"]').count():
+        _covers(page, "Send my card", click('[data-rc="send"]'), ".rc4-send, .rc-overlay")
+    _then_leaves(page, "report card")
+    ctx.close()
+    ctx, page = _walk_in(browser, "/report-card", '[data-rc="weeks"]', "old", trades=trades, init=kept)
+    page.locator('[data-rc="weeks"]').scroll_into_view_if_needed()
+    _covers(page, "Show all weeks (old look)", click('[data-rc="weeks"]'), ".ps-overlay")
+    _then_leaves(page, "report card, old look")
+    ctx.close()
+
+    ctx, page = _walk_in(browser, "/portfolio?view=trades", ".t2-row", "new")
+    _covers(page, "one trade", click(".t2-row"), ".t2-sheet")
+    _then_leaves(page, "trades")
+    ctx.close()
+
+    now_ms = int(time.time() * 1000)
+    items = [{"h": "Story number %d about the market" % i, "s": "Two lines.", "src": "Mint", "u": "https://example.com/%d" % i, "ts": now_ms - i * 600000, "take": None} for i in range(28)]
+    news = lambda c: c.route("**/api/news*", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True, "items": items})))
+    ctx, page = _walk_in(browser, "/news", ".n2-card", "new", routes=news)
+    page.evaluate("scrollTo({ top: 150, behavior: 'instant' })")
+    _covers(page, "a story", click(".n2-card"), ".n2-sheet")
+    _then_leaves(page, "news")
+    ctx.close()
+
+
+def back_chat(browser):
+    """The chat page on a phone: its list, a project in it, a box over both."""
+    print("\n-- Back closes what is on top: Saathi's page")
+    now_ms = int(time.time() * 1000)
+    chat = lambda i, title, folder: {"id": i, "title": title, "folder": folder, "createdAt": now_ms, "updatedAt": now_ms, "messages": [{"role": "user", "text": title}, {"role": "assistant", "text": "Fine."}]}
+    data = {"activeId": "c1", "sessions": [chat("c1", "Why am I down?", None), chat("c2", "Which bank is bigger?", "p1"), chat("c3", "What is a share?", None)]}
+    init = "localStorage.setItem('ss.chat.sessions.v1', %s); localStorage.setItem('ss.chat.projects.v1', %s); localStorage.setItem('ss.chat.owner.v1', %s);" % (
+        json.dumps(json.dumps(data)), json.dumps(json.dumps([{"id": "p1", "name": "Banking stocks", "instructions": "Short.", "createdAt": now_ms}])), json.dumps(UID))
+    ctx, page = _walk_in(browser, "/chat", "#cc-open-side", "new", init=init)
+    was = page.evaluate(SPOT)
+    page.locator("#cc-open-side").click()
+    page.wait_for_timeout(500)
+    if page.locator('[data-proj-toggle="p1"]').count():
+        page.locator('[data-proj-toggle="p1"]').click()
+        page.wait_for_timeout(300)
+        page.locator("#cc-side-dots").click()
+        page.locator(".ps-opt", has_text="Rename").click()
+        page.wait_for_selector(".cc-modal-wrap", timeout=5000)
+        page.go_back()
+        page.wait_for_timeout(400)
+        check("the box over a project closes first", page.locator(".cc-modal-wrap").count() == 0 and page.locator(".cc-side.is-proj").count() == 1)
+        page.go_back()
+        page.wait_for_timeout(400)
+        check("then the project, the list stays", page.locator(".cc-side.is-proj").count() == 0 and page.locator(".is-drawer-open").count() == 1)
+    else:
+        check("the project is in the list", False)
+    page.go_back()
+    page.wait_for_timeout(400)
+    check("then the list, the chat stays", page.locator(".is-drawer-open").count() == 0 and page.evaluate(SPOT)["step"] == was["step"], page.evaluate(SPOT))
+    # Another chat from the list: the address follows, and no step is left.
+    page.locator("#cc-open-side").click()
+    page.wait_for_timeout(300)
+    page.locator('[data-open="c3"]').first.click()
+    page.wait_for_timeout(700)
+    now = page.evaluate(SPOT)
+    check("a chat from the list: its own address, no step left", now["url"] == "/chat/c3" and now["step"] == was["step"] and now["layer"] == 0, now)
+    _then_leaves(page, "chat")
+    ctx.close()
+
+
+def back_holds(browser):
+    """An order that is being sent keeps its sheet until the answer is there."""
+    print("\n-- Back while an order is being sent")
+    held = []
+
+    def on_rpc(name, route):
+        if name in ("apply_trade", "place_limit_order"):
+            held.append(route)
+            return True
+        return False
+
+    ctx = new_context(browser, BASE, 360, 668, on_rpc=on_rpc)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+    page = ctx.new_page()
+    page.clock.install(time=last_weekday_at(11, 0))
+    page.goto(URL, wait_until="domcontentloaded")
+    page.wait_for_selector('.s2 [data-open-side="BUY"]', timeout=25000)
+    page.wait_for_timeout(1500)
+    was = _spot(page)
+    page.locator('[data-open-side="BUY"]').tap()
+    page.wait_for_timeout(600)
+    page.locator(".o2-next").tap()
+    page.wait_for_timeout(1200)
+    _slide(page)
+    page.wait_for_timeout(900)
+    for n in (1, 2):
+        page.go_back()
+        page.wait_for_timeout(500)
+        s = page.evaluate(LOOK2)
+        check("Back number %d while it is sent: the sheet stays" % n, s["open"] and s["path"].endswith("/stocks/RELIANCE") and page.evaluate(SPOT)["layer"] == 1, [s["open"], page.evaluate(SPOT)])
+    page.locator("[data-o2-close]").first.evaluate("e => e.click()")
+    page.wait_for_timeout(300)
+    check("the cross does not close it either", page.evaluate(LOOK2)["open"])
+    while held:
+        json_route(held.pop(), REFUSAL, 400)
+    page.wait_for_timeout(1500)
+    s = page.evaluate(LOOK2)
+    check("the answer is said in the sheet", s["open"] and "Test refusal" in (s["err"] or ""), s)
+    page.go_back()
+    page.wait_for_timeout(600)
+    now = page.evaluate(SPOT)
+    check("then Back closes it, without a step left", not page.evaluate(LOOK2)["open"] and now["step"] == was["step"] and now["layer"] == 0, [was, now])
     ctx.close()
 
 
@@ -3179,7 +3641,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

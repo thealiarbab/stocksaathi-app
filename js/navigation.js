@@ -1,7 +1,7 @@
 // =============================================================================
-// NAVIGATION — History-API primitives. No imports on purpose: any module
-// (including db/sync.js, which the router transitively imports) can move the
-// user without creating an import cycle.
+// NAVIGATION — History-API primitives. One import, and that file has none
+// itself: any module (including db/sync.js, which the router transitively
+// imports) can move the user without creating an import cycle.
 //
 // Every route change is announced as a window "ss:navigate" event. It replaces
 // the old "hashchange" contract one-for-one: the router listens for it to
@@ -11,12 +11,13 @@
 // the old page's DOM, exactly as before.
 // =============================================================================
 
+import { whenReady, onLayerEntry, pageLoads } from "./layers.js";
+
 export const NAV_EVENT = "ss:navigate";
 
 // URL of the last route announced. A popstate that lands on the same URL
-// only popped an overlay's history entry (the phone coach drawer pushes one
-// so the Back button closes it); re-rendering the page for it would rebuild
-// whatever was under the drawer.
+// only went over a step inside the page (the full list on Markets) or a sheet
+// (layers.js); re-rendering the page for it would rebuild whatever is on it.
 let _lastUrl = typeof location !== "undefined" ? location.pathname + location.search : "";
 
 // Pages the SPA never swaps in or out: moving into or out of one is a full
@@ -96,8 +97,13 @@ export function go(path, { replace = false } = {}) {
   if (!target.startsWith("/")) target = "/" + target;
   const here = location.pathname + location.search;
   if (target === here) return;
+  whenReady(() => move(target, replace), replace);
+}
+
+function move(target, replace) {
   if (FULL_LOAD.test(location.pathname) || FULL_LOAD.test(target.split(/[?#]/)[0])) {
-    if (replace) location.replace(target); else location.assign(target);
+    pageLoads();
+    if (replace || onLayerEntry()) location.replace(target); else location.assign(target);
     return;
   }
   // Before the URL changes, so no GA hit can carry an admin slug.

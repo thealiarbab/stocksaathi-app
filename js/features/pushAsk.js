@@ -12,6 +12,7 @@
 // =============================================================================
 
 import { track } from "./track.js";
+import { openLayer } from "../layers.js";
 import { toast } from "../components/toast.js";
 import { pushSupported, pushState, enablePush, needsHomeScreen } from "./notifications.js";
 
@@ -105,6 +106,7 @@ function ask(o) {
       if (settled) return;
       settled = true;
       document.removeEventListener("keydown", onKey);
+      gone();
       root.remove();
       const now = Date.now();
       resolve({ outcome: v, msToTap: (tappedAt || now) - shownAt, msTotal: now - shownAt });
@@ -112,6 +114,7 @@ function ask(o) {
     const close = (v) => { if (!enabling) done(v); };
     const onKey = (e) => { if (e.key === "Escape") close("dismiss"); };
     document.addEventListener("keydown", onKey);
+    const gone = openLayer(() => done("dismiss"), { stays: true, alive: () => root.isConnected });
     overlay.addEventListener("click", (e) => { if (e.target === overlay) { tappedAt ??= Date.now(); close("dismiss"); } });
     root.querySelector('[data-pa="no"]').addEventListener("click", () => { tappedAt ??= Date.now(); close("not_now"); });
     root.querySelector('[data-pa="yes"]').addEventListener("click", async (e) => {

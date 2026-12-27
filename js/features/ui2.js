@@ -12,6 +12,8 @@
 // Without a choice in this browser, the page's inline script decides: off in
 // the source files, on in the deployed pages when NEW_LOOK_FOR_ALL in
 // build/bundle.mjs is true. A choice made here always wins.
+import { pageLoads } from "../layers.js";
+
 export const UI2_KEY = "ss.ui2";
 
 export function isUi2() {
@@ -38,6 +40,7 @@ export function chooseLook(on) {
   try { localStorage.setItem(UI2_KEY, on ? "1" : "0"); } catch {}
   const u = new URL(location.href);
   u.searchParams.delete("ui2");
+  pageLoads();
   if (u.href === location.href) location.reload();
   else location.replace(u.href);
 }
