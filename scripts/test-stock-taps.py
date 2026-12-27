@@ -2347,6 +2347,25 @@ def new_look_guides(browser):
     check("the same at a question near the end of a guide", top is not None and abs(top - 180) <= 12, [top, ask])
     ctx.close()
 
+    # The code does not come at all: what he reads is not taken away for a message.
+    for offline in (False, True):
+        ctx = ui_stub.new_context(browser, BASE, 360, 668)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1') } catch (e) {}")
+        page = ctx.new_page()
+        held = []
+        page.route("**/js/pages/learn/*.js", lambda r: held.append(r))
+        page.goto(BASE + guide, wait_until="domcontentloaded")
+        page.wait_for_timeout(3500)
+        page.evaluate("scrollTo({ top: 1500, behavior: 'instant' })")
+        page.wait_for_timeout(200)
+        ctx.set_offline(offline)
+        for r in held:
+            r.abort("internetdisconnected")
+        page.wait_for_timeout(1500)
+        d = page.evaluate("({ y: Math.round(scrollY), text: !!document.querySelector('main > article.static-page h1'), main: document.getElementById('main').innerText.slice(0, 60) })")
+        check("%s: the guide he is reading stays, and his place" % ("the internet goes" if offline else "the code cannot be loaded"), len(held) >= 1 and d["text"] and abs(d["y"] - 1500) <= 2 and page.evaluate(shown) == "visible", d)
+        ctx.close()
+
     # The road: a new student, one who has begun, and one who has read all eight.
     flags = "[...document.querySelectorAll('.n-stop')].map((li) => li.querySelector('.n-flag')?.innerText || (li.classList.contains('n-past') ? 'Read' : ''))"
     ctx, page = _guide(browser, "/learn", ".n-rd")

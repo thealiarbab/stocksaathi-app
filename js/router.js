@@ -12,7 +12,7 @@ import { currentUser, refreshCurrentUser } from "./auth/accounts.js";
 import { getState, subscribe } from "./state.js";
 import { go, installNavigation, upgradeLegacyHash, NAV_EVENT } from "./navigation.js";
 import { isUi2 } from "./features/ui2.js";
-import { renderStaticPage, captureBootMain, bootTitleFor, syncBootCompanion, keepBootMain, noteReading } from "./pages/staticPage.js";
+import { renderStaticPage, captureBootMain, bootTitleFor, syncBootCompanion, keepBootMain, noteReading, guideTextHere } from "./pages/staticPage.js";
 import { PAGE_TITLES } from "./pageTitles.js";
 import { getInstrument } from "./data/universe.js";
 import { ensureCoachStyles, reloadForNewBuild } from "./features/styles.js";
@@ -405,6 +405,13 @@ export function mountRouter() {
       }
     } catch (err) {
       if (renderSeq !== _routeRenderSeq || location.pathname !== routePath) return;
+      // New look: a guide's text from the server is here to read without our code
+      // (css/ui.css, --boot-wait). Keep it, and the place he is at.
+      const text = isUi2() && guideTextHere(main);
+      if (text) {
+        if (navigator.onLine !== false && (text === "read" || !reloadForNewBuild(err))) logBrokenPage(r.name, err);
+        return;
+      }
       // Without internet a page that was never opened on this phone cannot come.
       // That is no fault of the page, and a reload ends in the browser's own
       // error page. Say it, and load the page when the internet is back.

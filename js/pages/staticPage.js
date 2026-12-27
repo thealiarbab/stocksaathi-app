@@ -51,9 +51,11 @@ export function keepBootMain(main) {
 // booklet is here (css/ui.css, boot). Where the reader is in it, noted before
 // the router empties <main>: { path, list: [{ text, top }] }, the ones nearest to his eyes first.
 let reading = null;
+const serverText = (main) => main.querySelector(`:scope > article[data-static-page="${currentPath()}"]`);
+const canRead = (art) => getComputedStyle(art).visibility === "visible";
 export function noteReading(main) {
-  const path = currentPath(), art = main.querySelector(`:scope > article[data-static-page="${path}"]`);
-  if (!art || window.scrollY < 8 || getComputedStyle(art).visibility !== "visible") { reading = null; return; }
+  const path = currentPath(), art = serverText(main);
+  if (!art || window.scrollY < 8 || !canRead(art)) { reading = null; return; }
   // First what begins on the screen, then what is cut off at the top, then what
   // comes below, last what he has read already, the nearest first.
   const turn = (b) => (b.top >= 80 ? (b.top < window.innerHeight ? 0 : 2) : b.bottom > 80 ? 1 : 3);
@@ -65,6 +67,12 @@ export function noteReading(main) {
 }
 /** Picked up once by the booklet, so that the same line stays under his eyes. */
 export function takeReading(path) { const r = reading; reading = null; return r && r.path === path ? r.list : []; }
+
+/** New look, the booklet's code did not come: "read" while the server's text of this guide is on the screen, "soon" when it is still to show, "" when it is not here. */
+export function guideTextHere(main) {
+  const art = currentPath() === "/learn" ? null : serverText(main);
+  return !art ? "" : canRead(art) ? "read" : "soon";
+}
 
 /** The page's own <main> content when it is already here, else null. */
 export function staticHtmlNow(path) {
