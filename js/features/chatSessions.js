@@ -15,7 +15,7 @@
 // =============================================================================
 
 import { byTurn, repairTurnOrder } from "./chatOrder.js";
-import { allMessages } from "./chatBranches.js";
+import { allMessages, stripVers } from "./chatBranches.js";
 export const SESSIONS_KEY = "ss.chat.sessions.v1";
 // Renames, pins and deletions live in their own key. For a signed-in user the
 // sessions envelope is rebuilt from coach_messages on every boot, which used
@@ -156,10 +156,26 @@ const isNewer = (theirs, mine) => !same(theirs, mine) && holdsAll(theirs, mine) 
 // leave the screen here too, but only what is really in `head`.
 function takeOffScreen(s, head, pruned) {
   if (s.messages.some((m) => m?.streaming)) return;     // an answer is being written here
-  const inside = new Set(allMessages([head]).slice(1).map(msgKey));
+  const word = (m) => msgKey(m) + m.text;     // an answer and its "Answer again" have the same key
+  const inside = new Set(allMessages([head]).slice(1).map(word));
   for (let i = s.messages.length - 1; i >= 0; i--) {
     const m = s.messages[i];
-    if (m && m !== head && !nVers(m) && pruned.has(msgKey(m)) && inside.has(msgKey(m))) s.messages.splice(i, 1);
+    if (m && m !== head && !nVers(m) && pruned.has(msgKey(m)) && inside.has(word(m))) s.messages.splice(i, 1);
+  }
+}
+
+// Both tabs changed the same chat at once and each has something the other
+// lacks: what the other one has becomes a version at the message where the two part.
+function keepBranch(s, theirs) {
+  if (holdsAll(s.messages, theirs)) return;
+  const i = theirs.findIndex((m, j) => m && s.messages[j] && !same([m], [s.messages[j]]));
+  if (i < 0) return;
+  const head = theirs[i], mine = s.messages[i], now = [stripVers(head), ...theirs.slice(i + 1)];
+  const all = nVers(head) > 1 ? head.vers.map((v, j) => (j === (head.vi ?? 0) ? now : v)) : [now];
+  for (const v of all) {
+    if (!v?.[0] || holdsAll(s.messages, v)) continue;
+    if (nVers(mine) < 2) { mine.vers = [[stripVers(mine), ...s.messages.slice(i + 1)]]; mine.vi = 0; }
+    mine.vers = [...mine.vers, v];
   }
 }
 
@@ -227,6 +243,7 @@ function mergeStored(data) {
       added = true;
       if (nVers(m) > 1) takeOffScreen(s, m, new Set(other.pruned || []));
     }
+    if (!clearedAt && other.messages.some((m) => nVers(m || {}) > 1)) keepBranch(s, other.messages);
     if (added) {
       s.messages.sort(byTurn);
       repairTurnOrder(s.messages);

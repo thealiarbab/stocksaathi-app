@@ -211,6 +211,16 @@ async function runTabs() {
     await ends(a, c, "New."); await ends(b, d, "ans-b");
     allThere("a tab opened during Answer again asks too: all of it stays", "A", [...base, "New.", "Q-b", "ans-b"]);
   }
+  {
+    // Both tabs change the same answer at once: neither copy holds the other.
+    const [a, b] = await twoTabs(["A", "A"]); use(a); again(3); await calm(); const c = call();
+    use(b); again(3); await calm(); const d = call();
+    await ends(a, c, "New one."); await ends(b, d, "New two.");
+    allThere("Answer again in both tabs at once: all three answers stay", "A", [...base, "New one.", "New two."]);
+    await asks(a, "Q-a").then((x) => ends(a, x, "ans-a")); await asks(b, "Q-b").then((x) => ends(b, x, "ans-b"));
+    allThere("and after more questions in both", "A", [...base, "New one.", "New two.", "Q-a", "ans-a", "Q-b", "ans-b"]);
+    is("and nothing is kept twice", allMessages(stored("A").messages).filter((m) => /^New/.test(m.text)).length, 2);
+  }
   tabs = [];
   // ---- two devices ----
   const more = (up, ...m) => { const s = ONE(); s.messages.push(...m); s.updatedAt = T0 + up; return s; };
