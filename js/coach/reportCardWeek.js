@@ -140,6 +140,11 @@ export function allWeeks(saved, live, thisWeek = weekStartIso()) {
   if (live && Number.isFinite(live.score) && live.grade) all.push({ week: thisWeek, score: live.score, grade: live.grade, parts: live.parts || {}, now: true });
   return all;
 }
+/** The link { uid, wk, url, at } this tab still holds, if it is this student's, of
+ *  this week and not older than `maxAge`; else null. */
+export function keptLink(share, uid, wk, maxAge = Infinity, now = Date.now()) {
+  return share && uid && share.uid === uid && share.wk === wk && now - share.at < maxAge ? share : null;
+}
 /** The best part of a saved card (vs Nifty left out), from its saved marks; null when none is scored. */
 export function bestPart(parts) {
   let best = null;

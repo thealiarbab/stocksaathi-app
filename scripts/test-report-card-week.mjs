@@ -59,10 +59,15 @@ globalThis.fetch = async (input, init = {}) => {
   if (fail.has(table)) return json({}, 500);
   if (table === "_report_card_signals") return json(db.signals);
   if (init.method === "POST" && table === "report_card_weeks") { saved.push(JSON.parse(init.body)); return json({}, 201); }
-  if (init.method === "POST" && table === "report_card_shares") { db.share = JSON.parse(init.body); return json({}, 201); }
-  if (init.method === "PATCH" && table === "report_card_shares") { db.share = { ...db.share, ...JSON.parse(init.body) }; return json({}); }
+  if (table === "report_card_shares" && init.method) {
+    // As the database does it: one row for a week, and a filter that does not fit changes nothing.
+    const prefer = init.headers?.Prefer || "", q = u.searchParams, is = (k, v) => !q.get(k) || q.get(k).replace(/^(eq|is)\./, "") === String(v);
+    const hit = init.method === "POST" ? !(db.share && prefer.includes("ignore-duplicates")) : !!db.share && is("token", db.share.token) && is("active", db.share.active);
+    if (hit) db.share = { ...db.share, ...JSON.parse(init.body) };
+    return prefer.includes("return=representation") ? json(hit ? [db.share] : [], 200) : new Response(null, { status: 204 });
+  }
   if (table === "report_card_weeks") return u.searchParams.get("week_start") ? json(db.weeks.slice(-1)) : page([...db.weeks].reverse(), u);
-  if (table === "report_card_shares") return json(db.share ? [db.share] : []);
+  if (table === "report_card_shares") { const seen = json(db.share ? [{ ...db.share }] : []); db.afterLook?.(); return seen; }
   if (table === "transactions") return page([...db.transactions].reverse(), u);
   const rows = { profiles: [db?.profile], portfolios: [db?.portfolio], holdings: db?.holdings, limit_orders: db?.orders, quote_cache: db?.prices }[table];
   return json(rows || []);
@@ -211,6 +216,27 @@ await check("sharing again after switching the link off makes a new link", async
   assert.equal(b.status, 200); assert.notEqual(b.body.token, a.body.token);
 });
 
+await check("two taps at once: both get the same link, and it works", async () => {
+  for (const before of [null, { token: "aaaaaaaaaaaa", active: false }]) {
+    student({ weeks: [{ ...thisWeek(50), platings: {} }], share: before });
+    const [a, b] = await Promise.all([call("report-card-share", { action: "on" }), call("report-card-share", { action: "on" })]);
+    assert.equal(a.status, 200); assert.equal(b.status, 200);
+    assert.equal(a.body.token, b.body.token); assert.equal(db.share.token, a.body.token); assert.equal(db.share.active, true);
+    assert.notEqual(a.body.token, "aaaaaaaaaaaa");
+  }
+});
+await check("switched off while a second tab asks for the link: the old link does not come back", async () => {
+  student({ weeks: [{ ...thisWeek(50), platings: {} }], share: { token: "aaaaaaaaaaaa", active: true } });
+  db.afterLook = () => { db.share.active = false; db.afterLook = null; };
+  const r = await call("report-card-share", { action: "on" });
+  assert.equal(r.status, 200); assert.notEqual(r.body.token, "aaaaaaaaaaaa"); assert.equal(db.share.token, r.body.token);
+});
+await check("a link kept in the tab is not used for another student, another week or too long", () => {
+  const s = { uid: "a", wk: week(0), url: "u", at: NOW };
+  assert.equal(W.keptLink(s, "a", week(0), 600_000, NOW + 599_000), s); assert.equal(W.keptLink(s, "a", week(0), 600_000, NOW + 600_000), null);
+  assert.equal(W.keptLink(s, "b", week(0)), null); assert.equal(W.keptLink(s, "a", week(1)), null); assert.equal(W.keptLink(s, null, week(0)), null); assert.equal(W.keptLink(null, "a", week(0)), null);
+});
+
 // ---- 5. Old daily prices ---------------------------------------------------------------------
 const at = (s) => RealDate.parse(s + ":00+05:30");
 const barsTo = (day) => Array.from({ length: 30 }, (_, i) => ({ t: at(day + "T09:15") - (29 - i) * DAY, o: 100, h: 100, l: 100, c: 10000 + i, v: 5 }));
@@ -232,6 +258,22 @@ await check("right after the close the chart's copy from before it is not taken"
   now = at("2026-12-22T15:25"); bars = barsTo("2026-12-22"); await getHistory("TCS", "1y", "1d");
   now = at("2026-12-22T15:32"); historyAsked = 0; await real.primeRealCloses("TCS");
   assert.equal(historyAsked, 1);
+});
+
+await check("prices asked for before the close do not count as newer than it", async () => {
+  now = at("2026-12-22T15:29"); bars = barsTo("2026-12-22");
+  const asking = real.primeRealCloses("HDFCBANK");
+  now = at("2026-12-22T15:31"); await asking;
+  assert.equal(real.realBars("HDFCBANK"), null);
+});
+await check("a page left open overnight loads the prices again at the next touch of the trade box", async () => {
+  let painted = 0;
+  now = at("2026-12-21T11:00"); bars = barsTo("2026-12-21");
+  const touch = real.primeOnTouch("RELIANCE", () => { painted++; });
+  await touch(); assert.ok(real.realBars("RELIANCE")); assert.equal(painted, 1);
+  historyAsked = 0; await touch(); assert.equal(historyAsked, 0); assert.equal(painted, 1, "no second draw while they are good");
+  now = at("2026-12-22T10:00"); assert.equal(real.realBars("RELIANCE"), null);
+  bars = barsTo("2026-12-22"); await touch(); assert.ok(real.realBars("RELIANCE")); assert.equal(painted, 2);
 });
 
 say(`${good} passed, ${bad} failed`);

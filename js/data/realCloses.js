@@ -46,6 +46,7 @@ export async function primeRealCloses(symbol) {
   if (hit && Date.now() - hit.ts < TTL_MS) return hit.ohlc;
   if (_inflight.has(symbol)) return _inflight.get(symbol);
   const p = (async () => {
+    const asked = Date.now();     // not when the answer came: the market may close in between
     try {
       // Just after the close the chart's copy (kept 10 minutes) may still be
       // from before it: ask again then.
@@ -53,7 +54,7 @@ export async function primeRealCloses(symbol) {
       const h = await getHistory(symbol, "1y", "1d", noCache ? { noCache } : {});
       // getHistory() substitutes a synthetic series when Yahoo fails; never use that.
       if (h?.source !== "yahoo" || !Array.isArray(h.ohlc) || h.ohlc.length < 2) return null;
-      _real.set(symbol, { ts: Date.now(), ohlc: h.ohlc });
+      _real.set(symbol, { ts: asked, ohlc: h.ohlc });
       return h.ohlc;
     } catch {
       return null;
@@ -63,6 +64,18 @@ export async function primeRealCloses(symbol) {
   })();
   _inflight.set(symbol, p);
   return p;
+}
+
+/** For the trade box: loads the prices at the first touch, then calls `done`.
+ *  A later touch loads them again when they are gone, as on a page left open
+ *  overnight: without them a trade would be saved with no flags. */
+export function primeOnTouch(symbol, done) {
+  let touched = false;
+  return () => {
+    if (touched && held(symbol)) return null;
+    touched = true;
+    return primeRealCloses(symbol).then(done).catch(() => {});
+  };
 }
 
 /** Last n real closes (paise), or [] if this symbol was not primed. */

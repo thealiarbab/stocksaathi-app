@@ -48,7 +48,8 @@ Read before touching: `js/coach/reportCard*.js`, `js/pages/reportCard*.js`, `rep
 - "Asked Saathi" needs the company's code as a whole word (migration
   `2026-12-31d`): "switch" and "kitchen" are not ITC.
 - Real daily prices (`js/data/realCloses.js`) are dropped once a newer trading
-  day has closed, so no note and no saved flag rests on old prices.
+  day has closed, so no note and no saved flag rests on old prices. The trade
+  box loads them again at the next touch (`primeOnTouch`).
 - Server inputs: `report_card_signals()` (migration `2026-11-13d`) returns
   learning weeks, per-buy research and the daily account value in one call;
   `js/features/learning.js` caches it.
@@ -108,7 +109,9 @@ Read before touching: `js/coach/reportCard*.js`, `js/pages/reportCard*.js`, `rep
   row from `report_card_weeks` into `report_card_shares` (migration
   2026-11-28b; service role only, no policies) under a 12-letter token, made
   only when the student taps something that needs it. A link switched off
-  stays dead, sharing again makes a new one. `/c/<token>`
+  stays dead, sharing again makes a new one. Every write checks that the row is
+  still as it was read (two tabs at once), and a tab asks for its kept link
+  again after ten minutes. `/c/<token>`
   (vercel.json rewrite to `op=card-page`) is a public page with the name,
   grade and marks only, `noindex`, and a "Get my own card" button.
   Its preview picture: `op=card-og-svg` draws `ogSvg()` (1200 x 630) and

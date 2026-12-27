@@ -2843,29 +2843,36 @@ async function opReportCardShare(req, origin) {
     const r = await sbAdminFetch(`/rest/v1/report_card_shares?${mine}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ active: false, updated_at: new Date().toISOString() }) });
     return r.ok ? j(200, { ok: true }, origin) : j(502, { error: "share_unavailable" }, origin);
   }
-  const [wr, pr, sr] = await Promise.all([
+  const [wr, pr] = await Promise.all([
     sbAdminFetch(`/rest/v1/report_card_weeks?select=score,grade,parts,platings&${mine}&limit=1`),
     sbAdminFetch(`/rest/v1/profiles?select=display_name,username&id=eq.${uid}&limit=1`),
-    sbAdminFetch(`/rest/v1/report_card_shares?select=token,active&${mine}&limit=1`),
   ]);
-  if (!wr.ok || !sr.ok) return j(502, { error: "share_unavailable" }, origin);
+  if (!wr.ok) return j(502, { error: "share_unavailable" }, origin);
   const week = (await wr.json())[0];
   if (!week || !Number.isFinite(week.score) || !week.grade) return j(409, { error: "no_card" }, origin);
   const prof = pr.ok ? (await pr.json())[0] : null;
-  // A link that was switched off stays dead: sharing again makes a new one.
-  const had = (await sr.json())[0];
-  const token = had?.active ? had.token : newShareToken();
   const row = {
-    token, user_id: userId, week_start: wk,
+    user_id: userId, week_start: wk,
     name: String(prof?.display_name || prof?.username || "").trim().slice(0, 22),
     score: week.score, grade: week.grade, parts: week.parts || {}, platings: week.platings || {},
     active: true, updated_at: new Date().toISOString(),
   };
-  const up = await sbAdminFetch(`/rest/v1/report_card_shares?on_conflict=user_id,week_start`, {
-    method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(row),
-  });
-  if (!up.ok) return j(502, { error: "share_unavailable" }, origin);
-  return j(200, { token, url: `${SITE_ORIGIN}/c/${token}`, score: row.score, grade: row.grade }, origin);
+  // A link that was switched off stays dead: sharing again makes a new one.
+  // Each write only counts if the row is still as it was read. Else two taps at
+  // once (two tabs) could give out a link that is dead already, or bring one
+  // back that was switched off in between. When it is not, look again.
+  for (let go = 0; go < 4; go++) {
+    const sr = await sbAdminFetch(`/rest/v1/report_card_shares?select=token,active&${mine}&limit=1`);
+    if (!sr.ok) break;
+    const had = (await sr.json())[0];
+    const token = had?.active ? had.token : newShareToken();
+    const up = had
+      ? await sbAdminFetch(`/rest/v1/report_card_shares?${mine}&token=eq.${had.token}&active=is.${!!had.active}`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ ...row, token }) })
+      : await sbAdminFetch(`/rest/v1/report_card_shares?on_conflict=user_id,week_start`, { method: "POST", headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify({ ...row, token }) });
+    if (!up.ok) break;
+    if ((await up.json()).length) return j(200, { token, url: `${SITE_ORIGIN}/c/${token}`, score: row.score, grade: row.grade }, origin);
+  }
+  return j(502, { error: "share_unavailable" }, origin);
 }
 
 /** The saved card behind a token: the row, null (no such link, or switched off), or undefined (could not look). */

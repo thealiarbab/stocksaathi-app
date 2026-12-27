@@ -17,7 +17,7 @@ import { attachChartZoom, intervalForScale } from "../components/chartZoom.js";
 import { formatRupees, formatPrice, formatPct, deltaClass, formatQty, dayMovePaise } from "../money.js";
 import { getState, subscribe, recordCoachMessage, addToWatchlist, removeFromWatchlist, setSetting } from "../state.js";
 import { coach } from "../coach/orchestrator.js";
-import { primeRealCloses } from "../data/realCloses.js";
+import { primeRealCloses, primeOnTouch } from "../data/realCloses.js";
 import { valueHolding } from "../data/valuation.js";
 import { mountQuantitySelector } from "../components/quantitySelector.js";
 import { termHtml } from "../features/aiExplainer.js";
@@ -1921,9 +1921,7 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
 
   // Real daily bars feed the price-based checks (a spike, a run-up, a panic
   // sell); until they load those checks are skipped, then the line is redone.
-  if (inst.kind !== "MF") on(main.querySelector(".trade-box"), "pointerdown", () => {
-    primeRealCloses(symbol).then(() => paintHeadsUp(main, inst, symbol, curPrice)).catch(() => {});
-  }, { once: true });
+  if (inst.kind !== "MF") on(main.querySelector(".trade-box"), "pointerdown", primeOnTouch(symbol, () => paintHeadsUp(main, inst, symbol, curPrice)));
   on(main.querySelector("#place-trade-btn"), "click", async () => {
     if (!getState().isAuthed) { promptSignupToTrade(symbol); return; }
     // Wrap in try/catch so any silent throw inside reviewTrade surfaces

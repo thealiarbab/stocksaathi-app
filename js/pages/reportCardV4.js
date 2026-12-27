@@ -602,7 +602,11 @@ const GLYPH = {
 const PIN_INK = { wa: ["#25D366", "#0E6B36"], x: ["#000000", "#3A4257"], tg: ["#26A5E4", "#12608C"], mail: ["#FF7EB6", "#A33A6C"], pic: ["#4B2A7A", "#24113F"], save: ["#5367FF", "#2A36A8"], more: ["#FFC93C", "#8A6110"], link: ["#1C2340", "#05070F"] };
 const sendPin = (k, size = 50) => `<svg width="${size}" height="${Math.round((size * 44) / 40)}" viewBox="0 0 40 44" aria-hidden="true" focusable="false"><circle cx="20" cy="23" r="18" fill="${PIN_INK[k][1]}"/><circle cx="20" cy="20" r="18" fill="url(#achm-silver)"/><circle cx="20" cy="20" r="15.3" fill="${PIN_INK[k][0]}"/>${GLYPH[k]}</svg>`;
 
-let _share = null; // { wk, url } once the server has made this week's link
+// { uid, wk, url, at } once the server has made this week's link. Asked for again
+// after ten minutes: it may have been switched off on another tab or phone.
+const SHARE_KEEP_MS = 10 * 60_000;
+let _share = null;
+const myShare = (wk, maxAge) => W.keptLink(_share, getState().user?.id || null, wk, maxAge);
 async function shareCall(action) {
   const tk = await token();
   if (!tk) throw new Error("signed_out");
@@ -642,11 +646,14 @@ function openSend(vm) {
     // The link: made on the first tap that needs it, then kept for the week.
     let linking = null;
     const getLink = () => {
-      if (_share?.wk === vm.wk) return Promise.resolve(_share.url);
+      const kept = myShare(vm.wk, SHARE_KEEP_MS);
+      if (kept) return Promise.resolve(kept.url);
       if (!linking) {
+        _share = null;
+        const uid = getState().user?.id || null;
         linking = shareCall("on").then((d) => {
           if (!d?.url) throw new Error("no_url");
-          _share = { wk: vm.wk, url: d.url };
+          _share = { uid, wk: vm.wk, url: d.url, at: Date.now() };
           if (overlay.isConnected) showLink(d.url);
           ev("send:link_made");
           return d.url;
@@ -654,7 +661,7 @@ function openSend(vm) {
       }
       return linking;
     };
-    if (_share?.wk === vm.wk) showLink(_share.url);
+    if (myShare(vm.wk)) showLink(_share.url);
     const linkFailed = () => say(T("The link could not be made. Check your connection and try again.", "Link nahi ban paaya. Connection dekho aur phir try karo."));
 
     const DEST = {
@@ -684,7 +691,7 @@ function openSend(vm) {
         flash(linkBtn, T("Copied", "Copy ho gaya"), linkLabel);
         ev("send:link");
       } catch (e) {
-        if (_share?.wk === vm.wk) say(T("Could not copy. Press and hold the link to copy it.", "Copy nahi hua. Link ko dabaa kar copy karo."));
+        if (myShare(vm.wk)) say(T("Could not copy. Press and hold the link to copy it.", "Copy nahi hua. Link ko dabaa kar copy karo."));
         else linkFailed();
       }
     });
