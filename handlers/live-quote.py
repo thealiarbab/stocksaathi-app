@@ -156,6 +156,46 @@ def read_cache(symbols, ttl_ms=None):
         return {}
 
 
+# --------------------------------------------------------------------------
+# The morning of a split or bonus. At 09:14 IST the database divides the saved
+# price (job share-events). Until the first trade the source still sends the
+# last close, for the old share, and saving it would undo the division. So from
+# 09:13 a price from before the event is not saved: the divided one stays. This
+# holds until a trade comes, or two weeks, when the source has it right.
+# --------------------------------------------------------------------------
+_JS_DATA = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "js", "data"),
+            os.path.join(os.getcwd(), "js", "data"), "/var/task/js/data"]
+_events = None   # {symbol: [ex-date, ...]}
+
+
+def split_days():
+    """The events in js/data/shareEvents.js, the list the pages use too."""
+    global _events
+    if _events is None:
+        _events = {}
+        for d in _JS_DATA:
+            try:
+                with open(os.path.join(d, "shareEvents.js"), encoding="utf-8") as f:
+                    text = f.read()
+            except OSError:
+                continue
+            for sym, rows in re.findall(r'^\s*"([^"]+)":\s*(\[\[.*\]\]),?\s*$', text, re.M):
+                _events[sym] = [row[0] for row in json.loads(rows)]
+            break
+        if not _events:
+            print("[live-quote] no list of share splits: old prices are saved on a split morning")
+    return _events
+
+
+def _from_before_a_split(row, now_ms):
+    for day in split_days().get(row["symbol"], ()):
+        opens = datetime.strptime(day + " 09:15 +0530", "%Y-%m-%d %H:%M %z").timestamp() * 1000
+        if (opens - 2 * 60_000 <= now_ms < opens + LAST_KNOWN_MAX_AGE_MS
+                and (row.get("ts_ms") or 0) < opens):
+            return True
+    return False
+
+
 # Per-instance memory of quote rows (same shape as quote_cache rows), keyed
 # by symbol. Warm Vercel instances serve many requests, so this absorbs most
 # repeat lookups without a database round-trip.
@@ -173,6 +213,10 @@ def write_cache(rows):
     # batches in different orders locked each other's rows ("deadlock
     # detected", 25 Oct); a fixed order means they queue instead.
     rows = sorted({r["symbol"]: r for r in rows}.values(), key=lambda r: r["symbol"])
+    now_ms = int(time.time() * 1000)
+    rows = [r for r in rows if not _from_before_a_split(r, now_ms)]
+    if not rows:
+        return
     headers = _supa_headers()
     headers["Prefer"] = "resolution=merge-duplicates,return=minimal"
     body = json.dumps(rows).encode("utf-8")
