@@ -471,11 +471,12 @@ def day_state(day, now):
 
 
 def _names_it(sym, item):
-    # Whole words, capitals as they are: "TCS" but not "Mehul" for HUL.
+    # Whole words; short names with their capitals ("ITC"), long ones in any
+    # ("Spicejet" in the list is SpiceJet in the papers).
     text = item["h"] + " " + item["s"]
     names = company_names()[sym] + _short.get(sym, [])
     names += [" ".join(n.split()[:2]) for n in names if len(n.split()) > 2]
-    return any(re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", text) for n in names)
+    return any(re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", text, re.I if len(n) > 5 else 0) for n in names)
 
 
 def _day_row(sym, day):

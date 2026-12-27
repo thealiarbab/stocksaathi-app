@@ -54,9 +54,14 @@ const SPEAKS = /^(?:['’]s?)?\s*(?:md|ceo|cio|chief|economists?|research|report
 const OWN_NEWS = /^(?:['’]s?)?\s*(?:shares?|stock|q[1-4]|results?|profit|net|revenue|board|to (?:raise|sell|buy|acquire|launch)|raises|posts|reports|launches|appoints|cuts|hikes|gets|bags|wins|signs|completes|detects)\b/i;
 
 const isHouse = (sym, name, sector) => ADVISERS.has(sym) || HOUSES.has(sector) || HOUSE_NAME.test(name);
+// "SBI Healthcare" in a story about mutual funds is a fund, not the bank.
+const FUNDS = /\bmutual funds?\b/i;
 function isSpeaking(text, hit) {
   const after = text.slice(hit.to), before = text.slice(0, hit.from);
-  if (OWN_NEWS.test(after) || !TOPIC.test(text)) return false;
+  if (OWN_NEWS.test(after)) return false;
+  if (FUNDS.test(text) && /^\s+\p{Lu}/u.test(after)) return true;
+  // A research house at the end or before "says" speaks whatever the subject is.
+  if (!TOPIC.test(text) && !ADVISERS.has(hit.sym)) return false;
   return SPEAKS.test(after)
     || /^\s*:/.test(after) && !before.trim()                       // "Union Bank: rupee at 92"
     || (/^[\s.]*$/.test(after) && /[:|]\s*$/.test(before))          // "Rupee at 92: Union Bank"

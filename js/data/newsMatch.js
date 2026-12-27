@@ -204,6 +204,8 @@ const MORE_NAMES = [
   ["UNIONBANK", "Union Bank", "picked"], ["IDEA", "Idea", "strict"], ["NDTV", "NDTV", "caps"],
   ["ICICILIFE", "ICICI Prudential Life", "sure"], ["NATIONALUM", "NALCO", "caps"], ["MEDANTA", "Medanta", "sure"], ["CONCOR", "Concor", "sure"],
   ["STARHEALTH", "Star Health", "name"], ["CAMS", "CAMS", "caps"],
+  ["PRISMOYO", "OYO", "caps"], ["HONASA", "Mamaearth", "sure"], ["FIRSTCRY", "FirstCry", "sure"], ["EASEMYTRIP", "EaseMyTrip", "sure"],
+  ["IXIGO", "ixigo", "sure"], ["BLACKBUCK", "BlackBuck", "name"], ["BANKINDIA", "BoI", "caps"], ["BANKINDIA", "BOI", "caps"],
   ["MOTHERSON", "Motherson", "sure"], ["CROMPTON", "Crompton", "sure"], ["GROWW", "Groww", "sure"],
 ];
 // Full names of common words that mean nothing else.

@@ -73,6 +73,7 @@ check("empty day", (news.company_day("SBIN", DAY, at("2026-12-27 10:00")), ("SBI
 news.build_company = lambda sym: None
 check("search failed", (news.company_day("SBIN", DAY, at("2026-12-27 10:00")), ("SBIN", DAY) in store), ((None, False), False))
 check("whole words only", [news._names_it("HINDUNILVR", {"h": h, "s": ""}) for h in ("Mehul Shah sees gains", "HUL shares slip")], [False, True])
+check("the papers' spelling", news._names_it("SPICEJET", {"h": "SpiceJet denies fund diversion", "s": ""}), True)
 
 print(f"{failed} faults" if failed else "news of a finished day: ok")
 sys.exit(1 if failed else 0)
