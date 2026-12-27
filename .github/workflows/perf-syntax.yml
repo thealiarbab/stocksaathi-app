@@ -220,6 +220,10 @@ jobs:
       - name: Report card — score, ledger and copy
         run: node scripts/test-report-card.mjs
 
+      # Which companies a headline names. A wrong one is worse than none.
+      - name: News, company names in headlines
+        run: node scripts/test-news-names.mjs
+
   prompt-version-sync:
     name: CURRENT_PROMPT_VERSION matches across customCrash.js and pregen-crashes.mjs
     runs-on: ubuntu-latest

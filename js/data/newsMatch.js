@@ -5,17 +5,26 @@
 // headline about any of them is tagged, not only the ~45 big names of the hand
 // list in news.js. Used by the news page of the new look (news/view2.js).
 //
-// Three kinds of name, from safest to riskiest:
-//   strong  "Bajaj Finance", "Asian Paints": matched anywhere, any case.
-//   weak    one word or only common words ("Dabur", "Indian Bank"): must be
-//           written with capitals, and the text must be about markets
-//           (shares, Q2, profit, crore, ...). "an Indian bank" never matches.
-//   strict  words that are also everyday or market words ("Eternal", "BSE"):
-//           must be followed by shares/stock/Ltd/Q1-Q4/results.
-// Short all-capital names (TCS, RIL, NTPC) must appear in capitals.
-//   named   a hand-picked name of everyday words ("Indian Oil"): capitals.
-// When two names overlap ("Bank of India" inside "Central Bank of India"),
-// the longer one wins.
+// A wrong company is worse than none, so each name has a kind:
+//   sure    picked by hand ("Asian Paints"): anywhere, in any letters.
+//   name    a full name of two or more words ("Blue Star"): with capitals.
+//   phrase  a full name that is also ordinary English ("Black Box"), and
+//   picked  one of everyday words or a surname ("Indian Oil", "Kotak"): with
+//           capitals; In Title Case only with "shares", "Q2", "Raises" after it.
+//   firm    everyday words that together are only the company ("Oil India").
+//   weak    one word or only common words ("Emami", "Star Cement"): the text
+//           must also be about markets (shares, Q2, profit, crore, ...).
+//   strict  also a first name or an everyday word ("Anup", "Focus"): "shares
+//           fall", "Q2" or "gains 3%" must follow. "Anup shares his story" is
+//           not about a share.
+//   caps    TCS, NTPC: in capitals.
+// Never: a state, a city or a trade alone ("Karnataka", "Solar"); a name that
+// goes on ("Reliance Defence", "Trent Boult"); a surname after a first name
+// ("Uday Kotak"). A longer name wins over a shorter one inside it, also when it
+// does not count itself. In "Eternal, Swiggy shares" one name helps the other.
+//
+// The Android app has the same rule in Kotlin (NewsNameRule.kt). A change here
+// needs the same change there; scripts/news-headlines.txt tests both.
 // =============================================================================
 
 // Words that say little about which company it is.
@@ -42,7 +51,7 @@ sciences research education info data cloud internet online commerce market mark
 exchange stock south north east west central southern eastern western northern state
 union city urban rural development commercial trust royal prime super star sun great
 grand modern smart future premier supreme ultra max mega ideal one the of and & in
-pvt private public lifesciences specialty speciality industrial industrials
+pvt private public lifesciences specialty speciality industrial industrials mfg manufacturing
 `.trim().split(/\s+/));
 
 // Single words that are ordinary English or market words: too risky to match
@@ -111,7 +120,7 @@ export const ALIASES = {
   RVNL: ["RVNL", "Rail Vikas Nigam"],
   BPCL: ["BPCL"],
   HINDPETRO: ["HPCL"],
-  IOC: ["IOC", "Indian Oil"],   // "Indian oil companies" is not the company: see NAMED
+  IOC: ["IOC", "Indian Oil"],   // "Indian oil companies" is not the company: see PICKED_KIND
   GAIL: ["GAIL"],
   MCX: ["MCX"],
   CDSL: ["CDSL"],
@@ -178,9 +187,68 @@ export const ALIASES = {
   RECLTD: ["REC"],
 };
 
-const NAMED = new Set(["Indian Oil", "Power Grid", "Coal India", "Reliance", "Kotak", "Eternal", "Eicher", "Titan"]);
-// "MCX gold rates" is about gold: the exchange itself only with "shares" after it.
-const ONLY_SHARES = new Set(["MCX"]);
+const words = (text) => new Set(text.trim().split(/\s+/));
+const phrases = (text) => new Set(text.trim().split(/\s*,\s*/));
+
+// Hand-picked names that are not safe in every text, and their kind.
+const PICKED_KIND = {
+  "Titan": "weak", "Eternal": "weak", "Trent": "weak", "Lupin": "weak", "Vedanta": "weak", "Naukri": "weak",
+  "Indian Oil": "picked", "Power Grid": "picked", "Reliance": "picked", "Kotak": "picked", "Eicher": "picked",
+  "Britannia": "picked",
+  "Coal India": "firm", "MCX": "strict",
+};
+// More of them. Not in ALIASES: the news search on the server takes its search
+// words from there.
+const MORE_NAMES = [
+  ["UNIONBANK", "Union Bank", "picked"], ["IDEA", "Idea", "strict"], ["NDTV", "NDTV", "caps"],
+  ["ICICILIFE", "ICICI Prudential Life", "sure"], ["NATIONALUM", "NALCO", "caps"], ["MEDANTA", "Medanta", "sure"], ["CONCOR", "Concor", "sure"],
+  ["STARHEALTH", "Star Health", "name"], ["CAMS", "CAMS", "caps"],
+  ["MOTHERSON", "Motherson", "sure"], ["CROMPTON", "Crompton", "sure"], ["GROWW", "Groww", "sure"],
+];
+// Full names of common words that mean nothing else.
+const FIRM = phrases(`
+bank of india, central bank of india, union bank of india, south indian bank, city union bank, oil india,
+india cements, united spirits, united breweries, engineers india, shipping corporation of india,
+steel authority of india, life insurance corporation of india, general insurance corporation of india,
+hindustan construction company, great eastern shipping company, national fertilizers, indian energy exchange
+`);
+const PICKED_FULL = phrases("indian bank");
+const PHRASE = phrases(`
+black box, blue star, just dial, data patterns, control print, go fashion, brand concepts, master trust,
+on door concepts, service care, cell point, step two, prime fresh, trust fintech, share india securities,
+asset reconstruction company, popular foundations, real growth corporation, capital trade links,
+permanent magnets, we win, prime focus, creative eye, global surfaces, natural capsules, modern dairies,
+modern threads, speciality restaurants, speciality medicines, true colors, luxury time, crazy snacks,
+drone destination, toss the coin, indian phosphate, golden tobacco, royal sense, auto pins, asia capital,
+healthy investments, sharp investments, global defence industries
+`);
+
+// Full names of one word that are also a first name or an ordinary word.
+const ALSO_A_WORD = words(`
+arvind atul suraj vipul amal yogi kaya ashima sandesh sangam trident cupid symphony skipper ethos nile
+archies midwest mazda antarctica kross pakka take superhouse linc khaitan rane arshiya shrenik glottis
+`);
+// The first word of a company, but alone a place, a trade, an ordinary word or
+// a bigger company abroad: never the company.
+const NOT_ALONE = words(`
+karnataka gujarat goa punjab kerala orissa odisha assam bengal bihar rajasthan maharashtra andhra tamil
+tamilnadu madras chennai bombay mumbai delhi kolkata calcutta hyderabad mysore nagpur kanpur ludhiana vapi
+saurashtra utkal magadh avadh ganges brahmaputra panchmahal terai asia pacific atlanta atlantaa boston oxford
+cambridge california victoria austin midland benares davangere mp up ur gb ph bhagyanagar orient
+solar coal tourism marine highway diamond metro container tube dredging graphite alkali vinyl granules
+insecticides wheels chartered mercantile dollar heritage page force platinum total travel yes has looks
+leading reliable generic command source onward choice mask explicit punctual moving mount eighty systematic
+interactive action avatar scan ask dar tiger rain ruby coral marble gemstone sapphire orchid pine expo empire
+summit bridge june olympic oracle honda hitachi novartis prudential franklin sumitomo minolta wework responsive
+robust superior unified noble royal safari orbit plaza peoples hybrid intense excel endurance loyal makers
+majestic magnum prospect retina shining signpost stellar vibrant wonder destiny frontline harmony epic danish
+capital federal jammu kashmir sind nadu
+`);
+// Beginnings of names that are ordinary words or a state ("Blue Chip India").
+const NOT_SHORT = phrases(`
+blue chip, south asian, indo us, all time, my money, real growth, one point, asset reconstruction, capital small,
+social worth, asian star, asian energy
+`);
 
 // Strings that contain a listed name but are about something else.
 const MASK = [
@@ -192,6 +260,7 @@ const MASK = [
   "kotak securities", "kotak institutional", "kotak mutual", "kotak amc", "kotak neo", "kotak alternate",
   "on bse", "on the bse", "nse and bse", "bse and nse", "nse, bse", "bse, nse",
 ];
+const MASKED = MASK.map((m) => new RegExp(m, "gi"));
 
 // Words that show a text is about a company's shares or results.
 const CONTEXT = new Set(`
@@ -202,18 +271,80 @@ merger board listing listed buyback bonus split sebi nclt ebitda margin margins
 mcap investors investor shareholders fy26 fy27 fy25 rally surges jumps falls slumps
 tanks soars plunges climbs gains rises declines outlook guidance deal contract
 company firm ceo md chairman subsidiary plant capex
+upside upgrade upgrades downgrade downgrades merge merges fy28 h1 h2
 `.trim().split(/\s+/));
 
-const FOLLOW = new Set(["share", "shares", "stock", "stocks", "ltd", "limited",
-  "q1", "q2", "q3", "q4", "results", "ipo", "scrip", "counter"]);
+// "Reliance group", "Kotak Securities", "SBI Research": another house.
+const HOUSE = words(`
+group family foundation securities mutual amc institutional research ratings metlife pension university school
+college academy trust venture ventures neo alternate sons chess marathon
+`);
+// "Reliance on imports", "TCS on foreign trips" (a tax), but "Reliance on Friday said".
+const NOT_BEFORE = new Map([["reliance", words("on upon")], ["tcs", words("on rate rates threshold")]]);
+const DAYS = words("monday tuesday wednesday thursday friday saturday sunday");
+// Short capitals with a second meaning: two taxes, the Olympic committee.
+const NOT_WITH = new Map([
+  ["tcs", words("remittance remittances lrs tds tour")], ["itc", words("mismatch reversal claim claims gstr input refund refunds")],
+  ["ioc", words("olympic olympics athletes athlete boxing")],
+]);
+// Cadets, training institutes, a cricket council, a deputy chief minister: only
+// in a text about markets. The football league, the exchange in Karachi, families
+// below the poverty line (BPL), ration rice (PDS), makers of electronics (EMS) and
+// the like: only with "shares" or "Q2" after them.
+const CAPS_WITH_MARKET = words("ncc iti acc ioc dcm icds sis grp til");
+const CAPS_WITH_SHARES = words("epl kse mps bpl pds fdc dcw efc bsl avax ems");
+// In A HEADLINE ALL IN CAPITALS these are words.
+const CAPS_ALSO_A_WORD = words("sail rec hal bel gail take rites pakka sonam nava cams");
+// Houses that write about other companies' shares.
+const ADVISERS = words("MOTILALOFS JMFINANCIL ANGELONE NUVAMA GEOJITFSL EMKAY ANANDRATHI ICRA CRISIL CARERATING CHOICEIN");
+const ADVICE = words("target targets upside buy sell rating ratings picks sees says coverage upgrades downgrades recommends stocks");
 
-const SMALL = new Set(["of", "and", "&", "the", "in", "for"]);
+const SHARE = words("share shares stock");
+const MOVES = words(`
+rise rises rose rising fall falls fell falling jump jumps jumped surge surges surged soar soars soared zoom zooms
+rally rallies rallied gain gains gained climb climbs climbed drop drops dropped slip slips slipped slump slumps
+slumped sink sinks sank tank tanks tanked tumble tumbles tumbled crash crashes crashed plunge plunges plunged
+slide slides slid decline declines declined dip dips hit hits rebound rebounds recover recovers up down
+`);
+const AFTER_SHARES = words(`
+higher lower flat steady end ends close closes open opens trade trades trading list lists listed debut under
+today now after as ahead amid are were is
+`);
+// "in focus", "at record high".
+const IN_WHAT = words("focus demand news red green");
+const AT_WHAT = words("record lifetime all 52 multi rs");
+// "Kartik shares gains from his first trade".
+const GAINS_OF = words("from of with");
+const FOLLOW = words("q1 q2 q3 q4 ltd limited ipo scrip counter");
+// What a company does or has, In A Title Case Headline.
+const DOES = words(`
+results result profit net revenue earnings board ceo cfo md chairman dividend buyback bonus order to says wins
+won bags gets secures signs buys acquires sells launches plans raises cuts hikes posts reports approves declares
+announces appoints names commissions eyes unveils invests expands recalls bids files adds
+`);
+// Capitals that may stand before a name without being a part of it.
+const BEFORE = words(`
+why how what when where who which is are was will can should could may does did has have if as after before while
+with without for in on at by from to & or of the vs buy sell hold shares share stocks stock brokerages analysts
+breaking exclusive update watch now not but like unlike than lender explorer refiner jeweller automaker
+`);
+const MAY_FOLLOW = words(`
+india january february march april may june july august september october november december
+monday tuesday wednesday thursday friday saturday sunday
+`);
+
+const SMALL = words("of & the in for");
+const SMALL_IN_TITLES = words("of & the in for on at to by with from as a an or is vs s");
 
 const TOKEN = /[\p{L}\p{N}&]+/gu;
 
+// One form for "Pharma" and "Pharmaceuticals", "and" and "&".
+const SAME = new Map([["and", "&"], ["pharmaceuticals", "pharma"], ["pharmaceutical", "pharma"], ["laboratories", "labs"], ["infrastructure", "infra"], ["technologies", "tech"]]);
+const keyOf = (word) => { const l = word.toLowerCase(); return SAME.get(l) || l; };
+
 function tokens(text) {
   const out = [];
-  for (const m of String(text || "").matchAll(TOKEN)) out.push(m[0]);
+  for (const m of String(text || "").matchAll(TOKEN)) out.push({ raw: m[0], key: keyOf(m[0]), from: m.index, to: m.index + m[0].length });
   return out;
 }
 
@@ -228,26 +359,25 @@ export function cleanName(name) {
   return s.replace(/^the\s+/i, "").trim();
 }
 
-// Name minus trailing common words: "Dabur India" → "Dabur",
-// "Britannia Industries" → "Britannia". Null when nothing useful is left.
-function coreName(clean) {
-  const w = clean.split(" ");
-  while (w.length > 1 && GENERIC.has(w[w.length - 1].toLowerCase())) w.pop();
-  const core = w.join(" ");
-  if (core === clean) return null;
-  if (w.every(x => GENERIC.has(x.toLowerCase()))) return null;
-  return core;
-}
+const isShortCaps = (raw) => /^[A-Z0-9&]{2,5}$/.test(raw);
+const isCapital = (raw) => (raw[0] >= "0" && raw[0] <= "9") || raw[0] !== raw[0].toLowerCase();
+const isGeneric = (w) => GENERIC.has(w.key);
+const said = (list) => list.map((w) => w.key).join(" ");
 
-function classify(words, raw) {
-  const lw = words.map(w => w.toLowerCase());
-  const letters = lw.join("");
-  if (words.length === 1 && COMMON_WORD.has(lw[0])) return "strict";
-  if (words.length === 1 && /^[A-Z0-9&]{2,5}$/.test(raw.replace(/[^A-Za-z0-9&]/g, ""))) return "caps";
-  if (letters.length < 4) return null;   // too short to trust
-  if (words.length === 1) return GENERIC.has(lw[0]) ? "strict" : "weak";
-  if (lw.every(x => GENERIC.has(x))) return "weak";
-  return "strong";
+/** The kind of a full name, or null: not to be used. */
+function kindOf(list) {
+  const key = said(list);
+  if (list.length === 1) {
+    if (NOT_ALONE.has(key)) return null;
+    if (COMMON_WORD.has(key) || ALSO_A_WORD.has(key)) return "strict";
+    if (isShortCaps(list[0].raw)) return "caps";
+    return key.length < 4 ? null : GENERIC.has(key) ? "strict" : "weak";
+  }
+  if (key.length < 5) return null;
+  if (FIRM.has(key)) return "firm";
+  if (PICKED_FULL.has(key)) return "picked";
+  if (PHRASE.has(key)) return "phrase";
+  return list.every(isGeneric) ? "weak" : "name";
 }
 
 /** Long work in small pieces: `await rest()` lets the page draw and answer a
@@ -257,7 +387,9 @@ export function breather() {
   return () => (performance.now() - t < 12 ? undefined : new Promise((r) => setTimeout(() => { t = performance.now(); r(); }, 0)));
 }
 
-const firstWord = (name) => /[\p{L}\p{N}&]+/u.exec(String(name || "").replace(/^\s*the\s+/i, ""))?.[0].toLowerCase();
+// Rights, partly paid shares and the like stand in the list under the company's name.
+const RIGHTS = /-RE\d*$/;
+const SECOND_PAPER = /PP$|DVR|CCPS$/;
 
 /**
  * Build a matcher from the stock list. rows: [{symbol, name, kind}].
@@ -268,145 +400,165 @@ const firstWord = (name) => /[\p{L}\p{N}&]+/u.exec(String(name || "").replace(/^
  * Resolves to (text) => [symbols].
  */
 export async function buildMatcher(rows, texts, rest = () => {}) {
-  const said = new Set(texts.join("\n").toLowerCase().split(/[^\p{L}\p{N}&]+/u));
-  const byFirst = new Map();   // first word (lower) → [{sym, words, tier}]
+  const inTexts = new Set(tokens(texts.join("\n")).map((w) => w.key));
+  const byFirst = new Map();   // first word -> [{sym, list, key, kind}]
   const seen = new Set();
-  function add(sym, phrase, tierOverride) {
-    const words = tokens(phrase);
-    if (!words.length) return;
-    const tier = tierOverride || classify(words, phrase);
-    if (!tier) return;
-    const lw = words.map(w => w.toLowerCase());
-    const key = sym + "|" + lw.join(" ");
-    if (seen.has(key)) return;
-    seen.add(key);
-    const list = byFirst.get(lw[0]) || [];
-    list.push({ sym, lw, words, tier });
-    byFirst.set(lw[0], list);
-  }
+  const add = (sym, list, kind) => {
+    const key = said(list);
+    if (!kind || seen.has(sym + "|" + key)) return;
+    seen.add(sym + "|" + key);
+    if (!byFirst.has(list[0].key)) byFirst.set(list[0].key, []);
+    byFirst.get(list[0].key).push({ sym, list, key, kind });
+  };
 
-  const all = rows.filter(r => r && r.symbol && (r.kind || "EQUITY") === "EQUITY");
-  const known = new Set(all.map(r => r.symbol));
+  const all = rows.filter((r) => r && r.symbol && (r.kind || "EQUITY") === "EQUITY");
+  const known = new Set(all.map((r) => r.symbol));
   await rest();
-  const equities = all.filter(r => said.has(firstWord(r.name)));
-  // A shortened name is kept only when nothing else answers to it: "Godrej"
-  // (five Godrej companies), "SBI" (the bank's own short name) and "PNB"
-  // (PNB Housing, PNB Gilts and the bank) are all dropped.
-  const counts = new Map();
-  const bump = k => counts.set(k, (counts.get(k) || 0) + 1);
-  const cleans = new Map();
-  let k = 0;
-  for (const r of equities) {
-    if (++k % 50 === 0) await rest();
-    const c = cleanName(r.name || "");
-    if (!c) continue;
-    cleans.set(r.symbol, c);
-    bump(c.toLowerCase());
-    bump("first:" + tokens(c)[0]?.toLowerCase());
-    const core = coreName(c);
-    if (core) bump(core.toLowerCase());
-  }
-  const aliasNames = new Set();
-  for (const names of Object.values(ALIASES)) for (const n of names) aliasNames.add(tokens(n).join(" ").toLowerCase());
   // The hand-picked names first: the first entry of a name counts.
+  const picked = new Set();
+  const pick = (sym, name, kind) => {
+    const list = tokens(name);
+    picked.add(said(list));
+    if (known.has(sym)) add(sym, list, kind);
+  };
   for (const [sym, names] of Object.entries(ALIASES)) {
-    if (!known.has(sym)) continue;
-    for (const n of names) {
-      const w = tokens(n);
-      const caps = w.length === 1 && /^[A-Z0-9&]{2,6}$/.test(n.replace(/[^A-Za-z0-9&]/g, ""));
-      // A hand-picked name is safe as written, except bare capitals (RIL,
-      // TCS) which must appear in capitals.
-      add(sym, n, ONLY_SHARES.has(n) ? "strict" : caps ? "caps" : NAMED.has(n) ? "named" : "strong");
-    }
+    for (const n of names) pick(sym, n, PICKED_KIND[n] || (/^[A-Z0-9&]{2,6}$/.test(n) ? "caps" : "sure"));
   }
-  for (const [sym, c] of cleans) {
+  for (const [sym, n, kind] of MORE_NAMES) pick(sym, n, kind);
+
+  let k = 0;
+  const groups = new Map();   // first word -> the companies that begin with it
+  for (const r of all) {
     if (++k % 50 === 0) await rest();
-    if ((counts.get(c.toLowerCase()) || 0) === 1) add(sym, c);
-    const core = coreName(c);
-    if (!core) continue;
-    const cw = tokens(core);
-    const ck = cw.join(" ").toLowerCase();
-    if (counts.get(core.toLowerCase()) !== 1 || aliasNames.has(ck)) continue;
-    if (cw.length === 1 && (counts.get("first:" + ck) || 0) > 1) continue;
-    const t = classify(cw, core);
-    if (!t) continue;
-    // A shortened name is never trusted as much as the full one, and a
-    // one-word shortening ("Federal", "Anup", "Karnataka") is usually an
-    // ordinary word or a person's name ("SMS" for SMS Pharmaceuticals), so it
-    // needs "shares"/"Q2" after it.
-    add(sym, core, cw.length === 1 ? "strict" : (t === "strong" ? "weak" : t));
+    if (RIGHTS.test(r.symbol)) continue;
+    const list = tokens(cleanName(r.name));
+    if (!list.length || !inTexts.has(list[0].key)) continue;
+    if (!groups.has(list[0].key)) groups.set(list[0].key, []);
+    groups.get(list[0].key).push({ sym: r.symbol, list, key: said(list) });
+  }
+  for (const group of groups.values()) {
+    for (const c of group) {
+      if (++k % 50 === 0) await rest();
+      const same = group.filter((o) => o.key === c.key);
+      const first = same.filter((o) => !SECOND_PAPER.test(o.sym));
+      if (same.length > 1 && (first.length !== 1 || first[0] !== c)) continue;
+      add(c.sym, c.list, kindOf(c.list));
+      // "Emami Paper Mills" is also "Emami Paper", but not "Emami": a shorter
+      // name counts only when no other company begins with it.
+      for (let n = c.list.length - 1; n > 0 && isGeneric(c.list[n]); n--) {
+        const list = c.list.slice(0, n);
+        const key = said(list);
+        if (list.every(isGeneric)) break;
+        if (SMALL.has(list[n - 1].key) || picked.has(key) || NOT_SHORT.has(key)) continue;
+        if (list.every((x) => NOT_ALONE.has(x.key) || SMALL.has(x.key)) || (n > 1 && key.length < n + 3)) continue;
+        if (group.some((o) => o.key !== c.key && (o.key + " ").startsWith(key + " "))) break;
+        add(c.sym, list, n > 1 ? "weak" : "strict");
+      }
+    }
   }
 
   // One piece of text at a time: call it for the headline and the summary
   // separately, because whether capitals mean anything depends on the piece.
-  return function match(text) {
-    let src = String(text || "");
-    const lower = src.toLowerCase();
-    if (MASK.some(m => lower.includes(m))) {
-      let masked = src;
-      for (const m of MASK) {
-        let i;
-        while ((i = masked.toLowerCase().indexOf(m)) !== -1) {
-          masked = masked.slice(0, i) + " ".repeat(m.length) + masked.slice(i + m.length);
-        }
-      }
-      src = masked;
+  return (text) => companiesIn(String(text || ""), byFirst);
+}
+
+function companiesIn(text, byFirst) {
+  const src = MASKED.reduce((t, m) => t.replace(m, (x) => "|".repeat(x.length)), text);
+  const w = tokens(src);
+  const between = (i) => src.slice(w[i - 1].to, w[i].from);
+  const isNext = (i) => i > 0 && i < w.length && /^\s+$/.test(between(i));
+  const isJoined = (i) => isNext(i) || /^[.\-'’]$/.test(between(i)) || (w[i - 1].raw.length <= 2 && /^\.\s+$/.test(between(i)));
+  const has = (set, i) => i >= 0 && i < w.length && set.has(w[i].key);
+  const isPercent = (i) => i < w.length && /^[0-9]/.test(w[i].raw) && /^(%| ?per ?cent)/.test(src.slice(w[i].to));
+
+  // Every place where the words of a name stand, whatever the letters.
+  const places = [];
+  for (let a = 0; a < w.length; a++) {
+    for (const c of byFirst.get(w[a].key) || []) {
+      const b = a + c.list.length;
+      if (b <= w.length && c.list.every((x, j) => x.key === w[a + j].key && (j === 0 || isJoined(a + j)))) places.push({ c, a, b, state: 0 });
     }
-    const words = tokens(src);
-    if (!words.length) return [];
-    const lw = words.map(w => w.toLowerCase());
-    // In Title Case Headlines every word has a capital, so capitals prove
-    // nothing and a weak name needs "shares"/"Q2" after it, like a strict one.
-    let big = 0, all = 0;
-    for (let i = 0; i < words.length; i++) {
-      if (SMALL.has(lw[i]) || !/^\p{L}/u.test(words[i])) continue;
-      all++;
-      if (words[i][0] !== lw[i][0]) big++;
-    }
-    const titleCase = all >= 4 && big / all > 0.6;
-    let context = null;
-    const hasContext = () => {
-      if (context === null) context = lw.some(w => CONTEXT.has(w)) || src.includes("₹");
-      return context;
-    };
-    const hits = [];
-    for (let i = 0; i < lw.length; i++) {
-      const cands = byFirst.get(lw[i]);
-      if (!cands) continue;
-      for (const c of cands) {
-        const n = c.lw.length;
-        if (i + n > lw.length) continue;
-        let ok = true;
-        for (let j = 1; j < n; j++) if (lw[i + j] !== c.lw[j]) { ok = false; break; }
-        if (!ok) continue;
-        if (c.tier === "caps") {
-          if (words[i] !== c.words[0]) continue;
-        } else if (c.tier !== "strong") {
-          // Written as a name: every word capitalised (or a number).
-          let capd = true;
-          for (let j = 0; j < n; j++) {
-            if (SMALL.has(lw[i + j])) continue;
-            const ch = words[i + j][0];
-            if (!(ch >= "0" && ch <= "9") && ch === ch.toLowerCase()) { capd = false; break; }
-          }
-          if (!capd) continue;
-          if (c.tier === "named") { hits.push({ sym: c.sym, a: i, b: i + n }); continue; }
-          if (!hasContext()) continue;
-          if ((c.tier === "strict" || titleCase) && !FOLLOW.has(lw[i + n])) continue;
-        }
-        hits.push({ sym: c.sym, a: i, b: i + n });
-      }
-    }
-    if (!hits.length) return [];
-    // Longest name wins where two overlap.
-    hits.sort((x, y) => (y.b - y.a) - (x.b - x.a));
-    const taken = [];
-    const out = [];
-    for (const h of hits) {
-      if (taken.some(t => h.a < t.b && t.a < h.b && !(t.a === h.a && t.b === h.b))) continue;
-      taken.push(h);
-      if (!out.includes(h.sym)) out.push(h.sym);
-    }
-    return out;
+  }
+  if (!places.length) return [];
+
+  // In Title Case Headlines, and in CAPITALS, a capital proves nothing. The
+  // names themselves, the first word and "GDP" say nothing about it.
+  const isLoud = w.length >= 3 && src !== src.toLowerCase() && src === src.toUpperCase();
+  const rest = w.filter((x, i) => i > 0 && !SMALL_IN_TITLES.has(x.key) && /^\p{L}/u.test(x.raw) && x.raw[0].toLowerCase() !== x.raw[0].toUpperCase()
+    && !/^[A-Z0-9&]{2,}$/.test(x.raw) && !places.some((p) => p.a <= i && i < p.b));
+  const isTitle = isLoud || rest.filter((x) => isCapital(x.raw)).length > 0.6 * rest.length;
+
+  // The word after a name, also after "'s".
+  const after = (b) => {
+    if (b >= w.length) return -1;
+    if (w[b].key === "s" && /^['’]$/.test(between(b))) return isNext(b + 1) ? b + 1 : -1;
+    return isNext(b) || /^['’]\s+$/.test(between(b)) ? b : -1;
   };
+  // "Anup shares fall", not "Anup shares his story".
+  const isShares = (i) => {
+    if (!has(SHARE, i)) return false;
+    const j = i + 1;
+    if (!isNext(j)) return j >= w.length || between(j) !== "-";
+    if (has(MOVES, j)) return !(/^gains?$/.test(w[j].key) && has(GAINS_OF, j + 1));
+    if (w[j].key === "&") return j + 1 < w.length && isCapital(w[j + 1].raw);
+    if (w[j].key === "in") return has(IN_WHAT, j + 1);
+    if (w[j].key === "at") return has(AT_WHAT, j + 1);
+    return has(AFTER_SHARES, j) || isPercent(j) || (w[i].key !== "shares" && /^prices?$/.test(w[j].key));
+  };
+  const isAboutMarkets = (a, b) => src.includes("₹")
+    || w.some((x, i) => (i < a || i >= b) && CONTEXT.has(x.key) && (i !== b || !/^(shares?|stocks?)$/.test(x.key) || isShares(i)));
+
+  /** 2: it is the company. 1: only beside another one ("Eternal, Swiggy"). 0: no. */
+  function judge({ c, a, b }) {
+    const next = after(b);
+    if (has(HOUSE, next)) return 0;
+    if (NOT_BEFORE.has(c.key) && has(NOT_BEFORE.get(c.key), next) && !has(DAYS, next + 1)) return 0;
+    if (NOT_WITH.has(c.key) && w.some((x) => NOT_WITH.get(c.key).has(x.key))) return 0;
+    const isFollowed = has(FOLLOW, next) || isShares(next);
+    const isDoing = isFollowed || has(DOES, next);
+    if (ADVISERS.has(c.sym) && !isFollowed && w.some((x, i) => (i < a || i >= b) && ADVICE.has(x.key))) return 0;
+    if (c.kind === "sure") return 2;
+    if (c.kind === "caps") {
+      if (w[a].raw !== c.list[0].raw) return 0;
+      if (isLoud && CAPS_ALSO_A_WORD.has(c.key)) return isDoing ? 2 : 1;
+      if (CAPS_WITH_SHARES.has(c.key)) return isFollowed ? 2 : 1;
+      return !CAPS_WITH_MARKET.has(c.key) || isFollowed || isAboutMarkets(a, b) ? 2 : 1;
+    }
+    const own = w.slice(a, b);
+    if (!own.every((x, i) => SMALL.has(x.key) || isCapital(x.raw) || x.raw === c.list[i].raw)) {
+      return c.kind === "name" && !own.some((x) => isCapital(x.raw)) && isShares(next) ? 2 : 0;
+    }
+    if (c.kind === "name") return 2;
+    if (c.kind === "phrase") return !isTitle || isDoing ? 2 : 1;
+    // "Uday Kotak", "Exim Bank of India", "An Indian Bank", "Self-Reliance".
+    if (a > 0 && between(a).endsWith("-")) return 0;
+    if (isNext(a) && isCapital(w[a - 1].raw) && !has(BEFORE, a - 1) && (isLoud || !/^[A-Z0-9&]{2,}$/.test(w[a - 1].raw))) return 0;
+    if (c.kind === "firm") return 2;
+    // "Trent Boult", "Emami Agrotech".
+    const goesOn = !isTitle && next === b && isCapital(w[b].raw) && !isDoing && !has(MAY_FOLLOW, b) && !/^[A-Z0-9&]{2,}$/.test(w[b].raw);
+    if (goesOn && (c.list.length === 1 || (c.kind === "weak" && c.list.every(isGeneric)))) return 0;
+    if (isFollowed || (has(MOVES, next) && [1, 2, 3, 4].some((j) => isPercent(next + j)))) return 2;
+    if (c.kind === "strict") return 1;
+    if (isTitle) return isDoing ? 2 : 1;
+    return c.kind === "picked" || isAboutMarkets(a, b) ? 2 : 1;
+  }
+
+  places.sort((x, y) => (y.b - y.a) - (x.b - x.a));
+  const taken = [];
+  for (const p of places) {
+    if (taken.some((t) => p.a < t.b && t.a < p.b && !(t.a === p.a && t.b === p.b) && t.c.sym !== p.c.sym)) continue;
+    p.state = judge(p);
+    taken.push(p);
+  }
+  const areListed = (x, y) => (x.b === y.a && /^\s*[,/]\s*$/.test(between(y.a)))
+    || (x.b + 1 === y.a && w[x.b].key === "&" && isNext(y.a) && /^,?\s+$/.test(between(x.b)));
+  for (let isMore = true; isMore;) {
+    isMore = false;
+    for (const p of taken) {
+      if (p.state !== 1 || !taken.some((t) => t.state === 2 && (areListed(t, p) || areListed(p, t)))) continue;
+      p.state = 2;
+      isMore = true;
+    }
+  }
+  return [...new Set(taken.filter((p) => p.state === 2).map((p) => p.c.sym))];
 }

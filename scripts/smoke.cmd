@@ -15,6 +15,7 @@ node "%~dp0test-shared-chat.mjs" || exit /b 1
 node "%~dp0check-op-access.mjs" || exit /b 1
 node "%~dp0test-logout-cleanup.mjs" || exit /b 1
 node "%~dp0test-news-tips.mjs" || exit /b 1
+node "%~dp0test-news-names.mjs" || exit /b 1
 "%PY%" "%~dp0test-news-tips.py" || exit /b 1
 node "%~dp0test-share-events.mjs" || exit /b 1
 node "%~dp0test-day-value.mjs" || exit /b 1
