@@ -17,6 +17,7 @@ import { serverNow } from "./serverTime.js";
 import { getInstrument } from "./universe.js";
 import { nseHolidayName } from "./nseCalendar.js";
 import { adjustBars, adjustPrevClose } from "./shareEvents.js";
+import { askTime, endMissing, seenOf } from "./dayEnd.js";
 
 // Hotfix68a: BSE-only stocks need ".BO" suffix when forwarded to Yahoo via
 // /api/live-quote etc. The server's existing logic (`ticker = symbol if "."
@@ -570,8 +571,11 @@ export async function getHistory(symbol, range = "1y", interval = "1d", opts = {
   const sig = opts.signal || null;
   if (!opts.noCache) {
     const cached = _historyCache.get(key);
-    if (cached && Date.now() - cached.ts < HISTORY_TTL_MS) return cached.data;
+    // opts.dayEnd: only an answer that holds the end of the session (dayEnd.js).
+    const seen = opts.dayEnd ? seenOf(cached?.data) : null;
+    if (cached && Date.now() - cached.ts < HISTORY_TTL_MS && !(opts.dayEnd && (!seen || endMissing(seen)))) return cached.data;
   }
+  const askedAt = askTime();
   if (sig?.aborted) {
     const err = new Error("aborted"); err.name = "AbortError"; throw err;
   }
@@ -638,6 +642,7 @@ export async function getHistory(symbol, range = "1y", interval = "1d", opts = {
   if (!h) h = await eodHistory(symbol);
   if (h?.source === "yahoo" && h.ohlc?.length) h = { ...h, ohlc: dropNoTradeBars(h.ohlc) };
   if (h?.ohlc?.length) h = { ...h, ohlc: adjustBars(symbol, h.ohlc) };
+  if (h?.source === "yahoo") h.gotAt = askedAt;
   _historyCache.set(key, { data: h, ts: cachedAt(h, HISTORY_TTL_MS) });
   return h;
 }

@@ -12,6 +12,7 @@ import { getState } from "../../state.js";
 import { getInstrument, getAllInstruments } from "../../data/universe.js";
 import { getQuote, getCachedQuotes, subscribeToQuotes } from "../../data/marketData.js";
 import { marketStatus } from "../../data/prices.js";
+import { endTurn, endCame, seenOf } from "../../data/dayEnd.js";
 import { SHARE_EVENTS, inTodaysShares, sharesSince } from "../../data/shareEvents.js";
 import { search } from "../../features/stockSearch.js";
 import { track } from "../../features/track.js";
@@ -66,7 +67,7 @@ export const fullChartOpen = () => !!_open;
 
 /**
  * o.symbol, o.range, o.mode ("line" | "candles"), o.custom ({ from, to } or null)
- * o.load(symbol, range, { candles, custom }) -> Promise<{ ohlc } | null>
+ * o.load(symbol, range, { candles, custom, dayEnd }) -> Promise<{ ohlc } | null>
  * o.pickDates() -> Promise<{ from, to } | null>
  * o.canTrade(symbol) -> bool, o.onDeal(symbol, side), o.onClose({ symbol, range, mode, custom })
  */
@@ -79,7 +80,7 @@ export function openFullChart(o) {
   root.setAttribute("role", "dialog");
   root.setAttribute("aria-modal", "true");
   const find = (s) => root.querySelector(s);
-  let big = null, bars = [], byDay = null, vsBars = null, ask = 0, zoomed = false, view = null, point = null, span2 = null, widest = "", shown = null, sayLater = 0, dead = false, poll = null, state = "load";
+  let big = null, bars = [], byDay = null, vsBars = null, seen = null, vsSeen = null, ask = 0, zoomed = false, view = null, point = null, span2 = null, widest = "", shown = null, sayLater = 0, dead = false, poll = null, state = "load";
 
   const ranges = () => RANGES.filter((r) => !(r === "1D" && isFund(st.symbol)) && !(r === "CUSTOM" && !o.pickDates));
   const held = () => getState().holdings?.[st.symbol]?.qty > 0 ? getState().holdings[st.symbol] : null;
@@ -245,23 +246,27 @@ export function openFullChart(o) {
       : `<div><b>The chart did not load</b><p>Your money and orders are not affected.</p><button type="button" class="u-pb line" data-do="again">Try again</button></div>`;
     if (kind !== "ok") { const q = realQuote(st.symbol); setPrice(q ? formatPrice(q.pricePaise) : ""); setHtml(find("[data-read]"), ""); }
   }
-  async function loadVs() {
+  async function loadVs(dayEnd = false) {
     const s = st.vs, r = st.range;
     if (!s) { vsBars = null; return; }
     // 1D counts from yesterday's close. Five days hold it for the index as well.
-    const h = s === NIFTY ? await niftyBars(r, st.custom) : await o.load(s, r === "1D" && isFund(s) ? "1W" : r, { candles: false, custom: st.custom });
+    const h = s === NIFTY ? await niftyBars(r, st.custom) : await o.load(s, r === "1D" && isFund(s) ? "1W" : r, { candles: false, custom: st.custom, dayEnd });
+    if (dayEnd && s !== NIFTY ? !endCame(h, vsSeen || { gotAt: 0, lastT: 0 }) : dayEnd && !h.ohlc.length) return;   // keep the line there is
     if (!h?.ohlc?.length) { vsBars = null; return; }
+    vsSeen = seenOf(h);
     vsBars = { ohlc: h.ohlc, prev: r === "1D" ? h.prev ?? realQuote(s)?.prevClosePaise ?? null : null };
   }
-  async function load({ still = false, win = null, quiet = false } = {}) {
+  async function load({ still = false, win = null, quiet = false, dayEnd = false } = {}) {
     const mine = ++ask, { symbol: s, range: r } = st;
     if (!quiet) middle("load");
     try {
       const near = r === "1W" || r === "1M";
-      const [h] = await Promise.all([o.load(s, r, { candles: st.mode === "candles", custom: st.custom }), loadVs().catch(() => { vsBars = null; })]);
+      const [h] = await Promise.all([o.load(s, r, { candles: st.mode === "candles", custom: st.custom, dayEnd }), loadVs(dayEnd).catch(() => { if (!dayEnd) vsBars = null; })]);
       if (dead || mine !== ask) return;
+      if (dayEnd && !endCame(h, seen)) return;
       const got = (h?.ohlc || []).filter((b) => b.c > 0);
       if (!got.length) { if (!quiet) middle(h && navigator.onLine !== false ? "none" : "fail"); return; }
+      seen = seenOf(h);
       bars = withLive(r === "1D" ? evenDay(got) : got, s);
       if (quiet) { big.touch({ ...shape(), over: over() }); return; }
       middle("ok");
@@ -272,6 +277,12 @@ export function openFullChart(o) {
         if (!dead && mine === ask) byDay = new Map((d?.ohlc || []).map((b) => [time.ymd(b.t), b]));
       }
     } catch { if (!dead && mine === ask && !quiet) middle("fail"); }
+  }
+
+  /** The last minutes of the day, once after the close (data/dayEnd.js). */
+  function loadEnd() {
+    if (state !== "ok" || st.range !== "1D" || document.hidden || marketStatus().open) return;
+    if (endTurn(`big|${st.symbol}|${st.mode}`, seen)) load({ quiet: true, dayEnd: true });
   }
 
   // ---- turning ----
@@ -401,10 +412,11 @@ export function openFullChart(o) {
   track("chart_interact", st.symbol, { action: "fullscreen" });
   const offQuotes = subscribeToQuotes(() => [st.symbol], () => {
     if (dead || state !== "ok" || isFund(st.symbol)) return;
+    loadEnd();
     const next = withLive(bars, st.symbol);
     if (next !== bars && next[next.length - 1].c !== bars[bars.length - 1].c) { bars = next; big.touch({ ...shape(), over: over() }); }
   }, 12_000);
-  poll = setInterval(() => { if (state === "ok" && st.range === "1D" && marketStatus().open && !document.hidden) load({ quiet: true }); }, 60_000);
+  poll = setInterval(() => { if (state === "ok" && st.range === "1D" && marketStatus().open && !document.hidden) load({ quiet: true }); else loadEnd(); }, 60_000);
   load({ win: o.win || null });
   return close;
 }

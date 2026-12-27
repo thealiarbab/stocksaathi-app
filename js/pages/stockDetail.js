@@ -9,6 +9,7 @@ import { track } from "../features/track.js";
 import { getQuote, getHistory, getMfHistory, subscribeToQuotes, getFundamentals, getFreshCachedQuote } from "../data/marketData.js";
 import { buildOrderBook, buildRecentTrades } from "../data/orderBook.js";
 import { getPriceAt, getTodayChange, marketStatus } from "../data/prices.js";
+import { endTurn, endCame, seenOf } from "../data/dayEnd.js";
 import { rollDigits } from "../components/figures.js";
 import { mountValueChart } from "../components/valueChart.js";
 import { priceBand } from "../data/valueLine.js";
@@ -132,8 +133,8 @@ let _prevLastDataMs = null;                  // tracked for sticky-right-edge lo
 // and Zerodha Kite ship. The returned object carries a `_fallbackLabel`
 // when the slice is non-empty so render() can show a "Showing last
 // session: 24 Apr" hint under the chart.
-async function loadHistoryWithFallback(symbol, tf, interval) {
-  let h = await getHistory(symbol, tf.range, interval).catch(() => null);
+async function loadHistoryWithFallback(symbol, tf, interval, opts = {}) {
+  let h = await getHistory(symbol, tf.range, interval, opts).catch(() => null);
   if (tf !== TF_MAP["1D"]) return h;
   // Hotfix64e: getHistory() silently substitutes synthHistory() on Yahoo
   // failure (returns 365 fake daily bars), so a non-empty `h` does NOT
@@ -144,7 +145,7 @@ async function loadHistoryWithFallback(symbol, tf, interval) {
   // synth so the fallback fires and we paint Friday's session instead.
   if (h && h.source && h.source !== "synthetic" && h.ohlc?.length >= 2) return h;
   // Refetch wider granularity, slice to last calendar day in IST.
-  const wide = await getHistory(symbol, "5d", "30m").catch(() => null);
+  const wide = await getHistory(symbol, "5d", "30m", opts).catch(() => null);
   if (!wide?.ohlc?.length || wide.source === "synthetic") return h;   // give up — caller falls back to skeleton
   const fmt = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
@@ -232,7 +233,7 @@ function enterChartFs(rerender, symbol) {
 
 // ---- New look: the chart on the whole screen (stock/fullChart.js) ----------
 /** The prices of any stock or fund for one range. null when they did not load. */
-async function chartBars(symbol, range, { candles = false, custom = null } = {}) {
+async function chartBars(symbol, range, { candles = false, custom = null, dayEnd = false } = {}) {
   const fund = getInstrument(symbol)?.kind === "MF";
   let h;
   if (fund) {
@@ -249,7 +250,7 @@ async function chartBars(symbol, range, { candles = false, custom = null } = {})
   } else {
     // Candles need fewer and wider bars than a line, or they become a smear.
     const tf = TF_MAP[range], wide = candles && { "1D": "5m", "1W": "30m", "1M": "1d" }[range];
-    h = await loadHistoryWithFallback(symbol, tf, wide || tf.interval).catch(() => null);
+    h = await loadHistoryWithFallback(symbol, tf, wide || tf.interval, { dayEnd }).catch(() => null);
   }
   return h?.source === "synthetic" ? null : h;
 }
@@ -412,7 +413,7 @@ function syncLine(symbol, m) {
   if (_line && (_line.host !== host || _line.symbol !== symbol || !host.querySelector("canvas"))) { _line.chart.destroy(); _line = null; }
   if (!_line) _line = { host, symbol, zoom: 1, chart: mountValueChart(host, m) };
   else _line.chart.set({ ...m, still: _line.key === key && _line.mode === ui.chartMode });
-  _line.key = key; _line.mode = ui.chartMode;
+  _line.key = key; _line.mode = ui.chartMode; _line.bars = liveHistory;
 }
 
 // The chart drawing alone (the new look wraps it in its own box).
@@ -597,6 +598,7 @@ export function renderStockDetail(main, params) {
   });
   const pollUnsub = subscribeToQuotes([symbol], (quotes) => {
     if (myToken.cancelled) return;
+    loadDayEnd(activeInst, symbol);   // also the first thing when the page is looked at again
     if (quotes[symbol]) {
       // "synthetic" is a drawn walk: no source has a price for this share now.
       if (quotes[symbol].source !== "synthetic") liveQuote = quotes[symbol];
@@ -902,6 +904,20 @@ function resetZoom(inst, symbol) {
   reloadHistory(inst, symbol);
 }
 
+/** The last minutes of the day, once after the close (data/dayEnd.js). */
+async function loadDayEnd(inst, symbol) {
+  const before = liveHistory, seen = seenOf(before), myToken = _cancelToken;
+  if (ui.timeframe !== "1D" || !seen || inst.kind === "MF" || document.hidden || _gestureActive || marketStatus().open) return;
+  if (document.body.classList.contains("f2-on")) return;   // the full-screen chart lies over it and asks itself
+  const interval = ui.interval ?? TF_MAP["1D"].interval;
+  if (!endTurn(`page|${symbol}|${interval}`, seen)) return;
+  const h = await loadHistoryWithFallback(symbol, TF_MAP["1D"], interval, { dayEnd: true }).catch(() => null);
+  if (myToken.cancelled || liveHistory !== before || !endCame(h, seen)) return;
+  liveHistory = h;
+  _prevLastDataMs = h.ohlc[h.ohlc.length - 1].t;
+  render(inst, symbol);
+}
+
 // Start (or restart) the 30-second 1D refresh poll. Idempotent — clears
 // the previous interval first so calling twice doesn't double-fire.
 function startHistoryPoll(inst, symbol) {
@@ -909,7 +925,7 @@ function startHistoryPoll(inst, symbol) {
   _historyPoll = setInterval(() => {
     if (_cancelToken.cancelled) return;
     if (ui.timeframe !== "1D") return;
-    if (!marketStatus().open) return;
+    if (!marketStatus().open) { loadDayEnd(inst, symbol); return; }
     refreshHistory(inst, symbol);
   }, 30_000);
 }
@@ -1550,7 +1566,11 @@ function render(inst, symbol) {
   // The stamp sits on the first node this draw created, so another page (or
   // another stock) having replaced the content always redraws.
   const drawn = main.firstElementChild;
-  if (drawn && drawn.__drawnHtml === html && drawn.__drawnFor === symbol) return;
+  if (drawn && drawn.__drawnHtml === html && drawn.__drawnFor === symbol) {
+    // The line is not part of the HTML: new bars under the same price still belong on it.
+    if (line && _line && _line.bars !== liveHistory) syncLine(symbol, line);
+    return;
+  }
   // A real change (a new price, a tab, a typed quantity): change only the
   // nodes that differ instead of rebuilding the page, so the chart, the
   // order box and the text around them do not blink on every quote poll.

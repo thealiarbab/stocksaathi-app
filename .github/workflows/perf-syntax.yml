@@ -216,6 +216,7 @@ jobs:
         run: |
           node scripts/test-day-value.mjs
           node scripts/test-value-line.mjs
+          node scripts/test-day-end.mjs
       - name: A crash replay draws real days only
         run: node scripts/test-replay-window.mjs
 

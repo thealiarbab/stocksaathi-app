@@ -71,7 +71,7 @@ Limit orders and AMOs are matched by `/api/match-orders` (`handlers/match-orders
 
 ## Key endpoints
 - `/api/live-quote?symbols=A,B,C`: primary quote path, cache-first (`quote_cache`), then Yahoo
-- `/api/history?symbol=X&range=1mo&interval=1d`: OHLC for charts
+- `/api/history?symbol=X&range=1mo&interval=1d`: OHLC for charts. 1D charts ask once more, 5 to 15 minutes after the close (`js/data/dayEnd.js`)
 - `/api/fundamentals?symbol=X`: 3-tier fallback (v7 → v10 → v8/chart)
 - `/api/chat`: LLM proxy
 

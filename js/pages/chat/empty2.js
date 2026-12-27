@@ -14,6 +14,7 @@
 import { getState, getReservedCashPaise, subscribe } from "../../state.js";
 import { getInstrument, ensureUniverseLoaded } from "../../data/universe.js";
 import { getHistory, getMfHistory, getQuoteBatch, getCachedQuotes, subscribeToQuotes } from "../../data/marketData.js";
+import { endTurn, endCame, endRange, newestDay, seenOf } from "../../data/dayEnd.js";
 import { pfDay, loadPfDay, pfDayWindow, dayChangePaise, heldNow } from "../../data/portfolioDay.js";
 import { listPendingOrders } from "../../features/limitOrders.js";
 import { loadSearchSnapshot, searchSnapshotAsOf } from "../../features/stockSearch.js";
@@ -26,6 +27,7 @@ import { pin, shortName } from "../stock/view2.js";
 import { postersHtml2, mountPosters2, setKite2 } from "./posters2.js";
 
 const lines = new Map();   // "HDFCBANK|1D" -> [{ t, v }], the real prices of one stock or fund
+const lineSeen = new Map();   // when a line was asked for, and its last minute (dayEnd.js)
 let orders = null;         // waiting orders, null until they are read
 let tried = false;         // the first loading is over
 let reported = null;       // the held share whose move today the papers wrote about
@@ -46,10 +48,19 @@ function thin(pts, n = 60) {
 
 async function loadLine(sym, range) {
   const key = `${sym}|${range}`;
-  if (lines.has(key)) return;
+  const seen = lineSeen.get(key), late = range === "1D" && lines.has(key) && endTurn(`line|${sym}`, seen);
+  if (lines.has(key) && !late) return;
   try {
+    if (late) {
+      const h = await getHistory(sym, endRange(), "5m", { dayEnd: true });
+      if (!endCame(h, seen)) return;
+      lines.set(key, newestDay(h.ohlc).filter((k) => k.c > 0).map((k) => ({ t: k.t, v: k.c })));
+      lineSeen.set(key, seenOf(h));
+      return true;
+    }
     const h = sym.startsWith("MF_") ? await getMfHistory(sym, "1Y") : await getHistory(sym, range === "1D" ? "1d" : "1y", range === "1D" ? "5m" : "1d");
     if (h?.source !== "synthetic" && h?.ohlc?.length > 1) lines.set(key, h.ohlc.filter((k) => k.c > 0).map((k) => ({ t: k.t, v: k.c })));
+    lineSeen.set(key, seenOf(h));
   } catch { /* no prices: the page shows something else */ }
 }
 
@@ -305,7 +316,10 @@ export function mountEmpty2(main, { ask, embedded }) {
   const offQuotes = subscribeToQuotes(() => (here() ? Object.keys(getState().holdings || {}) : []), () => {
     if (!here()) return done();
     patch();
-    if (!embedded) loadPfDay(getState(), patch);
+    if (!embedded) loadPfDay(getState(), patch).then(() => {
+      const top = heldNow(getState()).find((h) => h.priceReady);
+      return top && lines.has(`${top.sym}|1D`) ? loadLine(top.sym, "1D") : false;   // the last minutes, after the close
+    }).then((more) => { if (more && here()) patch(); }).catch(() => {});
   }, 15_000);
   let own = Object.keys(getState().holdings || {}).join();
   const offState = subscribe(() => {

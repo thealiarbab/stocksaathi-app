@@ -2,6 +2,7 @@
 // today's move in rupees. Home (pages/portfolio.js) and Saathi's day card
 // (pages/chat/day2.js) read the same numbers from here.
 import { getInstrument } from "./universe.js";
+import { endTurn, endCame, endRange, seenOf } from "./dayEnd.js";
 import { getQuoteBatch, getHistory, getCachedQuotes } from "./marketData.js";
 import { marketStatus } from "./prices.js";
 import { dayValueLine } from "./dayValue.js";
@@ -12,7 +13,8 @@ import { fitting } from "./splitDay.js";
 // prices are fetched once 1D is opened, and again while the market is open.
 // Until they are in, and when the day cannot be worked out, the page draws what
 // it has: `shown` is the range that was on screen before the tap.
-export let pfDay = { key: "", bars: null, quotes: {}, ts: 0, busy: false, tried: false };
+// After the close they are fetched once more when they are from before it (dayEnd.js).
+export let pfDay = { key: "", bars: null, seen: {}, quotes: {}, ts: 0, busy: false, tried: false };
 const PF_DAY_FRESH_MS = 2 * 60_000;
 
 /** Shares bought or sold in the last days: 1D needs the prices of those sold as well. */
@@ -29,16 +31,22 @@ export function pfDaySyms(state) {
 export async function loadPfDay(state, done) {
   const syms = pfDaySyms(state), key = syms.join();
   const again = pfDay.key === key && pfDay.bars;
-  if (pfDay.busy || (pfDay.key === key && pfDay.tried && (!marketStatus().open || Date.now() - pfDay.ts < PF_DAY_FRESH_MS))) return;
-  pfDay = again ? { ...pfDay, busy: true } : { key, bars: null, quotes: {}, ts: 0, busy: true, tried: false };
-  const bars = {}, left = syms.slice();
+  if (pfDay.busy) return;
+  const was = pfDay, have = was.key === key && was.tried, open = marketStatus().open;
+  if (have && open && Date.now() - was.ts < PF_DAY_FRESH_MS) return;
+  // After the close: only the shares whose last minutes are missing.
+  const late = have && !open ? syms.filter((s) => endTurn(`day|${s}`, was.seen[s])) : null;
+  if (late && !late.length) return;
+  pfDay = again ? { ...was, busy: true } : { key, bars: null, seen: {}, quotes: {}, ts: 0, busy: true, tried: false };
+  const bars = late ? { ...was.bars } : {}, seen = late ? { ...was.seen } : {}, left = late || syms.slice();
   let quotes = {};
   const one = async () => {
     for (let sym; (sym = left.shift());) {
       try {
-        const h = await getHistory(sym, "1d", "5m", { noCache: !!again });
+        const h = late ? await getHistory(sym, endRange(), "5m", { dayEnd: true }) : await getHistory(sym, "1d", "5m", { noCache: !!again });
+        if (late && !endCame(h, seen[sym])) continue;
         // Daily closes (nse_eod) are not prices from inside the day.
-        if (h?.source === "yahoo") bars[sym] = h.ohlc.map((k) => ({ t: k.t, c: k.c }));
+        if (h?.source === "yahoo") { bars[sym] = h.ohlc.map((k) => ({ t: k.t, c: k.c })); seen[sym] = seenOf(h); }
       } catch { /* no prices: dayValueLine decides */ }
     }
   };
@@ -46,7 +54,7 @@ export async function loadPfDay(state, done) {
     const [q] = await Promise.all([getQuoteBatch(syms).catch(() => ({})), one(), one(), one(), one(), one()]);
     quotes = q || {};
   } finally {
-    pfDay = { key, bars, quotes, ts: Date.now(), busy: false, tried: true };
+    pfDay = { key, bars, seen, quotes, ts: Date.now(), busy: false, tried: true };
     done();
   }
 }

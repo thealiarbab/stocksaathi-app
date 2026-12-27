@@ -358,6 +358,12 @@ function findBoundary(serverDate, direction /* +1 = next open, -1 = last close *
   return null;
 }
 
+/** When the last session closed, in ms. null when none is found. */
+export function lastCloseMs(now = +serverNow()) {
+  const b = findBoundary(new Date(now), -1);
+  return b ? Date.parse(`${b.parts.ymd}T00:00:00+05:30`) + b.minutes * 60_000 : null;
+}
+
 /**
  * Rich NSE market status. Uses server-authoritative time via serverNow()
  * when available, falls back to local clock otherwise.
