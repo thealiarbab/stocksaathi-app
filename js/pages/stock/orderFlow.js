@@ -363,9 +363,9 @@ function setTradeBusy(label) {
 }
 
 async function _reviewTrade(inst, symbol, curPrice, holding) {
-  const plan = await checkOrder(inst, symbol, curPrice, holding);
+  const plan = await checkOrder(inst, symbol, curPrice, holding, { askPast: false });
   if (!plan) return;
-  if (plan.path === "market") { showConfirm(inst, symbol, plan.pricePaise, plan.qty); return; }
+  if (plan.path === "market" || plan.path === "limit") { showConfirm(inst, symbol, plan); return; }
   await sendOrder(inst, symbol, plan);
 }
 
@@ -377,6 +377,7 @@ async function checkOrder(inst, symbol, curPrice, holding, {
   qty = qtySelectorHandle?.get?.() ?? ui.qty,
   short = !!qtySelectorHandle?.short?.(),
   say = toast,
+  askPast = true,      // false: the Confirm box says that a limit is past the market price
 } = {}) {
   const side = ui.side;
   // Cash does not cover one whole share: say that, not "Enter a valid quantity."
@@ -449,7 +450,7 @@ async function checkOrder(inst, symbol, curPrice, holding, {
     const wouldFireNow = curPrice > 0 && (
       (side === "BUY" && curPrice <= limitPaise) ||
       (side === "SELL" && curPrice >= limitPaise));
-    if (wouldFireNow) {
+    if (wouldFireNow && askPast) {
       const atMarket = curPrice === limitPaise;
       const mine = `Your ${side === "BUY" ? "buy" : "sell"} limit of ${formatPrice(limitPaise)} is already`;
       // An in-app box, not the native confirm() (O14): a mobile WebView can
@@ -469,7 +470,7 @@ async function checkOrder(inst, symbol, curPrice, holding, {
         return null;
       }
     }
-    return { path: "limit", side, qty, limitPaise, limitRupees, pricePaise: curPrice };
+    return { path: "limit", side, qty, limitPaise, limitRupees, pricePaise: curPrice, firesNow: wouldFireNow };
   }
 
   // ---- Market order path — existing flow --------------------------------
@@ -497,8 +498,8 @@ async function checkOrder(inst, symbol, curPrice, holding, {
   return { path: "market", side, qty, pricePaise: curPrice };
 }
 
-// Send a plan from checkOrder. A market order goes straight in here (the old
-// look asks in its Confirm box first, see showConfirm). o.quiet: the order
+// Send a plan from checkOrder. Market and limit orders go straight in here (the
+// old look asks in its Confirm box first, see showConfirm). o.quiet: the order
 // steps say how it went in their own slider: o.onBooked(message, result) once
 // the order is in, o.onFailed(message) if it is not, and no toast either way.
 async function sendOrder(inst, symbol, plan, o = {}) {
@@ -644,10 +645,23 @@ function stepsCancelled(at) { orderEnd("cancelled", { at }); }
 /** The steps showed a check's error in place of a toast: record it as the toast would. */
 function stepsError(message) { orderEnd("error", { error: String(message || "").slice(0, 200) }); }
 
-function showConfirm(inst, symbol, curPrice, qty) {
+// What a limit order does, for the Confirm box.
+function limitLine({ side, limitPaise, pricePaise, firesNow }) {
+  const buy = side === "BUY", limit = formatPrice(limitPaise);
+  if (firesNow) return `Virtual money. Your limit is already ${limitPaise === pricePaise ? "at" : buy ? "above" : "below"} the market price (${formatPrice(pricePaise)}), so it will fill straight away at about the market price.`;
+  return buy
+    ? `Virtual money. It buys once the price is ${limit} or lower. The cash is set aside until then.`
+    : `Virtual money. It sells once the price is ${limit} or higher.`;
+}
+
+// The old look's step between the button and the order, for market and limit
+// orders. The new look has its own two steps (./orderSteps.js).
+function showConfirm(inst, symbol, plan) {
   const modalRoot = document.getElementById("modal-root");
+  const { side, qty } = plan;
+  const limit = plan.path === "limit";
+  const curPrice = limit ? plan.limitPaise : plan.pricePaise;
   const total = Math.round(qty * curPrice);
-  const side = ui.side;
   const hu = headsUpFor(inst, symbol, { side, qty, pricePaise: curPrice });
   noteHeadsUp(symbol, side, hu, "confirm");
 
@@ -657,8 +671,8 @@ function showConfirm(inst, symbol, curPrice, qty) {
         <div class="modal-head">
           <div class="modal-icon ${side === "BUY" ? "success" : "warn"}">${side === "BUY" ? "✓" : "↓"}</div>
           <div>
-            <div class="text-xs uppercase font-bold" style="color: ${side === "BUY" ? "var(--up-ink)" : "var(--down-ink)"};">${side} order</div>
-            <h2>Confirm your ${side.toLowerCase()}</h2>
+            <div class="text-xs uppercase font-bold" style="color: ${side === "BUY" ? "var(--up-ink)" : "var(--down-ink)"};">${side}${limit ? " limit" : ""} order</div>
+            <h2>Confirm your ${limit ? "limit " : ""}${side.toLowerCase()}</h2>
           </div>
         </div>
         <div class="modal-body">
@@ -670,7 +684,7 @@ function showConfirm(inst, symbol, curPrice, qty) {
                 <div class="dim text-xs">${symbol}</div>
               </div>
               <div class="right">
-                <div class="dim text-xs uppercase">Qty × Price</div>
+                <div class="dim text-xs uppercase">Qty × ${limit ? "Limit" : "Price"}</div>
                 <div class="font-mono font-bold" style="color: var(--text-strong);">${formatQty(qty, inst.kind)} × ${formatPrice(curPrice)}</div>
               </div>
             </div>
@@ -684,7 +698,7 @@ function showConfirm(inst, symbol, curPrice, qty) {
             </div>
           </div>
           ${hu ? headsUpSlotHtml(hu, "trade-nudge-slot") : ""}
-          <p class="text-xs dim" style="text-align: center;">Virtual money. Executes at the live price when you confirm (about ${formatPrice(curPrice)}). Coach reflection follows.</p>
+          <p class="text-xs dim" style="text-align: center;">${limit ? limitLine(plan) : `Virtual money. Executes at the live price when you confirm (about ${formatPrice(curPrice)}). Coach reflection follows.`}</p>
         </div>
         <div class="modal-foot">
           <button class="btn btn-outline" id="cancel-btn">Cancel</button>
@@ -702,18 +716,27 @@ function showConfirm(inst, symbol, curPrice, qty) {
     if (hu) logEvent("trade_headsup", symbol, { action: "cancelled", key: hu.key, sev: hu.severity, side, where: "confirm" });
     orderEnd("cancelled", { at: "confirm_" + how });
     close();
+    if (plan.firesNow && how === "cancel") { const el = document.getElementById("limit-price-input"); el?.focus(); el?.select?.(); }
   };
   onBackdropClick(overlay, () => dismiss("backdrop"));
   modalRoot.querySelector("#cancel-btn").addEventListener("click", () => dismiss("cancel"));
   modalRoot.querySelector("#confirm-btn").addEventListener("click", () => {
     track("trade_modal", symbol, { action: "confirm", side });
-    headsUpPlaced(symbol, side);
     close();
+    if (limit) { sendConfirmedLimit(inst, symbol, plan); return; }   // sendOrder notes the heads-up itself
+    headsUpPlaced(symbol, side);
     executeTrade(inst, side, qty, curPrice);
   });
   setTimeout(() => modalRoot.querySelector("#confirm-btn")?.focus(), 50);
 }
 
+// The limit order after Confirm: one at a time, and the button stays busy.
+async function sendConfirmedLimit(inst, symbol, plan) {
+  if (_tradeInFlight) { orderEnd("ignored_in_flight"); return; }
+  _tradeInFlight = true;
+  try { await sendOrder(inst, symbol, plan); }
+  finally { _tradeInFlight = false; setTradeBusy(null); }
+}
 
 async function executeTrade(inst, side, qty, pricePaise, o = {}) {
   // Market order: the server books its own latest quote (apply_trade), so

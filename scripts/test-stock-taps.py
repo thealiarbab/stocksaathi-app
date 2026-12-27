@@ -843,8 +843,8 @@ def order_paths(browser):
     page.locator('[data-otype="LIMIT"]').tap()
     page.wait_for_selector("#limit-price-input", timeout=5000)
     # 3% under the price the page shows (the sample price follows the daily
-    # universe file, so a fixed number ends up above the market and the page
-    # rightly asks "Limit is past the market price" first).
+    # universe file, so a fixed number ends up above the market and the box
+    # says it fills straight away).
     shown = float(page.input_value("#limit-price-input") or page.get_attribute("#limit-price-input", "placeholder"))
     page.fill("#limit-price-input", "%.2f" % (shown * 0.97))
     page.wait_for_timeout(400)
@@ -852,6 +852,14 @@ def order_paths(browser):
     btn = page.locator("#place-trade-btn")
     btn.scroll_into_view_if_needed()
     btn.tap()
+    try:
+        page.wait_for_selector("#confirm-btn", timeout=12000)
+        box = page.evaluate("() => document.querySelector('#confirm-overlay').innerText.replace(/\\s+/g, ' ')")
+    except Exception:
+        box = ""
+    check("limit order: the Confirm box opens and nothing is sent yet", "Confirm your limit buy" in box and log["rpc"].count("place_limit_order") == before, box[:160] or page.evaluate(TOASTS))
+    if box:
+        page.locator("#confirm-btn").tap()
     page.wait_for_timeout(600)
     for _ in range(2):
         page.evaluate("() => document.querySelector('#place-trade-btn').click()")
