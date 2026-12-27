@@ -2505,6 +2505,20 @@ def no_internet_page(browser):
         except Exception:
             back = False
         check("%s: with internet again the page opens by itself" % name, back, page.url)
+        # A text page comes from the server, not from our code: the same there.
+        page.wait_for_timeout(3000)          # our code has to be there, or the tap is the browser's own
+        ctx.set_offline(True)
+        page.evaluate(go, "/about")
+        page.wait_for_timeout(2000)
+        text = page.locator("#main").inner_text() if page.locator("#main").count() else page.url
+        check("%s: About says there is no internet" % name, "No internet" in text, text[:80])
+        ctx.set_offline(False)
+        try:
+            page.wait_for_selector("#main [data-static-page='/about']", timeout=8000)
+            back = True
+        except Exception:
+            back = False
+        check("%s: About opens by itself too" % name, back and page.url.endswith("/about"), page.url)
         ctx.close()
 
 
@@ -2529,6 +2543,23 @@ def first_questions(browser):
             check("%s: %s" % ("new look" if ui2 else "old look", "someone who answered stays on Home" if asked else "Home sends a new account to the questions"),
                   at == ("/portfolio" if asked else "/onboarding"), at)
             ctx.close()
+        # Back from the questions goes to the page before Home, not in a circle.
+        ctx = new_context(browser, BASE, 360, 668)
+        if ui2:
+            ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+        row = dict(ui_stub.PROFILE, onboarded=False, age=None)
+        ctx.route(re.compile(r"/rest/v1/profiles"), lambda r, _q, row=row: json_route(r, row if "vnd.pgrst.object" in (r.request.headers.get("accept") or "") else [row]))
+        page = ctx.new_page()
+        page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+        page.wait_for_timeout(3000)
+        page.evaluate("(to) => { const a = document.createElement('a'); a.href = to; document.body.append(a); a.click(); a.remove(); }", "/portfolio")
+        page.wait_for_function("location.pathname === '/onboarding'", timeout=8000)
+        page.wait_for_timeout(500)
+        page.evaluate("history.back()")
+        page.wait_for_timeout(2000)
+        at = page.evaluate("location.pathname")
+        check("%s: Back from the questions leaves them" % ("new look" if ui2 else "old look"), at == "/stocks", at)
+        ctx.close()
 
 
 def wrong_password(browser):

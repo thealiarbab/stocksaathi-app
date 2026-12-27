@@ -371,7 +371,8 @@ export function mountRouter() {
       _pendingRouteCheck = cleanup;
       return;
     }
-    if (r.needsOnboarded && user && !state.user.onboarded) { navigate("/onboarding"); return; }
+    // In place of this page, or Back would only lead here and on to the questions again.
+    if (r.needsOnboarded && user && !state.user.onboarded) { go("/onboarding", { replace: true }); return; }
     // On a fresh load the stored sign-in only says who it is, so the page is
     // drawn at once. When the profile lands and the first questions (the age
     // is one of them) were never answered, ask them now.
@@ -380,7 +381,7 @@ export function mountRouter() {
         const u = currentUser();
         if (!u || u._pendingRefresh) return;
         unsub();
-        if (u.onboarded === false && currentRoute().needsOnboarded) navigate("/onboarding");
+        if (u.onboarded === false && currentRoute().needsOnboarded) go("/onboarding", { replace: true });
       });
     }
 

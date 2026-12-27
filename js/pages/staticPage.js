@@ -99,6 +99,8 @@ export function renderStaticPage(main) {
         <h3>${navigator.onLine === false ? "No internet" : "This page did not load"}</h3>
         <p>${navigator.onLine === false ? "Check your connection and try again." : "The address may be wrong, or the connection dropped."}</p>
         <a class="btn btn-primary" href="/learn">All guides</a></div>`;
+      // Without internet: open it when the internet is back, like the other pages (js/router.js).
+      if (navigator.onLine === false) window.addEventListener("online", () => { if (currentPath() === path) renderStaticPage(main); }, { once: true });
     });
 }
 
