@@ -2159,7 +2159,7 @@ function renderCoachSection(coachMessages) {
 
 function renderChatTurn(m) {
   const isUser = m.event_type === "chat_user";
-  const text = (m.payload && typeof m.payload.text === "string") ? m.payload.text : "";
+  const text = m.payload?.erased ? "Erased, 30 days after the chat was deleted" : (m.payload && typeof m.payload.text === "string") ? m.payload.text : "";
   const ts = formatDatePrecise(m.created_at);
   // User messages stay plain (no markdown — user typed literal text).
   // Assistant messages render minimal markdown so **bold** looks correct.

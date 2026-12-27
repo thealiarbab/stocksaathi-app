@@ -1,0 +1,91 @@
+#!/usr/bin/env node
+// Deleting a chat: it goes from this browser's chats and stays away, the server
+// hears of it even when it could not be reached at first, and lines the server has
+// erased do not come back as empty chats.
+// Runs the site's own code with a stand-in browser and a stand-in server.
+// Run: node scripts/test-chat-erase.mjs
+import { register } from "node:module";
+
+let bad = 0, checks = 0;
+const same = (name, got, want) => { checks++; const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) { bad++; console.error(`FAIL ${name}\n  got  ${a}\n  want ${b}`); } };
+
+// The site loads its database library by address; here it gets this one.
+register("data:text/javascript," + encodeURIComponent(`export async function resolve(s, c, next) {
+  return s.startsWith("/js/vendor/supabase") ? { url: "data:text/javascript,export const createClient = (...a) => globalThis.testClient(...a)", shortCircuit: true } : next(s, c);
+}`));
+
+const m = new Map();
+const store = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); }, key: (i) => [...m.keys()][i] ?? null, get length() { return m.size; }, clear: () => m.clear() };
+const el = () => ({ textContent: "", innerHTML: "", style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, addEventListener() {}, removeEventListener() {}, setAttribute() {}, appendChild() {}, append() {}, querySelector: () => null, querySelectorAll: () => [] });
+const put = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+put("localStorage", store); put("sessionStorage", { ...store, getItem: () => null, setItem() {}, removeItem() {} });
+put("navigator", { userAgent: "test", language: "en-IN", languages: ["en-IN"], onLine: true, maxTouchPoints: 0, connection: null });
+put("window", globalThis); put("addEventListener", () => {}); put("dispatchEvent", () => true);
+put("matchMedia", () => ({ matches: false, addEventListener() {}, addListener() {} }));
+put("screen", { width: 1280, height: 800 }); put("innerWidth", 1280); put("innerHeight", 800); put("scrollY", 0);
+put("location", new URL("http://127.0.0.1/chat")); put("history", { replaceState() {}, pushState() {} });
+put("document", { ...el(), documentElement: el(), body: el(), head: el(), createElement: el, getElementById: () => null, visibilityState: "visible", readyState: "complete", cookie: "" });
+put("fetch", async () => { throw new Error("offline"); });
+
+// One table of chats. `offline`: every call fails, as without internet.
+const server = new Map();
+let offline = false, saves = 0;
+globalThis.testClient = () => ({
+  auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } } }), onAuthStateChange() {} },
+  from: () => ({
+    upsert: async (row) => { if (offline) return { error: { message: "offline" } }; saves++; server.set(row.id, { ...server.get(row.id), ...row }); return { error: null }; },
+    select: () => ({ order: () => ({ limit: async () => (offline ? { data: null, error: { message: "offline" } } : { data: structuredClone([...server.values()]), error: null }) }) }),
+  }),
+});
+store.setItem("ss_public_config", JSON.stringify({ supabaseUrl: "http://127.0.0.1:9", supabaseAnonKey: "k" }));
+
+const T = Date.now() - 5 * 86400000, WORD = "MARK-secret";
+const messages = (w) => [{ role: "user", text: w + " question", ts: T }, { role: "assistant", text: w + " answer", ts: T + 1 }];
+const chat = (id, w) => ({ id, title: w + " title", messages: messages(w), createdAt: T, updatedAt: T + 1 });
+store.setItem("ss.chat.sessions.v1", JSON.stringify({ activeId: "c_keepkeep1", sessions: [chat("c_keepkeep1", "KEEP"), chat("c_gonegone1", WORD)] }));
+store.setItem("ss.chat.meta.v1", JSON.stringify({ c_gonegone1: { title: WORD + " my name", pinned: true, folder: "p_1" }, c_keepkeep1: { title: "KEEP my name" }, c_longago01: { deleted: true } }));
+store.setItem("ss.chatlog.v1", JSON.stringify(messages(WORD)));
+for (const [id, w] of [["c_keepkeep1", "KEEP"], ["c_gonegone1", WORD]]) server.set(id, { id, title: w + " title", trashed: false, archived: false, pinned: false, folder: null, doc: { messages: messages(w), pruned: [] }, created_at: new Date(T).toISOString(), updated_at: new Date(T + 1).toISOString() });
+const warn = console.warn, log = console.log; console.warn = () => {}; console.log = () => {};
+
+const page = await import("../js/pages/chat.js");
+const sessions = await import("../js/features/chatSessions.js");
+const cloud = await import("../js/features/chatCloud.js");
+const sync = await import("../js/db/sync.js");
+const here = () => [...m].filter(([, v]) => v.includes(WORD)).map(([k]) => k);
+const listed = () => sessions.loadSessions().sessions.map((s) => s.id);
+const tick = () => new Promise((r) => setTimeout(r, 20));
+same("the test data is really there", here().sort(), ["ss.chat.meta.v1", "ss.chat.sessions.v1", "ss.chatlog.v1"]);
+
+// ---- deleted without internet -------------------------------------------------------
+offline = true;
+const data = sessions.loadSessions();
+await cloud.pushThread({ ...data.sessions.find((s) => s.id === "c_gonegone1"), trashed: true }, { now: true });
+sessions.deleteSessionById(data, "c_gonegone1");
+same("nothing of it stays in the chats of this browser, not its name and not the old log", here(), []);
+same("the other chat keeps its name", JSON.parse(store.getItem("ss.chat.meta.v1")).c_keepkeep1, { title: "KEEP my name" });
+same("the server has not heard of it", server.get("c_gonegone1").trashed, false);
+offline = false;
+await page.syncFromCloud?.(); await tick();
+same("back online the server is told, with nothing left out", [server.get("c_gonegone1").trashed, server.get("c_gonegone1").doc.messages.length], [true, 2]);
+same("it does not come back into the list, the other one stays", [listed(), here()], [["c_keepkeep1"], []]);
+same("one deleted before the server kept whole chats: it hears of that too, without words", [server.get("c_longago01")?.trashed, server.get("c_longago01")?.doc.messages], [true, []]);
+saves = 0; await page.syncFromCloud?.(); await tick();
+same("told once, not at every visit", saves, 0);
+same("the other chat was not touched", server.get("c_keepkeep1").trashed, false);
+
+// ---- the next start: a deleted chat is not made again from the log ------------------------
+const row = (sid, role, payload, i) => ({ id: "r" + i, user_id: "u1", event_type: "chat_" + role, session_id: sid, surface: "chat_page", payload, created_at: new Date(T + i * 1000).toISOString() });
+store.setItem("ss.chat.owner.v1", "u1");
+sync.rebuildChatSessionsFromDb([row("c_gonegone1", "user", { text: WORD + " question", ts: T }, 1), row("c_gonegone1", "assistant", { text: WORD + " answer", ts: T + 1 }, 2), row("c_keepkeep1", "user", { text: "KEEP question", ts: T }, 3)], "u1");
+{ const next = sessions.loadSessions(); sessions.saveSessions(next); same("it stays away, also after the first save", [next.sessions.map((s) => s.id), here()], [["c_keepkeep1"], []]); }
+
+// ---- lines the server has erased ------------------------------------------------------
+store.clear();
+sync.rebuildChatSessionsFromDb([row("c_erased001", "user", { erased: true, ts: T }, 1), row("c_erased001", "assistant", { erased: true }, 2), row("c_living001", "user", { text: "Hello there", ts: T + 9000 }, 9)], "u1");
+same("an erased chat does not come back as an empty one", JSON.parse(store.getItem("ss.chat.sessions.v1")).sessions.map((s) => [s.id, s.title]), [["c_living001", "Hello there"]]);
+
+console.warn = warn; console.log = log;
+if (bad) { console.error(`test-chat-erase: ${bad} of ${checks} failed`); process.exit(1); }
+console.log(`test-chat-erase: ok (${checks} checks)`);
+process.exit(0);

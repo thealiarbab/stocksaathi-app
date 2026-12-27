@@ -26,7 +26,7 @@ import {
   createNewSession, deleteSessionById, touchActive,
   renameSession, togglePin,
   SESSIONS_KEY,
-  displayOrder, setArchived, notePruned, setFolder, STOPPED, writing,
+  displayOrder, setArchived, notePruned, setFolder, STOPPED, writing, deletedHere,
 } from "../features/chatSessions.js";
 import { nextTs, repairTurnOrder } from "../features/chatOrder.js";
 import { isPreview, useLeanBrief } from "../features/preview.js";
@@ -1723,7 +1723,7 @@ function addSnag(sessionId, askedTs, e) {
 // The cloud copy (chat_threads) wins for every chat it has; chats only this
 // device has are uploaded. Returns true when anything on screen changed.
 let _cloudSyncing = null;
-function syncFromCloud() {
+export function syncFromCloud() {
   if (_cloudSyncing) return _cloudSyncing;
   _cloudSyncing = (async () => {
     const threads = await pullThreads();
@@ -1732,7 +1732,7 @@ function syncFromCloud() {
     if (!threads) return false;
     let changed = false;
     const byId = new Map(sessionsData.sessions.map((x) => [x.id, x]));
-    const cloudIds = new Set();
+    const cloudIds = new Set(), gone = deletedHere();
     for (const t of threads) {
       cloudIds.add(t.id);
       const local = byId.get(t.id);
@@ -1742,6 +1742,8 @@ function syncFromCloud() {
         if (local) { deleteSessionById(sessionsData, t.id); changed = true; }
         continue;
       }
+      // Deleted here while the server could not be reached: tell it now.
+      if (gone.has(t.id)) { pushThread({ ...t, trashed: true }, { now: true }); continue; }
       // A chat rebuilt from the flat coach_messages log (fromLog) never beats
       // the cloud document: it has no cards or versions, and before 19 Oct
       // its order came from insert times. Uploading it is how replies ended
@@ -1777,6 +1779,11 @@ function syncFromCloud() {
           changed = true;
         }
       } else { sessionsData.sessions.push(next); changed = true; }
+    }
+    // Deleted before the server kept whole chats (19 Oct): it has only the log.
+    // Not with an empty list (it may not have loaded) or a full one (300, cut off).
+    if (threads.length && threads.length < 300) {
+      for (const id of gone) if (!cloudIds.has(id)) pushThread({ id, trashed: true }, { now: true });
     }
     for (const x of sessionsData.sessions) {
       if (!cloudIds.has(x.id) && (x.messages || []).length && !isRunning(x.id)) { repairTurnOrder(x.messages); pushThread(x); }

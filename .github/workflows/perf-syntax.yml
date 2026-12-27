@@ -200,6 +200,10 @@ jobs:
       # in the browser; a new saved key must be listed as personal or device.
       - name: Logout clears the browser
         run: node scripts/test-logout-cleanup.mjs
+      # A deleted chat goes from this browser's chats and stays away, and the
+      # server hears of it later when it could not be reached.
+      - name: A deleted chat goes from the browser and the server is told
+        run: node scripts/test-chat-erase.mjs
       # Tips on what to buy or sell never reach News or Saathi; server and
       # browser read the same rules.
       - name: No stock tips in News

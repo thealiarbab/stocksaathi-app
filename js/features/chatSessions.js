@@ -290,6 +290,9 @@ export function createNewSession(data) {
   return s;
 }
 
+/** The ids of the chats deleted on this device. The server may not have heard of all of them. */
+export function deletedHere() { return new Set(Object.entries(readMeta()).filter(([, x]) => x?.deleted).map(([id]) => id)); }
+
 // Delete a session by id. If it was active, pick the next one. If it was
 // the last one, a fresh empty session replaces it so the UI always has
 // something to render.
@@ -299,7 +302,10 @@ export function deleteSessionById(data, id) {
   const wasActive = data.activeId === id;
   data.sessions.splice(idx, 1);
   data.deleted = [...(data.deleted || []), id].slice(-100);   // tombstone, see mergeStored
-  patchMeta(id, { deleted: true });
+  // Only the mark: the name a student gave the chat goes too, and so does the
+  // old single log this chat may have been made from.
+  patchMeta(id, { deleted: true, title: undefined, pinned: undefined, archived: undefined, folder: undefined });
+  try { localStorage.removeItem(LEGACY_LOG_KEY); } catch {}
   if (!data.sessions.length) {
     const blank = createBlank();
     data.sessions = [blank];

@@ -11,6 +11,7 @@ import { refreshCurrentUser, currentUser } from "../auth/accounts.js";
 import { go } from "../navigation.js";
 import { byTurn, repairTurnOrder } from "../features/chatOrder.js";
 import { allMessages } from "../features/chatBranches.js";
+import { deletedHere } from "../features/chatSessions.js";
 import { normalizeLookupProvenance } from "../coach/lookupProvenance.js";
 import { rememberWanted } from "../features/wantedPage.js";
 
@@ -648,7 +649,8 @@ export function rebuildChatSessionsFromDb(coachMessagesRows, userId = null) {
   enforceChatCacheOwner(userId);
   const chatRows = coachMessagesRows
     .filter(r => r && typeof r.event_type === "string" &&
-      (r.event_type === "chat_user" || r.event_type === "chat_assistant"))
+      (r.event_type === "chat_user" || r.event_type === "chat_assistant") &&
+      String(r.payload?.text || "").trim())   // the words of an erased chat are gone, its lines stay for the counts
     // The client's own timestamp when the row has one (payload.ts, since
     // 19 Oct): created_at is when the insert landed, and the reply's insert
     // used to land before its question's. On a tie the question goes first.
@@ -706,6 +708,11 @@ export function rebuildChatSessionsFromDb(coachMessagesRows, userId = null) {
     cur.updatedAt = ts;
     lastTs = ts;
   }
+
+  // A chat deleted on this device is not made again from the log: it stays out
+  // of this browser and of the list.
+  const gone = deletedHere();
+  if (gone.size) sessions.splice(0, sessions.length, ...sessions.filter((s) => !gone.has(s.id)));
 
   // Derive titles from the first user message in each session, matching
   // chatSessions.deriveTitle()'s behaviour so the list looks the same
