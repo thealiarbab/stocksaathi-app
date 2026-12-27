@@ -20,7 +20,7 @@ import { serverNow } from "../../data/serverTime.js";
 import { marketStatus } from "../../data/prices.js";
 import { primeRealCloses, realBars } from "../../data/realCloses.js";
 import { getInstrument } from "../../data/universe.js";
-import { placeLimitOrder, listPendingOrders } from "../../features/limitOrders.js";
+import { placeLimitOrder, listPendingOrders, orderByKey } from "../../features/limitOrders.js";
 import { logEvent } from "../../features/telemetry.js";
 import { track } from "../../features/track.js";
 import { isUi2 } from "../../features/ui2.js";
@@ -58,14 +58,17 @@ async function withRequestTimeout(promiseFactory, { timeoutMs, timeoutMessage })
 // A placeLimitOrder that timed out may still have landed: the RPC can commit
 // after the browser gave up on it. Look before telling the user it failed,
 // so they neither re-place a duplicate nor think a real order vanished.
-async function orderLandedAfterTimeout(symbol, side, qty) {
+// By its key; only without one (an older server) by what it looks like.
+async function orderLandedAfterTimeout(symbol, side, qty, key) {
   try {
+    const row = key ? await orderByKey(key) : null;
+    if (row != null) return row && row.status !== "cancelled" ? row : null;
     const list = await listPendingOrders();
     const since = Date.now() - 2 * 60_000;
-    return Array.isArray(list) && list.some(o =>
+    return (Array.isArray(list) && list.find(o =>
       o.symbol === symbol && o.side === side && Math.abs(Number(o.qty) - qty) < 1e-6
-      && new Date(o.created_at).getTime() >= since);
-  } catch { return false; }
+      && new Date(o.created_at).getTime() >= since)) || null;
+  } catch { return null; }
 }
 // Cash and holdings changed on the server: read them again. Waits at most 3 s,
 // so a slow connection does not hold the student on the page; the read goes on
@@ -83,14 +86,14 @@ const ORDER_TIMEOUT_MSG = "The server didn't answer in time, so we couldn't conf
 // liquid funds), like at a real AMC. They used to go through the share
 // path, where apply_trade has no fund price, so they only ever worked
 // after hours, and then as a price limit on the NAV.
-async function placeMfOrder(inst, side, units, navPaise, amountPaise) {
+async function placeMfOrder(inst, side, units, navPaise, amountPaise, { sellAll = false } = {}) {
   if (_tradeInFlight) { orderEnd("ignored_in_flight"); return; }
   _tradeInFlight = true;
   const btn = document.getElementById(side === "BUY" ? "mf-invest-btn" : "mf-redeem-btn");
   const label = btn?.textContent;
   if (btn) { btn.disabled = true; btn.textContent = "Placing…"; }
   try {
-    await sendMfOrder(inst, side, units, navPaise, amountPaise, (message) => toast({ kind: "success", message, duration: 7000 }));
+    await sendMfOrder(inst, side, units, navPaise, amountPaise, sellAll, (message) => toast({ kind: "success", message, duration: 7000 }));
   } catch (e) {
     console.error("[mf-order]", e);
     toast({ kind: "error", message: e?.message || "Couldn't place the fund order.", duration: 6000 });
@@ -102,13 +105,16 @@ async function placeMfOrder(inst, side, units, navPaise, amountPaise) {
 
 // The call itself, for the old box and for the order steps. tell(message)
 // says it went in, each look in its own way. Throws when it did not.
-async function sendMfOrder(inst, side, units, navPaise, amountPaise, tell) {
+// A buy goes by amountPaise and "everything" by sellAll; the units are what an
+// older server is sent.
+async function sendMfOrder(inst, side, units, navPaise, amountPaise, sellAll, tell) {
   const from = location.pathname;
   const res = await withRequestTimeout(
-    () => placeLimitOrder({ symbol: inst.symbol, side, qty: units, limitPricePaise: navPaise, orderType: "MF" }),
+    () => placeLimitOrder({ symbol: inst.symbol, side, qty: units, limitPricePaise: navPaise, orderType: "MF", amountPaise: side === "BUY" ? amountPaise : null, sellAll }),
     { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
   ).catch(async (e) => {
-    if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(inst.symbol, side, units)) return { recovered: true };
+    const row = e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG ? await orderLandedAfterTimeout(inst.symbol, side, units, e.key) : null;
+    if (row) return { recovered: true, qty: row.qty, nav_from_date: row.nav_from_date };
     throw e;
   });
   const navDay = res?.nav_from_date
@@ -117,7 +123,7 @@ async function sendMfOrder(inst, side, units, navPaise, amountPaise, tell) {
   headsUpPlaced(inst.symbol, side);
   await tell(side === "BUY"
     ? `Order placed: ${formatPrice(amountPaise)} into ${inst.name}. Units are allotted at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`
-    : `Redemption placed: ${formatQty(units, "MF")} units. Paid out at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`);
+    : `Redemption placed: ${formatQty(Number(res?.qty) || units, "MF")} units. Paid out at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`);
   await reloadAfterOrder();
   if (location.pathname === from) go("/portfolio");       // not if the student went on reading elsewhere
   offerPushLater({ symbol: inst.symbol, path: "mf" });
@@ -542,7 +548,7 @@ async function sendOrder(inst, symbol, plan, o = {}) {
         () => placeLimitOrder({ symbol, side, qty, limitPricePaise: limitPaise, orderType: atOpen ? "AMO_MARKET" : "LIMIT" }),
         { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
       ).catch(async (e) => {
-        if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(symbol, side, qty)) return { recovered: true };
+        if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(symbol, side, qty, e.key)) return { recovered: true };
         throw e;
       });
       console.log("[AMO] placed", res);
@@ -588,7 +594,7 @@ async function sendOrder(inst, symbol, plan, o = {}) {
       () => placeLimitOrder({ symbol, side, qty, limitPricePaise: limitPaise }),
       { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
     ).catch(async (e) => {
-      if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(symbol, side, qty)) return { recovered: true };
+      if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(symbol, side, qty, e.key)) return { recovered: true };
       throw e;
     });
     headsUpPlaced(symbol, side);
@@ -635,7 +641,7 @@ async function sendFromSteps(inst, symbol, plan, { onBooked, onFailed } = {}) {
   try {
     if (plan.path === "mf") {
       try {
-        await sendMfOrder(inst, plan.side, plan.qty, plan.navPaise, plan.amountPaise, (message) => { release(); return onBooked?.(message, {}); });
+        await sendMfOrder(inst, plan.side, plan.qty, plan.navPaise, plan.amountPaise, plan.sellAll, (message) => { release(); return onBooked?.(message, {}); });
       } catch (e) {
         console.error("[mf-order]", e);
         const message = e?.message || "Couldn't place the fund order.";

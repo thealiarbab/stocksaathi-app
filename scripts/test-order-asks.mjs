@@ -9,7 +9,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const JS = join(dirname(fileURLToPath(import.meta.url)), "..", "js");
-const T = globalThis.__t = { sent: [], toasts: [], asked: [], open: true, answer: "ok", ends: [] };
+const T = globalThis.__t = { sent: [], toasts: [], asked: [], open: true, answer: "ok", ends: [], looked: [], row: null };
 const STUBS = {
   "coach/biasCopy.js": `export const biasCopy = () => ({});`,
   "coach/biasDetectors.js": `export const evaluateDecision = () => [], biasFlag = (x) => x;`,
@@ -23,7 +23,7 @@ const STUBS = {
   "data/prices.js": `export const marketStatus = () => ({ open: globalThis.__t.open, nextOpenLabel: "Opens Mon 9:15 AM" });`,
   "data/realCloses.js": `export const primeRealCloses = async () => {}, realBars = () => null;`,
   "data/universe.js": `export const getInstrument = () => null;`,
-  "features/limitOrders.js": `export const listPendingOrders = async () => []; export const placeLimitOrder = (o) => new Promise((res, rej) => { globalThis.__t.sent.push(o); globalThis.__t.done = res; globalThis.__t.refuse = rej; });`,
+  "features/limitOrders.js": `export const listPendingOrders = async () => []; export const orderByKey = async (k) => { globalThis.__t.looked.push(k); return globalThis.__t.row; }; export const placeLimitOrder = (o) => new Promise((res, rej) => { globalThis.__t.sent.push(o); globalThis.__t.done = res; globalThis.__t.refuse = rej; });`,
   "features/telemetry.js": `export const logEvent = () => {};`,
   "features/track.js": `export const track = (n, s, p) => { if (n === "order_result") globalThis.__t.ends.push(p.outcome); };`,
   "features/ui2.js": `export const isUi2 = () => false;`,
@@ -100,6 +100,12 @@ is("limit past the market: one box, and it says so", [T.sent.length, T.asked.len
 await press("#cancel-btn"); is("limit past the market: Cancel goes back to the price", T.focus === limitBox, true);
 await tap({}); await press("#confirm-btn"); T.refuse(new Error("Not enough cash.")); await calm();
 is("the server refuses: he is told, and can order again", [T.toasts, button.disabled], [["error: Not enough cash."], false]);
+// Confirmed, and the answer got lost: the page looks for the order by its key.
+const lost = () => Object.assign(new Error("no answer in time"), { isTimeout: true, key: "web_k1" });
+await tap({ t: { looked: [], row: { status: "pending" } } }); await press("#confirm-btn"); T.refuse(lost()); await calm(); await wait(20);
+is("the answer got lost, the order is in: it says placed", [T.sent.length, T.looked, /^success: BUY limit placed/.test(T.toasts[0] || ""), button.disabled], [1, ["web_k1"], true, false]);
+await tap({ t: { looked: [], row: false } }); await press("#confirm-btn"); T.refuse(lost()); await calm();
+is("the answer got lost, the order is not in: it says so, once", [T.sent.length, T.looked, T.toasts, button.disabled], [1, ["web_k1"], ["error: no answer in time"], false]);
 await tap({ ui: { limitPrice: "" } }); is("no price typed: no box", [T.sent.length, box(), T.toasts.length], [0, "", 1]);
 await tap({ ui: { orderType: "MARKET" } });
 is("a market order asks as before", [T.sent.length, /Confirm your buy/.test(box()), box().includes("2 × ₹100.00")], [0, true, true]);

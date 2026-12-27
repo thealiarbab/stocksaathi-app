@@ -150,12 +150,20 @@ def quantity_box(browser):
     ctx.close()
 
 
+# The call the page makes, and the one it falls back to when the server lacks it.
+PLACE = ("place_limit_order_v2", "place_limit_order")
+
+
+def placed(log):
+    return sum(log["rpc"].count(n) for n in PLACE)
+
+
 def order_button(browser):
     print("\n-- order button (market closed: the order is queued for the open)")
     held, log = [], {}
 
     def on_rpc(name, route):
-        if name == "place_limit_order":
+        if name in PLACE:
             held.append(route)          # answer later: a slow order
             return True
         return False
@@ -185,9 +193,13 @@ def order_button(browser):
     page.wait_for_timeout(13500)
     s = page.evaluate("() => { const b = document.querySelector('#place-trade-btn'); return b && { disabled: b.disabled, busy: b.hasAttribute('data-busy'), text: b.textContent.trim() }; }")
     check("still busy after a redraw mid-order", bool(s) and s["disabled"] and s["busy"] and "Queuing" in s["text"], s)
-    check("three taps sent one order", log["rpc"].count("place_limit_order") == 1 and len(held) == 1, log["rpc"].count("place_limit_order"))
+    # After 11 s without an answer the page asks again, with the same key: still
+    # one order (js/features/orderCall.js).
+    keys = [json.loads(r.request.post_data or "{}").get("p_idempotency_key") for r in held]
+    check("three taps sent one order", 1 <= len(held) <= 2 and len(set(keys)) == 1 and bool(keys[0]), [len(held), len(set(keys))])
     # The server says no: the button must come back, ready for another try.
-    json_route(held[0], {"code": "P0001", "message": "Test refusal", "details": None, "hint": None}, 400)
+    for r in held:
+        json_route(r, {"code": "P0001", "message": "Test refusal", "details": None, "hint": None}, 400)
     page.wait_for_timeout(1500)
     s = page.evaluate("""() => { const b = document.querySelector('#place-trade-btn');
       return b && { disabled: b.disabled, busy: b.hasAttribute('data-busy'), text: b.textContent.trim(),
@@ -878,7 +890,7 @@ def order_paths(browser):
     held, log = [], {}
 
     def on_rpc(name, route):
-        if name in ("apply_trade", "place_limit_order"):
+        if name == "apply_trade" or name in PLACE:
             held.append((name, route))
             return True
         return False
@@ -922,7 +934,7 @@ def order_paths(browser):
     shown = float(page.input_value("#limit-price-input") or page.get_attribute("#limit-price-input", "placeholder"))
     page.fill("#limit-price-input", "%.2f" % (shown * 0.97))
     page.wait_for_timeout(400)
-    before = log["rpc"].count("place_limit_order")
+    before = placed(log)
     btn = page.locator("#place-trade-btn")
     btn.scroll_into_view_if_needed()
     btn.tap()
@@ -931,7 +943,7 @@ def order_paths(browser):
         box = page.evaluate("() => document.querySelector('#confirm-overlay').innerText.replace(/\\s+/g, ' ')")
     except Exception:
         box = ""
-    check("limit order: the Confirm box opens and nothing is sent yet", "Confirm your limit buy" in box and log["rpc"].count("place_limit_order") == before, box[:160] or page.evaluate(TOASTS))
+    check("limit order: the Confirm box opens and nothing is sent yet", "Confirm your limit buy" in box and placed(log) == before, box[:160] or page.evaluate(TOASTS))
     if box:
         page.locator("#confirm-btn").tap()
     page.wait_for_timeout(600)
@@ -940,7 +952,7 @@ def order_paths(browser):
     page.wait_for_timeout(1500)
     s = page.evaluate("() => { const b = document.querySelector('#place-trade-btn'); return { busy: b.hasAttribute('data-busy'), text: b.textContent.trim() }; }")
     check("limit order: the button is busy while it is sent", s["busy"] and "limit" in s["text"].lower(), s)
-    check("limit order: three taps sent one order", log["rpc"].count("place_limit_order") - before == 1, log["rpc"].count("place_limit_order") - before)
+    check("limit order: three taps sent one order", placed(log) - before == 1, placed(log) - before)
     refuse_all()
     page.wait_for_timeout(1500)
     t = page.evaluate(TOASTS)
@@ -973,7 +985,7 @@ def order_paths(browser):
         for _ in range(2):
             page.evaluate("() => document.querySelector('#mf-invest-btn')?.click()")
         page.wait_for_timeout(2000)
-        check("fund order: three taps sent one order", log2["rpc"].count("place_limit_order") == 1, [log2["rpc"].count("place_limit_order"), page.evaluate(TOASTS)])
+        check("fund order: three taps sent one order", placed(log2) == 1, [placed(log2), page.evaluate(TOASTS)])
         refuse_all()
         page.wait_for_timeout(1500)
         t = page.evaluate(TOASTS)
@@ -997,7 +1009,7 @@ def order_paths(browser):
     page.wait_for_timeout(1200)
     body = page.evaluate("() => document.body.innerText")
     check("signed out: asked to sign up, with the ₹1,00,000 line", "Sign up to place orders" in body and "₹1,00,000" in body)
-    check("signed out: no order was sent", not any(n in log3["rpc"] for n in ("apply_trade", "place_limit_order")), log3["rpc"])
+    check("signed out: no order was sent", not any(n in log3["rpc"] for n in ("apply_trade", *PLACE)), log3["rpc"])
     check("signed out: no script errors", not page.errors, page.errors)
     ctx.close()
 
@@ -1039,7 +1051,7 @@ def new_look(browser):
     held, log = [], {}
 
     def on_rpc(name, route):
-        if name in ("apply_trade", "place_limit_order"):
+        if name == "apply_trade" or name in PLACE:
             held.append(route)
             return True
         return False
@@ -1241,7 +1253,7 @@ def new_look_fund(browser):
     seen, refuse = [], {"on": False}
 
     def on_rpc(name, route):
-        if name != "place_limit_order":
+        if name not in PLACE:
             return False
         seen.append(route.request.post_data_json)
         if refuse["on"]:
@@ -1305,7 +1317,8 @@ def new_look_fund(browser):
     page.locator(".o2-knob").click(force=True)
     page.wait_for_timeout(5500)
     sent = seen[-1] if seen else {}
-    check("fund: one slide sends one order, in units at the last NAV", len(seen) == 2 and sent.get("p_order_type") == "MF" and abs(sent.get("p_qty", 0) - want) < 1e-9 and sent.get("p_limit_price_paise") == nav, [len(seen), sent])
+    check("fund: one slide sends one order, the typed amount to the paisa", len(seen) == 2 and sent.get("p_order_type") == "MF" and sent.get("p_amount_paise") == 100000 and sent.get("p_sell_all") is False and abs(sent.get("p_qty", 0) - want) < 1e-9 and sent.get("p_limit_price_paise") == nav, [len(seen), sent])
+    check("fund: a second try after a refusal is another order, with its own key", len({s.get("p_idempotency_key") for s in seen}) == 2, seen)
     check("fund: Home afterwards", page.evaluate("() => location.pathname") == "/portfolio", page.evaluate("() => location.pathname"))
     check("fund: no script errors", not page.errors, page.errors)
     ctx.close()
@@ -1325,7 +1338,7 @@ def new_look_fund(browser):
     check("redeem: the check", "You are redeeming" in text(page, ".o2-bill") and "You get about" in text(page, ".o2-bill") and "You keep 3.5 units" in text(page, ".o2-said"), [text(page, ".o2-bill"), text(page, ".o2-said")])
     slide(page)
     page.wait_for_timeout(2500)
-    check("redeem: Max sends all free units", len(seen) == 1 and seen[0].get("p_qty") == 30.2914 and seen[0].get("p_side") == "SELL", seen)
+    check("redeem: Max sends all free units", len(seen) == 1 and seen[0].get("p_sell_all") is True and seen[0].get("p_amount_paise") is None and seen[0].get("p_qty") == 30.2914 and seen[0].get("p_side") == "SELL", seen)
     check("redeem: no script errors", not page.errors, page.errors)
     ctx.close()
 
@@ -2878,7 +2891,7 @@ def order_troubles(browser):
         page.wait_for_timeout(1500)
         said = page.evaluate("() => { const e = document.querySelector('.o2-err'); return e && !e.hidden ? e.textContent : ''; }")
         check("no internet, %s order: said at once that nothing was placed" % path, said == "No internet. Your order was not placed.", said or page.evaluate(TOASTS))
-        check("no internet, %s order: nothing was sent" % path, not any(n in log["rpc"] for n in ("apply_trade", "place_limit_order")), log["rpc"])
+        check("no internet, %s order: nothing was sent" % path, not any(n in log["rpc"] for n in ("apply_trade", *PLACE)), log["rpc"])
         ctx.close()
 
     refuse = lambda name, route: name == "apply_trade" and (json_route(route, {"code": "PGRST301", "message": "JWT expired"}, 401) or True)
@@ -3492,7 +3505,7 @@ def back_holds(browser):
     held = []
 
     def on_rpc(name, route):
-        if name in ("apply_trade", "place_limit_order"):
+        if name == "apply_trade" or name in PLACE:
             held.append(route)
             return True
         return False
@@ -3670,7 +3683,7 @@ def leaving_orders(browser):
         held = []
 
         def on_rpc(name, route):
-            if name != "place_limit_order":
+            if name not in PLACE:
                 return False
             held.append(route)
             return True

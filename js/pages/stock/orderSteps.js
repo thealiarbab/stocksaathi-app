@@ -16,8 +16,9 @@
 //
 // Funds take the same two steps (his decision of 22 December), typed in
 // rupees. A fund has no market hours and no price of its own to set: the order
-// waits for the next NAV. Max redeems all free units, not rupees turned back
-// into units, or a small rest would stay.
+// waits for the next NAV. A buy is sent as the typed amount. Max redeems all
+// free units (sellAll: the server takes every one, to the last decimal), not
+// rupees turned back into units, or a small rest would stay.
 import { pricesOnWay } from "../../state.js";
 import { sharesBehind } from "../../data/splitDay.js";
 import { icon } from "../../components/icons.js";
@@ -363,7 +364,7 @@ export function mountOrderSteps(el, first) {
     if (st.checking || next.disabled) return;
     if (fund()) {
       const n = units();
-      const plan = checkFundForSteps(c.symbol, { side: ui.side, qty: n, navPaise: c.curPrice, amountPaise: amountPaise(), words: amountWords(), holdPaise: worth(n) });
+      const plan = checkFundForSteps(c.symbol, { side: ui.side, qty: n, navPaise: c.curPrice, amountPaise: amountPaise(), words: amountWords(), holdPaise: buy() ? amountPaise() : worth(n), sellAll: !buy() && st.units != null && st.pct === "100" });
       if (plan) toStep2(plan);
       return;
     }

@@ -2025,14 +2025,18 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
         toast({ kind: "error", message: "NAV not available right now. Try again in a moment." });
         return;
       }
-      const units = +(amount / navRupees).toFixed(4);
+      // The box is filled with everything held, in whole rupees. That amount
+      // means every unit: the rounding used to leave a crumb in the list.
+      const maxRupees = holding ? Math.floor(holding.qty * curPrice / 100) : 0;
+      const sellAll = !!holding && amount >= maxRupees && amount < maxRupees + 1;
+      const units = sellAll ? holding.qty : +(amount / navRupees).toFixed(4);
       if (!holding || holding.qty < units - 1e-9) {
         toast({ kind: "error", message: `You only hold ${(holding?.qty || 0).toFixed(4)} units.` });
         return;
       }
       ui.side = "SELL";
       ui.qty = units;
-      await placeMfOrder(inst, "SELL", units, curPrice, Math.round(units * curPrice));
+      await placeMfOrder(inst, "SELL", units, curPrice, Math.round(units * curPrice), { sellAll });
     } catch (e) {
       console.error("[mf-redeem]", e);
       toast({ kind: "error", message: e?.message || "Redeem failed. Check console." });

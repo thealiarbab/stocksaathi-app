@@ -30,6 +30,7 @@ import { sb, sbRealtime, signInState, notDone, NO_ANSWER } from "../db/supabase.
 import { currentUser } from "../auth/accounts.js";
 import { toast } from "../components/toast.js";
 import { formatPrice } from "../money.js";
+import { sendWaitingOrder, ORDER_NO_ANSWER } from "./orderCall.js";
 
 async function withRpcTimeout(promiseFactory, timeoutMs, label) {
   let timer = null;
@@ -138,7 +139,7 @@ async function signInError(client, done) {
   return new Error(state === "gone" ? "Your session expired. Please log in again." : notDone(state, done));
 }
 function orderUnclear() {
-  const err = new Error("The server didn't answer in time, so we couldn't confirm this order. Check pending orders on your Portfolio before placing it again.");
+  const err = new Error(ORDER_NO_ANSWER);
   err.isTimeout = true;
   return err;
 }
@@ -147,7 +148,9 @@ function orderUnclear() {
 // hours: fill at the first live price after the open; limitPricePaise is
 // only the reference shown) or "MF" (fund: allot at the next NAV). The
 // server forces "MF" for any fund symbol.
-export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orderType = "LIMIT" }) {
+// amountPaise (fund buy) is the typed amount: the server holds exactly that.
+// sellAll (fund redemption) sells every unit held, whatever qty says.
+export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orderType = "LIMIT", amountPaise = null, sellAll = false }) {
   console.info("[limit] placeLimitOrder start", { symbol, side, qty, limitPricePaise, orderType });
   const client = await sb();
   if (!client) throw new Error("Backend not configured — log in first.");
@@ -174,19 +177,12 @@ export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orde
   // bubbles back as a PostgREST error we can catch below.
   console.info("[limit] RPC start");
   const t0 = Date.now();
-  const { data, error } = await withRpcTimeout(
-    () => client.rpc("place_limit_order", {
-      p_symbol: symbol,
-      p_side: side,
-      p_qty: qty,
-      p_limit_price_paise: Math.round(limitPricePaise),
-      p_order_type: orderType,
-    }),
-    25_000,
-    "place_limit_order"
-  ).catch((e) => {
-    throw /timed out/.test(String(e?.message)) ? orderUnclear() : e;
-  });
+  // Sent with a key, so a call without an answer is asked again and never
+  // places a second order (orderCall.js). Throws isTimeout when nobody knows.
+  const { data, error } = await sendWaitingOrder(
+    (name, args) => client.rpc(name, args),
+    { symbol, side, qty, limitPricePaise, orderType, amountPaise, sellAll },
+  );
   console.info(`[limit] RPC done in ${Date.now() - t0}ms`, { ok: !error, hasData: !!data });
   if (error) {
     console.error("[limit] RPC error:", error);
@@ -204,6 +200,19 @@ export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orde
   }
   listPendingOrders();          // connect the fill listener if this is the first one
   return data;
+}
+
+/**
+ * What became of the order with this key: its row, false when it is not there,
+ * null when nobody can say (no answer, or a server without keys).
+ */
+export async function orderByKey(key) {
+  try {
+    const client = await withRpcTimeout(() => sb(), 8_000, "supabase client");
+    const { data, error } = await withRpcTimeout(
+      () => client.from("limit_orders").select("*").eq("idempotency_key", key).limit(1), 10_000, "orderByKey");
+    return error || !Array.isArray(data) ? null : data[0] || false;
+  } catch { return null; }
 }
 
 export async function cancelOrder(orderId) {
