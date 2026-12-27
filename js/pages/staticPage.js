@@ -47,6 +47,22 @@ export function keepBootMain(main) {
   return true;
 }
 
+// New look, slow line: a guide's text from the server can be read before the
+// booklet is here (css/ui.css, boot). Where the reader is in it, noted before
+// the router empties <main>: { path, list: [{ text, top }] }, the next ones to read first.
+let reading = null;
+export function noteReading(main) {
+  const path = currentPath(), art = main.querySelector(`:scope > article[data-static-page="${path}"]`);
+  reading = !art || window.scrollY < 8 || getComputedStyle(art).visibility !== "visible" ? null : {
+    path,
+    list: [...art.querySelectorAll("p")].map((p) => ({ text: p.textContent.replace(/\s+/g, " ").trim(), box: p.getBoundingClientRect() }))
+      .filter((x) => x.text && x.box.bottom > 80).map((x) => ({ text: x.text, top: x.box.top }))
+      .sort((a, b) => (a.top < 80) - (b.top < 80)),     // one that begins on the screen before one that is cut off above
+  };
+}
+/** Picked up once by the booklet, so that the same paragraph stays under his eyes. */
+export function takeReading(path) { const r = reading; reading = null; return r && r.path === path ? r.list : []; }
+
 /** The page's own <main> content when it is already here, else null. */
 export function staticHtmlNow(path) {
   if (boot && boot.path === path && boot.html.includes(`data-static-page="${path}"`)) return boot.html;

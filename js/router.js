@@ -12,7 +12,7 @@ import { currentUser, refreshCurrentUser } from "./auth/accounts.js";
 import { getState, subscribe } from "./state.js";
 import { go, installNavigation, upgradeLegacyHash, NAV_EVENT } from "./navigation.js";
 import { isUi2 } from "./features/ui2.js";
-import { renderStaticPage, captureBootMain, bootTitleFor, syncBootCompanion, keepBootMain } from "./pages/staticPage.js";
+import { renderStaticPage, captureBootMain, bootTitleFor, syncBootCompanion, keepBootMain, noteReading } from "./pages/staticPage.js";
 import { PAGE_TITLES } from "./pageTitles.js";
 import { getInstrument } from "./data/universe.js";
 import { ensureCoachStyles, reloadForNewBuild } from "./features/styles.js";
@@ -396,6 +396,7 @@ export function mountRouter() {
       // already the page. Rebuilding it made the browser paint the largest
       // element again after boot (mobile LCP 4.8 s on /learn-stock-market).
       if (!(renderPage === renderStaticPage && keepBootMain(main))) {
+        if (isUi2()) noteReading(main);
         main.innerHTML = "";
         main.classList.remove("page-enter");
         void main.offsetWidth;

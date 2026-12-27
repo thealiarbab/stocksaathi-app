@@ -2258,7 +2258,8 @@ def new_look_guides(browser):
     ctx = ui_stub.new_context(browser, BASE, 360, 668)
     ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1') } catch (e) {}")
     page = ctx.new_page()
-    page.route("**/js/pages/learn/*.js", lambda r: None)  # the code never answers
+    held, free = [], []
+    page.route("**/js/pages/learn/*.js", lambda r: r.continue_() if free else held.append(r))  # the code does not come
     shown = "getComputedStyle(document.querySelector('main > article h1')).visibility"
     page.goto(BASE + "/learn", wait_until="domcontentloaded")
     check("the way in: the server's list does not flash first", page.evaluate(shown) == "hidden")
@@ -2266,6 +2267,21 @@ def new_look_guides(browser):
     check("a guide opened directly: the server's page does not flash first", page.evaluate(shown) == "hidden")
     page.wait_for_timeout(3000)
     check("no code after 2.5 seconds: the server's page is there to read", page.evaluate(shown) == "visible")
+    check("and no grey shapes lie over it", float(page.evaluate("getComputedStyle(document.getElementById('main'), '::before').opacity")) < 0.01)
+    # He reads on in it. When the code comes, the paragraph he is at stays where it is.
+    words = page.evaluate("""() => { const p = [...document.querySelectorAll('main > article p')].filter((x) => x.textContent.length > 120)[5];
+      scrollTo({ top: p.getBoundingClientRect().top + scrollY - 180, behavior: 'instant' }); return p.textContent.replace(/\\s+/g, ' ').trim(); }""")
+    page.wait_for_timeout(200)
+    free.append(1)
+    for r in held:
+        try:
+            r.continue_()
+        except Exception:
+            pass    # asked for by the page before
+    page.wait_for_selector(".n-art1", timeout=20000)
+    page.wait_for_timeout(900)
+    top = page.evaluate("(t) => { const p = [...document.querySelectorAll('.n-p')].find((x) => x.textContent.replace(/\\s+/g, ' ').trim() === t); return p ? Math.round(p.getBoundingClientRect().top) : null; }", words)
+    check("the code comes late: the paragraph he was reading stays on his screen", top is not None and abs(top - 180) <= 12, [top, words[:60]])
     ctx.close()
 
     # The road: a new student, one who has begun, and one who has read all eight.
@@ -3407,8 +3423,10 @@ def first_moment(browser):
       return !!a && getComputedStyle(a).visibility === 'visible' && a.getBoundingClientRect().height > 40; }"""
     shapes = """() => { const c = getComputedStyle(document.getElementById('main'), '::before');
       return c.content !== 'none' && c.opacity === '1' && /svg/.test(c.maskImage || c.webkitMaskImage); }"""
+    # A guide may be read as it is when its code is late (new_look_guides), but not in the first 2 seconds.
     watch = """(() => { window.__old = 0; const f = () => { const a = document.querySelector('#main > .static-page');
-      if (a && getComputedStyle(a).visibility === 'visible' && a.getBoundingClientRect().height > 40) window.__old++; requestAnimationFrame(f); }; f(); })()"""
+      const early = !/^\\/learn[/-]/.test(location.pathname) || performance.now() - performance.getEntriesByType('paint')[0].startTime < 2000;
+      if (early && a && getComputedStyle(a).visibility === 'visible' && a.getBoundingClientRect().height > 40) window.__old++; requestAnimationFrame(f); }; f(); })()"""
     for w, h in ((360, 668), (1366, 641)):
         ctx = new_context(browser, BASE, w, h)
         ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")

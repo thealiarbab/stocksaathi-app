@@ -2,7 +2,7 @@
 // router comes here instead of staticPage.js only under <html data-ui="2">.
 // Topic pages, the search and the full list are /learn with something after the "?".
 import { go } from "../../navigation.js";
-import { staticHtml, staticHtmlNow } from "../staticPage.js";
+import { staticHtml, staticHtmlNow, takeReading } from "../staticPage.js";
 import { goBack, note, pb } from "./parts.js";
 import { guideBar, mountGuide, waitGuide } from "./guide.js";
 import { parseGuide } from "./parse.js";
@@ -46,8 +46,8 @@ export function renderLearn(main) {
   if (find) { document.title = "Search the guides | StockSaathi"; off = mountSearch(page, q.get("find") || "", text); return; }
   if (path === "/learn") { document.title = "Stock Market Guides for Beginners in India | StockSaathi"; off = mountRoad(page, text); return; }
 
-  const slug = slugOf(path), m = get(slug), now = m && textNow(slug);
-  const draw = (g) => { document.title = document.title.startsWith("StockSaathi") ? `${m.title} | StockSaathi` : document.title; off = mountGuide(page, m, g); };
+  const slug = slugOf(path), m = get(slug), now = m && textNow(slug), from = takeReading(path);
+  const draw = (g) => { document.title = document.title.startsWith("StockSaathi") ? `${m.title} | StockSaathi` : document.title; off = mountGuide(page, m, g, from); };
   if (now) return void draw(now);
   const shell = (inner) => { page.innerHTML = `<div class="gd gd-read"><div class="gd-top">${guideBar(null)}</div>${inner}</div>`; };
   page.addEventListener("click", (e) => { if (off) return; const b = e.target.closest("[data-gd]")?.dataset.gd; if (b === "back") goBack(go); else if (b === "again") load(); else if (b === "all") go("/learn"); });

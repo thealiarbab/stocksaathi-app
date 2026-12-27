@@ -153,8 +153,8 @@ const tool = (gd, ic, label, id = "") => `<button type="button" class="n-tool" d
 export const waitGuide = () => `<div class="gd"><div class="n-pad n-wait" role="status" aria-label="Loading"><i class="skeleton n-w1"></i><i class="skeleton n-w2"></i><i class="skeleton n-w3"></i><i class="skeleton n-w3"></i><i class="skeleton n-w2"></i></div></div>`;
 export const guideBar = (m) => bar(m ? esc(halves(m.title)[0]) : "Guide", `${findLink}${m ? `<button type="button" class="u-tap n-aa" data-gd="size" aria-label="Text size and words"><span aria-hidden="true">A<small>A</small></span></button>` : ""}`, !!m);
 
-/** Draws the guide into page and wires it. Returns what to do when the page goes. */
-export function mountGuide(page, m, g) {
+/** Draws the guide into page and wires it. from: where he was in the server's text (takeReading). Returns what to do when the page goes. */
+export function mountGuide(page, m, g, from = []) {
   const n = g.body.filter((b) => b.k === "h").length + (g.faq.length ? 1 : 0);
   page.innerHTML = `<div class="gd gd-read n-t${m.cat} ${own().paper}"><div class="gd-top">${guideBar(m)}<div class="n-prog" aria-hidden="true">${"<i><i></i></i>".repeat(n)}</div></div>
     <div class="n-in">${article(m, g)}</div>
@@ -308,6 +308,10 @@ export function mountGuide(page, m, g) {
     if (gone) return;
     const p = line && [...page.querySelectorAll(".n-p")].find((x) => textOf(x) === line);
     if (p) { window.scrollTo({ top: Math.max(0, topOf(p) - head() - 60), behavior: "instant" }); p.classList.add("n-found"); }
+    else if (from.length) {
+      const [now1, p1] = from.map((x) => [x, paras.find((q) => textOf(q) === x.text)]).find((x) => x[1]) || [];
+      if (p1) window.scrollTo({ top: Math.max(0, topOf(p1) - Math.max(head(), now1.top)), behavior: "instant" });
+    }
     else if (!done && was > 0.04 && was < 0.92) {
       const p1 = at0.p != null && page.querySelector(`.n-p[data-p="${at0.p}"]`);
       if (p1) p1.insertAdjacentHTML("beforebegin", `<div class="n-here"><span>You stopped here</span><button type="button" data-gd="totop">Go to top</button></div>`);
