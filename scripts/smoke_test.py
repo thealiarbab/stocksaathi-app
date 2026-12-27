@@ -120,6 +120,28 @@ def A(path):
     return SOURCE_MAP.get(path.lstrip("/"), SOURCE_MAP.get(path, path))
 
 
+# "The network is quiet" is not "the page is there": on a slow disk a page
+# came up to 18 s later, in old and new versions alike, and random pages
+# failed (27 Dec). So wait for the content itself, then judge. A page that
+# stays empty still fails.
+CONTENT_MS = 25000
+
+
+def wait_for_content(page, selector):
+    try:
+        page.wait_for_function(
+            "(s) => document.querySelector(s) && (document.getElementById('main')||document.body).innerText.trim().length >= 20",
+            arg=selector, timeout=CONTENT_MS)
+    except Exception:
+        pass    # the checks after this say what is missing
+
+
+def wait_for_assets(page, seen, wanted):
+    end = time.time() + CONTENT_MS / 1000
+    while time.time() < end and not all(a in seen for a in wanted):
+        page.wait_for_timeout(200)
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k):
         return None
@@ -174,6 +196,8 @@ def main():
                         and b.append("FAILED %s %s" % (r.url, r.failure)))
                 resp = page.goto(BASE + path, wait_until="networkidle", timeout=45000)
                 status = resp.status if resp else 0
+                if status == want and selector:
+                    wait_for_content(page, selector)
                 page.wait_for_timeout(600)
                 errs = [e for e in errors if not any(i in e for i in IGNORE)]
                 ok = status == want and not errs and not bad
@@ -203,6 +227,8 @@ def main():
             asset_paths = set()
             asset_page.on("request", lambda req: asset_paths.add(urllib.parse.urlsplit(req.url).path))
             asset_page.goto(BASE + "/stocks", wait_until="networkidle")
+            wait_for_content(asset_page, "#main")
+            asset_page.wait_for_timeout(1500)   # time for a wrongly loaded file to show
             lazy_assets = tuple(A(p) for p in (
                 "/css/coach.css",
                 "/js/components/coachPanel.js",
@@ -214,6 +240,7 @@ def main():
                            not any(path in asset_paths for path in lazy_assets)))
             asset_paths.clear()
             asset_page.goto(BASE + "/stocks/RELIANCE", wait_until="networkidle")
+            wait_for_assets(asset_page, asset_paths, (A("/js/coach/orchestrator.js"), A("/js/coach/biasDetectors.js")))
             checks.append(("stock detail retains trade-coaching detectors",
                            A("/js/coach/orchestrator.js") in asset_paths
                            and A("/js/coach/biasDetectors.js") in asset_paths
@@ -230,6 +257,7 @@ def main():
             checks.append(("SPA navigation loads Coach stylesheet and chat agent", chat_assets_ok))
             asset_paths.clear()
             asset_page.goto(BASE + "/share/abcdef12", wait_until="networkidle")
+            wait_for_assets(asset_page, asset_paths, (A("/css/coach.css"),))
             checks.append(("shared chat loads deferred Coach styles",
                            A("/css/coach.css") in asset_paths))
             if BUILT:
@@ -277,6 +305,7 @@ def main():
             # 2. back button re-renders the previous route
             page.go_back()
             page.wait_for_timeout(800)
+            wait_for_content(page, "#main .hero")
             checks.append(("back → /", page.url.rstrip("/") == BASE and page.locator("#main .hero").count() > 0))
 
             # 3. legacy hash links
