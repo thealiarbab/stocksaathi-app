@@ -52,7 +52,9 @@ const saved = (id) => local.getItem(`ss.userstate.${id}`) || "";
 
 use("id-one"); state.setSetting("theme", "dark");
 ok("the test data is really there before logout", saved("id-one").includes(MARK) && left().length > 10);
+local.setItem("ss.chat.untold.v1.id-one", '["c_1"]');
 await accounts.logoutAccount(); state.switchUser();
+ok("a deleted chat the server has not heard of: its number stays for the next login", local.getItem("ss.chat.untold.v1.id-one") === '["c_1"]');
 ok("logout leaves nothing personal", left().length === 0, left().join(", "));
 ok("logout keeps theme and language", state.getState().settings.theme === "dark" && local.getItem("ss.term.lang") === "hi");
 state.setState({ watchlist: [MARK] });
@@ -65,6 +67,7 @@ ok("the rest starts empty and complete until the server answers",
   !Object.keys(again.holdings).length && !again.transactions.length && Array.isArray(again.badges) && again.portfolio?.cashPaise > 0 && again.user.onboarded === false);
 
 use("id-two");
+local.setItem("ss.chat.untold.v1.id-two", '["c_2"]');
 await accounts.deleteCurrentAccount(); state.switchUser();
 ok("deleting the account leaves nothing personal", left().length === 0, left().join(", "));
 ok("deleting the account leaves no key of it", ![...local.m.keys()].some((k) => k.includes("id-two")));
@@ -105,6 +108,7 @@ const DEVICE = [
   "ss.memorial.buffett", "ss.notice.seen.", "ss.pushAsk.v1", "ss.pushBack.v1.", "ss.biasnote.v1", "ss.heard.backfill.v2", "ss.preview.headsup", "ss.static.reloaded", "ss.rm.owner.v1", "ss.instp.v1", // already shown
   "ss.vid.v1", "ss.sid.v1", "ss.perf", "ss.sw", "ss.chunkReload", "ss.sb.viaOwnDomain", "ss.googleOn",                            // plumbing
   "ss.accounts.v1", "ss.session.v1", "ss.sb.session.v1",                                                                      // the sign-in itself, handled in accounts.js
+  "ss.chat.untold.v1.",                                                                                                       // numbers of deleted chats the server has not heard of; outlives a logout on purpose
   "ss.adminToken.v1", "ss.adminSignupsPrefs.v1", "ss.adminLastTab.v1", "ss.adminIssuesPrefs.v1", "ss.adminFunnelPrefs.v1", "ss.adminBills.v1", "ss.adminBehaviourPrefs.v1", // the owner's admin page
 ];
 const known = new Set([...DEVICE, ...PERSONAL, "ss.userstate.", "ss.sw-update-chat-draft.v1", "ss.verifyEmail", "ss.otpPending", "ss.wantedPage", "ss.signupSteps"]);

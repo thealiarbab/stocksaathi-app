@@ -7,7 +7,11 @@
 // list of crash replays they finished, which lives only here: logging out keeps
 // that list, deleting the account does not.
 //
-// Device choices (theme, language, hints already shown) stay.
+// Device choices (theme, language, hints already shown) stay. So do the numbers
+// of chats deleted here that the server has not heard of ("ss.chat.untold.v1."
+// and the account's number, js/features/chatSessions.js): no title, no words. The
+// same student's next sign-in here sends and removes them, and so does deleting
+// the account.
 // A new localStorage key that holds something about a person belongs here.
 // Checked by scripts/test-logout-cleanup.mjs.
 // =============================================================================

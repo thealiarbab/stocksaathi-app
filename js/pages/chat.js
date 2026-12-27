@@ -32,7 +32,7 @@ import { nextTs, repairTurnOrder } from "../features/chatOrder.js";
 import { isPreview, useLeanBrief } from "../features/preview.js";
 import { listProjects, getProject, createProject, renameProject, setInstructions, removeProject, syncProjects, projectNote } from "../features/chatProjects.js";
 import { forkAt, showVersion, dropVersion, branchInfo, stripVers, covers, joinLogs } from "../features/chatBranches.js";
-import { pushThread, pullThreads, unlinkThread, deadLinksOff, upsertShare, listShares, revokeShare, setShareName, sendFeedback } from "../features/chatCloud.js";
+import { pushThread, pullThreads, deleteThread, deadLinksOff, upsertShare, listShares, revokeShare, setShareName, sendFeedback } from "../features/chatCloud.js";
 import { COMMANDS, isCommand, runCommand, cardHtml, hydrateCards, guideHtml, guideCompactHtml, CHART_TOOL_NOTE, hideChartMarkers, extractChartMarker, rememberTable, cardRecord } from "../features/chatCards.js";
 import { toast } from "../components/toast.js";
 import { onBackdropClick } from "../components/backdrop.js";
@@ -1148,7 +1148,7 @@ export function renderChat(main, opts = {}) {
         else if (act.dataset.act === "delete") {
           askDelete(`Delete "${sess.title || "this chat"}"?`, "This can't be undone.", () => {
             if (sessionsData.activeId === id) stopStream();
-            if (isPreview()) { unlinkThread(id); pushThread({ ...sess, trashed: true }, { now: true }); }
+            if (isPreview()) deleteThread(sess);
             deleteSessionById(sessionsData, id);
             rebindActiveChatLog();
             render();

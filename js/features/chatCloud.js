@@ -14,6 +14,7 @@
 
 import { sb, sbSignedIn } from "../db/supabase.js";
 import { stripVers } from "./chatBranches.js";
+import { noteUntold, signedInId, untoldDeleted, wasTold } from "./chatSessions.js";
 
 const _timers = new Map();
 const _waiting = new Map();   // thread id -> its save, until it runs
@@ -32,7 +33,7 @@ function threadRow(s) {
   };
 }
 
-/** Save a conversation (debounced per thread). */
+/** Save a conversation (debounced per thread). With `now`: true when the server has it. */
 export function pushThread(session, { now = false } = {}) {
   if (!session?.id) return;
   if (!(session.messages || []).length && !session.trashed) return;
@@ -43,21 +44,22 @@ export function pushThread(session, { now = false } = {}) {
     try {
       const row = threadRow(session);
       const client = await sbSignedIn();
-      if (!client) return;
+      if (!client) return false;
       const { error } = await client.from("chat_threads").upsert(row, { onConflict: "id" });
       if (error) console.warn("[chat-cloud] save failed:", error.message);
-    } catch (e) { console.warn("[chat-cloud] save failed:", e?.message || e); }
+      return !error;
+    } catch (e) { console.warn("[chat-cloud] save failed:", e?.message || e); return false; }
   };
   if (now) return run();
   _waiting.set(session.id, run);
   _timers.set(session.id, setTimeout(run, 1200));
 }
 
-/** Save everything still waiting on its timer now (called at logout). */
+/** Save everything still waiting on its timer now, and tell of deleted chats (called at logout). */
 export function flushThreads() {
   const runs = [..._waiting.values()];
   for (const t of _timers.values()) clearTimeout(t);
-  return Promise.all(runs.map((run) => run()));
+  return Promise.all([...runs.map((run) => run()), tellDeleted()]);
 }
 
 /** All of the user's conversations, newest first. null when they could not be read: that is not "none". */
@@ -159,7 +161,38 @@ export async function revokeShare(id) {
   return !error;
 }
 
-/** At Delete: every link of this chat goes off. Not reached: deadLinksOff() does it at a later visit. */
+/** Delete a chat on the server: it goes to the bin and its links go off. Not reached: tellDeleted() does it later. */
+export async function deleteThread(session) {
+  const uid = signedInId();
+  noteUntold(session.id, uid);
+  const done = await Promise.all([unlinkThread(session.id), pushThread({ ...session, trashed: true }, { now: true })]);
+  if (uid && done.every(Boolean) && signedInId() === uid) wasTold(session.id, uid);
+}
+
+/** Tell the server of chats this student deleted here while it could not be
+ *  reached, also before a logout. Called at sign-in, at each start and at logout. */
+let _telling = null;
+export function tellDeleted() {
+  const uid = signedInId();
+  if (!untoldDeleted(uid).length) return Promise.resolve();
+  return (_telling ||= tellNow(uid).catch((e) => console.warn("[chat-cloud] deleted chats not told:", e?.message || e)).finally(() => { _telling = null; }));
+}
+async function tellNow(uid) {
+  const client = await sbSignedIn();
+  // The list belongs to one account: never told in the name of another.
+  const mine = async () => (await client.auth.getSession()).data?.session?.user?.id === uid;
+  if (!client || !(await mine())) return;
+  for (const id of untoldDeleted(uid)) {
+    const { data, error } = await client.from("chat_threads").update({ trashed: true, updated_at: new Date().toISOString() }).eq("id", id).select("id");
+    if (error) continue;
+    // The server never had the whole chat: only the mark, without words.
+    if (!data?.length && !((await mine()) && await pushThread({ id, trashed: true }, { now: true }))) continue;
+    // Asked in the name of another student it changes nothing, and says so to nobody.
+    if (await unlinkThread(id) && signedInId() === uid) wasTold(id, uid);
+  }
+}
+
+/** Every link of this chat goes off. */
 export async function unlinkThread(threadId) {
   try {
     const client = await sbSignedIn();

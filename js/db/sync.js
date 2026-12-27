@@ -12,7 +12,7 @@ import { refreshCurrentUser, currentUser } from "../auth/accounts.js";
 import { go } from "../navigation.js";
 import { byTurn, repairTurnOrder } from "../features/chatOrder.js";
 import { allMessages } from "../features/chatBranches.js";
-import { deletedHere } from "../features/chatSessions.js";
+import { deletedHere, untoldDeleted } from "../features/chatSessions.js";
 import { normalizeLookupProvenance } from "../coach/lookupProvenance.js";
 import { rememberWanted } from "../features/wantedPage.js";
 
@@ -277,6 +277,7 @@ async function loadOnce() {
     // every boot is fine.
     try { rebuildChatSessionsFromDb(msgs.data || [], uid || null); }
     catch (e) { console.warn("[sync] rebuild chat sessions failed:", e?.message || e); }
+    if (untoldDeleted(uid).length) import("../features/chatCloud.js").then((m) => m.tellDeleted()).catch(() => {});
 }
 
 // ---------------------------------------------------------------------------

@@ -235,9 +235,11 @@ message, a 5,000-word rulebook, reply checkers that rerun the turn). Rules:
   (`js/pages/sharedChat.js`, vercel rewrite). Feedback: `chat_feedback`.
   A link that is off stays dead (`upsertShare` never sets `revoked` back;
   sharing again makes a new row). Delete turns off the links of that chat at
-  once (`unlinkThread`); each visit to the chat page turns off what is still on
+  once (`deleteThread`); each visit to the chat page turns off what is still on
   for a deleted chat (`deadLinksOff`): no internet at Delete, another device,
-  the app. Test: `scripts/test-chat-erase.mjs`.
+  the app. A delete the server has not confirmed is kept as the chat's number
+  only, also over a logout (`noteUntold`), and told at the same student's next
+  sign-in or logout (`tellDeleted`). Test: `scripts/test-chat-erase.mjs`.
 - Message order: `js/features/chatOrder.js` (nextTs / byTurn /
   repairTurnOrder). logChatTurn writes question then reply, sequentially, with
   the client ts in `payload.ts`; the boot rebuild orders by it. A chat rebuilt

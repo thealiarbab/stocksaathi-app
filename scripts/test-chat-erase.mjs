@@ -35,6 +35,9 @@ put("fetch", async () => { throw new Error("offline"); });
 // One table of chats. `offline`: every call fails, as without internet.
 const server = new Map();
 let offline = false, unreadable = false, saves = 0;
+let who = "u1", linksDown = false;      // who is signed in; only the links cannot be reached
+let onMark = null;                      // runs once, between "this chat is deleted" and its links
+const signIn = (id) => { who = id; if (id) store.setItem("ss.sb.session.v1", JSON.stringify({ user: { id } })); else store.removeItem("ss.sb.session.v1"); };
 // The shared links, asked the way the site asks: .eq() and .in() count, and a
 // question or a change without them would show here as too many rows.
 const links = [];
@@ -43,10 +46,11 @@ const tableOf = (name) => (name === "chat_shares" ? links : [...server.values()]
 function ask(name) {
   const where = [], q = { patch: null, add: null, one: null };
   const run = async () => {
-    if (offline) return { data: null, error: { message: "offline" } };
+    if (offline || (linksDown && name === "chat_shares")) return { data: null, error: { message: "offline" } };
     if (q.add) { const r = { revoked: false, ...q.add, id: "link" + ++made }; links.push(r); return { data: r, error: null }; }
-    const hit = tableOf(name).filter((r) => where.every((f) => f(r)));
+    const hit = tableOf(name).filter((r) => (!r.user_id || r.user_id === who) && where.every((f) => f(r)));     // row security
     if (q.patch) { linkWrites++; for (const r of hit) Object.assign(r, q.patch); }
+    if (q.patch && name === "chat_threads" && onMark) { const f = onMark; onMark = null; f(); }
     if (q.one === "single" && hit.length !== 1) return { data: null, error: { message: "0 rows" } };
     return { data: q.one ? structuredClone(hit[0] || null) : structuredClone(hit), error: null };
   };
@@ -55,10 +59,10 @@ function ask(name) {
   return b;
 }
 globalThis.testClient = () => ({
-  auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } } }), onAuthStateChange() {} },
+  auth: { getSession: async () => ({ data: { session: who ? { user: { id: who } } : null } }), onAuthStateChange() {} },
   from: (name) => (name === "chat_shares" ? ask(name) : {
     ...ask(name),
-    upsert: async (row) => { if (offline) return { error: { message: "offline" } }; saves++; server.set(row.id, { ...server.get(row.id), ...row }); return { error: null }; },
+    upsert: async (row) => { if (offline) return { error: { message: "offline" } }; saves++; server.set(row.id, { user_id: who, ...server.get(row.id), ...row }); return { error: null }; },
     select: (cols) => (/doc/.test(cols) ? { order: () => ({ limit: async () => (offline || unreadable ? { data: null, error: { message: "offline" } } : { data: structuredClone([...server.values()]), error: null }) }) } : ask(name)),
   }),
 });
@@ -138,6 +142,64 @@ same("the server has no whole chat at all: it still hears of the deleted ones", 
   same("a tab that still holds a dead link makes a new one", [await share("c_elsewhere", "other"), on()], ["link1", ["keep", "link1"]]);
   put1("c_elsewhere", true);
   same("a deleted chat still open in a tab gets no link", [await share("c_elsewhere"), await share("c_elsewhere", "link1"), links.length], ["This chat was deleted, so it can't be shared.", "This chat was deleted, so it can't be shared.", 6]);
+}
+
+// ---- deleted without internet, then a logout --------------------------------------------
+{
+  const { clearDeviceData } = await import("../js/auth/deviceData.js");
+  const KEY = "ss.chat.untold.v1.";
+  const put1 = (id, user_id) => server.set(id, { id, user_id, title: WORD + " title", trashed: false, archived: false, pinned: false, folder: null, doc: { messages: messages(WORD), pruned: [] }, created_at: new Date(T).toISOString(), updated_at: new Date(T + 1).toISOString() });
+  const lineOf = (sid, i) => ({ id: "x" + i, user_id: "u1", event_type: "chat_user", session_id: sid, surface: "chat_page", payload: { text: WORD + " question", ts: T + i }, created_at: new Date(T + i).toISOString() });
+  const state = () => ["c_late1", "c_late2", "c_lateback"].map((id) => [server.get(id).trashed, links.find((x) => x.thread_id === id).revoked]);
+  const logOut = async () => { await cloud.flushThreads(); signIn(null); clearDeviceData(); store.removeItem("ss.chat.owner.v1"); };
+  // What the button does: the page's own list, then the server.
+  const remove = async (id) => { const d = sessions.loadSessions(); if (!d.sessions.some((s) => s.id === id)) d.sessions.push(chat(id, WORD)); await cloud.deleteThread({ ...chat(id, WORD) }); sessions.deleteSessionById(d, id); };
+  const before = [...m];
+  store.clear(); server.clear(); links.length = 0;
+  store.setItem("ss_public_config", JSON.stringify({ supabaseUrl: "http://127.0.0.1:9", supabaseAnonKey: "k" }));
+  for (const id of ["c_late1", "c_late2", "c_lateback"]) { put1(id, "u1"); links.push({ id: "l_" + id, user_id: "u1", thread_id: id, revoked: false }); }
+  signIn("u1");
+  offline = true; await remove("c_late1"); await remove("c_late2");
+  await logOut();
+  same("after the logout only the numbers of the chats are in the browser, no words", [[...m.keys()].filter((k) => k.startsWith("ss.chat")), store.getItem(KEY + "u1"), here()], [[KEY + "u1"], '["c_late1","c_late2"]', []]);
+  same("nobody signed in: nothing is sent", [await cloud.tellDeleted(), state()], [undefined, [[false, false], [false, false], [false, false]]]);
+  // Another student on the same computer.
+  offline = false; signIn("u2"); saves = 0; linkWrites = 0;
+  sync.rebuildChatSessionsFromDb([], "u2"); await cloud.tellDeleted(); await cloud.flushThreads();
+  same("another student signs in: nothing is told in his name, and the list waits", [saves, linkWrites, server.size, store.getItem(KEY + "u1"), [...sessions.deletedHere()]], [0, 0, 3, '["c_late1","c_late2"]', []]);
+  await logOut();
+  // The same student again: his log still has the lines, the chat stays away.
+  signIn("u1");
+  sync.rebuildChatSessionsFromDb([lineOf("c_late1", 1), lineOf("c_lateback", 9)], "u1");
+  same("he signs in again: the deleted chat is not in his list", listed(), ["c_lateback"]);
+  linksDown = true; await cloud.tellDeleted();
+  same("the links could not be reached: it stays on the list", [state()[0], store.getItem(KEY + "u1")], [[true, false], '["c_late1","c_late2"]']);
+  linksDown = false; await Promise.all([cloud.tellDeleted(), cloud.tellDeleted()]);
+  same("then the server knows, the links are off, the third chat is as it was", state(), [[true, true], [true, true], [false, false]]);
+  same("its words are still on the server as before, only in the bin", server.get("c_late1").doc.messages.length, 2);
+  same("the list is gone from the browser", store.getItem(KEY + "u1"), null);
+  same("and a list read a moment before does not bring it back", sessions.deletedHere().has("c_late1"), true);
+  linkWrites = 0; await cloud.tellDeleted(); same("told once", linkWrites, 0);
+  // Slow internet: he logs out and the next student is signed in before the links were asked.
+  put1("c_slow", "u1"); links.push({ id: "l_c_slow", user_id: "u1", thread_id: "c_slow", revoked: false });
+  store.setItem(KEY + "u1", '["c_slow"]'); onMark = () => signIn("u2"); await cloud.tellDeleted();
+  same("another student signed in half way: the link is not taken for off", [links.at(-1).revoked, store.getItem(KEY + "u1")], [false, '["c_slow"]']);
+  signIn("u1"); await cloud.tellDeleted();
+  same("and it goes off at his next sign-in", [links.at(-1).revoked, store.getItem(KEY + "u1")], [true, null]);
+  // Deleted without internet, back online, logged out without another visit to the chat page.
+  offline = true; await remove("c_lateback"); offline = false;
+  await logOut();
+  same("the internet is back before the logout: told on the way out, nothing stays", [state()[2], [...m.keys()].filter((k) => k.startsWith("ss.chat"))], [[true, true], []]);
+  // Online: nothing is kept at all. A visitor without an account: neither.
+  signIn("u1"); put1("c_online", "u1"); await remove("c_online");
+  same("deleted online: told at once, no list", [server.get("c_online").trashed, store.getItem(KEY + "u1")], [true, null]);
+  signIn(null); await remove("c_visitor");
+  same("a visitor: no list", [...m.keys()].filter((k) => k.startsWith(KEY)), []);
+  // Never on the server as a whole chat.
+  signIn("u1"); store.setItem(KEY + "u1", '["c_onlylog"]'); await cloud.tellDeleted();
+  same("the server has only its log: it gets the mark, without words", [server.get("c_onlylog")?.trashed, server.get("c_onlylog")?.doc.messages, store.getItem(KEY + "u1")], [true, [], null]);
+  store.setItem(KEY + "u1", "broken{"); same("a broken list harms nothing", [sessions.untoldDeleted(), await cloud.tellDeleted()], [[], undefined]);
+  signIn("u1"); store.clear(); for (const [k, v] of before) m.set(k, v);
 }
 
 // ---- the next start: a deleted chat is not made again from the log ------------------------

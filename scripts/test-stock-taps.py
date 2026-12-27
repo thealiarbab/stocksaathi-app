@@ -2473,8 +2473,8 @@ def deleted_chat_link(browser):
         page = ctx.new_page()
         page.on("dialog", lambda d: d.accept())      # the old look asks with the browser's own box
         sent, down = [], [False]
-        rows = [{"id": "link%d" % i, "thread_id": "c%d" % i, "title": "t", "revoked": False, "views": 0} for i in (1, 2)]
-        threads = [chat("c1", "What is a share?"), chat("c2", "What is an index?")]
+        rows = [{"id": "link%d" % i, "thread_id": "c%d" % i, "title": "t", "revoked": False, "views": 0} for i in (1, 2, 3)]
+        threads = [chat("c1", "What is a share?"), chat("c2", "What is an index?"), chat("c3", "What is a bond?")]
 
         def shares(route):
             req = route.request
@@ -2505,7 +2505,12 @@ def deleted_chat_link(browser):
                             t.update(b)
                 return json_route(route, [], 201)
             ask = parse_qs(urlparse(req.url).query)
-            json_route(route, [t for t in threads if ask.get("trashed", [""])[0] != "eq.true" or t["trashed"]])
+            ids = re.findall(r"\w+", ask.get("id", [""])[0])[1:]       # eq.c3 or in.(c1,c2)
+            hit = [t for t in threads if (ask.get("trashed", [""])[0] != "eq.true" or t["trashed"]) and (not ids or t["id"] in ids)]
+            if req.method == "PATCH":
+                for t in hit:
+                    t.update(req.post_data_json)
+            json_route(route, hit)
 
         page.route(re.compile(r"/rest/v1/chat_shares"), shares)
         page.route(re.compile(r"/rest/v1/chat_threads"), chats)
@@ -2523,7 +2528,7 @@ def deleted_chat_link(browser):
             page.wait_for_timeout(600)
 
         delete("c1")
-        check("look %s: the link is off at once, the other one stays on" % look, [r["revoked"] for r in rows] == [True, False] and threads[0]["trashed"], [rows, sent])
+        check("look %s: the link is off at once, the other one stays on" % look, [r["revoked"] for r in rows] == [True, False, False] and threads[0]["trashed"], [rows, sent])
         down[0] = True
         delete("c2")
         check("look %s: without internet the server knows nothing yet" % look, not rows[1]["revoked"] and not threads[1]["trashed"])
@@ -2531,6 +2536,20 @@ def deleted_chat_link(browser):
         page.reload(wait_until="domcontentloaded")
         page.wait_for_timeout(4000)
         check("look %s: at the next visit it is told, and the link is off" % look, rows[1]["revoked"] and threads[1]["trashed"], rows)
+        # Deleted without internet, logged out, and the same student comes back.
+        down[0] = True
+        delete("c3")
+        session = page.evaluate("localStorage.getItem('ss.sb.session.v1')")
+        page.evaluate("import('/js/auth/accounts.js').then((m) => m.logoutAccount())")
+        # The page that is still open writes one new, empty chat of its own.
+        kept = page.evaluate("Object.entries(localStorage).filter(([k, v]) => (k.startsWith('ss.chat') && !/^{[^[]*.sessions.:.{[^{}]*.messages.:..,[^{}]*}.}$/.test(v)) || v.includes('bond'))")
+        check("look %s: after the logout only the chat's number is left" % look, kept == [["ss.chat.untold.v1." + ui_stub.UID, '["c3"]']] and not rows[2]["revoked"], kept)
+        down[0] = False
+        page.evaluate("(s) => localStorage.setItem('ss.sb.session.v1', s)", session)
+        page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+        page.wait_for_timeout(4000)
+        check("look %s: signed in again, on any page: the server is told, the link is off, the number is gone" % look,
+              rows[2]["revoked"] and threads[2]["trashed"] and not page.evaluate("Object.keys(localStorage).some((k) => k.startsWith('ss.chat.untold'))"), [rows[2], threads[2]["trashed"]])
         ctx.close()
 
 

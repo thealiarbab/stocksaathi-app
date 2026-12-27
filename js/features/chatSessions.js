@@ -290,8 +290,29 @@ export function createNewSession(data) {
   return s;
 }
 
+// Deleted here, and the server has not confirmed it yet: the numbers of those
+// chats, one list per account. No title and no words. It outlives a logout
+// (js/auth/deviceData.js), so that the server is told when the same student
+// signs in here again (tellDeleted in chatCloud.js).
+const UNTOLD_KEY = "ss.chat.untold.v1.";      // + the account's number
+export const signedInId = () => { try { return JSON.parse(localStorage.getItem("ss.sb.session.v1"))?.user?.id || null; } catch { return null; } };
+export function untoldDeleted(uid = signedInId()) {
+  try { return uid ? JSON.parse(localStorage.getItem(UNTOLD_KEY + uid) || "[]").filter((x) => typeof x === "string") : []; } catch { return []; }
+}
+function keepUntold(uid, ids) {
+  try { if (ids.length) localStorage.setItem(UNTOLD_KEY + uid, JSON.stringify(ids.slice(-100))); else localStorage.removeItem(UNTOLD_KEY + uid); } catch {}
+}
+export function noteUntold(id, uid = signedInId()) {
+  if (uid) keepUntold(uid, [...untoldDeleted(uid).filter((x) => x !== id), id]);
+}
+/** The server knows: off the list. The mark stays while this student is signed in, a list read a moment ago may still hold the chat. */
+export function wasTold(id, uid) {
+  if (uid === signedInId()) patchMeta(id, { deleted: true });
+  keepUntold(uid, untoldDeleted(uid).filter((x) => x !== id));
+}
+
 /** The ids of the chats deleted on this device. The server may not have heard of all of them. */
-export function deletedHere() { return new Set(Object.entries(readMeta()).filter(([, x]) => x?.deleted).map(([id]) => id)); }
+export function deletedHere() { return new Set([...Object.entries(readMeta()).filter(([, x]) => x?.deleted).map(([id]) => id), ...untoldDeleted()]); }
 
 // Delete a session by id. If it was active, pick the next one. If it was
 // the last one, a fresh empty session replaces it so the UI always has
