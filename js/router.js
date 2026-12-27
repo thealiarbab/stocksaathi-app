@@ -392,6 +392,20 @@ export function mountRouter() {
       }
     } catch (err) {
       if (renderSeq !== _routeRenderSeq || location.pathname !== routePath) return;
+      // Without internet a page that was never opened on this phone cannot come.
+      // That is no fault of the page, and a reload ends in the browser's own
+      // error page. Say it, and load the page when the internet is back.
+      if (navigator.onLine === false && /dynamically imported module|module script failed|failed to load|load failed|failed to fetch/i.test(String(err?.message))) {
+        main.innerHTML = `
+          <div class="empty-state">
+            <h3>No internet</h3>
+            <p class="dim">This page is not on your phone yet. It opens when you are online again.</p>
+          </div>`;
+        window.addEventListener("online", () => { if (location.pathname === routePath) location.reload(); }, { once: true });
+        syncBootCompanion(main, false);
+        window.scrollTo({ top: 0 });
+        return;
+      }
       console.error(`[router] ${r.name} render failed:`, err);
       // A page's code or styles that will not download is almost always a
       // tab still running the previous deploy (24 Oct: chat.js,

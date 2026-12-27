@@ -26,6 +26,6 @@ node "%~dp0test-value-line.mjs" || exit /b 1
 node "%~dp0test-replay-window.mjs" || exit /b 1
 REM Every page opened twice, both looks (25 Dec 2026: Markets crashed on the second visit only).
 "%PY%" "%~dp0test-signup-steps.py" "google page" || exit /b 1
-"%PY%" "%~dp0test-stock-taps.py" "%~dp0.." pages_twice first_moment signed_in_start picks_pages markets_again leaving leaving_orders slash_tools || exit /b 1
+"%PY%" "%~dp0test-stock-taps.py" "%~dp0.." pages_twice no_internet_page first_moment signed_in_start picks_pages markets_again leaving leaving_orders slash_tools || exit /b 1
 "%PY%" "%~dp0smoke_test.py" %*
 exit /b %ERRORLEVEL%

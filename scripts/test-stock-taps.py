@@ -2478,6 +2478,36 @@ def pages_twice(browser):
         ctx.close()
 
 
+def no_internet_page(browser):
+    """A page that was never opened on this phone, tapped without internet. Until
+    27 Dec 2026 the tab reloaded into the browser's own error page, or the student
+    read "Something broke on this page. We logged the error"."""
+    print("\n-- a page that is not on the phone yet, without internet, both looks")
+    go = "(to) => { const a = document.createElement('a'); a.href = to; document.body.append(a); a.click(); a.remove(); }"
+    for ui2 in (True, False):
+        ctx = new_context(browser, BASE, 360, 668)
+        if ui2:
+            ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+        page = ctx.new_page()
+        page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+        page.wait_for_selector("#main h1", state="attached", timeout=25000)
+        page.wait_for_timeout(2500)
+        ctx.set_offline(True)
+        page.evaluate(go, "/news")
+        page.wait_for_timeout(2500)
+        name = "new look" if ui2 else "old look"
+        text = page.locator("#main").inner_text() if page.locator("#main").count() else "(the browser's own error page) " + page.url
+        check("%s: it says there is no internet, on that page" % name, "No internet" in text and "Something broke" not in text and page.url.endswith("/news"), [page.url, text[:80]])
+        ctx.set_offline(False)
+        try:
+            page.wait_for_function("location.pathname === '/news' && !!document.querySelector('#main') && !/No internet/.test(document.querySelector('#main').innerText) && document.querySelector('#main').innerText.trim().length > 60", timeout=15000)
+            back = True
+        except Exception:
+            back = False
+        check("%s: with internet again the page opens by itself" % name, back, page.url)
+        ctx.close()
+
+
 def leaving(browser):
     """What a page leaves behind when the student goes on: an open sheet, a
     place in a list, the notes of the student before, a page that needs a log-in."""
@@ -2823,7 +2853,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

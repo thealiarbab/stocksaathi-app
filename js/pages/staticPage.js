@@ -93,7 +93,7 @@ export function renderStaticPage(main) {
       const key = "ss.static.reloaded";
       let again = false;
       try { again = sessionStorage.getItem(key) === path; sessionStorage.setItem(key, path); } catch { again = true; }
-      if (!again) { location.reload(); return; }
+      if (!again && navigator.onLine !== false) { location.reload(); return; }
       try { sessionStorage.removeItem(key); } catch {}
       main.innerHTML = `<div class="empty-state">
         <h3>${navigator.onLine === false ? "No internet" : "This page did not load"}</h3>
