@@ -236,27 +236,64 @@ def refresh_button(browser):
     page.wait_for_selector("#price-refresh-btn", timeout=15000)
     box = page.evaluate("() => { const r = document.querySelector('#price-refresh-btn').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }")
     check("market hours: Refresh is there and at least 40 px tall", box[1] >= 40, box)
-    # Hold the price request, so the busy state can be looked at.
-    waiting = []
-    page.route("**/api/quote**", lambda route: waiting.append(route))
-    page.route("**/api/live-quote**", lambda route: waiting.append(route) if "nocache" in route.request.url else route.continue_())
+    # Hold the price request, so the busy state can be looked at. The page waits
+    # 7 seconds for it and asks for the price by itself every 12 seconds, so the
+    # clock stands still and the tap comes 7 seconds after such a poll: the next
+    # one redraws the page while the request is still out.
+    waiting, polls, more = [], [], [0]
+
+    def poll(route):
+        body = route.fetch().json()
+        for q in (body.get("quotes") or {}).values():
+            if q and q.get("price"):
+                q["price"] = round(q["price"] + more[0], 2)
+        polls.append(1)
+        json_route(route, body)
+    look = """() => { const b = document.querySelector('#price-refresh-btn');
+      return b && { disabled: b.disabled, text: b.textContent.trim(), price: document.querySelector('.price-block .price')?.textContent.trim(),
+                    note: document.querySelector('.price-refresh-note')?.textContent.trim() || '' }; }"""
+
+    def until(ok, tries=60):
+        """The page's own clock stands still here; the answers still need real time."""
+        for _ in range(tries):
+            s = page.evaluate(look)
+            if s and ok(s):
+                break
+            page.wait_for_timeout(100)
+        return s
+    page.route("**/api/quote?**", lambda route: waiting.append(route))
+    page.route("**/api/live-quote**", poll)
+    page.route("https://query1.finance.yahoo.com/**", lambda route: route.abort())
+    page.clock.pause_at(page.evaluate("Date.now()") / 1000 + 1)
+    for _ in range(14):
+        if polls:
+            break
+        page.clock.run_for(1000)
+        page.wait_for_timeout(300)
+    page.clock.run_for(7000)
+    was = page.evaluate(look)["price"]
     page.locator("#price-refresh-btn").tap()
-    page.wait_for_timeout(300)
-    s = page.evaluate("() => { const b = document.querySelector('#price-refresh-btn'); return { disabled: b.disabled, text: b.textContent.trim() }; }")
+    s = until(lambda s: s["disabled"], 10)
     check("busy at once", s["disabled"] and "Refreshing" in s["text"], s)
-    page.clock.run_for(13000)           # a price poll redraws the page mid-request
-    page.wait_for_timeout(800)
-    s = page.evaluate("() => { const b = document.querySelector('#price-refresh-btn'); return b && { disabled: b.disabled, text: b.textContent.trim() }; }")
+    more[0] = 25
+    page.clock.run_for(5500)            # a price poll redraws the page mid-request
+    s = until(lambda s: s["price"] != was)
+    check("a price poll came in between and drew the page again", bool(s) and s["price"] != was, [s, was])
     check("still busy after a redraw mid-request", bool(s) and s["disabled"] and "Refreshing" in s["text"], s)
-    check("the request was really held", len(waiting) >= 1, len(waiting))
-    for r in waiting:
-        r.continue_()
-    page.unroute("**/api/quote**")
-    page.unroute("**/api/live-quote**")
-    page.wait_for_selector(".price-refresh-note", timeout=20000)
-    s = page.evaluate("() => { const b = document.querySelector('#price-refresh-btn'); return { disabled: b.disabled, text: b.textContent.trim(), note: document.querySelector('.price-refresh-note').textContent.trim() }; }")
-    check("the answer shows beside the price and the button is free again", not s["disabled"] and "Refresh" in s["text"] and len(s["note"]) > 8, s)
-    print("     note shown:", s["note"])
+    check("the request was really held", len(waiting) == 1, len(waiting))
+    waiting.pop().continue_()
+    s = until(lambda s: s["note"])
+    check("the answer shows beside the price and the button is free again", not s["disabled"] and "Refresh" in s["text"] and "Refreshing" not in s["text"] and "₹" in s["note"], s)
+    # Nobody answers: after 7 seconds the page says so, and the words go after 5 more.
+    page.locator("#price-refresh-btn").tap()
+    until(lambda s: s["disabled"], 10)
+    page.clock.run_for(7100)
+    s = until(lambda s: s["note"])
+    check("no answer: it says so and the button is free again", not s["disabled"] and "Couldn't get a newer price" in s["note"], s)
+    page.clock.run_for(5100)
+    s = until(lambda s: not s["note"])
+    check("the words go by themselves", not s["note"] and not s["disabled"], s)
+    page.unroute_all(behavior="ignoreErrors")
     check("no script errors", not page.errors, page.errors)
     ctx.close()
 
