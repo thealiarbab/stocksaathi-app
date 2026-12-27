@@ -2531,6 +2531,26 @@ def first_questions(browser):
             ctx.close()
 
 
+def wrong_password(browser):
+    """The way out of a wrong password stood wider than its red box on a phone."""
+    print("\n-- a wrong password on a 360 px phone, both looks")
+    for ui2 in (True, False):
+        ctx = new_context(browser, BASE, 360, 668)
+        ctx.add_init_script("try { localStorage.removeItem('ss.sb.session.v1'); localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % ui2)
+        ctx.route("**/api/ai?op=auth-login", lambda r: json_route(r, {"error_code": "invalid_credentials", "left": 9, "max": 10}, 400))
+        page = ctx.new_page()
+        page.goto(BASE + "/login", wait_until="domcontentloaded")
+        page.wait_for_selector("#l-handle", timeout=20000)
+        page.fill("#l-handle", "aarav")
+        page.fill("#l-pw", "not-the-one")
+        page.click("#login-btn")
+        page.wait_for_selector("#login-error a", timeout=15000)
+        s = page.evaluate("""() => { const b = document.querySelector('#login-error .error-msg').getBoundingClientRect(), a = document.querySelector('#login-error a').getBoundingClientRect();
+          return { box: [Math.round(b.left), Math.round(b.right)], link: [Math.round(a.left), Math.round(a.right)] }; }""")
+        check("%s: the reset button stays inside the red box" % ("new look" if ui2 else "old look"), s["link"][0] >= s["box"][0] and s["link"][1] <= s["box"][1], s)
+        ctx.close()
+
+
 def order_troubles(browser):
     """An order without internet, and an order whose sign-in ended elsewhere."""
     print("\n-- new look: an order without internet, and one whose sign-in has ended")
@@ -2937,7 +2957,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, order_troubles, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

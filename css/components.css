@@ -4723,6 +4723,8 @@ button.rc-row:hover .rc-row-go { color: var(--text-strong); }
   font-size: var(--text-sm);
   font-weight: 500;
 }
+/* a long button in the message breaks its line instead of leaving the box */
+.error-msg .btn { max-width: 100%; white-space: normal; line-height: 1.35; }
 .info-msg {
   background: var(--accent-soft);
   color: var(--accent);
