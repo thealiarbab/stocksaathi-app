@@ -136,11 +136,12 @@ export function deltaClass(n) {
 }
 
 /**
- * Format a quantity — integer for equities, up to 4 decimals for MFs.
+ * A number of shares or units. A bonus or a split can leave a part of a share:
+ * 4.2 shows as 4.2, up to four decimals. A whole number stays whole.
  */
 export function formatQty(qty, kind = "EQUITY") {
   if (kind === "MF") {
     return Number(qty).toFixed(4).replace(/\.?0+$/, "");
   }
-  return Math.floor(qty).toLocaleString("en-IN");
+  return Number(qty).toLocaleString("en-IN", { maximumFractionDigits: 4 });
 }

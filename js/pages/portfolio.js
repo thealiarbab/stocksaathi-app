@@ -928,10 +928,10 @@ export function renderPortfolio(main) {
                   const what = otype === "MF"
                     ? (o.side === "BUY"
                         ? `${formatPrice(Number(o.reserved_cash || 0))} · allotted at the ${o.nav_from_date ? `${fmtDay(`${o.nav_from_date}T12:00:00+05:30`)} NAV or later` : "next NAV"}`
-                        : `${o.qty} units · paid out at the ${o.nav_from_date ? `${fmtDay(`${o.nav_from_date}T12:00:00+05:30`)} NAV or later` : "next NAV"}`)
+                        : `${formatQty(o.qty, "MF")} units · paid out at the ${o.nav_from_date ? `${fmtDay(`${o.nav_from_date}T12:00:00+05:30`)} NAV or later` : "next NAV"}`)
                     : otype === "AMO_MARKET"
-                      ? `${o.qty} at the opening price (last ${formatPrice(Number(o.limit_price_paise))})${o.side === "BUY" ? ` · ${formatPrice(Number(o.reserved_cash || 0))} held` : ""}`
-                      : `${o.qty} × ${formatPrice(Number(o.limit_price_paise))}${o.side === "BUY" ? ` · ${formatPrice(Number(o.reserved_cash || 0))} reserved` : ""}`;
+                      ? `${formatQty(o.qty)} at the opening price (last ${formatPrice(Number(o.limit_price_paise))})${o.side === "BUY" ? ` · ${formatPrice(Number(o.reserved_cash || 0))} held` : ""}`
+                      : `${formatQty(o.qty)} × ${formatPrice(Number(o.limit_price_paise))}${o.side === "BUY" ? ` · ${formatPrice(Number(o.reserved_cash || 0))} reserved` : ""}`;
                   const validTill = o.expires_at ? ` · valid till ${fmtDay(o.expires_at)}` : "";
                   return `
                     <div class="flex items-center justify-between" style="padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface);">
@@ -1558,10 +1558,10 @@ function orderWords(o) {
     type, name: inst.name,
     label: type === "MF" ? (buy ? "Invest" : "Redeem") : type === "AMO_MARKET" ? `${verb} at open` : `${verb} limit`,
     what: type === "MF"
-      ? (buy ? `${formatPrice(reserve)}, allotted at ${nav}` : `${o.qty} units, paid out at ${nav}`)
+      ? (buy ? `${formatPrice(reserve)}, allotted at ${nav}` : `${formatQty(o.qty, "MF")} units, paid out at ${nav}`)
       : type === "AMO_MARKET"
-        ? `${o.qty} at the opening price`
-        : `${o.qty} at ${formatPrice(Number(o.limit_price_paise))}`,
+        ? `${formatQty(o.qty)} at the opening price`
+        : `${formatQty(o.qty)} at ${formatPrice(Number(o.limit_price_paise))}`,
     aside: reserve > 0 ? formatPrice(reserve) : "",
   };
 }
