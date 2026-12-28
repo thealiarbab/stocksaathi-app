@@ -2190,7 +2190,7 @@ function renderFundamentals(inst, live, hi52, lo52) {
     : "—";
   const hi = _num(live?.fifty_two_week_high) ? factRupees(live.fifty_two_week_high) : "—";
   const lo = _num(live?.fifty_two_week_low) ? factRupees(live.fifty_two_week_low) : "—";
-  const eps = _num(live?.eps) ? factRupees(live.eps) : null;
+  const eps = _num(live?.eps) ? factRupees(live.eps) : "—";
   const fma = _num(live?.fifty_day_average) ? factRupees(live.fifty_day_average) : null;
   const tma = _num(live?.two_hundred_day_average) ? factRupees(live.two_hundred_day_average) : null;
 
@@ -2253,7 +2253,7 @@ function renderFundamentals(inst, live, hi52, lo52) {
     fundRow(termHtml("Beta"), beta),
     fundRow(termHtml("52-week high", "52W High"), hi, false, "w52"),
     fundRow(termHtml("52-week low", "52W Low"), lo, false, "w52"),
-    eps ? fundRow(termHtml("EPS", "EPS (TTM)"), eps) : "",
+    fundRow(termHtml("EPS", "EPS (TTM)"), eps),
     fma ? fundRow(termHtml("50-day moving average", "50-day avg"), fma) : "",
     tma ? fundRow(termHtml("200-day moving average", "200-day avg"), tma) : "",
     fundRow(termHtml("Risk tier"), `<span class="risk-pill ${inst.risk || "med"}">${(inst.risk || "med").toUpperCase()}</span>`, true),

@@ -23,6 +23,11 @@ import { go } from "../navigation.js";
 import { aiLang } from "../features/aiLang.js";
 import { dailyShape, loadSearchSnapshot, onSearchSnapshot, snapOf, search as searchStocks, queryKind, onlyMeansFunds, removeChipFromQuery, searchSnapshotReady, searchSnapshotAsOf, warmSearchIndex } from "../features/stockSearch.js";
 import { mountSearchSuggest } from "../features/stockSearchUi.js";
+import { screenerUrl, sortedAsk } from "../features/sortedAsk.js";
+import { inr } from "../features/figureWords.js";
+import { hintsIn } from "../features/askHints.js";
+import { dayMovesVersion, dayRule, loadDayMoves, ofDay, onDayMoves } from "../data/dayMoves.js";
+import { SIZE_WORD, sizeOf } from "../data/companySize.js";
 import { FUND_CATEGORIES, categoryWord, fundCategory, fundGoal, fundHasEnded, fundRowLine, fundRowName, fundRowPlan, goalFunds, isListedVersion, oncePerFund, opensOn, sortByName } from "../data/funds.js";
 import { fundsFoot, fundsWait, goalHtml, goalsHtml } from "./stocks/fundHead.js";
 import { icon as lineIcon } from "../components/icons.js";
@@ -213,29 +218,6 @@ let _visibleSymbols = new Set();
 let _cardObserver = null;
 let _dehydrateObserver = null;
 
-// Keywords that let the Ask-Saathi prefilter narrow a 2k-candidate pool down
-// to ~150 without sending everything to the LLM. Maps lowercase tokens to
-// filter predicates applied against the full-universe row shape.
-const CAP_KEYWORDS = {
-  largecap: ["mega", "large"], "large cap": ["mega", "large"], "large-cap": ["mega", "large"],
-  "tier 1": ["mega", "large"], "tier1": ["mega", "large"], "top tier": ["mega", "large"],
-  midcap: ["mid"], "mid cap": ["mid"], "mid-cap": ["mid"],
-  "tier 2": ["mid"], "tier2": ["mid"], "second tier": ["mid"],
-  smallcap: ["small", "micro"], "small cap": ["small", "micro"], "small-cap": ["small", "micro"],
-  "low cap": ["small", "micro"], "low-cap": ["small", "micro"],
-  microcap: ["micro"], "micro cap": ["micro"], "micro-cap": ["micro"],
-  penny: ["micro"], "penny stock": ["micro"],
-  bluechip: ["mega"], "blue chip": ["mega"], "blue-chip": ["mega"],
-  nifty50: ["mega"], "nifty 50": ["mega"], "top 50": ["mega"], "top 100": ["mega", "large"],
-};
-const RISK_KEYWORDS = {
-  safe: "low", stable: "low", defensive: "low", steady: "low",
-  conservative: "low", boring: "low", "low risk": "low", "low-risk": "low",
-  risky: "high", volatile: "high", speculative: "high", aggressive: "high",
-  punt: "high", "high risk": "high", "high-risk": "high", momentum: "high",
-  moderate: "med", balanced: "med", "medium risk": "med",
-};
-
 // An account on a small starting amount (Reality Mode) gets one more chip in
 // the Popular row: the stocks its cash can buy one share of.
 function cashChipHtml() {
@@ -388,6 +370,10 @@ export function renderStocks(main) {
     });
     if (filter.q.trim() || (late && filter.sort === "marketCap")) { _searchMemo.key = ""; renderList(); }
   });
+  // "Top gainers today" goes by the server's prices of today, asked for when
+  // such a list is open and again every two minutes (loadDayMoves counts them).
+  const byDay = () => filter.sort === "gainers" || filter.sort === "losers" || (!!filter.q.trim() && !!_lastSearch?.byDay);
+  const offDayMoves = onDayMoves(() => { if (!cancelled && byDay() && pageReady()) renderList(); });
   const warmIndex = () => {
     const run = () => { if (!cancelled) warmSearchIndex(getAllInstruments()); };
     if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 5000 }); else setTimeout(run, 1500);
@@ -621,6 +607,7 @@ export function renderStocks(main) {
     window.removeEventListener("ss:fund-families", onFundFamilies);
     window.removeEventListener("popstate", onPop);
     offSnapshot();
+    offDayMoves();
     if (snapTimer) clearTimeout(snapTimer);
     window.removeEventListener("ss:universe-loaded", warmIndex);
     window.removeEventListener("ss:mf-universe-loaded", warmIndex);
@@ -727,6 +714,7 @@ export function renderStocks(main) {
     // Exception: when sort=gainers/losers the order depends on live data,
     // so we still need a full re-list to reflect rank changes.
     patchHydratedCards(quotes);
+    if (byDay()) loadDayMoves();
     if (filter.sort === "gainers" || filter.sort === "losers") {
       renderList();
     }
@@ -1049,7 +1037,9 @@ export function renderStocks(main) {
   let _goalsY = 0;               // where the goals stood when one was opened
   let _headDrawn = "";
   const fundsOn = () => filter.kind === KIND_MF && !aiSearch && (!filter.q.trim() || onlyMeansFunds(filter.q));
-  const headSig = () => (fundsOn() ? `${filter.fundGoal || "goals"}|${isMfUniverseLoaded()}` : "");
+  const dayWord = () => dayRule(searchSnapshotAsOf()).word;
+  const headSig = () => (fundsOn() ? `${filter.fundGoal || "goals"}|${isMfUniverseLoaded()}`
+    : isUi2() && (filter.sort === "gainers" || filter.sort === "losers") ? dayWord() : "");
   function fundHeadHtml() {
     if (!fundsOn()) return null;
     const fams = isMfUniverseLoaded() ? getFundFamilies() : null, goal = fundGoal(filter.fundGoal);
@@ -1252,6 +1242,7 @@ export function renderStocks(main) {
     }
 
     const fullList = applyFilters(source(), filter, state, quoteCache);
+    if (byDay()) loadDayMoves();
     const list = fullList.slice(0, visibleCount);
     const truncated = fullList.length > list.length;
     const src = getDataSource();
@@ -1280,8 +1271,8 @@ export function renderStocks(main) {
     const u2 = isUi2();
     const sortOptions = [
       { value: "marketCap", label: "Top by size" },
-      { value: "gainers",   label: "Top gainers today" },
-      { value: "losers",    label: "Top losers today" },
+      { value: "gainers",   label: ofDay("Top gainers", dayWord()) },
+      { value: "losers",    label: ofDay("Top losers", dayWord()) },
       { value: "name",      label: u2 ? "Name, A to Z" : "Name A–Z" },
     ];
     const cashChip2 = () => {
@@ -1299,7 +1290,7 @@ export function renderStocks(main) {
     }
     // The list opened from Explore says what it is and how to go back.
     const listBar = u2 && _listOpen && filter.kind === KIND_EQUITY && !filter.q.trim() && !aiSearch
-      ? { n: fullList.length, title: filter.sector !== "all" ? filter.sector : filter.sort === "gainers" ? "Top gainers" : filter.sort === "losers" ? "Top losers" : "All stocks" }
+      ? { n: fullList.length, title: filter.sector !== "all" ? filter.sector : filter.sort === "gainers" ? ofDay("Top gainers", dayWord()) : filter.sort === "losers" ? ofDay("Top losers", dayWord()) : "All stocks" }
       : null;
     const goal = fundsOn() ? fundGoal(filter.fundGoal) : null;
     const goalBar = u2 && goal ? { title: goal.name, n: isMfUniverseLoaded() ? goalFunds(getFundFamilies(), goal).length : null } : null;
@@ -1677,6 +1668,7 @@ export function renderStocks(main) {
       return;
     }
     const fullList = applyFilters(source(), filter, state, quoteCache);
+    if (byDay()) loadDayMoves();
     const list = fullList.slice(0, visibleCount);
     const truncated = fullList.length > list.length;
     host.dataset.total = String(fullList.length);
@@ -2041,82 +2033,15 @@ export function renderStocks(main) {
   }
 }
 
-// Hotfix28b: detect "highest/lowest/biggest/top X" queries that map
-// to a single fundamentals_cache column, and route them to the
-// deterministic /api/screener endpoint instead of the LLM. The LLM
-// can't actually answer these queries because the candidates table
-// it sees has no 52w-high / market-cap / etc. columns â€” the
-// fundamentals data lives only in Supabase. By detecting the pattern
-// up front and going straight to the SQL sort, we get correct
-// results in <100 ms with zero LLM tokens spent. Returns the same
-// shape as opMarketSearch so the existing aiSearch render path
-// handles screener results identically.
-function detectScreenerQuery(query) {
-  const q = query.toLowerCase().trim();
-  // Order phrases â€” a stronger word ("highest") wins over a generic
-  // word ("biggest") if both match.
-  const desc = /\b(highest|biggest|largest|most|top|priciest|costliest)\b/;
-  const asc = /\b(lowest|smallest|least|bottom|cheapest)\b/;
-  // Metric phrases. Each maps query language to a fundamentals_cache
-  // column. Order matters â€” more specific phrases first.
-  const metricPatterns = [
-    [/\b52[\s-]?(?:week|w|wk)[\s-]?high\b|\bone[\s-]?year[\s-]?high\b|\b1y[\s-]?high\b|\byearly[\s-]?high\b/, "fifty_two_week_high"],
-    [/\b52[\s-]?(?:week|w|wk)[\s-]?low\b|\bone[\s-]?year[\s-]?low\b|\b1y[\s-]?low\b|\byearly[\s-]?low\b/,  "fifty_two_week_low"],
-    [/\bmarket[\s-]?cap(italization)?\b|\bmcap\b/,                                                          "market_cap"],
-    [/\bp\/?e\b|\bprice[\s-]?to[\s-]?earnings\b/,                                                           "pe_ratio"],
-    [/\bp\/?b\b|\bprice[\s-]?to[\s-]?book\b/,                                                                "pb_ratio"],
-    [/\b(dividend[\s-]?yield|yield|dividend)\b/,                                                             "dividend_yield"],
-    [/\bbeta\b/,                                                                                              "beta"],
-    [/\broe\b|\breturn[\s-]?on[\s-]?equity\b/,                                                                "roe"],
-    [/\beps\b|\bearnings[\s-]?per[\s-]?share\b/,                                                              "eps"],
-    [/\bdebt[\s-]?to[\s-]?equity\b|\bd\/?e\b|\bdebt\b|\bleverage\b|\bleveraged\b/,                            "debt_to_equity"],
-    // ETF-specific. AUM (assets under management) is the fund-side
-    // equivalent of market cap. Expense ratio is a fee. Tracking
-    // error is how closely the ETF mirrors its index.
-    [/\bassets[\s-]?under[\s-]?management\b|\baum\b/,                                                          "aum"],
-    [/\bexpense[\s-]?ratio\b|\bfees?\b|\bcheap(est)?[\s-]?etf/,                                                 "expense_ratio"],
-    [/\btracking[\s-]?error\b/,                                                                                  "tracking_error"],
-    // 'highest price', 'priciest', 'most expensive stock': the last price of
-    // one share, worked out in runAiSearch below (/api/screener has no price).
-    // Keep this AFTER the pe/pb/yield patterns so 'price-to-earnings' /
-    // 'price-to-book' don't match here; the lookahead guards 'price-to-'.
-    [/\b(price|priciest|costliest|most[\s-]?expensive|stock[\s-]?price|share[\s-]?price)\b(?![\s-]?(?:to|tag))/, "price"],
-  ];
-  // Optional kind filter â€” query mentions 'etf' or 'mutual fund' or
-  // 'stock' to restrict the universe.
-  const kindMatch =
-    /\bmutual[\s-]?funds?\b|\bmfs?\b|\bsips?\b|\belss\b/.test(q) ? "MF" :
-    /\b(etfs?|exchange[\s-]?traded[\s-]?fund)\b/.test(q) ? "ETF" :
-    /\b(stocks?|equit(y|ies)|share[s]?)\b/.test(q) ? "STOCK" :
-    null;
-  // Detect stock/ETF metric. metric stays null if no pattern matched
-  // (e.g., a pure MF query like "highest NAV mutual fund" doesn't
-  // mention any stock metric word).
-  let metric = null;
-  for (const [re, col] of metricPatterns) { if (re.test(q)) { metric = col; break; } }
-  // MF override: NAV is the only sortable metric we have for the MF
-  // universe (mfFull.json doesn't ship AUM or expense ratio). If the
-  // query targets MFs, force metric=nav â€” regardless of whether a
-  // stock metric matched above. Even "highest market cap mutual fund"
-  // semantically means "biggest MF" which we approximate via NAV.
-  if (kindMatch === "MF") {
-    metric = "nav";
-  }
-  if (!metric) return null;
-  let order = null;
-  if (desc.test(q)) order = "desc";
-  else if (asc.test(q)) order = "asc";
-  // For most metrics the natural reading of the bare metric name is
-  // descending ("the 52-week high" implies the biggest). Default to
-  // desc if a direction word is absent.
-  if (!order) order = "desc";
-  return { metric, order, kind: kindMatch };
+// " under ₹50", " from ₹100 to ₹200", or nothing.
+function limitWords({ min, max }) {
+  return min != null && max != null ? ` from ${inr(min)} to ${inr(max)}` : max != null ? ` under ${inr(max)}` : min != null ? ` over ${inr(min)}` : "";
 }
 
 async function runAiSearch(query, render, showGoals) {
   if (aiSearchLoading) return;
   // Funds, and not by their price: the goals are the answer.
-  if (onlyMeansFunds(query) || (detectScreenerQuery(query)?.kind === KIND_MF && !/\b(nav|price\w*|expensive|costliest|cheapest)\b/i.test(query))) {
+  if (onlyMeansFunds(query) || (sortedAsk(query)?.kind === KIND_MF && !/\b(nav|price\w*|expensive|costliest|cheapest)\b/i.test(query))) {
     filter.q = "";
     showGoals();
     return;
@@ -2147,9 +2072,11 @@ async function runAiSearch(query, render, showGoals) {
   render();
   try {
     // Try the deterministic screener path first. If the query maps to
-    // a known sortable metric, /api/screener returns a SQL-sorted top-N
-    // from fundamentals_cache â€” correct, fast, no LLM tokens.
-    const screen = detectScreenerQuery(query);
+    // a known sortable metric, /api/screener returns a sorted top-N
+    // from last night's figures â€” correct, fast, no LLM tokens.
+    const screen = sortedAsk(query);
+    const priceLimit = screen?.limits.find(l => l.key === "p") || {};
+    const inPriceLimit = (rupees) => (priceLimit.max == null || rupees <= priceLimit.max) && (priceLimit.min == null || rupees >= priceLimit.min);
     let d;
     if (screen) {
       // MF queries: screen client-side from the loaded INSTRUMENTS
@@ -2163,7 +2090,7 @@ async function runAiSearch(query, render, showGoals) {
         await ensureMfUniverseLoaded();
         if (signal.aborted) return;
         // Running funds only, each once.
-        const mfs = getFundFamilies().all.map(f => opensOn(f).inst).filter(i => i.nav > 0);
+        const mfs = getFundFamilies().all.map(f => opensOn(f).inst).filter(i => i.nav > 0 && inPriceLimit(i.nav));
         mfs.sort((a, b) => screen.order === "desc" ? b.nav - a.nav : a.nav - b.nav);
         const top = mfs.slice(0, 12);
         const direction = screen.order === "desc" ? "highest" : "lowest";
@@ -2181,7 +2108,7 @@ async function runAiSearch(query, render, showGoals) {
         d = {
           matches: top.map(m => m.symbol),
           rationale: top.length
-            ? `The ${top.length} mutual funds with the ${direction} price of one unit (NAV): ${sample}. A high or low NAV does not make a fund better.`
+            ? `The ${top.length} mutual funds with the ${direction} price of one unit (NAV)${limitWords(priceLimit)}: ${sample}. A high or low NAV does not make a fund better.`
             : "No mutual funds with NAV data loaded yet.",
           source: "client_mf",
         };
@@ -2196,23 +2123,26 @@ async function runAiSearch(query, render, showGoals) {
         const kind = screen.kind === "ETF" ? KIND_ETF : KIND_EQUITY;
         screen.kind = kind === KIND_ETF ? "ETF" : "STOCK";
         const paise = (i) => quoteCache[i.symbol]?.pricePaise ?? eodQuote(i.symbol)?.pricePaise ?? 0;
-        const top = !ready ? [] : getAllInstruments().filter(i => i.kind === kind && paise(i) > 0)
+        // With a limit ("price below 50") the same companies as in the search box's
+        // ranked lists: the cheapest of all are tiny shares hardly anyone trades.
+        const limited = priceLimit.max != null || priceLimit.min != null;
+        const known = (i) => !limited || kind === KIND_ETF || idxTier(i.idx) >= 1 || (snapOf(i.symbol)?.mc || 0) >= 10000;
+        const top = !ready ? [] : getAllInstruments().filter(i => i.kind === kind && paise(i) > 0 && inPriceLimit(paise(i) / 100) && known(i))
           .sort((a, b) => (screen.order === "desc" ? paise(b) - paise(a) : paise(a) - paise(b))).slice(0, 12);
         const what = kind === KIND_ETF ? "ETF" : "share";
         d = {
           matches: top.map(i => i.symbol),
           rationale: top.length
-            ? `The ${top.length} ${kind === KIND_ETF ? "ETFs" : "companies"} with the ${screen.order === "desc" ? "highest" : "lowest"} last price of one ${kind === KIND_ETF ? "unit" : "share"}: ${top.slice(0, 3).map(i => `${i.name || i.symbol} (${formatPrice(paise(i))})`).join("; ")}. A high or low price does not make ${kind === KIND_ETF ? "an" : "a"} ${what} better.`
-            : "No prices right now. Try again in a moment.",
+            ? `The ${top.length} ${kind === KIND_ETF ? "ETFs" : "companies"} with the ${screen.order === "desc" ? "highest" : "lowest"} last price of one ${kind === KIND_ETF ? "unit" : "share"}${limitWords(priceLimit)}: ${top.slice(0, 3).map(i => `${i.name || i.symbol} (${formatPrice(paise(i))})`).join("; ")}. A high or low price does not make ${kind === KIND_ETF ? "an" : "a"} ${what} better.${limited && kind !== KIND_ETF ? " Only companies in a Nifty index or worth ₹10,000 crore or more." : ""}`
+            : ready ? `No ${kind === KIND_ETF ? "ETF" : "bigger company"} has a last price${limitWords(priceLimit)}.` : "No prices right now. Try again in a moment.",
           source: "client_price",
         };
       } else {
-        const kindParam = screen.kind ? `&kind=${encodeURIComponent(screen.kind)}` : "";
-        const url = `/api/screener?metric=${encodeURIComponent(screen.metric)}&order=${encodeURIComponent(screen.order)}&limit=12${kindParam}`;
-        const res = await fetch(url, { signal });
+        const res = await fetch(screenerUrl(screen), { signal });
         if (!res.ok) throw new Error("http_" + res.status);
         d = await res.json();
       }
+      if (screen.note && d?.matches?.length) d.rationale = `${screen.note} ${d.rationale || ""}`.trim();
     } else {
       // Free-text query that needs LLM interpretation.
       const candidates = buildAiSearchCandidates(query);
@@ -2283,61 +2213,10 @@ async function runAiSearch(query, render, showGoals) {
 // making every NSE symbol reachable.
 function buildAiSearchCandidates(query) {
   const full = getAllInstruments();
-  const byCap = new Map(full.map(i => [i.symbol, i.capBucket || "unknown"]));
   const q = query.toLowerCase();
 
-  // 1) Parse hints
-  const capHints = new Set();
-  for (const [kw, buckets] of Object.entries(CAP_KEYWORDS)) {
-    if (q.includes(kw)) buckets.forEach(b => capHints.add(b));
-  }
-  const riskHints = new Set();
-  for (const [kw, r] of Object.entries(RISK_KEYWORDS)) {
-    if (q.includes(kw)) riskHints.add(r);
-  }
-  const sectorHints = new Set();
-  for (const s of getAllSectors()) {
-    const sl = s.toLowerCase();
-    if (sl && sl !== "other" && q.includes(sl)) sectorHints.add(s);
-  }
-  // Broader keyword → sector aliases that NSE doesn't name directly.
-  // NOTE: each value MUST be a sector string that actually exists in the
-  // universe (curated.js + universeFull.json). Banking/Pharma/Insurance are
-  // curated-only — Tier-2 banks fall back to "Other" so the keyword still
-  // helps narrow the curated subset.
-  const SECTOR_ALIASES = {
-    bank: "Banking", banks: "Banking", banking: "Banking", psu: "Banking",
-    pharma: "Pharma", pharmaceutical: "Pharma", drug: "Pharma", medicine: "Pharma",
-    it: "IT Services", tech: "IT Services", software: "IT Services", saas: "IT Services",
-    auto: "Auto", car: "Auto", motor: "Auto", vehicle: "Auto", "ev": "Auto", "electric vehicle": "Auto",
-    fmcg: "FMCG", consumer: "Consumer", "consumer goods": "FMCG",
-    "consumer electronics": "Consumer Elec", appliance: "Consumer Elec", electronic: "Consumer Elec",
-    metal: "Metals", steel: "Metals", aluminium: "Metals", copper: "Metals", mining: "Metals",
-    oil: "Energy", gas: "Energy", energy: "Energy", petroleum: "Energy", refinery: "Energy",
-    power: "Power", electric: "Power", utility: "Power", utilities: "Power", renewable: "Power", solar: "Power",
-    realty: "Real Estate", "real estate": "Real Estate", property: "Real Estate", housing: "Real Estate",
-    cement: "Cement",
-    telecom: "Telecom", mobile: "Telecom", "5g": "Telecom",
-    insurance: "Insurance",
-    finance: "NBFC", nbfc: "NBFC", lending: "NBFC", financial: "NBFC", financier: "NBFC",
-    chemical: "Chemicals", specialty: "Chemicals",
-    fertilizer: "Chemicals", fertiliser: "Chemicals", agro: "Chemicals", agri: "Chemicals",
-    paint: "Chemicals", agrochemical: "Chemicals",
-    infrastructure: "Construction", infra: "Construction",
-    construction: "Construction", builder: "Construction", "epc": "Construction",
-    shipping: "Services", shipyard: "Services", port: "Services", logistics: "Services",
-    courier: "Services", warehouse: "Services", transport: "Services", "supply chain": "Services",
-    media: "Services", broadcaster: "Services", entertainment: "Services",
-    travel: "Services", hotel: "Services", hospitality: "Services", tourism: "Services",
-    airline: "Services", aviation: "Services",
-    retail: "Services", ecommerce: "Services", internet: "Services",
-    healthcare: "Healthcare", hospital: "Healthcare", diagnostic: "Healthcare", clinic: "Healthcare",
-    diversified: "Conglomerate", conglomerate: "Conglomerate",
-    etf: "ETF", "exchange traded": "ETF", "index fund": "ETF",
-  };
-  for (const [kw, sec] of Object.entries(SECTOR_ALIASES)) {
-    if (q.includes(kw)) sectorHints.add(sec);
-  }
+  // 1) An industry, a size or a risk in the words (js/features/askHints.js)
+  const fits = hintsIn(q, getAllSectors());
 
   // 1b) Parse numeric hints — "PE < 30", "P/E under 20", "yield > 2%", "yield over 3",
   //     "beta below 1". These are precise signals the LLM has to otherwise
@@ -2361,9 +2240,7 @@ function buildAiSearchCandidates(query) {
 
   // 2) Prefilter
   let pool = full.slice();   // sorted below; the list itself is shared by every page
-  if (sectorHints.size) pool = pool.filter(i => sectorHints.has(i.sector));
-  if (capHints.size) pool = pool.filter(i => capHints.has(byCap.get(i.symbol)));
-  if (riskHints.size) pool = pool.filter(i => riskHints.has(i.risk || "med"));
+  if (fits) pool = pool.filter(fits);
   // Numeric filters are tolerant: rows missing the field pass through (Tier-2
   // typically has null pe/pb/divYield) so we don't over-prune the universe.
   if (numHints.peMax != null)  pool = pool.filter(i => i.pe == null || i.pe <= numHints.peMax);
@@ -2500,13 +2377,16 @@ function fillDailyCharts(root) {
   });
 }
 
-function changeFor(sym, quoteCache) {
-  const q = quoteCache?.[sym];
-  if (q && Number.isFinite(q.changePct)) return q.changePct;
-  // No live quote yet: the move its row shows (eodQuote), from the last close.
-  const s = snapOf(sym);
-  if (s && s.p > 0 && s.d != null) return s.d / 100;
-  return getTodayChange(sym) ?? 0;   // unknown sorts as flat
+// The biggest move of the day first (side 1) or the biggest fall (-1). All by
+// one day; a share whose move is not known stands last.
+function byMove(list, side, quoteCache) {
+  const rule = dayRule(searchSnapshotAsOf());
+  const move = new Map(list.map(i => {
+    const s = snapOf(i.symbol);
+    return [i.symbol, i.kind === "MF" ? null : rule.of(i.symbol, liveChangePct(i.symbol, quoteCache), s?.p > 0 ? s.d : null)];
+  }));
+  const at = (i) => (move.get(i.symbol) ?? -Infinity * side) * side;
+  return list.sort((a, b) => { const x = at(a), y = at(b); return x === y ? 0 : y - x; });
 }
 
 // The Markets search box (js/features/stockSearch.js). The engine indexes the
@@ -2518,7 +2398,7 @@ function livePrice(sym, qc) { const p = qc?.[sym]?.pricePaise; return p != null 
 function liveChangePct(sym, qc) { const c = qc?.[sym]?.changePct; return Number.isFinite(c) ? c * 100 : null; }
 function runSearchFor(q, list, f, qc) {
   const all = getAllInstruments();
-  const key = [q, f.kind, f.sector, f.mfBucket, f.mfPlan, list.length, all.length, searchSnapshotReady(), fundFamiliesReady()].join("|");
+  const key = [q, f.kind, f.sector, f.mfBucket, f.mfPlan, list.length, all.length, searchSnapshotReady(), fundFamiliesReady(), dayMovesVersion()].join("|");
   if (_searchMemo.key === key) return _searchMemo.r;
   const allowed = new Set(list);
   const r = searchStocks(q, all, {
@@ -2540,8 +2420,9 @@ function searchSummaryHtml(r, total) {
   const chips = r.chips.map((c, i) =>
     `<button type="button" class="ss-pill ss-pill-x" data-ss-chip="${i}" title="${c.add ? "Include all sizes" : "Remove"}">${escapeHtml(c.label)} <span aria-hidden="true">×</span></button>`).join("");
   const sortShown = r.sortLabel && !r.chips.some(c => c.label === r.sortLabel);
-  const usesClose = r.chips.some(c => /^(price|pricemin|div|debt|roe|pe|beta|sort|floor)$/.test(c.id));
-  const asOf = searchSnapshotAsOf();
+  const usesClose = r.chips.some(c => /^(price|pricemin|div|debt|roe|pe|beta|worth|sort|floor)$/.test(c.id));
+  const rule = r.byDay ? dayRule(searchSnapshotAsOf()) : null;
+  const asOf = !rule ? searchSnapshotAsOf() : rule.word === "today" ? null : rule.day;   // the day it is ranked by
   const asOfTxt = asOf ? new Date(asOf + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "";
   return `<div class="ss-summary" role="status">
       <span class="ss-count">${total.toLocaleString("en-IN")} ${total === 1 ? "result" : "results"}</span>
@@ -2661,8 +2542,8 @@ function applyFilters(all, f, state, quoteCache) {
   } else {
     _lastSearch = null;
   }
-  if (f.sort === "gainers") list.sort((a, b) => changeFor(b.symbol, quoteCache) - changeFor(a.symbol, quoteCache));
-  else if (f.sort === "losers") list.sort((a, b) => changeFor(a.symbol, quoteCache) - changeFor(b.symbol, quoteCache));
+  if (f.sort === "gainers") byMove(list, 1, quoteCache);
+  else if (f.sort === "losers") byMove(list, -1, quoteCache);
   else if (f.sort === "name") list.sort((a, b) => (a.name || a.symbol || "").localeCompare(b.name || b.symbol || ""));
   else if (f.sort === "marketCap") {
     // Sort by index-membership prominence (Nifty 50 > Nifty 100 > Nifty 500 >
@@ -2802,10 +2683,8 @@ function renderStockCard(inst, state, wlSet) {
     if (inst.sector && inst.sector !== "Unknown") {
       rows.push(`<div class="ms-pop-row"><span class="ms-pop-key">Sector</span><span>${escapeHtml(inst.sector)}</span></div>`);
     }
-    if (inst.cap_bucket || inst.capBucket) {
-      const cap = inst.cap_bucket || inst.capBucket;
-      const capLabel = { mega: "Mega cap", large: "Large cap", mid: "Mid cap", small: "Small cap", micro: "Micro cap" }[cap] || cap;
-      rows.push(`<div class="ms-pop-row"><span class="ms-pop-key">Cap</span><span>${escapeHtml(capLabel)}</span></div>`);
+    if (sizeOf(inst)) {
+      rows.push(`<div class="ms-pop-row"><span class="ms-pop-key">Cap</span><span>${SIZE_WORD[sizeOf(inst)]}</span></div>`);
     }
     // Note: PE / Market Cap / Beta / DivYield no longer come from inst.* —
     // they are fetched on-demand from /api/fundamentals when the user opens
@@ -3288,9 +3167,7 @@ function escapeAttr(s) { return String(s ?? "").replace(/"/g, "&quot;").replace(
 function _isLowVolumeStock(inst, quote) {
   const vol = quote?.volume || 0;
   if (vol > 0 && vol < 50000) return true;
-  const cap = inst?.cap_bucket || inst?.capBucket || "";
-  if (cap === "micro" || cap === "small") return true;
-  return false;
+  return sizeOf(inst) === "small";
 }
 function _stalenessBadge(quote, inst, opts) {
   const o = opts || {};

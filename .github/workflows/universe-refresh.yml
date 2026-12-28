@@ -286,6 +286,8 @@ jobs:
                   js/data/mfFull.*.json js/data/mfFull.*.json.br 2>/dev/null || true
           # -A picks up the pruned old content-hashed files the build deletes.
           git add -A js/data/
+          # AMFI's list of large, mid and small companies, new twice a year.
+          git add scripts/data/company-sizes.json
           # Every file prerender.py writes, so the committed pages always match
           # scripts/prerender-state.json (copy counts and replays are data-driven too).
           # The list comes from prerender.py itself (--outputs), never by hand.

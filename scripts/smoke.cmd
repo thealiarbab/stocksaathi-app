@@ -23,6 +23,9 @@ node "%~dp0test-news-about.mjs" || exit /b 1
 node "%~dp0test-split-day.mjs" || exit /b 1
 "%PY%" "%~dp0test-split-day-page.py" || exit /b 1
 node "%~dp0test-share-events.mjs" || exit /b 1
+node "%~dp0test-share-search.mjs" || exit /b 1
+node "%~dp0test-company-sizes.mjs" || exit /b 1
+node "%~dp0test-day-moves.mjs" || exit /b 1
 node "%~dp0test-day-value.mjs" || exit /b 1
 node "%~dp0test-day-move.mjs" || exit /b 1
 node "%~dp0test-value-line.mjs" || exit /b 1

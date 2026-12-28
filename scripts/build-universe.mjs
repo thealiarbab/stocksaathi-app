@@ -466,13 +466,11 @@ function classifyRisk(row) {
   return "high";
 }
 
+// Only until universe-size.mjs, the next step, puts in the size by AMFI's list.
 function classifyCapBucket(idx) {
-  if (idx & IDX_NIFTY50) return "mega";
   if (idx & IDX_NIFTY100) return "large";
-  if (idx & IDX_NIFTY500) return "mid";
   if (idx & IDX_NIFTYMID150) return "mid";
-  if (idx & IDX_NIFTYSMALL250) return "small";
-  return "micro";
+  return "small";
 }
 
 // ─── Data fetchers ───────────────────────────────────────────────────────────
@@ -882,6 +880,23 @@ async function main() {
   }
   console.log(`[nifty] sectoral overlays cover ${Object.keys(sectoralBySym).length} symbols`);
 
+  // 3c. The defence companies, for the search (js/data/defence.js). A short or
+  //     failed download leaves the list of last time.
+  try {
+    const { syms } = await fetchNiftyConstituents("ind_niftyindiadefence_list.csv");
+    const file = path.join(OUT_DIR, "defence.js");
+    const was = await fs.readFile(file, "utf8");
+    const list = [...syms].filter(s => /^[A-Z0-9&-]+$/.test(s)).sort().join(" ");
+    if (syms.size < 10) console.warn(`[nifty] defence: only ${syms.size} companies, kept the old list`);
+    else if (!was.includes(`"${list}"`)) {
+      await fs.writeFile(file, was.replace(/new Set\("[^"]*"/, () => `new Set("${list}"`)
+        .replace(/DEFENCE_AS_OF = "[^"]*"/, () => `DEFENCE_AS_OF = "${new Date().toISOString().slice(0, 10)}"`));
+      console.log(`[nifty] defence: ${syms.size} companies`);
+    }
+  } catch (e) {
+    console.warn("[nifty] defence list failed:", e.message);
+  }
+
   // 4. Fetch ETFs
   const etfs = await fetchNseEtfList();
 
@@ -915,9 +930,7 @@ async function main() {
     const lotStr = (r["MARKET LOT"] || r[" MARKET LOT"] || "1").trim();
     const lot = parseInt(lotStr, 10) || 1;
 
-    // Index bitmask is NSE-keyed; BSE-only rows get idx=0 → capBucket "micro"
-    // → risk "high". That's defensible for BSE-only small/microcaps that
-    // aren't tracked by Nifty.
+    // Index bitmask is NSE-keyed; BSE-only rows get idx=0.
     let idx = 0;
     if (nifty50.syms.has(symbol)) idx |= IDX_NIFTY50;
     if (nifty100.syms.has(symbol)) idx |= IDX_NIFTY100;

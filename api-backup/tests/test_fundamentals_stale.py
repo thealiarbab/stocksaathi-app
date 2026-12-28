@@ -87,3 +87,18 @@ def test_yahoo_timeout_stays_502(monkeypatch):
 def test_one_host_fails_stays_502(monkeypatch):
     _v8_raises(monkeypatch, lambda url: (TimeoutError("t") if "query2" in url else _http(404)(url)))
     assert fund.fetch_fundamentals("ABC") == {"error": "all_sources_failed"}
+
+
+def test_the_share_price_is_no_profit_per_share(monkeypatch):
+    answer = {"quoteSummary": {"result": [{"price": {"regularMarketPrice": {"raw": 250.0}, "currency": "INR"},
+                                          "financialData": {"currentPrice": {"raw": 250.0}}, "defaultKeyStatistics": {}}]}}
+    got = []
+
+    def crumbed(*a, **k):
+        got.append(a)
+        return answer
+    monkeypatch.setattr(fund, "_yahoo_authed_fetch", crumbed, raising=False)
+    r = fund.fetch_v10("ABC.NS")
+    assert got and r["price"] == 250.0 and r["eps"] is None
+    answer["quoteSummary"]["result"][0]["defaultKeyStatistics"] = {"trailingEps": {"raw": 12.5}}
+    assert fund.fetch_v10("ABC.NS")["eps"] == 12.5
