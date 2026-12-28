@@ -1835,6 +1835,8 @@ async function route(req) {
       case "admin-achievements":  return await opAdminAchievements(req, origin);
       case "admin-achievements-dry-run": return await opAdminAchievementsDryRun(req, origin);
       case "admin-achievements-set": if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminAchievementsSet(req, origin);
+      case "admin-share-events":  return await opAdminShareEvents(req, origin);
+      case "admin-share-events-set": if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminShareEvents(req, origin);
       case "admin-heard":         return await opAdminHeard(req, origin);
       case "admin-heard-set":     if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminHeardSet(req, origin);
       case "signup-count":        return await opSignupCount(req, origin);
@@ -2258,6 +2260,21 @@ async function opAdminAchievementsSet(req, origin) {
   }
   const res = await sbAdminFetch(`/rest/v1/rpc/admin_ach_set`, { method: "POST", body: JSON.stringify({ p: b }) });
   if (!res.ok) return j(502, { error: "query_failed", detail: `admin_ach_set ${res.status}: ${(await res.text()).slice(0, 200)}` }, origin);
+  return j(200, await res.json(), origin);
+}
+
+// Splits and bonuses that NSE's list does not have, entered by the owner (Tools,
+// Markets). The database checks the ratio against the closes: 2027-01-02h.
+async function opAdminShareEvents(req, origin) {
+  const gate = checkAdmin(req);
+  if (!gate.ok) return j(401, { error: gate.reason }, origin);
+  let p = null;
+  if (req.method === "POST") {
+    let b; try { b = await req.json(); } catch { return j(400, { error: "bad_body" }, origin); }
+    p = { symbol: String(b?.symbol || "").slice(0, 30), day: String(b?.day || "").slice(0, 10), before: Number(b?.before) || null, after: Number(b?.after) || null, remove: b?.remove === true };
+  }
+  const res = await sbAdminFetch(`/rest/v1/rpc/admin_share_event_by_hand`, { method: "POST", body: JSON.stringify({ p }) });
+  if (!res.ok) return j(502, { error: "query_failed", detail: `admin_share_event_by_hand ${res.status}: ${(await res.text()).slice(0, 200)}` }, origin);
   return j(200, await res.json(), origin);
 }
 

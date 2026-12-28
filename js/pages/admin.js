@@ -33,6 +33,7 @@ import { renderBehaviourTab, renderJourney } from "./adminBehaviour.js";
 import { renderFunnelTab } from "./adminFunnel.js";
 import { renderIssuesTab } from "./adminIssues.js";
 import { renderAchievementsTab } from "./adminAchievements.js";
+import { renderSplitsCard } from "./adminSplits.js";
 import { renderHeardTab } from "./adminHeard.js";
 import { toast } from "../components/toast.js";
 import { layerSwitch } from "../layers.js";
@@ -1876,6 +1877,7 @@ const rupees2 = (paise) => "\u20B9" + ((paise || 0) / 100).toLocaleString("en-IN
 const ageText = (ms) => ms == null ? "\u2014" : ms < 90_000 ? Math.floor(ms / 1000) + " s" : ms < 5_400_000 ? Math.floor(ms / 60_000) + " min" : Math.floor(ms / 3_600_000) + " h";
 async function renderMarketsTab(host, main) {
   host.innerHTML = `
+    <div data-splits></div>
     <div class="card" style="margin-bottom: var(--sp-3);">
       <div class="card-head">
         <h3>Saved answers and prices</h3>
@@ -1885,6 +1887,7 @@ async function renderMarketsTab(host, main) {
       </div>
       <div id="mkt-body"></div>
     </div>`;
+  renderSplitsCard(host.querySelector("[data-splits]"), { adminGet, adminPost });
   host.querySelectorAll("[data-mkt-view]").forEach(b => b.addEventListener("click", () => { marketsState.view = b.dataset.mktView; renderMarketsTab(host, main); }));
   const body = host.querySelector("#mkt-body");
   if (marketsState.view === "ai-cache") return renderAiCacheView(body);
