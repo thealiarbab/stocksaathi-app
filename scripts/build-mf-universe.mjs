@@ -23,7 +23,7 @@
  *     nav:           498.6201,
  *     nav_date:      "2026-04-25",
  *     risk:          "low" | "med" | "high",
- *     bench:         "NIFTY 50" | …  (best-effort from category)
+ *     bench:         "NIFTY 100 or BSE 100" | null  (AMFI's list, by category)
  *     kind:          "MF",
  *   }
  *
@@ -37,7 +37,7 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { fundGroupFor, fundRiskFor } from "../js/data/funds.js";
+import { fundBenchFor, fundGroupFor, fundRiskFor } from "../js/data/funds.js";
 
 const brotli = promisify(zlib.brotliCompress);
 
@@ -53,46 +53,8 @@ const UA = "Mozilla/5.0 (compatible; StockSaathi-Build/1.0; +https://stocksaathi
 
 const isCheck = process.argv.includes("--check");
 
-// Category bucket and risk: the page's own rules (js/data/funds.js), so a fund
+// Category bucket, risk and benchmark: the page's own rules (js/data/funds.js), so a fund
 // is never under one heading in the list and another on its page.
-
-// Best-effort benchmark inference from category. Only common buckets get
-// explicit benches; everything else falls back to a generic "BSE/NSE Index".
-function benchFor(category, bucket) {
-  const c = category.toLowerCase();
-  if (/large cap fund/.test(c)) return "NIFTY 100";
-  if (/mid cap fund/.test(c)) return "NIFTY Midcap 150";
-  if (/small cap fund/.test(c)) return "NIFTY Smallcap 250";
-  if (/large & mid|large and mid/.test(c)) return "NIFTY LargeMidcap 250";
-  if (/multi cap|flexi cap/.test(c)) return "NIFTY 500";
-  if (/elss/.test(c)) return "NIFTY 500";
-  if (/focused fund/.test(c)) return "NIFTY 500";
-  if (/value fund|contra/.test(c)) return "NIFTY 500";
-  if (/dividend yield/.test(c)) return "NIFTY Dividend Opportunities 50";
-  if (/index fund|etf/.test(c)) return "Linked Index";
-  if (/sectoral|thematic/.test(c)) return "Sectoral Index";
-  if (/aggressive hybrid/.test(c)) return "CRISIL Hybrid 35+65";
-  if (/conservative hybrid|equity savings/.test(c)) return "CRISIL Hybrid 75+25";
-  if (/balanced advantage|dynamic asset/.test(c)) return "CRISIL Hybrid 50+50";
-  if (/arbitrage/.test(c)) return "NIFTY 50 Arbitrage";
-  if (/multi asset/.test(c)) return "Multi-Asset Index";
-  if (/liquid fund/.test(c)) return "CRISIL Liquid Fund Index";
-  if (/overnight/.test(c)) return "CRISIL Overnight Index";
-  if (/gilt fund/.test(c)) return "CRISIL Gilt Index";
-  if (/credit risk/.test(c)) return "CRISIL Credit Risk Index";
-  if (/corporate bond/.test(c)) return "CRISIL Corporate Bond Index";
-  if (/banking and psu|banking & psu/.test(c)) return "CRISIL Banking & PSU Index";
-  if (/short duration|low duration|ultra short|money market/.test(c)) return "CRISIL Short-Term Index";
-  if (/medium duration|medium to long|long duration|dynamic bond/.test(c)) return "CRISIL Medium-Long Index";
-  if (/floater/.test(c)) return "CRISIL Floater Index";
-  if (/gold/.test(c)) return "Domestic Gold";
-  if (/silver/.test(c)) return "Domestic Silver";
-  if (/retirement/.test(c)) return "Lifecycle Index";
-  if (/children/.test(c)) return "Lifecycle Index";
-  if (/overseas|international|nasdaq|s&p 500|us tech/.test(c)) return "International Index";
-  if (/fund of fund|fof/.test(c)) return "Underlying Fund";
-  return "AMFI Category Index";
-}
 
 // Parse plan + option type from scheme name. AMFI doesn't ship these as
 // separate columns; they're embedded in the name string.
@@ -137,19 +99,9 @@ function parseAmfiDate(s) {
   return `${m[3]}-${mm}-${m[1].padStart(2, "0")}`;
 }
 
-// ── Main ────────────────────────────────────────────────────────────────────
-async function main() {
-  console.log(`[mf] fetching ${AMFI_URL}…`);
-  const res = await fetch(AMFI_URL, {
-    headers: { "User-Agent": UA, "Accept": "text/plain, */*" },
-  });
-  if (!res.ok) {
-    console.error(`[mf] AMFI fetch failed: ${res.status} ${res.statusText}`);
-    process.exit(2);
-  }
-  const text = await res.text();
+// ── The list as rows ────────────────────────────────────────────────────────────────────
+export function parseNavAll(text) {
   const lines = text.split(/\r?\n/);
-  console.log(`[mf] ${lines.length.toLocaleString()} raw lines`);
 
   // Walk the file linearly. Two pieces of context get carried forward:
   //   currentCategory — set by the "Open Ended Schemes(...)" / "Close Ended"
@@ -172,8 +124,9 @@ async function main() {
     const trimmed = line.trim();
     if (!trimmed) continue;
 
-    // Category headers: "Open Ended Schemes(Equity Scheme - Large Cap Fund)"
-    const catMatch = trimmed.match(/^(Open|Close|Interval) Ended Schemes\((.+)\)\s*$/);
+    // Category headers: "Open Ended Schemes(Equity Scheme - Large Cap Fund)",
+    // "Close Ended Schemes(Income)", "Interval Fund Schemes(Income)".
+    const catMatch = trimmed.match(/^(Open|Close|Interval)\b[^(;]*Schemes\s*\((.+)\)\s*$/);
     if (catMatch) {
       currentSchemeKind = catMatch[1];
       currentCategory = catMatch[2].trim();
@@ -231,7 +184,7 @@ async function main() {
         nav,
         nav_date: parseAmfiDate(dateStr),
         risk: fundRiskFor(currentCategory || "", bucket),
-        bench: benchFor(currentCategory || "", bucket),
+        bench: fundBenchFor(currentCategory),
         kind: "MF",
       });
       continue;
@@ -246,6 +199,22 @@ async function main() {
       currentAmc = trimmed;
     }
   }
+
+  return { rows, dropped, lines: lines.length };
+}
+
+// ── Main ────────────────────────────────────────────────────────────────────
+async function main() {
+  console.log(`[mf] fetching ${AMFI_URL}…`);
+  const res = await fetch(AMFI_URL, {
+    headers: { "User-Agent": UA, "Accept": "text/plain, */*" },
+  });
+  if (!res.ok) {
+    console.error(`[mf] AMFI fetch failed: ${res.status} ${res.statusText}`);
+    process.exit(2);
+  }
+  const { rows, dropped, lines } = parseNavAll(await res.text());
+  console.log(`[mf] ${lines.toLocaleString()} raw lines`);
 
   // Sort: bucket priority (Equity/Index first → discoverable from the home
   // page filter), then by AMC, then by name. Stable per-row so the diff on
@@ -343,7 +312,7 @@ async function main() {
   console.log(`[mf] wrote ${OUT_META}`);
 }
 
-main().catch(e => {
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) main().catch(e => {
   console.error("[mf] fatal:", e);
   process.exit(2);
 });

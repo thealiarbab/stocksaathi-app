@@ -1,6 +1,6 @@
 // Funds: one row per fund, groups, kinds and goals (js/data/funds.js).
 // The cases are the Android app's own (FundTest.kt): both must answer the same.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import * as F from "../js/data/funds.js";
 
 let ok = 0, bad = 0;
@@ -95,6 +95,23 @@ eq(F.fundRowLine({ category: "Exchange Traded Funds (ETFs) - Debt ETF", name: "U
   eq(["2026-09-30", "2026-12-16", "2026-12-17", "2026-12-24"].map(d => F.fundQuietSince(nav(d), newest)), ["2026-09-30", "2026-12-16", "", ""], "more than 10 days behind the list");
   eq([F.fundQuietSince(nav("2026-09-30"), ""), F.fundQuietSince({ kind: "MF" }, newest)], ["", ""], "no list yet, or no day: not closed");
   eq(F.fundQuietSince(nav("2026-11-01"), F.newestNavDay([nav("2026-11-01"), nav("2026-10-30")], now)), "", "a list that stopped coming in closes no fund");
+}
+
+// AMFI's file as the list builder reads it. The server's reader gives the same
+// answers for the same file (api-backup/tests/test_fund_orders.py).
+{
+  const { parseNavAll } = await import("./build-mf-universe.mjs");
+  const read = (f) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8");
+  const got = parseNavAll(read("amfi-list.txt")).rows.map(r => [r.symbol, r.scheme_kind, r.category, r.category_bucket, r.bench]);
+  if (process.argv.includes("--write")) writeFileSync(new URL("./fixtures/amfi-list.json", import.meta.url), "[\n" + got.map(r => "  " + JSON.stringify(r)).join(",\n") + "\n]\n");
+  eq(got, JSON.parse(read("amfi-list.json")), "AMFI's file: heading, group and benchmark");
+  const kinds = got.filter(r => r[1] === "Interval");
+  eq([kinds.length > 0, kinds.every(r => r[2] === "Income" && r[3] === "Debt")], [true, true], "an interval fund stands under its own heading");
+  eq(F.fundKindWord({ category: "Income", name: "Nippon India Interval Fund-Quarterly Interval Fund Serie-II", scheme_kind: "Interval" }), "Interval fund", "and is called one");
+  eq(F.fundBenchFor("Equity Scheme - Large & Mid Cap Fund"), "NIFTY LargeMidcap 250 or BSE 250 LargeMidCap", "large & mid is not mid");
+  eq([F.fundBenchFor("Equity Scheme - Mid Cap Fund"), F.fundBenchFor("Hybrid Schemes - Conservative Hybrid Fund")], ["NIFTY Midcap 150 or BSE Midcap 150", "NIFTY 50 Hybrid Composite Debt 15:85 or CRISIL Hybrid 85+15 Conservative"], "AMFI's own list");
+  eq(["Index Funds - Equity Funds", "Other Scheme - Index Funds", "Other Scheme - Other  ETFs", "Other Scheme - FoF Domestic", "Equity Schemes - Thematic Fund", "Hybrid Scheme - Multi Asset Allocation", "Solution Oriented Scheme - Retirement Fund",
+    "Income/Debt Oriented Schemes - Ultra Short to Short Term Fund", "Income", "", undefined].map(F.fundBenchFor).filter(Boolean), [], "no index known: none named");
 }
 
 // Until when an order counts for the same day (the server: 2027-01-02a).

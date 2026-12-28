@@ -101,6 +101,50 @@ export function fundRiskFor(category, group) {
   return "med";
 }
 
+// ── Benchmark ──────────────────────────────────────────────────────────────
+// AMFI's own list (amfiindia.com/otherdata/listofbenchmarkindices, read on 28
+// December 2026): two indices for each kind of fund, the fund house takes one.
+// The first line that fits counts, so "large & mid" stands before "mid". A kind
+// that is not on the list has no benchmark here: index funds, ETFs, one sector,
+// funds of funds, and the debt funds AMFI renamed in 2026.
+// The same table runs on the server (handlers/admin-sync-mf.py); the test
+// scripts/fixtures/amfi-list.txt holds both to the same answers.
+const BENCHMARKS = [
+  [/large (?:&|and) mid cap/, "NIFTY LargeMidcap 250", "BSE 250 LargeMidCap"],
+  [/multi cap fund/, "NIFTY 500 Multicap 50:25:25", "BSE 500"],
+  [/large cap fund/, "NIFTY 100", "BSE 100"],
+  [/mid cap fund/, "NIFTY Midcap 150", "BSE Midcap 150"],
+  [/small cap fund/, "NIFTY Smallcap 250", "BSE 250 SmallCap"],
+  [/flexi cap|elss|dividend yield|value fund|contra fund|focused fund/, "NIFTY 500", "BSE 500"],
+  [/conservative hybrid/, "NIFTY 50 Hybrid Composite Debt 15:85", "CRISIL Hybrid 85+15 Conservative"],
+  [/balanced hybrid|balanced advantage|dynamic asset/, "NIFTY 50 Hybrid Composite Debt 50:50", "CRISIL Hybrid 50+50 Moderate"],
+  [/aggressive hybrid/, "NIFTY 50 Hybrid Composite Debt 65:35", "CRISIL Hybrid 35+65 Aggressive"],
+  [/arbitrage/, "NIFTY 50 Arbitrage", "CRISIL Arbitrage"],
+  [/equity savings/, "NIFTY Equity Savings", "CRISIL Equity Savings"],
+  [/overnight fund/, "NIFTY 1D Rate", "CRISIL Liquid Overnight"],
+  [/liquid fund/, "NIFTY Liquid A-I", "CRISIL Liquid Debt A-I"],
+  [/money market fund/, "NIFTY Money Market A-I", "CRISIL Money Market A-I"],
+  [/ultra short (?:duration|term) fund/, "NIFTY Ultra Short Duration Debt A-I", "CRISIL Ultra Short Duration Debt A-I"],
+  [/low duration fund/, "NIFTY Low Duration Debt A-I", "CRISIL Low Duration Debt A-I"],
+  [/- short duration fund/, "NIFTY Short Duration Debt A-II", "CRISIL Short Duration Debt A-II"],
+  [/- medium duration fund/, "NIFTY Medium Duration Debt A-III", "CRISIL Medium Duration Debt A-III"],
+  [/medium to long duration fund/, "NIFTY Medium to Long Duration Debt A-III", "CRISIL Medium to Long Duration Debt A-III"],
+  [/- long duration fund/, "NIFTY Long Duration Debt A-III", "CRISIL Long Duration Debt A-III"],
+  [/dynamic bond/, "NIFTY Composite Debt A-III", "CRISIL Dynamic Bond A-III"],
+  [/corporate bond fund/, "NIFTY Corporate Bond A-II", "CRISIL Corporate Debt A-II"],
+  [/credit risk fund/, "NIFTY Credit Risk Bond B-II", "CRISIL Credit Risk Debt B-II"],
+  [/banking and psu/, "NIFTY Banking & PSU Debt A-II", "CRISIL Banking and PSU Debt A-II"],
+  [/10-year constant maturity gilt/, "NIFTY 10 yr Benchmark G-Sec", "CRISIL 10 Year Gilt"],
+  [/gilt fund/, "NIFTY All Duration G-Sec", "CRISIL Dynamic Gilt"],
+];
+/** "NIFTY 100 or BSE 100", or null when the index is not known. */
+export function fundBenchFor(category) {
+  const c = String(category || "").toLowerCase();
+  if (/index funds|etf|fund of funds|fof /.test(c)) return null;
+  const hit = BENCHMARKS.find(b => b[0].test(c));
+  return hit ? `${hit[1]} or ${hit[2]}` : null;
+}
+
 // ── A fund's name and its version ───────────────────────────────────────────
 const AFTER_PLAN = "growth|idcw|dividend|bonus|option|monthly|quarterly|daily|weekly|annual|half|fortnightly|payout|reinvest";
 // "Regular Savings Fund" is a fund's own name, so the word alone is not enough.
@@ -303,6 +347,7 @@ export const categoryWord = (id) => CATEGORY_WORD.get(id) || (id === "Other" || 
 
 /** What kind of fund it is, for the line under its name: "Flexi cap", "Ultra short term debt", "Sector or theme". */
 export function fundKindWord(inst) {
+  if (inst.scheme_kind === "Interval" || /interval fund/i.test(inst.name || "")) return "Interval fund";
   const kind = fundKind(inst);
   if (kind) return kindWord(kind);
   const c = String(inst.category || "");
@@ -311,7 +356,6 @@ export function fundKindWord(inst) {
   if (group === "Commodity") return /silver/i.test(c) ? "Silver ETF" : "Gold ETF";
   if (group === "Index") return /etf/i.test(c) ? "ETF" : /hybrid/i.test(c) ? "Index of shares and bonds" : "Index of bonds";
   if (/sectoral|thematic/i.test(c) && group === "Equity") return "Sector or theme";
-  if (group === "Solution" && /interval fund/i.test(inst.name || "")) return "Interval fund";
   if (!c.includes(" - ") || group === "Solution") return categoryWord(group);
   let w = c.slice(c.lastIndexOf(" - ") + 3).replace(/\s*(fund|scheme)$/i, "").trim().toLowerCase()
     .replace(/\bpsu\b/, "PSU").replace(/^floating interest rates?$/, "floating rate");

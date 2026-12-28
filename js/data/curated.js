@@ -66,16 +66,16 @@ export const FEATURED_SYMBOLS = [
 // never be bought or valued. One user held one worth Rs 0. LEGACY_MF_ALIASES
 // keeps old links working by mapping each to the real scheme.
 export const FEATURED_MFS = [
-  { symbol: "MF_120716", name: "UTI Nifty 50 Index Fund - Direct Plan - Growth", category: "Index", risk: "low", bench: "NIFTY 50" },
-  { symbol: "MF_149803", name: "UTI BSE Sensex Index Fund - Direct Plan - Growth", category: "Index", risk: "low", bench: "SENSEX" },
-  { symbol: "MF_120684", name: "ICICI Prudential Nifty Next 50 Index Fund - Direct Plan - Growth", category: "Index", risk: "med", bench: "NIFTY Next 50" },
-  { symbol: "MF_122639", name: "Parag Parikh Flexi Cap Fund - Direct Plan - Growth", category: "Equity", risk: "med", bench: "NIFTY 500" },
-  { symbol: "MF_118825", name: "Mirae Asset Large Cap Fund - Direct Plan - Growth", category: "Equity", risk: "med", bench: "NIFTY 100" },
-  { symbol: "MF_125354", name: "Axis Small Cap Fund - Direct Plan - Growth", category: "Equity", risk: "high", bench: "NIFTY SmallCap 250" },
-  { symbol: "MF_119598", name: "SBI Large Cap Fund - Direct Plan - Growth", category: "Equity", risk: "med", bench: "BSE 100" },
-  { symbol: "MF_118968", name: "HDFC Balanced Advantage Fund - Direct Plan - Growth", category: "Hybrid", risk: "med", bench: "CRISIL Hybrid" },
-  { symbol: "MF_120197", name: "ICICI Prudential Liquid Fund - Direct Plan - Growth", category: "Debt", risk: "low", bench: "CRISIL Liquid" },
-  { symbol: "MF_118663", name: "Nippon India Gold Savings Fund - Direct Plan - Growth", category: "Gold", risk: "med", bench: "Domestic Gold" },
+  { symbol: "MF_120716", name: "UTI Nifty 50 Index Fund - Direct Plan - Growth", category: "Index", risk: "low" },
+  { symbol: "MF_149803", name: "UTI BSE Sensex Index Fund - Direct Plan - Growth", category: "Index", risk: "low" },
+  { symbol: "MF_120684", name: "ICICI Prudential Nifty Next 50 Index Fund - Direct Plan - Growth", category: "Index", risk: "med" },
+  { symbol: "MF_122639", name: "Parag Parikh Flexi Cap Fund - Direct Plan - Growth", category: "Equity", risk: "med" },
+  { symbol: "MF_118825", name: "Mirae Asset Large Cap Fund - Direct Plan - Growth", category: "Equity", risk: "med" },
+  { symbol: "MF_125354", name: "Axis Small Cap Fund - Direct Plan - Growth", category: "Equity", risk: "high" },
+  { symbol: "MF_119598", name: "SBI Large Cap Fund - Direct Plan - Growth", category: "Equity", risk: "med" },
+  { symbol: "MF_118968", name: "HDFC Balanced Advantage Fund - Direct Plan - Growth", category: "Hybrid", risk: "med" },
+  { symbol: "MF_120197", name: "ICICI Prudential Liquid Fund - Direct Plan - Growth", category: "Debt", risk: "low" },
+  { symbol: "MF_118663", name: "Nippon India Gold Savings Fund - Direct Plan - Growth", category: "Gold", risk: "med" },
 ];
 export const FEATURED_MF_CODES = FEATURED_MFS.map(m => m.symbol);
 

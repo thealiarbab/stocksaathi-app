@@ -3,6 +3,8 @@ money, and the NAV an order gets. The files were tried on a local Postgres,
 these checks hold their text.
 """
 
+import importlib.util
+import json
 import re
 from pathlib import Path
 
@@ -61,3 +63,16 @@ def test_a_fund_order_gets_the_first_nav_on_or_after_its_day():
     # The two files that change the same select find their place in either order.
     assert "nav_date into" not in c
     assert "round\\(nav \\* 100\\)::bigint, nav_date" in sql("2026-12-28q_fund_nav_four_decimals")
+
+
+def test_the_server_reads_the_fund_list_like_the_page():
+    spec = importlib.util.spec_from_file_location("admin_sync_mf", ROOT / "handlers/admin-sync-mf.py")
+    sync = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sync)
+    rows = sync.parse_amfi((ROOT / "scripts/fixtures/amfi-list.txt").read_text(encoding="utf-8"))
+    got = [[r["symbol"], r["scheme_kind"], r["category"], r["category_bucket"], r["bench"]] for r in rows]
+    assert got == json.loads((ROOT / "scripts/fixtures/amfi-list.json").read_text(encoding="utf-8"))
+    # The two tables of benchmarks are one table.
+    js = (ROOT / "js/data/funds.js").read_text(encoding="utf-8")
+    table = re.findall(r'^  \[/(.+)/, "(.+)", "(.+)"\],$', js, re.M)
+    assert len(table) > 20 and table == sync._BENCHMARKS

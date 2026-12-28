@@ -12,6 +12,7 @@ import { getNews, getCompanyNews, getMoveReason } from "../data/news.js";
 import { search as searchStocks, loadSearchSnapshot, companyNamed } from "../features/stockSearch.js";
 import { getState, getPortfolioValue, getReturnSummary, getRealPricePaise, pricesOnWay } from "../state.js";
 import { fitting, perShareNow, splitToday } from "../data/splitDay.js";
+import { fundBenchFor } from "../data/funds.js";
 import { computeTradeStats } from "../data/tradeStats.js";
 import { inTodaysShares, sharesSince } from "../data/shareEvents.js";
 import { SYSTEM_PROMPT } from "./persona.js";
@@ -286,7 +287,7 @@ const TOOLS = [
     function: {
       name: "get_mutual_fund",
       description:
-        "Look up an Indian mutual fund scheme by name: fund house, category, plan, latest NAV and its date, plus the returns over one, three and five years for the best match. Use for any question about a specific fund ('Parag Parikh Flexi Cap', 'SBI Small Cap NAV', 'how has the UTI Nifty 50 index fund done').",
+        "Look up an Indian mutual fund scheme by name: fund house, category, plan, latest NAV and its date, benchmark where known, plus the returns over one, three and five years for the best match. Use for any question about a specific fund ('Parag Parikh Flexi Cap', 'SBI Small Cap NAV', 'how has the UTI Nifty 50 index fund done').",
       parameters: {
         type: "object",
         properties: { query: { type: "string", description: "Fund name words, e.g. 'parag parikh flexi cap'." } },
@@ -1432,6 +1433,7 @@ async function execGetMutualFund(args = {}) {
     for (const r of data.results || []) {
       // The list's risk is our own guess, and a fund's level is the fund house's to name.
       delete r.risk;
+      r.benchmark = fundBenchFor(r.category) || undefined;
     }
     if (!top) return { ok: false, error: `No mutual fund matches "${args.query || ""}". Try the fund house and scheme name.` };
     // Returns for the best match, from its NAV history.
@@ -1454,7 +1456,7 @@ async function execGetMutualFund(args = {}) {
         top.returns = ret;
       }
     } catch { /* details without returns are still an answer */ }
-    return { ...data, returns_note: "Returns are for the first result only, from its NAV history; three- and five-year figures are per year (annualised). Past returns do not predict future ones.", risk_note: "The fund's risk level (Riskometer) is set by the fund house every month and is not on file here. Say so when asked, never guess one." };
+    return { ...data, returns_note: "Returns are for the first result only, from its NAV history; three- and five-year figures are per year (annualised). Past returns do not predict future ones.", risk_note: "The fund's risk level (Riskometer) is set by the fund house every month and is not on file here. Say so when asked, never guess one.", benchmark_note: "AMFI names two indices for each kind of fund and the fund house takes one. No benchmark here means it is not known." };
   } catch (e) { return { ok: false, error: String(e?.message || e) }; }
 }
 

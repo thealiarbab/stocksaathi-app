@@ -15,7 +15,7 @@
 // pages can re-render with the proper sector / risk / industry tags.
 // =============================================================================
 
-import { fundFamilies, fundGrouper, fundGroupFor, fundRiskFor, newestNavDay } from "./funds.js";
+import { fundBenchFor, fundFamilies, fundGrouper, fundGroupFor, fundRiskFor, newestNavDay } from "./funds.js";
 import { navToPaise } from "./valuation.js";
 import { FEATURED_SYMBOLS, FEATURED_MF_CODES, FEATURED_MFS, LEGACY_MF_ALIASES, ONBOARDING_PORTFOLIOS } from "./curated.js";
 
@@ -240,6 +240,7 @@ export function ensureMfUniverseLoaded() {
           ...r,
           category_bucket: group,
           risk: moved ? fundRiskFor(r.category, group) : r.risk,
+          bench: fundBenchFor(r.category),
         };
       }
       _mfBySymbol = byS;
