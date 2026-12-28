@@ -68,6 +68,7 @@ import { scoreReportCard, benchmarkPl } from "../js/coach/reportCardCore.js";
 import { tradesWithFlags } from "../js/coach/biasLedger.js";
 import { factText, unlockText, pillarName, overallSummary } from "../js/coach/reportCardCopy.js";
 import { computeTradeStats, returnSummary, withExactFundAverages } from "../js/data/tradeStats.js";
+import { sharesSince } from "../js/data/shareEvents.js";
 import { fromFor as niftyFrom } from "../js/data/indexCloses.js";
 import { PART_KEYS, partsOf, partPlating, stickyGrade, smoothedPl, weekStartIso, cardPlating, bestPart } from "../js/coach/reportCardWeek.js";
 import { cardSvg, ogSvg, artDefs } from "../js/coach/reportCardArt.js";
@@ -1834,6 +1835,8 @@ async function route(req) {
       case "admin-achievements":  return await opAdminAchievements(req, origin);
       case "admin-achievements-dry-run": return await opAdminAchievementsDryRun(req, origin);
       case "admin-achievements-set": if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminAchievementsSet(req, origin);
+      case "admin-share-events":  return await opAdminShareEvents(req, origin);
+      case "admin-share-events-set": if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminShareEvents(req, origin);
       case "admin-heard":         return await opAdminHeard(req, origin);
       case "admin-heard-set":     if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminHeardSet(req, origin);
       case "signup-count":        return await opSignupCount(req, origin);
@@ -2260,6 +2263,21 @@ async function opAdminAchievementsSet(req, origin) {
   return j(200, await res.json(), origin);
 }
 
+// Splits and bonuses that NSE's list does not have, entered by the owner (Tools,
+// Markets). The database checks the ratio against the closes: 2027-01-02h.
+async function opAdminShareEvents(req, origin) {
+  const gate = checkAdmin(req);
+  if (!gate.ok) return j(401, { error: gate.reason }, origin);
+  let p = null;
+  if (req.method === "POST") {
+    let b; try { b = await req.json(); } catch { return j(400, { error: "bad_body" }, origin); }
+    p = { symbol: String(b?.symbol || "").slice(0, 30), day: String(b?.day || "").slice(0, 10), before: Number(b?.before) || null, after: Number(b?.after) || null, remove: b?.remove === true };
+  }
+  const res = await sbAdminFetch(`/rest/v1/rpc/admin_share_event_by_hand`, { method: "POST", body: JSON.stringify({ p }) });
+  if (!res.ok) return j(502, { error: "query_failed", detail: `admin_share_event_by_hand ${res.status}: ${(await res.text()).slice(0, 200)}` }, origin);
+  return j(200, await res.json(), origin);
+}
+
 // "How did you hear" card switches (heard_settings, 2026-11-22b): read on /a
 // (Signups tab), flipped there. 'off' | 'admin_only' | 'live'.
 const HEARD_MODES = new Set(["off", "admin_only", "live"]);
@@ -2449,14 +2467,14 @@ async function opAdminOverview(req, origin) {
       // Without these numbers the shares count at cost and there is no
       // percent: a wrong one is worse than none.
       const m = money.get(id);
-      const [cash, starting, held, worth, cost, bought, sold] = m || [Number(cashPaise || 0), 0, 0, Number(holdCostPaise || 0)];
+      const [cash, starting, held, worth, cost, bought, sold, dividends = 0] = m || [Number(cashPaise || 0), 0, 0, Number(holdCostPaise || 0)];
       const cashRupees = hasPort ? Math.round(cash / 100) : null;
       const heldRupees = Math.round(held / 100);
       const holdingsValueRupees = Math.round(worth / 100);
       const totalPortfolioRupees = (cashRupees || 0) + heldRupees + holdingsValueRupees;
       const startingRupees = hasPort ? Math.round(Number(startingCashPaise || 10000000) / 100) : 100000;
       // The return the student sees. Booked profit = sold - bought + the cost of what is left.
-      const pct = m ? returnSummary({ cashPaise: cash, reservedPaise: held, startingCashPaise: starting, paperPaise: worth - cost,
+      const pct = m ? returnSummary({ cashPaise: cash, reservedPaise: held, startingCashPaise: starting, paperPaise: worth - cost, dividendPaise: dividends,
         stats: { realisedPaise: sold - bought + cost, buyPaise: bought, sellPaise: sold } }).pct * 100 : null;
       const daysSinceLastTrade = lastTrade
         ? Math.floor((Date.now() - new Date(lastTrade).getTime()) / 86400000)
@@ -2693,7 +2711,11 @@ async function scoreCardFor(req, origin, { userId, profile, portfolio, holdings,
   const reserved = (limitOrders || []).filter((o) => o.status === "pending" && o.side === "BUY")
     .reduce((s, o) => s + (Number(o.reserved_cash) || 0), 0);
   const cash = Number(portfolio?.cash_paise) || 0;
-  const ret = returnSummary({ cashPaise: cash, reservedPaise: reserved, startingCashPaise: Number(portfolio?.starting_cash_paise) || 0, stats, paperPaise: paper });
+  const dr = await sbAdminFetch(`/rest/v1/dividend_payouts?select=value_paise&user_id=eq.${encodeURIComponent(userId)}&status=eq.paid&limit=1000`);
+  // 404: the table is not there yet, so nobody was paid.
+  if (!dr.ok && dr.status !== 404) missing.push("dividends");
+  const dividendPaise = dr.ok ? (await dr.json()).reduce((s, d) => s + (Number(d.value_paise) || 0), 0) : 0;
+  const ret = returnSummary({ cashPaise: cash, reservedPaise: reserved, startingCashPaise: Number(portfolio?.starting_cash_paise) || 0, stats, paperPaise: paper, dividendPaise });
 
   let activity = null, research = null, curve = null;
   const ar = await sbAdminFetch(`/rest/v1/rpc/_report_card_signals`, { method: "POST", body: JSON.stringify({ p_user: userId }) });
@@ -2714,7 +2736,7 @@ async function scoreCardFor(req, origin, { userId, profile, portfolio, holdings,
     if (hr.ok) {
       const closes = ((await hr.json())?.points || []).filter((p) => p?.d && p.d < today && Number(p.c) > 0).map((p) => [p.d, Number(p.c)]);
       const bench = benchmarkPl(trades, closes);
-      if (bench) market = { userPlPaise: ret.plPaise, ...bench };
+      if (bench) market = { userPlPaise: ret.tradePlPaise, ...bench };   // the Nifty's closes are without dividends too
     }
   }
 
@@ -2981,7 +3003,10 @@ function computeReportCardServerSide({ transactions, coachMessages }) {
   let wins = 0, losses = 0, biggestWin = 0, biggestLoss = 0;
   let totalHoldDays = 0, closedCount = 0;
   const avgByBuy = {};
-  for (const t of txs) {
+  for (const x of txs) {
+    // A split or a bonus between a buy and a sale: counted in today's shares.
+    const f = sharesSince(x.symbol, Date.parse(x.created_at));
+    const t = f === 1 ? x : { ...x, qty: Number(x.qty) * f, price_paise: Number(x.price_paise) / f };
     if (t.side === "BUY") {
       avgByBuy[t.symbol] = avgByBuy[t.symbol] || { qty: 0, cost: 0, firstAt: t.created_at };
       avgByBuy[t.symbol].qty += Number(t.qty);

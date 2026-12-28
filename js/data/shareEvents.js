@@ -34,11 +34,14 @@ export const SHARE_EVENTS = {
   "DIVINEHIRA": [["2026-07-02", 3]],
   "E2E": [["2026-06-05", 10]],
   "GNRL": [["2026-11-05", 10]],
+  "GOLDADD": [["2026-08-28", 10]],
   "GOLDIAM": [["2026-07-10", 1.333333]],
   "GOODLUCK": [["2026-08-21", 3]],
   "HARDWYN": [["2026-07-28", 1.4]],
+  "HEALTHADD": [["2026-07-03", 10]],
   "IDEALTECHO": [["2026-09-11", 2]],
   "INTERARCH": [["2026-11-30", 5]],
+  "IVZINNIFTY": [["2026-07-31", 10]],
   "JLHL": [["2026-07-24", 5]],
   "JSWDULUX": [["2026-10-22", 10]],
   "KAPSTON": [["2026-12-10", 5]],
@@ -49,6 +52,13 @@ export const SHARE_EVENTS = {
   "LEMERITE": [["2026-05-29", 5]],
   "LICI": [["2026-05-29", 2]],
   "MBAPL": [["2026-07-03", 5]],
+  "MF_106929": [["2026-07-10", 10]],
+  "MF_115284": [["2026-07-31", 10]],
+  "MF_149403": [["2026-07-03", 10]],
+  "MF_150523": [["2026-08-28", 10]],
+  "MF_151737": [["2026-08-28", 10]],
+  "MF_152306": [["2026-07-03", 10]],
+  "MIDQ50ADD": [["2026-07-03", 10]],
   "MOLDTECH": [["2026-10-09", 2]],
   "MOLDTKPAC": [["2026-10-09", 2]],
   "MWL": [["2026-07-10", 10]],
@@ -59,9 +69,11 @@ export const SHARE_EVENTS = {
   "PGIL": [["2026-09-11", 2]],
   "POCL": [["2026-07-21", 2.5]],
   "PSRAJ": [["2026-07-24", 5]],
+  "PSUBANK": [["2026-07-10", 10]],
   "SAHANA": [["2026-07-31", 1.2]],
   "SBCL": [["2026-12-24", 3]],
   "SHETHJI": [["2026-12-14", 2]],
+  "SILVERADD": [["2026-08-28", 10]],
   "SPAL": [["2026-12-10", 5]],
   "STYLAMIND": [["2027-01-08", 5]],
   "TAALTECH": [["2026-09-22", 5]],
@@ -84,17 +96,63 @@ export const TURN_MS = 2 * 60000;
 const istDay = (ms) => new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10);
 
 // The part of the event still missing: the whole-number divisor of the factor
-// (or the factor itself) that explains the step. null when none does, so a
-// real fall, or a history that is already right, is left alone.
+// (or the factor itself) that explains the step best. "Nothing is missing" is
+// one of the answers and the nearest wins: with a bonus of 1 for 5 a step of
+// 1.00 is a close that is already divided, one of 1.18 is not. null when none
+// explains it, so a real fall is left alone.
 export function missingPart(step, factor) {
-  const parts = [factor];
+  const parts = [1, factor];
   for (let d = 2; d < factor; d++) if (Number.isInteger(factor) && factor % d === 0) parts.push(d);
   let best = null;
   for (const p of parts) {
     const off = Math.abs(Math.log(step / p));
     if (off < 0.22 && (!best || off < best.off)) best = { p, off };
   }
-  return best && best.p;
+  return best && best.p !== 1 ? best.p : null;
+}
+
+// A bar of a week or a month carries the day it began on. This long it goes on; 0
+// for bars of a day or less.
+function lengthOf(bars) {
+  const gaps = bars.slice(1).map((k, i) => k.t - bars[i].t).sort((a, b) => a - b), mid = gaps[gaps.length >> 1];
+  return mid > 4 * DAY ? mid : 0;
+}
+// The first bar that ends on or after the day of the event.
+function barOfDay(bars, day, long) {
+  const from = Date.parse(day + "T00:00:00+05:30");
+  return bars.findIndex((k) => (long ? k.t + long > from : k.t >= from));
+}
+
+const isIt = (step, factor) => step > 1 && Math.abs(Math.log(step / factor)) < 0.08;
+
+// Where the history changes from the old share size to the new: the first bar
+// in the new size and the step to it, or null when nothing is missing.
+function stepOf(bars, day, factor) {
+  const ex = Date.parse(day + "T09:15:00+05:30");
+  const by = (i) => bars[i - 1].c / bars[i].c, long = lengthOf(bars);
+  const newYear = (i) => istDay(bars[i].t + long - DAY).slice(0, 4) !== istDay(bars[i - 1].t + long - DAY).slice(0, 4);
+  // The step of a small bonus is no bigger than a bad day. At the day itself
+  // the nearer of the two wins. A week or a month falls that far more often, so
+  // there the step has to be the whole bonus.
+  if (factor < 2) {
+    const i = barOfDay(bars, day, long);
+    if (i > 0 && (long ? isIt(by(i), factor) : missingPart(by(i), factor))) return [i, by(i)];
+  }
+  // Yahoo often divides only the last four to nine trading days before the event (OLIL,
+  // SAHANA), and once only the calendar year (TRENT: a step of 1.49 on 1 January
+  // for the bonus of June). So long before the event only the whole factor counts.
+  // A month can really lose a third, so in long bars only the turn of the year does.
+  // A bonus of 1 for 10 is a fall of 9%: many shares have one of those in two weeks.
+  let near = null, far = null;
+  for (let i = 1; i < bars.length; i++) {
+    const age = ex - bars[i].t;
+    if (age < -5 * DAY || age > 400 * DAY) continue;
+    const r = by(i);
+    // A month that began before the two weeks can hold the days too.
+    if (age - (factor < 2 ? 0 : long) <= 14 * DAY) { if (!near || r > near[1]) near = [i, r]; }
+    else if (factor >= 1.45 && isIt(r, factor) && (!long || newYear(i)) && (!far || r > far[1])) far = [i, r];
+  }
+  return near && (near[1] > 1.4 || (factor >= 1.15 && isIt(near[1], factor))) ? near : far;
 }
 
 /** Bars [{t,o,h,l,c,v}] with the prices before a known event brought down to
@@ -104,19 +162,13 @@ export function adjustBars(symbol, bars, events = SHARE_EVENTS) {
   if (!list || !Array.isArray(bars) || bars.length < 2) return bars;
   let out = bars;
   for (const [day, factor] of list) {
-    const ex = Date.parse(day + "T09:15:00+05:30");
-    let at = -1, step = 1.4;
-    for (let i = 1; i < out.length; i++) {
-      // Yahoo sometimes adjusts only the last few days, so the step can sit
-      // up to two weeks before the event.
-      if (out[i].t < ex - 14 * DAY || out[i].t > ex + 5 * DAY) continue;
-      const r = out[i - 1].c / out[i].c;
-      if (r > step) { step = r; at = i; }
-    }
-    if (at < 0) continue;
+    const [at, step] = stepOf(out, day, factor) || [];
+    if (!at) continue;
     const p = missingPart(step, factor);
     if (!p) continue;
-    const cut = (x) => (typeof x === "number" ? Math.round(x / p) : x);
+    // A NAV has two decimals of a paisa.
+    const whole = symbol.startsWith("MF_") ? (n) => Math.round(n * 100) / 100 : Math.round;
+    const cut = (x) => (typeof x === "number" ? whole(x / p) : x);
     out = out.map((k, i) => i >= at ? k
       : { ...k, o: cut(k.o), h: cut(k.h), l: cut(k.l), c: cut(k.c), v: typeof k.v === "number" ? k.v * p : k.v });
   }

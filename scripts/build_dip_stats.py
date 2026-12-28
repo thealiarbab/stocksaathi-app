@@ -42,6 +42,7 @@ resume. The whole run takes roughly 10-15 minutes.
 import concurrent.futures as cf
 import datetime as dt
 import json
+import math
 import statistics
 import sys
 import time
@@ -51,6 +52,9 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "handlers"))
+import _share_events  # noqa: E402
+
 OUT = ROOT / "js" / "data" / "dipStats.js"
 REPORT = ROOT / "scripts" / "dip-quality.json"
 # Every 10% fall, one row each, for the table on indexable stock pages
@@ -115,6 +119,36 @@ def fetch(tk, refresh=False):
             if c:
                 rows.append((dt.datetime.fromtimestamp(t, IST).date().isoformat(), c, q["volume"][i] or 0))
     path.write_text(json.dumps(rows))
+    return rows
+
+
+def missing_part(step, factor):
+    """missingPart() in js/data/shareEvents.js: how much of a split the source has left out, or None."""
+    parts = [1, factor] + [d for d in range(2, int(factor)) if factor == int(factor) and factor % d == 0]
+    best = min(parts, key=lambda p: abs(math.log(step / p)))
+    return best if best != 1 and abs(math.log(step / best)) < 0.22 else None
+
+
+def in_new_shares(sym, rows):
+    """Rows with the closes before a known split or bonus in today's share size.
+
+    Yahoo often divides only the last days before the event, and TRENT's bonus of
+    June 2026 only back to 1 January: its high of 2024 stood 50% too high here, and
+    MAX_JUMP does not see a step of 1.5. The same rule as adjustBars() in
+    js/data/shareEvents.js, which the charts use: change both."""
+    for day, factor in _share_events.events().get(sym, ()):
+        ex = dt.date.fromisoformat(day)
+        steps = [(i, (ex - dt.date.fromisoformat(rows[i][0])).days, rows[i - 1][1] / rows[i][1]) for i in range(1, len(rows))]
+        is_it = lambda r: r > 1 and abs(math.log(r / factor)) < 0.08   # noqa: E731
+        hit = next(((i, r) for i, age, r in steps if age <= 0), None) if factor < 2 else None
+        if not (hit and missing_part(hit[1], factor)):
+            hit = max(((i, r) for i, age, r in steps if -5 <= age <= 14), key=lambda x: x[1], default=None)
+            if not (hit and (hit[1] > 1.4 or (factor >= 1.15 and is_it(hit[1])))):
+                hit = max(((i, r) for i, age, r in steps if 14 < age <= 400 and factor >= 1.45 and is_it(r)),
+                          key=lambda x: x[1], default=None)
+        part = hit and missing_part(hit[1], factor)
+        if part:
+            rows = [(d, c / part, v * part) for d, c, v in rows[:hit[0]]] + list(rows[hit[0]:])
     return rows
 
 
@@ -216,7 +250,7 @@ def main():
     data, since, now, reasons, fall_rows = {}, {}, {}, {}, {}
 
     def work(r):
-        return r, fetch(ticker(r), refresh)
+        return r, in_new_shares(r["symbol"], fetch(ticker(r), refresh))
 
     t0 = time.time()
     with cf.ThreadPoolExecutor(WORKERS) as pool:

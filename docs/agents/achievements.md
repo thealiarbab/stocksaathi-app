@@ -19,7 +19,8 @@ Status, checked against the database: `achievement_settings.rollout = 'all'` (co
   RLS: users SELECT their own `user_achievements`, nothing else, no writes.
 - **Awarding (server only):** `_ach_facts(users[])` derives every metric
   from transactions (holding episodes, real closes, bias_flags), user_events,
-  coach_messages and learn_events; `_ach_season` counts market events a user
+  coach_messages and learn_events (trades and closes in today's shares after a
+  split, what a holding cost by the moving average); `_ach_season` counts market events a user
   took part in; `_ach_eval` compares with active defs; `_ach_award` inserts,
   then writes `notifications` (category `achievements`; 3+ new at once = ONE
   summary row). pg_cron `achievements-sweep` (*/10) runs `ach_sweep()`:

@@ -130,6 +130,29 @@ const INST = {
   ok("patience: a loss is not a win", f.ev.patient_profits.symbol === "ITC");
 }
 
+// ---------------------------------------------------------------- the moving average, and a split
+{
+  // 10 at 100, 4 sold at 90, 10 at 300: the 16 left cost 225 each. Sold at 210 is a loss of
+  // 6.67%, as the Portfolio says; the average of all buys (200) made it +5.0% on the badge.
+  const t = [buy("ITC", 10, 100, 50), sell("ITC", 4, 90, 40), buy("ITC", 10, 300, 30), sell("ITC", 8, 210, 20)];
+  const f = A.deriveFacts({ now: NOW, trades: t, instruments: INST, events: [] });
+  ok("average: a buy after a part sale", f.m.profit_booked === 0 && f.m.patient_profits === 0, f.ev.profit_booked);
+  const g = A.deriveFacts({ now: NOW, trades: [...t, sell("ITC", 4, 234, 10)], instruments: INST, events: [] });
+  ok("average: +4.0% on what the shares left really cost", g.ev.profit_booked.pct === 4, g.ev.profit_booked);
+
+  // 1 to 10 ten days ago: 10 at 1,000 are 100 at 100. All 100 sold at 105.
+  const shareEvents = { TCS: [[ymd(10), 10]] };
+  const s = A.deriveFacts({ now: NOW, shareEvents, instruments: INST, events: [{ kind: "page_view", at: at(1), subject: "/portfolio" }],
+    trades: [buy("TCS", 10, 1000, 50), sell("TCS", 100, 105, 5)], closes: { TCS: closes(60, (d) => (d > 10 ? (d === 30 ? 900 : 1000) : 100)) } });
+  ok("split: the holding ends with the sale", s.m.max_hold_days === 45, s.m.max_hold_days);
+  ok("split: +5.0%, not a loss of 89.5%", s.m.profit_booked === 1 && s.ev.profit_booked.pct === 5 && s.m.patient_profits === 1, s.ev.profit_booked);
+  ok("split: a dip of 10% before it, no crash on its day", s.m.dip_pct === 10 && s.m.comebacks === 1, s.m);
+  const part = A.deriveFacts({ now: NOW, shareEvents, instruments: INST, events: [{ kind: "page_view", at: at(1), subject: "/portfolio" }],
+    trades: [buy("TCS", 10, 1000, 50), sell("TCS", 10, 105, 5)] });
+  ok("split: 90 of 100 are still held", part.m.max_hold_days === 50, part.m.max_hold_days);
+  ok("split: one still to come changes nothing", A.deriveFacts({ now: NOW, shareEvents: { ITC: [[ymd(-3), 5]] }, trades: [buy("ITC", 10, 400, 3), sell("ITC", 10, 410, 2)], instruments: INST, events: [] }).ev.profit_booked.pct === 2.5);
+}
+
 // ---------------------------------------------------------------- calm hands (flags)
 {
   const flag = [{ bias: "churning", severity: 0.7 }];

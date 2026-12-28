@@ -15,6 +15,7 @@ import { fitting, perShareNow, splitToday } from "../data/splitDay.js";
 import { fundBenchFor } from "../data/funds.js";
 import { computeTradeStats } from "../data/tradeStats.js";
 import { inTodaysShares, sharesSince } from "../data/shareEvents.js";
+import { newName } from "../data/newNames.js";
 import { SYSTEM_PROMPT } from "./persona.js";
 import { normalizeLookupProvenance } from "./lookupProvenance.js";
 
@@ -681,6 +682,10 @@ async function execGetUserPortfolio() {
       total_not_known_yet: `The number of shares of ${onWay.join(", ")} has changed and the first new price is on its way. Say that the total comes with it. Do not give a total or a profit.` } : {}),
     holdings, holdings_count: holdings.length,
     trade_count: state.transactions.length,
+    ...((state.dividends || []).length ? {
+      dividends_received_inr: +(state.dividends.reduce((n, d) => n + (d.paid ? d.valuePaise : 0), 0) / 100).toFixed(2),   // in the cash and in return_pct
+      dividends_on_the_way: state.dividends.filter((d) => !d.paid).slice(0, 20).map((d) => ({ symbol: d.symbol, value_inr: d.valuePaise / 100, rupees_a_share: d.rupees, shares: d.qty, ex_date: d.exDate, comes_on: d.payOn })),
+    } : {}),
   };
   if (suspect.length || absurdTotal) {
     out.data_warning =
@@ -1080,6 +1085,7 @@ async function execGetProfitAndLoss() {
     booked_on_shares_held_over_1_year_inr: rs(longTerm),
     paper_profit_on_holdings_inr: pf.total_not_known_yet ? null : unreal.toFixed(2),
     ...(pf.total_not_known_yet ? { total_not_known_yet: pf.total_not_known_yet } : {}),
+    ...(pf.dividends_received_inr ? { dividends_received_inr: pf.dividends_received_inr } : {}),   // beside the two above; total_return_pct has all three
     total_return_pct: pf.return_pct,
     portfolio_value_inr: pf.total_value_inr == null ? null : Number(pf.total_value_inr).toFixed(2),
     cash_inr: Number(pf.cash_inr).toFixed(2),
@@ -1102,7 +1108,7 @@ async function execGetProfitAndLoss() {
   // history for a yearly figure to mean anything.
   try {
     const skip = new Set(leftOut);
-    const mine = tx.filter((t) => t && t.symbol && !skip.has(t.symbol) && t.qty > 0 && t.pricePaise > 0 && (t.side === "BUY" || t.side === "SELL"));
+    const mine = tx.filter((t) => t && t.symbol && !skip.has(t.symbol) && t.qty > 0 && t.pricePaise > 0 && (t.side === "BUY" || t.side === "SELL")).map((t) => inTodaysShares(t));
     const first = mine.find((t) => t.side === "BUY");
     if (first && !pf.total_not_known_yet) {
       const [{ niftyCloses }, { benchmarkPl }] = await Promise.all([import("../data/indexCloses.js"), import("./reportCardCore.js")]);
@@ -1668,7 +1674,9 @@ function resolveSymbolFuzzy(input, { allowStub = true } = {}) {
   const s = String(input || "").toLowerCase().trim();
   if (!s) return null;
   const upper = String(input).toUpperCase().trim();
-  const direct = getInstrument(upper);
+  const direct = getInstrument(upper), next = newName(upper);
+  // Under its old name a share has only the last price of that day.
+  if (next && (direct?._stub || direct?.listed === false)) return next.symbol;
   if (direct && !direct._stub) return upper;
   const m = nameToSymbol();
   if (m[s]) return m[s];

@@ -1,6 +1,6 @@
 // formatPrice: a price always shows both decimals and is never rounded to
 // whole rupees (owner's rule). formatRupees keeps its own behaviour.
-import { formatPrice, formatRupees, dayMovePaise } from "../js/money.js";
+import { formatPrice, formatQty, formatRupees, dayMovePaise } from "../js/money.js";
 
 let failed = 0;
 function eq(got, want, what) {
@@ -27,5 +27,14 @@ eq(dayMovePaise(12000, 0.2, null), 2000, "no close: worked back out of the chang
 eq(dayMovePaise(12000, 0, 12000), 0, "no move");
 eq(dayMovePaise(12000, null, 11000), null, "no change known");
 
+// A bonus of 2 for 5 makes 4.2 shares out of 3. The part is shown, or number
+// times price is not the value beside it.
+eq(formatQty(4.2), "4.2", "a part of a share");
+eq(formatQty(13.333333), "13.3333", "10 shares after a bonus of 1 for 3: four decimals");
+eq(formatQty(9.999999999), "10", "a rounding rest is no part");
+eq(formatQty(1234567), "12,34,567", "whole shares as before");
+eq(formatQty(12.5, "MF"), "12.5", "fund units as before");
+eq(formatQty(100, "MF"), "100", "whole units");
+
 if (failed) process.exit(1);
-console.log("money: formatPrice and dayMovePaise ok (16 checks)");
+console.log("money: formatPrice and dayMovePaise and formatQty ok (22 checks)");

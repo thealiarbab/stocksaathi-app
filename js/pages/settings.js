@@ -606,14 +606,14 @@ function confirmDialog({ title, body, confirm, danger = false, icon = "warn", ty
 // 1,000 rows can skip or repeat some.
 const EXPORT_TABLES = [
   ["portfolios", "user_id", "user_id"], ["holdings", "user_id", "id"], ["transactions", "user_id", "id"],
-  ["limit_orders", "user_id", "id"], ["watchlist", "user_id", "symbol"], ["portfolio_history", "user_id", "id"],
+  ["limit_orders", "user_id", "id"], ["dividend_payouts", "user_id", "id"], ["watchlist", "user_id", "symbol"], ["portfolio_history", "user_id", "id"],
   ["chat_threads", "user_id", "id"], ["chat_projects", "user_id", "id"], ["coach_messages", "user_id", "id"],
   ["chat_feedback", "user_id", "id"], ["chat_shares", "user_id", "id"], ["notifications", "user_id", "id"],
   ["user_notices", "user_id", "id"],
   ["user_events", "user_id", "id"], ["learn_events", "user_id", "id"], ["user_achievements", "user_id", "code"],
 ];
 const EXPORT_NAMES = {
-  portfolios: "cash", limit_orders: "orders", portfolio_history: "portfolio history", chat_threads: "chats",
+  portfolios: "cash", limit_orders: "orders", dividend_payouts: "dividends", portfolio_history: "portfolio history", chat_threads: "chats",
   chat_projects: "chat projects", coach_messages: "coach messages", chat_feedback: "chat feedback",
   chat_shares: "shared chats", user_notices: "notices", user_events: "activity", learn_events: "word meanings",
   user_achievements: "achievements",

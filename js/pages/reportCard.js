@@ -120,7 +120,7 @@ function buildInput(state, extras) {
     positions.push({ symbol, name: inst?.name || symbol, valuePaise: Math.round(h.qty * px), kind: kindOf(symbol), sector: inst?.sector || null });
   }
   const bench = extras.nifty ? benchmarkPl(trades, extras.nifty) : null;
-  const plPaise = getReturnSummary(state).plPaise;
+  const { plPaise, tradePlPaise } = getReturnSummary(state);
   const onWay = pricesOnWay(state).length > 0;      // a split this morning: the profit is not known yet
   const sig = extras.activity;      // { weeks, research, curve } from report_card_signals()
   const now = Date.now();
@@ -139,7 +139,8 @@ function buildInput(state, extras) {
     // Only once real prices are in: a holding valued at cost would read as
     // breaking even. The score reads the middle of the last five days.
     profit: extras.pricesReady && !onWay ? { plPaise, scorePlPaise: smoothedPl(plPaise, valuePaise, sig?.curve, now) } : null,
-    market: bench && !onWay ? { userPlPaise: plPaise, ...bench } : null,
+    // The Nifty's closes are prices without dividends, so the student's side is too.
+    market: bench && !onWay ? { userPlPaise: tradePlPaise, ...bench } : null,
   };
 }
 

@@ -284,7 +284,7 @@ function scoreResearch(input) {
   };
 }
 
-/** Most money (at cost) the user had in stocks and funds at once, first in first out. */
+/** Most money (at cost) the user had in stocks and funds at once, first in first out. Trades in today's shares. */
 export function peakInvested(trades) {
   const list = (trades || []).filter((t) => t && t.symbol && num(t.qty) > 0 && num(t.pricePaise) > 0 && Number.isFinite(t.ts))
     .slice().sort((a, b) => a.ts - b.ts);
@@ -563,7 +563,7 @@ const istDate = (ms) => new Date(ms + IST).toISOString().slice(0, 10);
  * index at that day's close, each SELL takes the same shares' cost back out
  * (first in, first out), and whatever is still held is valued at the last close.
  *
- * @param trades [{ ts, symbol, side, qty, pricePaise }]
+ * @param trades [{ ts, symbol, side, qty, pricePaise }], all in today's shares (inTodaysShares)
  * @param closes [["YYYY-MM-DD", close]] real Nifty 50 closes, oldest first,
  *               finished sessions only
  * @returns { benchPlPaise, peakInvestedPaise, sinceTs } or null without data
