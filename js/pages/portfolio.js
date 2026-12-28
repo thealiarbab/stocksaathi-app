@@ -40,7 +40,7 @@ import { attachChartZoom } from "../components/chartZoom.js";
 import { fetchDigest, cachedDigest } from "../features/portfolioDigest.js";
 import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
 import { inTodaysShares } from "../data/shareEvents.js";
-import { pickPricePaise, valueHolding } from "../data/valuation.js";
+import { pickPricePaise, valueHolding, navToPaise } from "../data/valuation.js";
 import { fitting, priceOnWay, quoteNow, PRICE_ON_ITS_WAY, onWayWords } from "../data/splitDay.js";
 import { pfDay, loadPfDay, pfDayWindow, dayChangePaise } from "../data/portfolioDay.js";
 import { askChoice } from "../components/askChoice.js";
@@ -541,8 +541,7 @@ export function renderPortfolio(main) {
       // order as the hero total (pickPricePaise), so the digest's total is
       // the page's.
       const isMf = sym.startsWith("MF_") || inst?.kind === "MF";
-      const navPaise = isMf && inst && !inst._stub && typeof inst.nav === "number" && inst.nav > 0
-        ? Math.round(inst.nav * 100) : null;
+      const navPaise = isMf && inst && !inst._stub ? navToPaise(inst.nav) : null;
       let curPx = pickPricePaise(fitting(state, sym, [getCachedQuotes([sym])[sym], quote]), navPaise);
       // No real price yet: keep the holding at its cost (0% P/L, no day move)
       // instead of dropping it. Dropping it changed the holdings list between
@@ -635,8 +634,7 @@ export function renderPortfolio(main) {
         // AMFI universe has loaded (the bare-stub path leaves nav undefined).
         // Never the seeded walk: it used to stand in here as "a believable
         // price line" and went straight into the total and the P&L.
-        const navPaise = isMf && !isBareStub && typeof inst.nav === "number" && inst.nav > 0
-          ? Math.round(inst.nav * 100) : null;
+        const navPaise = isMf && !isBareStub ? navToPaise(inst.nav) : null;
         const known = [getCachedQuotes([sym])[sym], quote];
         const curPx = pickPricePaise(fitting(state, sym, known), navPaise);
         const onWay = priceOnWay(state, sym, known);

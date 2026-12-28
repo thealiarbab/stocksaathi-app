@@ -125,8 +125,11 @@ async function sendMfOrder(inst, side, units, navPaise, amountPaise, tell) {
 
 /** Rupees into units, 4 decimals. Rounded up, the units can cost a paisa more
  *  than the amount: ₹5,000.00 at ₹176.90 is 28.2646 units, ₹5,000.01. With all
- *  the cash put in, the server refuses that, so the last digit is cut there. */
-function fundUnits(amountPaise, navPaise, cashPaise) {
+ *  the cash put in, the server refuses that, so the last digit is cut there.
+ *  The server holds units times the NAV in whole paise, so that one divides
+ *  here too; the units allotted later come from the amount and the exact NAV. */
+function fundUnits(amountPaise, nav, cashPaise) {
+  const navPaise = Math.round(nav) || nav;
   const units = +(amountPaise / navPaise).toFixed(4), cash = Number(cashPaise);
   return amountPaise <= cash && Math.round(units * navPaise) > cash ? Math.floor(units * 1e4 - 1 + 1e-6) / 1e4 : units;
 }

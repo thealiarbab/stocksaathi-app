@@ -7,6 +7,7 @@ import { getTodayChange, marketStatus } from "../data/prices.js";
 import { get52wReal, request52w, on52wLoaded } from "../data/range52w.js";
 import { mountThemedSelect } from "../components/themedSelect.js";
 import { perShareNow, quotesNow } from "../data/splitDay.js";
+import { navToPaise } from "../data/valuation.js";
 import { getQuoteBatch, getDataSource, subscribeToQuotes, getCachedQuotes, getFreshCachedQuotes, getIntradaySparkline } from "../data/marketData.js";
 import { sparkline } from "../components/charts.js";
 import { formatRupees, formatPrice, formatPct, deltaClass } from "../money.js";
@@ -903,9 +904,7 @@ export function renderStocks(main) {
       const closes = getIntradaySparkline(sym, seededCloses);
       const quote = quoteCache[sym];
       const hasLive = quote?.pricePaise != null;
-      const navFallbackPaise = (inst.kind === KIND_MF && typeof inst.nav === "number" && inst.nav > 0)
-        ? Math.round(inst.nav * 100)
-        : null;
+      const navFallbackPaise = inst.kind === KIND_MF ? navToPaise(inst.nav) : null;
       const price = hasLive ? quote.pricePaise : navFallbackPaise;
       const change = quote?.changePct ?? getTodayChange(sym);
       const isWatched = wlSet.has(sym);
@@ -959,8 +958,7 @@ export function renderStocks(main) {
       const live = q?.pricePaise != null ? q : null;
       const eod = live ? null : eodQuote(inst.symbol);
       if (inst.kind === KIND_MF) {
-        const nav = Number(inst.nav);
-        return { inst, pricePaise: live?.pricePaise ?? (nav > 0 ? Math.round(nav * 100) : null), changePct: null };
+        return { inst, pricePaise: live?.pricePaise ?? navToPaise(inst.nav), changePct: null };
       }
       const change = live && Number.isFinite(live.changePct) ? live.changePct : eod?.changePct;
       return { inst, pricePaise: live?.pricePaise ?? eod?.pricePaise ?? null, changePct: Number.isFinite(change) ? change : null };
@@ -1841,9 +1839,7 @@ export function renderStocks(main) {
               // MF NAV fallback (see same logic in renderStockCardBody) —
               // MFs never poll a live quote so the card body must read
               // inst.nav directly to show a real price.
-              const navFallbackPaise = (inst.kind === KIND_MF && typeof inst.nav === "number" && inst.nav > 0)
-                ? Math.round(inst.nav * 100)
-                : null;
+              const navFallbackPaise = inst.kind === KIND_MF ? navToPaise(inst.nav) : null;
               const price = hasLive ? quote.pricePaise : navFallbackPaise;
               const change = quote?.changePct ?? getTodayChange(sym);
               const isWatched = wlSet.has(sym);
@@ -2767,9 +2763,7 @@ function renderStockCard(inst, state, wlSet) {
   // symbolsToPoll() because Yahoo has no MF intraday data). Without this
   // fallback the card showed "—" + "NAV NAV" — visible nonsense.
   // inst.nav is rupees from AMFI; convert to paise so formatRupees works.
-  const navFallbackPaise = (inst.kind === KIND_MF && typeof inst.nav === "number" && inst.nav > 0)
-    ? Math.round(inst.nav * 100)
-    : null;
+  const navFallbackPaise = inst.kind === KIND_MF ? navToPaise(inst.nav) : null;
   const price = hasLive ? quote.pricePaise : navFallbackPaise;
   const change = quote?.changePct ?? getTodayChange(inst.symbol);
   // wlSet is hoisted at render time — O(1) membership check; old code used
@@ -3262,8 +3256,8 @@ function _renderPersonalCoda() {
       // motion. If we don't have a live quote, use inst.nav directly
       // so the coda still gets a price; ch defaults to 0.
       if (sym.startsWith("MF_") && (px == null || px <= 0)) {
-        if (typeof inst.nav === "number" && inst.nav > 0) {
-          px = Math.round(inst.nav * 100);
+        if (navToPaise(inst.nav)) {
+          px = navToPaise(inst.nav);
           if (ch == null) ch = 0;
         }
       }

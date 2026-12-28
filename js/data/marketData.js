@@ -16,6 +16,7 @@ import { serverNow } from "./serverTime.js";
 import { getInstrument } from "./universe.js";
 import { nseHolidayName } from "./nseCalendar.js";
 import { adjustBars, adjustPrevClose } from "./shareEvents.js";
+import { navToPaise } from "./valuation.js";
 import { askTime, endMissing, seenOf } from "./dayEnd.js";
 import { barsMayBeOld, barsNow, betterQuote, quoteNow } from "./splitDay.js";
 
@@ -889,9 +890,7 @@ function synthMFQuote(symbol, inst) {
   // 4 seconds on a static fund), producing fake change% numbers.
   // Now: return the actual NAV. Day-over-day change comes from the
   // mfHistory cache when available (last two closes), else 0%.
-  const basePaise = (typeof inst.nav === "number" && inst.nav > 0)
-    ? Math.round(inst.nav * 100)
-    : inst.price;
+  const basePaise = navToPaise(inst.nav) ?? inst.price;
   if (!basePaise || basePaise <= 0) return null;
   // Best-effort prev-close lookup from the warm mfHistory cache. Any
   // recent timeframe will do (1M / 1Y / etc.) since they all share the
@@ -906,17 +905,16 @@ function synthMFQuote(symbol, inst) {
     if (!key.startsWith(symbol + "|")) continue;
     const ohlc = entry?.data?.ohlc;
     if (Array.isArray(ohlc) && ohlc.length >= 2) {
-      // The history can end a day before the NAV. Then its last point is the
-      // previous NAV; the one before it would make the move span two days.
-      const last = ohlc[ohlc.length - 1];
-      const prev = Math.abs(last.c - basePaise) < 1 ? ohlc[ohlc.length - 2] : last;
-      if (prev && typeof prev.c === "number" && prev.c > 0) {
+      // The NAV before this one is told by its day: the history can end a day
+      // before the list or be a day ahead of it. A liquid fund moves by less
+      // than a paisa, so the price itself tells nothing. More than ten days
+      // back it is an old copy (or a fund that is hardly ever priced), no day's move.
+      const navDay = Date.parse(inst.nav_date);
+      const prev = ohlc.filter((k) => k.t < navDay).pop();
+      if (prev && prev.c > 0 && navDay - prev.t <= 10 * 86400000) {
         prevPaise = prev.c;
         changePct = (basePaise - prevPaise) / prevPaise;
-        // Only if that price is the last one before the NAV's day: the history
-        // can be a day ahead of the list, and the move is then the wrong way round.
-        const navDay = Date.parse(inst.nav_date);
-        if (ohlc.filter((k) => k.t < navDay).pop() === prev) changeOn = inst.nav_date;
+        changeOn = inst.nav_date;
         break;
       }
     }

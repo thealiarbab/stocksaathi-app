@@ -10,6 +10,7 @@
 import { INSTRUMENTS, getInstrument } from "./universe.js";
 import { serverNow, isServerTimeSynced } from "./serverTime.js";
 import { isNseTradingDay, nseHolidayName } from "./nseCalendar.js";
+import { navToPaise } from "./valuation.js";
 
 // Module-scoped instrument resolver. Defaults to the loader's getInstrument
 // (which returns curated → Tier-2 → stub), so this file Just Works for any
@@ -211,7 +212,7 @@ export function getPriceAt(symbol, daysBack = 0) {
     const inst = _resolveInstrument(symbol);
     if (inst && inst.kind === "MF") {
       if (daysBack === 0 && typeof inst.nav === "number" && inst.nav > 0) {
-        return Math.round(inst.nav * 100);
+        return navToPaise(inst.nav);
       }
       // Yesterday's close (or further back) for an MF is provided by
       // /api/mf-history, not generateSeries. Returning null tells

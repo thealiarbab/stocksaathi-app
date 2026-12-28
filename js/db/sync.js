@@ -7,6 +7,7 @@
 
 import { sb, signInState, notDone, NO_ANSWER, isSupabaseEnabled } from "./supabase.js";
 import { serverNow } from "../data/serverTime.js";
+import { withExactFundAverages } from "../data/tradeStats.js";
 import { getState, setState, subscribe as subscribeState } from "../state.js";
 import { refreshCurrentUser, currentUser } from "../auth/accounts.js";
 import { go } from "../navigation.js";
@@ -261,7 +262,7 @@ async function loadOnce() {
     setState(s => ({
       ...s,
       portfolio: nextPortfolio,
-      holdings: nextHoldings,
+      holdings: withExactFundAverages(nextHoldings, nextTxns),
       holdingsAt: holdings.error ? s.holdingsAt : readAt,
       transactions: nextTxns,
       watchlist: nextWatchlist,

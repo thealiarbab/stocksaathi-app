@@ -7,8 +7,8 @@ in interchangeably.
 
 NAVs are daily (one entry per business day), so all four OHLC legs equal
 that day's NAV (open=high=low=close). Volume is always 0 (MFs don't have
-exchange volume). Prices are returned in PAISE — matches the rest of our
-pipeline so formatRupees(c)/100 math just works.
+exchange volume). Prices are returned in PAISE, as in the rest of our
+pipeline, but with two decimals: a NAV has four in rupees.
 
 Response shape:
   {
@@ -85,13 +85,14 @@ def _parse_dd_mm_yyyy(s):
 
 
 def _nav_to_paise(nav_str):
-    """Convert NAV string ('498.6201') → integer paise. Returns None if invalid."""
+    """Convert NAV string ('498.6201') → paise with the NAV's four decimals
+    (49862.01). Cut to whole paise a liquid fund stood still for days."""
     try:
         f = float(nav_str)
         # Catches NaN, 0, negative — all garbage we don't want on a chart.
         if not (f > 0):
             return None
-        return int(round(f * 100))
+        return round(f * 100, 2)
     except (ValueError, TypeError):
         return None
 

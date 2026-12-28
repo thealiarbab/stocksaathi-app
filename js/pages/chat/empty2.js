@@ -17,6 +17,7 @@ import { getHistory, getMfHistory, getQuoteBatch, getCachedQuotes, historyNow, s
 import { endTurn, endCame, endRange, newestDay, seenOf } from "../../data/dayEnd.js";
 import { pfDay, loadPfDay, pfDayWindow, dayChangePaise, heldNow } from "../../data/portfolioDay.js";
 import { quoteNow, splitToday } from "../../data/splitDay.js";
+import { navToPaise } from "../../data/valuation.js";
 import { listPendingOrders } from "../../features/limitOrders.js";
 import { loadSearchSnapshot, searchSnapshotAsOf } from "../../features/stockSearch.js";
 import { reportedMove, latestSession } from "../../data/news.js";
@@ -82,7 +83,7 @@ function stockHere() {
 /** One stock or fund as a card: its price and its move. null without a real price. */
 function oneFacts(sym, range, ask) {
   const inst = getInstrument(sym), q = quoteOf(sym), pts = lineOf(sym, range);
-  const price = q?.pricePaise || (isFund(sym) && inst?.nav > 0 ? Math.round(inst.nav * 100) : 0) || pts?.[pts.length - 1].v;
+  const price = q?.pricePaise || (isFund(sym) && navToPaise(inst?.nav)) || pts?.[pts.length - 1].v;
   if (!price) return null;
   const s = pts ? thin(pts) : null;
   const move = range === "1D" ? (Number.isFinite(q?.changePct) ? q.changePct : null) : s ? (price - s[0].v) / s[0].v : null;

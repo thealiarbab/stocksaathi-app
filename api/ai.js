@@ -2659,7 +2659,7 @@ async function scoreCardFor(req, origin, { userId, profile, portfolio, holdings,
   }
   if (mfs.length) {
     const r = await sbAdminFetch(`/rest/v1/mf_master?select=symbol,nav&symbol=in.(${mfs.map(encodeURIComponent).join(",")})`);
-    if (r.ok) { for (const m of await r.json()) if (Number(m.nav) > 0) px[m.symbol] = Math.round(Number(m.nav) * 100); }
+    if (r.ok) { for (const m of await r.json()) if (Number(m.nav) > 0) px[m.symbol] = Math.round(Number(m.nav) * 10000) / 100; }
     else missing.push("fund prices");
   }
   let paper = 0;

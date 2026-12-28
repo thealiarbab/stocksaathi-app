@@ -153,3 +153,12 @@ def test_store_down_changes_nothing(upstream, monkeypatch):
         raise OSError("down")
     monkeypatch.setattr(mf._supa_http, "request", boom)
     assert _reply()["status"] == 200
+
+
+def test_a_nav_keeps_its_four_decimals():
+    """11.2349 to 11.2451 is +0.09%; in whole paise it read +0.18%."""
+    rows = [{"date": "24-12-2026", "nav": "11.24510"}, {"date": "23-12-2026", "nav": "11.2349"},
+            {"date": "22-12-2026", "nav": "N.A."}, {"date": "21-12-2026", "nav": "0.0000"}]
+    ohlc, _, latest = mf.build_ohlc(rows, "1M")
+    assert [k["c"] for k in ohlc] == [1123.49, 1124.51] and latest == 1124.51
+    assert mf._nav_to_paise("498.6201") == 49862.01
