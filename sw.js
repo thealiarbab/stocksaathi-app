@@ -190,7 +190,9 @@ self.addEventListener("fetch", (event) => {
       const cache = await caches.open(ASSET_CACHE);
       const hit = await cache.match(event.request, { ignoreVary: true });
       if (hit) return hit;
-      const res = await fetch(event.request);
+      let res = await fetch(event.request);
+      // A "not found" from the seconds of a deploy is kept for a year too. Ask past it.
+      if (res.status === 404) res = await fetch(url.href, { cache: "reload" });
       if (res.ok) event.waitUntil(putAsset(event.request, res.clone()));
       return res;
     })());

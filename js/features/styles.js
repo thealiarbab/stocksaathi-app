@@ -77,8 +77,27 @@ export function reloadForNewBuild(err) {
   // Tells telemetry the failure it is holding back was the old build's and
   // is being fixed, so it is not reported as an error (loadWatch.js).
   try { window.dispatchEvent(new CustomEvent("ss:recovering", { detail: { how: "reload" } })); } catch {}
-  window.location.reload();
+  reloadFresh(err);
   return true;
+}
+
+// Everything under /assets/ is kept for a year, a "not found" too. A file asked
+// for in the seconds a deploy goes out can answer 404, and then every reload
+// finds that 404 in the browser's own cache (28 Dec: Portfolio dead for two
+// minutes, through six reloads). So first fetch what failed past that cache,
+// which overwrites the kept answer; then reload.
+export async function reloadFresh(err) {
+  const urls = new Set(String(err?.message || "").match(/https?:\/\/[^\s"')]+\/assets\/[^\s"')]+/g) || []);
+  try {
+    const got = performance.getEntriesByType("resource").filter((e) => e.name.startsWith(`${location.origin}/assets/`));
+    // Safari has no responseStatus and names no file: there, all of them.
+    const known = got.some((e) => e.responseStatus > 0);
+    if (known || !urls.size) for (const e of got) if (!known || e.responseStatus >= 400) urls.add(e.name);
+  } catch {}
+  const all = [...urls].filter((u) => u.startsWith(`${location.origin}/assets/`)).slice(0, 60)
+    .map((u) => fetch(u, { cache: "reload" }).then((r) => r.arrayBuffer()).catch(() => {}));
+  await Promise.race([Promise.all(all), new Promise((done) => setTimeout(done, 4000))]);
+  window.location.reload();
 }
 
 export function ensureCoachStyles() {

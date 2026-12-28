@@ -27,6 +27,8 @@ node "%~dp0test-day-value.mjs" || exit /b 1
 node "%~dp0test-value-line.mjs" || exit /b 1
 node "%~dp0test-day-end.mjs" || exit /b 1
 "%PY%" "%~dp0test-day-end-page.py" || exit /b 1
+REM A page must come back when the browser kept a "not found" from a deploy (28 Dec 2026).
+"%PY%" "%~dp0test-kept-404.py" || exit /b 1
 node "%~dp0test-replay-window.mjs" || exit /b 1
 REM Every page opened twice, both looks (25 Dec 2026: Markets crashed on the second visit only).
 "%PY%" "%~dp0test-signup-steps.py" "google page" || exit /b 1

@@ -15,7 +15,7 @@ import { isUi2 } from "./features/ui2.js";
 import { renderStaticPage, captureBootMain, bootTitleFor, syncBootCompanion, keepBootMain, noteReading, guideTextHere } from "./pages/staticPage.js";
 import { PAGE_TITLES } from "./pageTitles.js";
 import { getInstrument } from "./data/universe.js";
-import { ensureCoachStyles, reloadForNewBuild } from "./features/styles.js";
+import { ensureCoachStyles, reloadForNewBuild, reloadFresh } from "./features/styles.js";
 import { icon as lineIcon } from "./components/icons.js";
 import { rememberWanted, takeWanted } from "./features/wantedPage.js";
 
@@ -454,8 +454,9 @@ export function mountRouter() {
           </details>
         </div>
       `;
-      main.querySelector("#route-retry")?.addEventListener("click", () => {
-        window.location.reload();
+      main.querySelector("#route-retry")?.addEventListener("click", (e) => {
+        e.currentTarget.disabled = true;
+        reloadFresh(err);
       });
     }
     // Local escape helper used by the error boundary above. Inline so the
