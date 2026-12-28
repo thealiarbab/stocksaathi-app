@@ -46,6 +46,10 @@ const kindOf = (op) => (op in PUBLIC ? "public" : SESSION.has(op) ? "session"
 for (const op of ops) if (!kindOf(op)) problems.push(`op "${op}" is not marked: add it to PUBLIC, SESSION or SECRET in scripts/check-op-access.mjs`);
 for (const op of [...Object.keys(PUBLIC), ...SESSION, ...SECRET]) if (!ops.includes(op)) problems.push(`op "${op}" is marked here but no longer exists in api/ai.js`);
 
+// Taken out on purpose: it saved days at what the shares had cost, not at what
+// they were worth. The nightly run (handlers/admin-snapshot-portfolios.py) saves the day.
+if (ops.includes("admin-backfill-history")) problems.push(`op "admin-backfill-history" is back: it saves days of the value chart at cost`);
+
 // ---- fake network ------------------------------------------------------------
 const UID = "0ca11ab1-e000-4000-8000-000000000001";
 const MARK = {

@@ -185,8 +185,8 @@ async function loadOnce() {
       // Hotfix66a: portfolio_history fetch — was missing entirely. Fixes
       // the "Chart will start drawing soon" placeholder that showed
       // forever even after dozens of trades. The DB table is populated
-      // by trg_transaction_portfolio_snapshot (every trade) + the hourly
-      // admin_portfolio_backfill cron, and RLS policy
+      // by trg_transaction_portfolio_snapshot (every trade) + the nightly
+      // run (handlers/admin-snapshot-portfolios.py), and RLS policy
       // portfolio_history_self_read lets each user fetch their own
       // rows. We just never asked. Capped at 2000 rows (~5 years of
       // hourly snapshots) so the JSON payload stays under 200KB.

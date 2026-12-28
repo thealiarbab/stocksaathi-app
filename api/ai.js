@@ -1870,7 +1870,6 @@ async function route(req) {
       case "admin-trade-delete":  return await opAdminTradeDelete(req, origin);
       case "admin-coach-delete":  return await opAdminCoachDelete(req, origin);
       case "admin-cache-invalidate": return await opAdminCacheInvalidate(req, origin);
-      case "admin-backfill-history": return await opAdminBackfillHistory(req, origin);
       case "admin-db-tables":     return await opAdminDbTables(req, origin);
       case "admin-db-browse":     return await opAdminDbBrowse(req, origin, url);
       case "admin-db-row-patch":  return await opAdminDbRowPatch(req, origin);
@@ -3592,28 +3591,6 @@ async function opAdminCacheInvalidate(req, origin) {
   });
   if (!result.ok) return j(502, { error: "invalidate_failed" }, origin);
   return j(200, { ok: true }, origin);
-}
-
-async function opAdminBackfillHistory(req, origin) {
-  const gate = checkAdmin(req);
-  if (!gate.ok) return j(401, { error: gate.reason }, origin);
-  const parsed = await parseWriteBody(req);
-  if (parsed.err) return j(400, { error: parsed.err }, origin);
-  const { body, reason } = parsed;
-  const todayOnly = !!body?.todayOnly;
-
-  const result = await auditWrap(req, {
-    action: "backfill_history", targetKind: "system", targetId: todayOnly ? "today" : "full", reason,
-  }, async () => {
-    const r = await sbAdminFetch(`/rest/v1/rpc/admin_portfolio_backfill`, {
-      method: "POST",
-      body: JSON.stringify({ p_today_only: todayOnly }),
-    });
-    const rpcBody = r.ok ? await r.json() : await r.text();
-    return { beforeState: { mode: todayOnly ? "today" : "full" }, afterState: rpcBody, ok: r.ok };
-  });
-  if (!result.ok) return j(502, { error: "backfill_failed", detail: result.afterState }, origin);
-  return j(200, { ok: true, result: result.afterState }, origin);
 }
 
 // =============================================================================
