@@ -7,7 +7,7 @@ import pathlib
 import socket
 import sys
 import urllib.error
-from datetime import date, datetime
+from datetime import datetime
 
 import pytest
 
@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "handlers"))
 
 import _prev_close as pc  # noqa: E402
 import _price_source as ps  # noqa: E402
+import _share_events as ev  # noqa: E402
 
 NOON = int(datetime(2026, 12, 28, 12, 0, tzinfo=pc._IST).timestamp() * 1000)   # Monday
 LAST = "2026-12-24"
@@ -35,7 +36,9 @@ def db(monkeypatch):
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "k")
     monkeypatch.setattr(pc, "_MEMO", {})
     monkeypatch.setattr(pc, "_QUIET", {})
-    monkeypatch.setattr(pc, "_events", {"BOSCHLTD": [(date(2026, 12, 23), 20.0)]})
+    monkeypatch.setattr(pc, "_ROWS", {})
+    monkeypatch.setattr(ev, "_events", {"BOSCHLTD": [("2026-12-23", 20.0)]})
+    monkeypatch.setattr(pc.time, "time", lambda: NOON / 1000)
     me = Db()
     me.rows, me.asked = {}, []
 
@@ -65,7 +68,7 @@ def test_a_price_far_from_the_last_close_is_taken_out(db, price, stays):
 def test_a_split_is_no_wrong_price(db):
     db.rows["nse_eod_prices"] = [_row("BOSCHLTD", "2026-12-22", 5473500)]
     on = lambda d: int(datetime(2026, 12, d, 12, 0, tzinfo=pc._IST).timestamp() * 1000)
-    assert _go("BOSCHLTD", 2750.0, ts=on(23))
+    assert _go("BOSCHLTD", 2750.0, ts=on(23))["prev_close"] == 2736.75      # 54,735.00 for the old share
     db.rows["nse_eod_prices"] = [_row("OTHER", "2026-12-22", 5473500)]
     assert not _go("OTHER", 2750.0, ts=on(23))
 

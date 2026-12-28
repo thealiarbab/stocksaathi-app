@@ -11,7 +11,7 @@ import { listPendingOrders, listAllOrders } from "../features/limitOrders.js";
 import { getNews, getCompanyNews, getMoveReason } from "../data/news.js";
 import { search as searchStocks, loadSearchSnapshot, companyNamed } from "../features/stockSearch.js";
 import { getState, getPortfolioValue, getReturnSummary, getRealPricePaise, pricesOnWay } from "../state.js";
-import { fitting } from "../data/splitDay.js";
+import { fitting, perShareNow, splitToday } from "../data/splitDay.js";
 import { computeTradeStats } from "../data/tradeStats.js";
 import { inTodaysShares, sharesSince } from "../data/shareEvents.js";
 import { SYSTEM_PROMPT } from "./persona.js";
@@ -469,10 +469,11 @@ async function execGetFundamentals(input) {
   const sym = resolveSymbolFuzzy(raw);
   if (!sym) return { ok: false, error: `No NSE stock matching "${raw}". Try search_stocks.` };
   try {
-    const [f, q] = await Promise.all([
+    const [kept, q] = await Promise.all([
       getFundamentals(sym),
       Promise.race([getQuote(sym).catch(() => null), new Promise((r) => setTimeout(() => r(null), 2500))]),
     ]);
+    const f = perShareNow(sym, kept, q && q.source !== "synthetic" ? q.pricePaise : 0);
     if (!f) return { ok: false, error: `No fundamentals on file for ${sym}. Say you don't have them; do not estimate.` };
     const num = (v, d = 2) => (typeof v === "number" && Number.isFinite(v) ? +v.toFixed(d) : null);
     const asOf = f.cached_at_ms ? new Date(f.cached_at_ms).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }) : null;
@@ -966,7 +967,7 @@ async function execScreenStocks(args = {}) {
       p_top_by_size: num(args.top_by_size),
     });
     if (error || !data) return { ok: false, error: "Screener lookup failed." };
-    return withTableHint(data);
+    return withTableHint(await onSplitDay(data));
   } catch (e) { return { ok: false, error: String(e?.message || e) }; }
 }
 // Screener and movers rows are drawn by the app as a table ([[table]]), so the
@@ -978,6 +979,22 @@ function withTableHint(data) {
   return Array.isArray(data?.results) && data.results.length >= 3 ? { ...data, how_to_show: TABLE_HINT } : data;
 }
 
+/** On the day of a split a row can still have the price of the old share. The
+ *  same price as on every page goes in. The movers are a list of the session
+ *  before: there the move stays, and the close is the one in today's shares. */
+async function onSplitDay(data, movers = false) {
+  const mine = (Array.isArray(data.results) ? data.results : []).filter((r) => splitToday(r.symbol) && !(movers && splitToday(r.symbol, Date.parse(`${data.session}T12:00:00+05:30`))));
+  if (!mine.length) return data;
+  const quotes = (await getQuoteBatch(mine.map((r) => r.symbol)).catch(() => null)) || {};
+  return { ...data, results: data.results.map((r) => {
+    if (!mine.includes(r)) return r;
+    const q = quotes[r.symbol], { price_inr, close_inr, prev_close_inr, ...rest } = r;
+    if (!q || q.source === "synthetic" || !(q.pricePaise > 0)) return rest;
+    if (movers) return { ...rest, close_inr: +(q.prevClosePaise / 100).toFixed(2), prev_close_inr: +(prev_close_inr * q.prevClosePaise / 100 / close_inr).toFixed(2) };
+    return { ...rest, price_inr: +(q.pricePaise / 100).toFixed(2), change_pct: +(q.changePct * 100).toFixed(2) };
+  }) };
+}
+
 async function execMarketMovers(args = {}) {
   try {
     const client = await sb();
@@ -987,7 +1004,7 @@ async function execMarketMovers(args = {}) {
       p_limit: Number.isFinite(+args.limit) && args.limit != null ? +args.limit : 10,
     });
     if (error || !data) return { ok: false, error: "Movers lookup failed." };
-    return withTableHint(data);
+    return withTableHint(await onSplitDay(data, true));
   } catch (e) { return { ok: false, error: String(e?.message || e) }; }
 }
 

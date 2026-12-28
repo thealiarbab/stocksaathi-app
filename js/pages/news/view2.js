@@ -14,6 +14,7 @@ import { currentUser } from "../../auth/accounts.js";
 import { getInstrument } from "../../data/universe.js";
 import { ensureUniverseLoaded } from "../../data/universeLoader.js";
 import { getQuoteBatch } from "../../data/marketData.js";
+import { quoteNow } from "../../data/splitDay.js";
 import { aboutOf, fmtRelativeTime, nameCompanies, touches } from "../../data/news.js";
 import { formatPct, formatPrice, formatQty, deltaClass } from "../../money.js";
 import { icon } from "../../components/icons.js";
@@ -54,7 +55,7 @@ async function lookUp(list) {
 const names = (n) => aboutOf(n).filter(known);
 // And the ones it matters for: Saathi's note knows more than the names in it.
 const reach = (n) => touches(n).filter(known);
-const quoteOf = (sym) => { const q = quotes[sym]; return q && q.source !== "synthetic" && q.pricePaise > 0 ? q : null; };
+const quoteOf = (sym) => { const q = quoteNow(sym, quotes[sym]); return q && q.source !== "synthetic" && q.pricePaise > 0 ? q : null; };
 const changeOf = (sym) => { const c = quoteOf(sym)?.changePct; return Number.isFinite(c) ? c : null; };
 
 /** For Home: the stock whose logo stands beside a story, or "". */

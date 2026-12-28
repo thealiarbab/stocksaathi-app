@@ -7,7 +7,8 @@ import { getQuoteBatch, getHistory, getCachedQuotes } from "./marketData.js";
 import { marketStatus } from "./prices.js";
 import { dayValueLine } from "./dayValue.js";
 import { pickPricePaise, valueHolding } from "./valuation.js";
-import { fitting } from "./splitDay.js";
+import { sharesSince } from "./shareEvents.js";
+import { barsNow, fitting, sharesBehindBy } from "./splitDay.js";
 
 // 1D: the day worked out from every share's own prices (data/dayValue.js). The
 // prices are fetched once 1D is opened, and again while the market is open.
@@ -59,13 +60,23 @@ export async function loadPfDay(state, done) {
   }
 }
 
+/** The day's prices of a share, in the size of the shares this page has. */
+function dayBars(state, sym) {
+  const bars = barsNow(sym, pfDay.bars[sym] || [], getCachedQuotes([sym])[sym] || pfDay.quotes[sym]), f = sharesBehindBy(state, sym);
+  return f === 1 ? bars : bars.map((b) => ({ ...b, c: b.c * f }));
+}
+
 /** The 1D line in the shape of pfWindow, or null when it cannot be worked out. */
 export function pfDayWindow(state, holdings, pfValue, allPriced) {
   if (!allPriced || !pfDay.bars || pfDay.key !== pfDaySyms(state).join()) return null;
-  const trades = pfRecentTrades(state);
+  // A trade from before a split in the size of the shares this page has, as the prices are.
+  const trades = pfRecentTrades(state).map((t) => {
+    const f = sharesSince(t.sym, t.ts) / sharesBehindBy(state, t.sym);
+    return f === 1 ? t : { ...t, qty: t.qty * f, pricePaise: t.pricePaise / f };
+  });
   const held = new Map(holdings.map((h) => [h.sym, h]));
   const items = [...new Set([...held.keys(), ...trades.map((t) => t.sym)])].map((sym) => {
-    const h = held.get(sym), q = pfDay.quotes[sym];
+    const h = held.get(sym), q = fitting(state, sym, [pfDay.quotes[sym]])[0];
     const real = q && q.source !== "synthetic" ? q : null;
     const px = h ? h.curPx : real?.pricePaise ?? null;
     const change = h && h.dayChange != null ? h.dayChange : real?.changePct;
@@ -73,7 +84,7 @@ export function pfDayWindow(state, holdings, pfValue, allPriced) {
       sym, fund: pfIsFund(sym), qty: h ? Number(h.h.qty) : 0, pxPaise: px,
       prevPaise: real?.prevClosePaise > 0 ? real.prevClosePaise : Number.isFinite(change) && change > -1 && px > 0 ? px / (1 + change) : null,
       quoteTs: real?.ts ? Number(real.ts) || Date.parse(real.ts) : NaN,
-      bars: pfDay.bars[sym] || [],
+      bars: dayBars(state, sym),
     };
   });
   return dayValueLine({ nowValuePaise: pfValue, items, trades });

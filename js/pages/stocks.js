@@ -6,6 +6,7 @@ import { STOCKS, MUTUAL_FUNDS, SECTORS, INSTRUMENTS, getAllInstruments, getAllSe
 import { getTodayChange, marketStatus } from "../data/prices.js";
 import { get52wReal, request52w, on52wLoaded } from "../data/range52w.js";
 import { mountThemedSelect } from "../components/themedSelect.js";
+import { perShareNow, quotesNow } from "../data/splitDay.js";
 import { getQuoteBatch, getDataSource, subscribeToQuotes, getCachedQuotes, getFreshCachedQuotes, getIntradaySparkline } from "../data/marketData.js";
 import { sparkline } from "../components/charts.js";
 import { formatRupees, formatPrice, formatPct, deltaClass } from "../money.js";
@@ -711,7 +712,7 @@ export function renderStocks(main) {
   pollUnsub = subscribeToQuotes(symbolsToPoll, (all) => {
     if (cancelled) return;
     const quotes = realQuotes(all);
-    quoteCache = { ...quoteCache, ...quotes };
+    quoteCache = quotesNow({ ...quoteCache, ...quotes });
     // Quote-tick update — patch hydrated cards in place instead of doing a
     // full innerHTML rewrite. The full-rewrite path was wiping the grid
     // every 10 s, dropping the IntersectionObserver bindings, re-emitting
@@ -2973,9 +2974,11 @@ function _compactRupees(rupees) {
 // paise. Until the range has loaded, or when there is none, a dash.
 const _EMPTY_52W = `<div class="tile-52w tile-52w-empty"><span class="dim">—</span></div>`;
 function _bar52Html(symbol, pricePaise) {
-  const r = get52wReal(symbol);
-  if (r === undefined) { request52w([symbol]); return _EMPTY_52W; }
-  if (!r || pricePaise == null || !Number.isFinite(pricePaise)) return _EMPTY_52W;
+  const kept = get52wReal(symbol);
+  if (kept === undefined) { request52w([symbol]); return _EMPTY_52W; }
+  if (!kept || pricePaise == null || !Number.isFinite(pricePaise)) return _EMPTY_52W;
+  const own = perShareNow(symbol, { fifty_two_week_low: kept.lo, fifty_two_week_high: kept.hi }, pricePaise);
+  const r = { lo: own.fifty_two_week_low, hi: own.fifty_two_week_high };
   const cur = pricePaise / 100;
   const clamped = Math.max(r.lo, Math.min(r.hi, cur));
   const pct = ((clamped - r.lo) / (r.hi - r.lo)) * 100;

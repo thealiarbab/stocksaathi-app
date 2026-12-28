@@ -41,6 +41,7 @@ ok(SHARE_EVENTS.BOSCHLTD[0][1] === 20 && SHARE_EVENTS.TECHM[0][1] === 2, "Bosch 
 const at = (s) => Date.parse(s + "+05:30"), now = at("2026-12-24T12:00:00");
 ok(sharesSince("BOSCHLTD", at("2026-12-22T15:00:00"), now) === 20, "bought the day before");
 ok(sharesSince("BOSCHLTD", at("2026-12-23T09:15:00"), now) === 1, "bought at the open of the day");
+ok(sharesSince("BOSCHLTD", at("2026-12-22T15:00:00"), at("2026-12-23T09:12:59")) === 1 && sharesSince("BOSCHLTD", at("2026-12-22T15:00:00"), at("2026-12-23T09:13:00")) === 20, "a past trade turns at 09:13, with the price");
 ok(sharesSince("STYLAMIND", at("2026-12-01T10:00:00"), now) === 1, "an event still to come");
 ok(sharesSince("PASHUPATI", at("2026-05-01T10:00:00"), now) === 2.5, "one of two events since");
 // Profit on a sale after a bonus: 10 bought at 1,800, 10 of the 20 sold at 910.

@@ -10,8 +10,8 @@ import { mountRouter } from "./router.js";
 import { installAds } from "./ads.js";
 import { currentUser, refreshCurrentUser } from "./auth/accounts.js";
 import { bootSync, loadAllFromDb } from "./db/sync.js";
-import { sharesToReadAgain } from "./data/splitDay.js";
-import { onQuotesUpdated } from "./data/marketData.js";
+import { sharesBehind } from "./data/splitDay.js";
+import { getCachedQuotes, onQuotesUpdated } from "./data/marketData.js";
 import { startOrderEvents } from "./features/limitOrders.js";
 import { startTelemetry } from "./features/telemetry.js";
 import { installHumanCheck } from "./features/humanCheck.js";
@@ -143,10 +143,15 @@ componentStylesReady.catch((error) => {
 })();
 
 // The morning of a split: a page that was open before it still has the old number
-// of shares. Read them again as soon as a price comes in, once a minute at most.
-let splitReadAt = 0;
+// of shares. Read them again as soon as a price comes in: once a minute at most, or
+// after ten seconds, three times, when the server says that it has changed them.
+let splitReadAt = 0, splitFast = 0;
 const splitCheck = () => {
-  if (Date.now() - splitReadAt < 60_000 || !sharesToReadAgain(getState())) return;
+  const behind = sharesBehind(getState());
+  if (!behind.length) return;
+  const done = splitFast < 3 && Object.values(getCachedQuotes(behind)).some((q) => q.splitDone);
+  if (Date.now() - splitReadAt < (done ? 10_000 : 60_000)) return;
+  if (done) splitFast++;
   splitReadAt = Date.now();
   loadAllFromDb().catch(() => {});
 };

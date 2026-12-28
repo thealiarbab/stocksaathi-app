@@ -10,7 +10,7 @@ import { openSheet, openPickSheet } from "../../components/pickSheet.js";
 import { fundRowName } from "../../data/funds.js";
 import { getState } from "../../state.js";
 import { getInstrument, getAllInstruments } from "../../data/universe.js";
-import { getQuote, getCachedQuotes, subscribeToQuotes } from "../../data/marketData.js";
+import { getQuote, getCachedQuotes, historyNow, subscribeToQuotes } from "../../data/marketData.js";
 import { marketStatus } from "../../data/prices.js";
 import { endTurn, endCame, seenOf } from "../../data/dayEnd.js";
 import { SHARE_EVENTS, inTodaysShares, sharesSince } from "../../data/shareEvents.js";
@@ -413,6 +413,9 @@ export function openFullChart(o) {
   const offQuotes = subscribeToQuotes(() => [st.symbol], () => {
     if (dead || state !== "ok" || isFund(st.symbol)) return;
     loadEnd();
+    // Open since before 09:13 on the morning of a split: the line goes to the new size.
+    const sized = historyNow(st.symbol, { ohlc: bars }).ohlc;
+    if (sized !== bars) { bars = withLive(sized, st.symbol); draw({ still: true }); return; }
     const next = withLive(bars, st.symbol);
     if (next !== bars && next[next.length - 1].c !== bars[bars.length - 1].c) { bars = next; big.touch({ ...shape(), over: over() }); }
   }, 12_000);

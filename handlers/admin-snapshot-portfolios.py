@@ -155,6 +155,12 @@ def _price_symbols(symbols):
         except Exception as e:
             print(f"[snapshot] yahoo leg failed: {e}")
 
+    # A share that has not traded since its split: the close, divided.
+    try:
+        lq.settle(quotes)
+    except Exception as e:
+        print(f"[snapshot] split prices not settled: {e}")
+
     prices = {}
     cache_rows = []
     for sym, q in quotes.items():
@@ -166,7 +172,8 @@ def _price_symbols(symbols):
             continue
         prices[sym] = paise
         try:
-            cache_rows.append(lq._to_cache_row(q))
+            if not lq.size_unsure(q):
+                cache_rows.append(lq._to_cache_row(q))
         except Exception:
             pass
 

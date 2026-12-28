@@ -6,10 +6,11 @@
 import { getInstrument, canonicalSymbol, ensureMfUniverseLoaded, ensureUniverseLoaded, isMfUniverseLoaded, fundFamiliesReady, getFundFamilies } from "../data/universe.js";
 import { categoryWord, fundCategory, versionChoices, versionIn, versionLabel } from "../data/funds.js";
 import { track } from "../features/track.js";
-import { getQuote, getHistory, getMfHistory, subscribeToQuotes, getFundamentals, getFreshCachedQuote } from "../data/marketData.js";
+import { getQuote, getHistory, getMfHistory, historyNow, subscribeToQuotes, getFundamentals, getFreshCachedQuote } from "../data/marketData.js";
 import { buildOrderBook, buildRecentTrades } from "../data/orderBook.js";
 import { getPriceAt, getTodayChange, marketStatus } from "../data/prices.js";
 import { endTurn, endCame, seenOf } from "../data/dayEnd.js";
+import { fitting, perShareNow, quoteNow } from "../data/splitDay.js";
 import { rollDigits } from "../components/figures.js";
 import { mountValueChart } from "../components/valueChart.js";
 import { priceBand } from "../data/valueLine.js";
@@ -974,6 +975,9 @@ function render(inst, symbol) {
   // first live (or fresh-cache-prefilled) quote lands — better than
   // flashing the seeded universe price for 5-15 seconds while the poll
   // ticks over.
+  // On the morning of a split the price turns to the new share size at 09:13.
+  liveQuote = quoteNow(symbol, liveQuote) || liveQuote;
+  const facts = perShareNow(symbol, liveFundamentals, liveQuote?.pricePaise);
   const priceLoading = inst.kind !== "MF" && !liveQuote;
   // A share without a real price has none here: the order box waits, and the
   // price reads as loading or "No price right now". Funds: the NAV.
@@ -995,7 +999,7 @@ function render(inst, symbol) {
   // behaviour as equities.
   const historyLoading = !liveHistory;
   // Real bars only. The seeded walk is never drawn as a price chart (D2).
-  const history = liveHistory?.ohlc?.length ? liveHistory.ohlc : [];
+  const history = liveHistory?.ohlc?.length ? historyNow(symbol, liveHistory).ohlc : [];
   const noChart = !historyLoading && (liveHistory?.ohlc?.length || 0) < (inst.kind === "MF" ? 1 : 2);
   const eodOnly = liveHistory?.source === "nse_eod";
   // Funds: the move since the previous NAV. There is no intraday feed, so
@@ -1243,15 +1247,16 @@ function render(inst, symbol) {
   const blocked = _blockReason.get(symbol) || "";
   const html = u2 ? stockView2({
     inst, symbol, ui, ms, holding, onWay: !!holding && pricesOnWay(state).includes(symbol),
+    heldPrice: holding && liveQuote ? fitting(state, symbol, [liveQuote])[0]?.pricePaise ?? null : curPrice,   // in the size of the shares this page has
     isAuthed: !!state.isAuthed,
     cashPaise: state.portfolio?.cashPaise ?? 0,
     priceLoading, noPrice: priceLoading && _noPrice, curPrice, change, dayChangeVal, mfChange, mfDelta,
     navDate: inst.kind === "MF" ? fmtNavDate(inst.nav_date || (history.length ? navDayKey(history[history.length - 1].t) : null)) : "",
     navMoveDay,
     quote: liveQuote, refresh: _refresh, openWhen: openWhen(ms), isWatched,
-    week52: Number.isFinite(liveFundamentals?.fifty_two_week_low) && Number.isFinite(liveFundamentals?.fifty_two_week_high)
-      && liveFundamentals.fifty_two_week_high > liveFundamentals.fifty_two_week_low && liveFundamentals.fifty_two_week_low > 0
-      ? { lowPaise: Math.round(liveFundamentals.fifty_two_week_low * 100), highPaise: Math.round(liveFundamentals.fifty_two_week_high * 100) }
+    week52: Number.isFinite(facts?.fifty_two_week_low) && Number.isFinite(facts?.fifty_two_week_high)
+      && facts.fifty_two_week_high > facts.fifty_two_week_low && facts.fifty_two_week_low > 0
+      ? { lowPaise: Math.round(facts.fifty_two_week_low * 100), highPaise: Math.round(facts.fifty_two_week_high * 100) }
       : null,
     chart: {
       fs: _chartFs, fsAnimate: _chartFsAnimate, loading: historyLoading, terminated: wound, none: noChart, fundNote,
@@ -1270,7 +1275,7 @@ function render(inst, symbol) {
       mode: ui.chartMode, modes: !wound, canFs: !noChart && !_chartFs,
     },
     fundamentals: {
-      html: renderFundamentals(inst, liveFundamentals, hi, lo),
+      html: renderFundamentals(inst, facts, hi, lo),
       loaded: !!liveFundamentals,
       gaps: !!(liveFundamentals && inst.kind !== "MF" && (liveFundamentals.market_cap == null || liveFundamentals.pe_ratio == null || liveFundamentals.pb_ratio == null)),
     },
@@ -1457,7 +1462,7 @@ function render(inst, symbol) {
             </div>
           ` : ""}
           <div class="fundamentals">
-            ${renderFundamentals(inst, liveFundamentals, hi, lo)}
+            ${renderFundamentals(inst, facts, hi, lo)}
           </div>
         </div>
       </div>
@@ -2059,6 +2064,7 @@ function renderPriceFreshness(quote) {
   if (src === "yahoo") srcLabel = "via Yahoo (~15-min officially)";
   else if (src === "dhan") srcLabel = "via Dhan (real-time)";
   else if (src === "mf-static") srcLabel = "MF NAV (end-of-day)";
+  else if (src === "nse_eod") srcLabel = "NSE close";
   else if (src === "synthetic") srcLabel = "via synthetic fallback";
   else srcLabel = `via ${escapeHtml(src)}`;
   const staleChip = quote.stale

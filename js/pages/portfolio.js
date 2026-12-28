@@ -41,7 +41,7 @@ import { fetchDigest, cachedDigest } from "../features/portfolioDigest.js";
 import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
 import { inTodaysShares } from "../data/shareEvents.js";
 import { pickPricePaise, valueHolding } from "../data/valuation.js";
-import { fitting, priceOnWay, PRICE_ON_ITS_WAY, onWayWords } from "../data/splitDay.js";
+import { fitting, priceOnWay, quoteNow, PRICE_ON_ITS_WAY, onWayWords } from "../data/splitDay.js";
 import { pfDay, loadPfDay, pfDayWindow, dayChangePaise } from "../data/portfolioDay.js";
 import { askChoice } from "../components/askChoice.js";
 import { toast } from "../components/toast.js";
@@ -531,7 +531,7 @@ export function renderPortfolio(main) {
     if (Object.keys(state.holdings).some((sym) => priceOnWay(state, sym, [getCachedQuotes([sym])[sym], quoteCache[sym]]))) return;
     const holdings = Object.entries(state.holdings).map(([sym, h]) => {
       const inst = getInstrument(sym);
-      const quote = quoteCache[sym];
+      const quote = fitting(state, sym, [quoteCache[sym]])[0];
       // Hotfix57a: same priceReady gate as the holdings table — don't
       // poison the AI digest with null/0/−100% P&L for bare-stub MFs
       // before AMFI loads. Skip pending MFs from the digest entirely;
@@ -543,7 +543,7 @@ export function renderPortfolio(main) {
       const isMf = sym.startsWith("MF_") || inst?.kind === "MF";
       const navPaise = isMf && inst && !inst._stub && typeof inst.nav === "number" && inst.nav > 0
         ? Math.round(inst.nav * 100) : null;
-      let curPx = pickPricePaise([getCachedQuotes([sym])[sym], quote], navPaise);
+      let curPx = pickPricePaise(fitting(state, sym, [getCachedQuotes([sym])[sym], quote]), navPaise);
       // No real price yet: keep the holding at its cost (0% P/L, no day move)
       // instead of dropping it. Dropping it changed the holdings list between
       // visits, so the saved digest stopped fitting and a new one was paid for.
@@ -654,7 +654,7 @@ export function renderPortfolio(main) {
         // the app-wide one still has both. An older day's move is not "today".
         const cachedQuote = getCachedQuotes([sym])[sym];
         const kept = cachedQuote && cachedQuote.source !== "synthetic" && (!marketStatus().open || istDay(cachedQuote.ts) === istDay(Date.now())) ? cachedQuote : null;
-        const move = quote ?? kept;
+        const move = fitting(state, sym, [quote ?? kept])[0];
         const dayChange = !onWay && Number.isFinite(move?.changePct) ? move.changePct : null;
 
         return {
@@ -1315,7 +1315,7 @@ const actAsked = new Set();
 let actWanted = [];
 
 function actQuote(sym) {
-  const q = quoteCache[sym] || actQuotes[sym];
+  const q = quoteNow(sym, quoteCache[sym] || actQuotes[sym]);
   return q && q.source !== "synthetic" && q.pricePaise > 0 ? q : null;
 }
 
