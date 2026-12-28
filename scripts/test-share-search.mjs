@@ -15,6 +15,11 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => readFileSync(path.join(ROOT, rel), "utf8");
 const companies = JSON.parse(read("js/data/universeFull.json"));
 
+// Large, mid and small as the daily build puts them in.
+const { KEPT, sizer } = await import("./company-sizes.mjs");
+const size = sizer(JSON.parse(readFileSync(KEPT, "utf8")));
+for (const r of companies) if (r.kind === "EQUITY") Object.assign(r, size(r, r.mc));
+
 // Figures that depend on nothing but the place in the list, so every limit cuts some.
 const listed = companies.filter((r) => r.kind === "EQUITY" && r.listed !== false);
 const COLS = ["s", "p", "d", "r2w", "mc", "pe", "dy", "roe", "de", "b", "hi", "lo", "sk"];
@@ -98,6 +103,12 @@ for (const q of ["jio", "reliance jio", "jio platforms"]) check(q, () => assert.
 check("jio financial", () => assert.equal(shares("jio financial")[0], "JIOFIN"));
 check("reliance", () => assert.equal(shares("reliance")[0], "RELIANCE"));
 
+// ---- Large, mid and small are the size of the company, not the Nifty list it is on
+const big = ["JPL", "NSE", "LICI", "RELIANCE"];
+check("small cap stocks", () => { const got = shares("small cap stocks"); assert.ok(got.length > 3000); for (const s of big) assert.ok(!got.includes(s), s); });
+check("mid cap stocks", () => { const got = shares("mid cap stocks"); assert.ok(got.length > 120 && got.length < 190, String(got.length)); assert.ok(!got.includes("LICI")); });
+check("large cap stocks", () => { const got = shares("large cap stocks"); assert.deepEqual(labels("large cap stocks"), ["Large companies"]); for (const s of big) assert.ok(got.includes(s), s); });
+
 // ---- Ask Saathi: which end comes first, and the limits
 const LIMITS = (a) => Object.fromEntries((a?.limits || []).map((l) => [l.key, [l.min, l.max]]));
 for (const [q, metric, order, limits = {}, near = false] of [
@@ -141,7 +152,7 @@ for (const q of ["companies that profit from rain", "is it good to have a credit
   check(`no industry in: ${q}`, () => assert.equal(allowed(q)?.length ?? null, null));
 }
 for (const [q, sym, not] of [["it stocks", "TCS", "HDFCBANK"], ["indian it companies", "INFY", "RELIANCE"], ["hospitals with many beds", "APOLLOHOSP", "TCS"], ["banks for farmers", "SBIN", "TCS"],
-  ["electric vehicles", "MARUTI", "TCS"], ["airlines", "INDIGO", "TCS"], ["safe banks", "HDFCBANK", "TCS"]]) {
+  ["electric vehicles", "MARUTI", "TCS"], ["large cap companies", "JPL", "GAEL"], ["small cap companies with high returns", "GAEL", "JPL"], ["nifty 50 shares", "TCS", "JPL"], ["airlines", "INDIGO", "TCS"], ["safe banks", "HDFCBANK", "TCS"]]) {
   check(`industry in: ${q}`, () => { const got = allowed(q)?.map((i) => i.symbol) || []; assert.ok(got.includes(sym), `${sym} is missing`); assert.ok(!got.includes(not), `${not} is there`); });
 }
 

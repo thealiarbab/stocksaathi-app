@@ -318,7 +318,9 @@ function understand(qn) {
       f.tierMin = 5; chips.push({ id: "size", label: "Nifty 50 companies", phrase: m[0].trim() });
       if (m[0] === "sensex") note = "We have no list of the 30 Sensex companies. These are the 50 of the Nifty 50.";
     }
-  } else if ((m = take(/\b(blue ?chips?|large ?caps?|big|biggest|largest|giants?|top companies|well known|famous|established|safe|safest|stable|reliable|trusted|for beginners?|beginner friendly|nifty ?100)\b/))) {
+  } else if ((m = take(/\b(large|mega) ?caps?\b/))) {
+    f.cap = "large"; chips.push({ id: "size", label: "Large companies", phrase: m[0].trim() });
+  } else if ((m = take(/\b(blue ?chips?|big|biggest|largest|giants?|top companies|well known|famous|established|safe|safest|stable|reliable|trusted|for beginners?|beginner friendly|nifty ?100)\b/))) {
     f.tierMin = 4; chips.push({ id: "size", label: "Big, established companies", phrase: m[0].trim() });
   } else if ((m = take(/\bmid ?caps?\b/))) {
     f.cap = "mid"; chips.push({ id: "size", label: "Mid-sized companies", phrase: m[0].trim() });
