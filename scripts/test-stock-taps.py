@@ -3776,6 +3776,46 @@ def slash_tools(browser):
         ctx.close()
 
 
+def snow_and_boxes(browser):
+    """28 Dec 2026: "New project" in Saathi stopped the page for ten seconds. The box covers the
+    page, and the snow's switch looked for a free place at thousands of points below it."""
+    print("\n-- With snow on, a box over the page does not stop it")
+    gaps = """(ms) => new Promise((done) => { let last = performance.now(), most = 0; const end = last + ms;
+        const id = setInterval(() => { const n = performance.now(); most = Math.max(most, n - last); last = n; if (n > end) { clearInterval(id); done(Math.round(most)); } }, 20); })"""
+    veil = """() => { const v = document.createElement('div'); v.id = 'test-veil'; v.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.6)'; document.body.append(v); }"""
+    for ui2, w, h, path in ((True, 1745, 901, "/chat"), (True, 1745, 901, "/stocks"), (False, 1366, 641, "/chat"), (True, 360, 668, "/chat")):
+        ctx = new_context(browser, BASE, w, h)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % ui2)
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        name = "%s %s %dx%d" % ("new look" if ui2 else "old look", path, w, h)
+        page.goto(BASE + path, wait_until="domcontentloaded")
+        page.wait_for_selector("#xmas-switch", state="attached", timeout=15000)
+        page.wait_for_timeout(5000)
+        before = page.evaluate("() => { const r = document.querySelector('#xmas-switch').getBoundingClientRect(); return [r.width, r.left, r.top]; }")
+        button = page.locator("[data-proj-new]:visible")
+        if path == "/chat" and w > 900 and button.count():
+            button.first.click()
+            page.wait_for_selector("#cc-proj-name", timeout=5000)
+            what = "New project"
+        else:
+            page.evaluate(veil)
+            what = "a box"
+        d = page.evaluate(gaps, 9000 if w == 1745 and path == "/chat" else 4000)   # there it searched 10 s after the last time
+        check("%s: the page goes on under %s" % (name, what), d < 400, "%d ms without an answer" % d)
+        if what == "New project":
+            page.locator(".cc-modal-wrap [data-close]").last.click()
+            page.wait_for_selector(".cc-modal-wrap", state="detached", timeout=5000)
+        else:
+            page.evaluate("document.querySelector('#test-veil').remove()")
+        page.wait_for_timeout(1500)
+        after = page.evaluate("() => { const r = document.querySelector('#xmas-switch').getBoundingClientRect(); return [r.width, r.left, r.top]; }")
+        check("%s: afterwards the snow's switch is where it was" % name, before == after, [before, after])
+        check("%s: no script errors" % name, not errors, errors[:2])
+        ctx.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -3784,7 +3824,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()
