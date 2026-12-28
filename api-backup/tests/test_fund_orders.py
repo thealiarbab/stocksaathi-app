@@ -39,3 +39,13 @@ def test_the_order_asks_with_its_side():
     assert "'_mf_nav_from_date(p_symbol, now(), p_side)'" in a
     assert newest("_mf_nav_from_date(p_symbol text, p_ts timestamptz)").strip().endswith("'BUY')")
     helpers_are_closed(a)
+
+
+def test_a_fund_without_a_new_nav_takes_no_new_money():
+    b = sql("2027-01-02b_no_money_into_quiet_funds")
+    helpers_are_closed(b)
+    # Counted from the newest NAV of the list, never from today, and only for a buy.
+    assert "(select max(a.nav_date) from public.mf_master a" in b and ") - 10;" in b
+    assert "if v_type = ''MF'' and p_side = ''BUY'' then" in b
+    js = (ROOT / "js/data/funds.js").read_text(encoding="utf-8")
+    assert "export const QUIET_DAYS = 10;" in js

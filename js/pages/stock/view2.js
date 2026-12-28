@@ -257,10 +257,10 @@ function dock(c) {
       </div>`;
   }
   if (inst.kind === "MF") {
-    if (c.chart.terminated && !holding) return "";
+    if (c.fundShut && !holding) return "";
     return `<div class="s2-dock">
         ${holding ? `<button type="button" class="u-pb sell" data-open-side="SELL" data-track="s2_dock_redeem">Redeem</button>` : ""}
-        ${c.chart.terminated ? "" : `<button type="button" class="u-pb buy" data-open-side="BUY" data-track="s2_dock_invest">${holding ? "Invest more" : "Invest"}</button>`}
+        ${c.fundShut ? "" : `<button type="button" class="u-pb buy" data-open-side="BUY" data-track="s2_dock_invest">${holding ? "Invest more" : "Invest"}</button>`}
       </div>`;
   }
   return `<div class="s2-dock${ui.sellWhy && !holding ? " col" : ""}">

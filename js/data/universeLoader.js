@@ -15,7 +15,7 @@
 // pages can re-render with the proper sector / risk / industry tags.
 // =============================================================================
 
-import { fundFamilies, fundGrouper, fundGroupFor, fundRiskFor } from "./funds.js";
+import { fundFamilies, fundGrouper, fundGroupFor, fundRiskFor, newestNavDay } from "./funds.js";
 import { navToPaise } from "./valuation.js";
 import { FEATURED_SYMBOLS, FEATURED_MF_CODES, FEATURED_MFS, LEGACY_MF_ALIASES, ONBOARDING_PORTFOLIOS } from "./curated.js";
 
@@ -29,6 +29,7 @@ let _unlistedBySymbol = null;      // listed:false rows, lookup only
 let _mergedList = null;            // Object.values(_mergedBySymbol), built once (U13)
 let _sectorsCache = null;          // lazy: union of sectors
 let _loadPromise = null;           // de-dupes concurrent ensureUniverseLoaded calls
+let _newestNav = "";                // day of the newest NAV in the fund list
 let _mfLoadPromise = null;         // de-dupes concurrent ensureMfUniverseLoaded calls
 
 // ── Bootstrap stubs (until universeFull.json lands) ────────────────────────
@@ -242,6 +243,7 @@ export function ensureMfUniverseLoaded() {
         };
       }
       _mfBySymbol = byS;
+      _newestNav = newestNavDay(rows);
       _mergedBySymbol = null; _mergedList = null;       // invalidate so getAllInstruments rebuilds
       _families = null;
       warmFamilies();
@@ -299,6 +301,7 @@ let _families = null;
 let _warming = 0;
 
 export function isMfUniverseLoaded() { return !!_mfBySymbol; }
+export function getNewestNavDay() { return _newestNav; }
 export function fundFamiliesReady() { return !!_families; }
 export function getFundFamilies() {
   if (_families) return _families;

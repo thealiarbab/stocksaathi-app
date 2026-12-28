@@ -30,6 +30,25 @@ export function fundHasEnded(inst, nowMs = Date.now()) {
   return false;
 }
 
+// ── Does it still take money? ───────────────────────────────────────────────
+// An ended or merged fund gets no NAV any more, so an order for it would never
+// fill. Counted from the newest NAV of the whole list and not from today: a
+// list that stops coming in closes no fund. The server has the same rule
+// (_fund_quiet_since).
+export const QUIET_DAYS = 10;
+/** The newest NAV day of the list. A day that has not come yet is a typing mistake. */
+export function newestNavDay(list, nowMs = Date.now()) {
+  const today = new Date(nowMs + 19800000).toISOString().slice(0, 10);
+  let day = "";
+  for (const r of list) if (r.nav_date > day && r.nav_date <= today) day = r.nav_date;
+  return day;
+}
+/** The day of its last NAV when the fund takes no new money, else "". */
+export function fundQuietSince(inst, newestDay) {
+  if (!inst?.nav_date || !newestDay) return "";
+  return Date.parse(newestDay) - Date.parse(inst.nav_date) > QUIET_DAYS * 86400000 ? inst.nav_date : "";
+}
+
 // ── Until when an order counts for the same day ─────────────────────────────
 // Minutes of the day in India, the same times as the server's
 // _mf_nav_from_date. From this minute on the order counts for the next day.

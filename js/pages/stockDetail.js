@@ -3,8 +3,8 @@
 // for buy/sell. Panic-sell intervention before SELL executes.
 // =============================================================================
 
-import { getInstrument, canonicalSymbol, ensureMfUniverseLoaded, ensureUniverseLoaded, isMfUniverseLoaded, fundFamiliesReady, getFundFamilies } from "../data/universe.js";
-import { categoryWord, fundCategory, fundOrderNote, versionChoices, versionIn, versionLabel } from "../data/funds.js";
+import { getInstrument, canonicalSymbol, ensureMfUniverseLoaded, ensureUniverseLoaded, isMfUniverseLoaded, getNewestNavDay, fundFamiliesReady, getFundFamilies } from "../data/universe.js";
+import { categoryWord, fundCategory, fundOrderNote, fundQuietSince, versionChoices, versionIn, versionLabel } from "../data/funds.js";
 import { track } from "../features/track.js";
 import { getQuote, getHistory, getMfHistory, historyNow, subscribeToQuotes, getFundamentals, getFreshCachedQuote } from "../data/marketData.js";
 import { buildOrderBook, buildRecentTrades } from "../data/orderBook.js";
@@ -1282,8 +1282,9 @@ function render(inst, symbol) {
     },
     orderBookHtml: inst.kind !== "MF" && curPrice > 0 ? orderBook2(symbol, curPrice) : "",
     blockReason: blocked,
-    // A wound-up fund nobody holds keeps the old box: it only says so.
-    mfBoxHtml: inst.kind === "MF" && !blocked && !holding && isTerminatedFund(inst).terminated ? renderMfInvestBox(inst, symbol, curPrice, holding, huHtml) : "",
+    // A fund that takes no new money, and is not held, keeps the old box: it only says so.
+    fundShut: inst.kind === "MF" && !!fundShut(inst),
+    mfBoxHtml: inst.kind === "MF" && !blocked && !holding && fundShut(inst) ? renderMfInvestBox(inst, symbol, curPrice, holding, huHtml) : "",
     rights: isRightsEntitlement(inst),
     fundVersion: fundVersionOf(inst),
     huHtml, tradeBusy: _tradeBusy, tradeLabel: tradeBtnLabel(),
@@ -2321,6 +2322,19 @@ function isTerminatedFund(inst) {
   return { terminated: false, navDate, ageDays: null };
 }
 
+// Does this fund take no new money? Then why, and what a redemption waits for.
+function fundShut(inst) {
+  const wound = isTerminatedFund(inst).terminated;
+  const since = wound ? inst.nav_date : fundQuietSince(inst, getNewestNavDay());
+  if (!wound && !since) return null;
+  const day = since ? fmtNavDate(since) : "";
+  return {
+    wound,
+    why: wound ? "This fund is wound up. Nobody can invest in it any more." : `This fund has had no new NAV since ${day}, so it takes no new money.`,
+    redeem: `No new NAV${day ? ` since ${day}` : ""}. A redemption waits until the fund has one, for up to 30 days.`,
+  };
+}
+
 // Hotfix50a: MF chart render with try-catch fallback. Hotfix49a removed
 // the `inst.kind !== 'MF'` gate on attachStockChartHover, and Hotfix47c
 // routed MFs through stockChart with synthesized OHLC. Together those
@@ -2482,12 +2496,12 @@ function fundOrderRules(inst, holding) {
 
 // The same for the new look's order steps, in its words and 24-hour times.
 function fundStepRules(inst, holding) {
-  const r = fundOrderRules(inst, holding);
+  const r = fundOrderRules(inst, holding), shut = fundShut(inst);
   return {
-    note: { BUY: r.note("BUY", true), SELL: r.note("SELL", true) },
+    note: { BUY: shut?.why || r.note("BUY", true), SELL: shut?.redeem || r.note("SELL", true) },
     navDay: inst.nav_date ? fmtNavDay(inst.nav_date) : "", version: fundVersionOf(inst),
     start: r.defaultAmount, minFirst: r.minInitial, minMore: r.minMore, small: r.smallStart,
-    closed: isTerminatedFund(inst).terminated,
+    closed: !!shut, why: shut?.why || "",
   };
 }
 
@@ -2518,9 +2532,20 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
       </div>
     `;
   }
+  const shut = fundShut(inst);
+  if (shut && !holding) {
+    return `
+      <div class="trade-head">
+        <h3>No new money</h3>
+        <p class="dim text-sm">${escapeHtml(shut.why)} A fund stops like this when it has ended or was merged into another one.</p>
+      </div>
+      <button class="btn btn-block" disabled>Not open</button>
+    `;
+  }
+  if (shut) ui.side = "SELL";   // held: only a redemption is left
   const cat = (inst.category_bucket || inst.category || "").toLowerCase();
   const { note, smallStart, defaultAmount, minInitial, minMore, amtStep } = fundOrderRules(inst, holding);
-  const navNote = escapeHtml(note(ui.side === "SELL" && holding ? "SELL" : "BUY"));
+  const navNote = escapeHtml(shut ? shut.redeem : note(ui.side === "SELL" && holding ? "SELL" : "BUY"));
 
   // Holding card (only when user holds the fund).
   const holdingHtml = holding ? (() => {
@@ -2561,7 +2586,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
     ${holdingHtml}
 
     <div class="lb-tabs" style="margin-bottom: var(--sp-3); width: 100%;">
-      <button class="lb-tab ${ui.side === "BUY" ? "active" : ""}" data-side="BUY" style="flex:1;">${holding ? "Invest more" : "Invest"}</button>
+      ${shut ? "" : `<button class="lb-tab ${ui.side === "BUY" ? "active" : ""}" data-side="BUY" style="flex:1;">${holding ? "Invest more" : "Invest"}</button>`}
       ${holding ? `<button class="lb-tab ${ui.side === "SELL" ? "active" : ""}" data-side="SELL" style="flex:1;">Redeem</button>` : ""}
     </div>
 

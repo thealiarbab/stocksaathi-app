@@ -175,7 +175,7 @@ export function mountOrderSteps(el, first) {
     const amount = amountPaise(), free = freeUnits();
     if (!c.isAuthed) { text = "A free account starts with ₹1,00,000.00 of virtual money."; warn = false; }
     else if (!(nav > 0)) text = "NAV not available right now. Try again in a moment.";
-    else if (b && c.fund.closed) text = "This fund is wound up. Nobody can invest in it any more.";
+    else if (b && c.fund.closed) text = c.fund.why;
     else if (b && amount > c.cashPaise) text = `That is more than your cash covers. You have ${formatPrice(c.cashPaise)} in cash.`;
     else if (b && amount > 0 && st.qty < minRs()) text = `The smallest amount for this fund is ${formatPrice(minRs() * 100)}.`;
     else if (b) { warn = false; text = `Cash ${formatPrice(c.cashPaise)}. ${held() > 0 ? `At least ${rs(c.fund.minMore)} more.` : `At least ${rs(c.fund.minFirst)} to start.`}`; }

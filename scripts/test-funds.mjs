@@ -80,6 +80,16 @@ for (const [category, name, word] of [
 eq(F.fundKindWord({ category: "Index Funds - Hybrid Fund", name: "HDFC Nifty LargeMidcap250 Plus 8-13 yr G-sec 70:30 Index Fund - Direct Plan - Growth", category_bucket: "Index" }), "Index of shares and bonds", "an index fund that also holds shares");
 eq(F.fundRowLine({ category: "Exchange Traded Funds (ETFs) - Debt ETF", name: "UTI Nifty 1D Rate Liquid ETF - Growth - Direct Plan - Growth", category_bucket: "Index" }), "ETF", "a name that says Growth twice");
 
+// A fund without a new NAV takes no new money (the server: 2027-01-02b).
+{
+  const now = Date.parse("2026-12-28T06:00:00Z"), nav = (nav_date) => ({ kind: "MF", nav: 12, nav_date });
+  const newest = F.newestNavDay([nav("2026-12-24"), nav("2026-12-27"), nav("2027-12-27"), nav(null)], now);
+  eq(newest, "2026-12-27", "the newest NAV of the list, not a day that has not come");
+  eq(["2026-09-30", "2026-12-16", "2026-12-17", "2026-12-24"].map(d => F.fundQuietSince(nav(d), newest)), ["2026-09-30", "2026-12-16", "", ""], "more than 10 days behind the list");
+  eq([F.fundQuietSince(nav("2026-09-30"), ""), F.fundQuietSince({ kind: "MF" }, newest)], ["", ""], "no list yet, or no day: not closed");
+  eq(F.fundQuietSince(nav("2026-11-01"), F.newestNavDay([nav("2026-11-01"), nav("2026-10-30")], now)), "", "a list that stopped coming in closes no fund");
+}
+
 // Until when an order counts for the same day (the server: 2027-01-02a).
 {
   const at = (category, side) => F.fundCutoff({ category }, side) / 60;
