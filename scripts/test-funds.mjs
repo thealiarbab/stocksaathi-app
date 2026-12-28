@@ -130,6 +130,8 @@ eq(F.fundRowLine({ category: "Exchange Traded Funds (ETFs) - Debt ETF", name: "U
   eq(say("Debt Scheme - Overnight Fund", "SELL", 1140, { clock24: false }), "After the 7:00 PM IST cut-off, this order gets the next day's NAV.", "an overnight fund redeemed at 19:00, old look");
   eq(say("Equity Scheme - Flexi Cap Fund", "BUY", 600, { shut: true, clock24: false }), "Markets are shut today, so this order gets the next business day's NAV (declared by 11 PM IST per SEBI).", "a closed day");
   eq(say("Debt Scheme - Liquid Fund", "BUY", 600, { shut: true }), "Markets are shut today, so this order gets the next NAV this fund publishes (declared by 23:00 IST per SEBI).", "a liquid fund has a NAV for Sunday too");
+  eq(say("Debt Scheme - Liquid Fund", "SELL", 600, { shut: true }), "Markets are shut today, so this order gets the next NAV this fund publishes (declared by 23:00 IST per SEBI).", "also when it is redeemed: the server's day is the same");
+  eq(say("Debt Scheme - Money Market Fund", "SELL", 600, { shut: true }), "Markets are shut today, so this order gets the next business day's NAV (declared by 23:00 IST per SEBI).", "every other fund: the next business day");
 }
 
 // The real list, on the day the app counted it.

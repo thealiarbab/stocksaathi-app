@@ -65,8 +65,8 @@ export function fundOrderNote(inst, side, { minute, shut, clock24 = false }) {
   const at = clock24 ? `${h}:${m} IST` : `${h > 12 ? h - 12 : h}:${m} ${h >= 12 ? "PM" : "AM"} IST`;
   const by = clock24 ? "23:00 IST" : "11 PM IST";
   // Real money for these two arrives in the morning and gets the price of the day before.
-  const early = side === "BUY" && /liquid|overnight/i.test(inst?.category || "");
-  if (shut) return `Markets are shut today, so this order gets the next ${early ? "NAV this fund publishes" : "business day's NAV"} (declared by ${by} per SEBI).`;
+  const daily = /liquid|overnight/i.test(inst?.category || ""), early = side === "BUY" && daily;
+  if (shut) return `Markets are shut today, so this order gets the next ${daily ? "NAV this fund publishes" : "business day's NAV"} (declared by ${by} per SEBI).`;
   const real = early ? " A real liquid or overnight fund usually gives the NAV of the day before." : "";
   return minute < cut
     ? `Order before ${at} today gets today's NAV (declared by ${by} per SEBI).${real}`
