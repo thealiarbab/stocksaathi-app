@@ -22,6 +22,7 @@ import { mountSearchSuggest } from "../features/stockSearchUi.js";
 import { screenerUrl, sortedAsk } from "../features/sortedAsk.js";
 import { inr } from "../features/figureWords.js";
 import { hintsIn } from "../features/askHints.js";
+import { dayMovesVersion, dayRule, loadDayMoves, ofDay, onDayMoves } from "../data/dayMoves.js";
 import { SIZE_WORD, sizeOf } from "../data/companySize.js";
 import { FUND_CATEGORIES, categoryWord, fundCategory, fundGoal, fundHasEnded, fundRowLine, fundRowName, fundRowPlan, goalFunds, isListedVersion, oncePerFund, opensOn, sortByName } from "../data/funds.js";
 import { fundsFoot, fundsWait, goalHtml, goalsHtml } from "./stocks/fundHead.js";
@@ -365,6 +366,10 @@ export function renderStocks(main) {
     });
     if (filter.q.trim() || (late && filter.sort === "marketCap")) { _searchMemo.key = ""; renderList(); }
   });
+  // "Top gainers today" goes by the server's prices of today, asked for when
+  // such a list is open and again every two minutes (loadDayMoves counts them).
+  const byDay = () => filter.sort === "gainers" || filter.sort === "losers" || (!!filter.q.trim() && !!_lastSearch?.byDay);
+  const offDayMoves = onDayMoves(() => { if (!cancelled && byDay() && pageReady()) renderList(); });
   const warmIndex = () => {
     const run = () => { if (!cancelled) warmSearchIndex(getAllInstruments()); };
     if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 5000 }); else setTimeout(run, 1500);
@@ -598,6 +603,7 @@ export function renderStocks(main) {
     window.removeEventListener("ss:fund-families", onFundFamilies);
     window.removeEventListener("popstate", onPop);
     offSnapshot();
+    offDayMoves();
     if (snapTimer) clearTimeout(snapTimer);
     window.removeEventListener("ss:universe-loaded", warmIndex);
     window.removeEventListener("ss:mf-universe-loaded", warmIndex);
@@ -704,6 +710,7 @@ export function renderStocks(main) {
     // Exception: when sort=gainers/losers the order depends on live data,
     // so we still need a full re-list to reflect rank changes.
     patchHydratedCards(quotes);
+    if (byDay()) loadDayMoves();
     if (filter.sort === "gainers" || filter.sort === "losers") {
       renderList();
     }
@@ -1029,7 +1036,9 @@ export function renderStocks(main) {
   let _goalsY = 0;               // where the goals stood when one was opened
   let _headDrawn = "";
   const fundsOn = () => filter.kind === KIND_MF && !aiSearch && (!filter.q.trim() || onlyMeansFunds(filter.q));
-  const headSig = () => (fundsOn() ? `${filter.fundGoal || "goals"}|${isMfUniverseLoaded()}` : "");
+  const dayWord = () => dayRule(searchSnapshotAsOf()).word;
+  const headSig = () => (fundsOn() ? `${filter.fundGoal || "goals"}|${isMfUniverseLoaded()}`
+    : isUi2() && (filter.sort === "gainers" || filter.sort === "losers") ? dayWord() : "");
   function fundHeadHtml() {
     if (!fundsOn()) return null;
     const fams = isMfUniverseLoaded() ? getFundFamilies() : null, goal = fundGoal(filter.fundGoal);
@@ -1232,6 +1241,7 @@ export function renderStocks(main) {
     }
 
     const fullList = applyFilters(source(), filter, state, quoteCache);
+    if (byDay()) loadDayMoves();
     const list = fullList.slice(0, visibleCount);
     const truncated = fullList.length > list.length;
     const src = getDataSource();
@@ -1260,8 +1270,8 @@ export function renderStocks(main) {
     const u2 = isUi2();
     const sortOptions = [
       { value: "marketCap", label: "Top by size" },
-      { value: "gainers",   label: "Top gainers today" },
-      { value: "losers",    label: "Top losers today" },
+      { value: "gainers",   label: ofDay("Top gainers", dayWord()) },
+      { value: "losers",    label: ofDay("Top losers", dayWord()) },
       { value: "name",      label: u2 ? "Name, A to Z" : "Name A–Z" },
     ];
     const cashChip2 = () => {
@@ -1279,7 +1289,7 @@ export function renderStocks(main) {
     }
     // The list opened from Explore says what it is and how to go back.
     const listBar = u2 && _listOpen && filter.kind === KIND_EQUITY && !filter.q.trim() && !aiSearch
-      ? { n: fullList.length, title: filter.sector !== "all" ? filter.sector : filter.sort === "gainers" ? "Top gainers" : filter.sort === "losers" ? "Top losers" : "All stocks" }
+      ? { n: fullList.length, title: filter.sector !== "all" ? filter.sector : filter.sort === "gainers" ? ofDay("Top gainers", dayWord()) : filter.sort === "losers" ? ofDay("Top losers", dayWord()) : "All stocks" }
       : null;
     const goal = fundsOn() ? fundGoal(filter.fundGoal) : null;
     const goalBar = u2 && goal ? { title: goal.name, n: isMfUniverseLoaded() ? goalFunds(getFundFamilies(), goal).length : null } : null;
@@ -1657,6 +1667,7 @@ export function renderStocks(main) {
       return;
     }
     const fullList = applyFilters(source(), filter, state, quoteCache);
+    if (byDay()) loadDayMoves();
     const list = fullList.slice(0, visibleCount);
     const truncated = fullList.length > list.length;
     host.dataset.total = String(fullList.length);
@@ -2366,13 +2377,16 @@ function fillDailyCharts(root) {
   });
 }
 
-function changeFor(sym, quoteCache) {
-  const q = quoteCache?.[sym];
-  if (q && Number.isFinite(q.changePct)) return q.changePct;
-  // No live quote yet: the move its row shows (eodQuote), from the last close.
-  const s = snapOf(sym);
-  if (s && s.p > 0 && s.d != null) return s.d / 100;
-  return getTodayChange(sym) ?? 0;   // unknown sorts as flat
+// The biggest move of the day first (side 1) or the biggest fall (-1). All by
+// one day; a share whose move is not known stands last.
+function byMove(list, side, quoteCache) {
+  const rule = dayRule(searchSnapshotAsOf());
+  const move = new Map(list.map(i => {
+    const s = snapOf(i.symbol);
+    return [i.symbol, i.kind === "MF" ? null : rule.of(i.symbol, liveChangePct(i.symbol, quoteCache), s?.p > 0 ? s.d : null)];
+  }));
+  const at = (i) => (move.get(i.symbol) ?? -Infinity * side) * side;
+  return list.sort((a, b) => { const x = at(a), y = at(b); return x === y ? 0 : y - x; });
 }
 
 // The Markets search box (js/features/stockSearch.js). The engine indexes the
@@ -2384,7 +2398,7 @@ function livePrice(sym, qc) { const p = qc?.[sym]?.pricePaise; return p != null 
 function liveChangePct(sym, qc) { const c = qc?.[sym]?.changePct; return Number.isFinite(c) ? c * 100 : null; }
 function runSearchFor(q, list, f, qc) {
   const all = getAllInstruments();
-  const key = [q, f.kind, f.sector, f.mfBucket, f.mfPlan, list.length, all.length, searchSnapshotReady(), fundFamiliesReady()].join("|");
+  const key = [q, f.kind, f.sector, f.mfBucket, f.mfPlan, list.length, all.length, searchSnapshotReady(), fundFamiliesReady(), dayMovesVersion()].join("|");
   if (_searchMemo.key === key) return _searchMemo.r;
   const allowed = new Set(list);
   const r = searchStocks(q, all, {
@@ -2527,8 +2541,8 @@ function applyFilters(all, f, state, quoteCache) {
   } else {
     _lastSearch = null;
   }
-  if (f.sort === "gainers") list.sort((a, b) => changeFor(b.symbol, quoteCache) - changeFor(a.symbol, quoteCache));
-  else if (f.sort === "losers") list.sort((a, b) => changeFor(a.symbol, quoteCache) - changeFor(b.symbol, quoteCache));
+  if (f.sort === "gainers") byMove(list, 1, quoteCache);
+  else if (f.sort === "losers") byMove(list, -1, quoteCache);
   else if (f.sort === "name") list.sort((a, b) => (a.name || a.symbol || "").localeCompare(b.name || b.symbol || ""));
   else if (f.sort === "marketCap") {
     // Sort by index-membership prominence (Nifty 50 > Nifty 100 > Nifty 500 >

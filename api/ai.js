@@ -1843,6 +1843,7 @@ async function route(req) {
       case "admin-signup-count":  return await opAdminSignupCount(req, origin);
       case "admin-web-analytics": return await opAdminWebAnalytics(req, origin);
       case "search-snapshot":     return await opSearchSnapshot(req, origin);
+      case "day-moves":           return await opDayMoves(req, origin);
       case "ev":                  if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opEv(req, origin);
       case "admin-behaviour":     return await opAdminBehaviour(req, origin, url);
       case "admin-journey":       return await opAdminJourney(req, origin, url);
@@ -4482,6 +4483,27 @@ async function opSearchSnapshot(req, origin) {
   // Postgres prints JSON with a space after every comma; re-serialising
   // drops ~10% before compression.
   return new Response(JSON.stringify(await res.json()), { status: 200, headers: h });
+}
+
+// "Top gainers today": the price and the close before it of every share that
+// has a price of today in quote_cache, in paise. Only what the price poll and
+// the warmer keep anyway: it asks no price source. One read a minute for all.
+async function opDayMoves(req, origin) {
+  const day = istDayKey();
+  const since = Date.parse(`${day}T09:15:00+05:30`);
+  const rows = [];
+  for (let from = 0; from < 10_000; from += 1000) {
+    const res = await sbAdminFetch(`/rest/v1/quote_cache?select=symbol,price_paise,prev_close_paise&price_paise=gt.0&prev_close_paise=gt.0`
+      + `&ts_ms=gte.${since}&order=symbol&limit=1000&offset=${from}`);
+    if (!res.ok) return j(502, { error: "query_failed" }, origin);
+    const page = await res.json();
+    for (const r of page) rows.push([r.symbol, r.price_paise, r.prev_close_paise]);
+    if (page.length < 1000) break;
+  }
+  const h = cors(origin, false);
+  h.set("Cache-Control", "public, max-age=60");
+  h.set("CDN-Cache-Control", "public, s-maxage=60, stale-while-revalidate=60");
+  return new Response(JSON.stringify({ day, rows }), { status: 200, headers: h });
 }
 
 async function opAdminBehaviour(req, origin, url) {

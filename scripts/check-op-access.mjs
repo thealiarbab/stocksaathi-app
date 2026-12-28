@@ -22,7 +22,7 @@ const PUBLIC = {
   "stock-why": {}, "chat-title": {}, "trade-nudge": {}, "market-mood": {}, "market-search": {},
   "report-card": {}, "crash-suggestions": {}, "command": {}, "history": {}, "time": {},
   "app-check-start": {}, "app-check": {},   // counts per day and a pass; nothing about a person
-  "human-check": {}, "signup-count": {}, "ev": {}, "search-snapshot": {},
+  "human-check": {}, "signup-count": {}, "ev": {}, "search-snapshot": {}, "day-moves": {},
   "card-page": {}, "card-og-svg": {},
   "auth-resolve-username": {}, "auth-login": {}, "auth-login-hint": {}, "auth-code-attempt": {},
   "restore-start": {}, "restore-sign-in": {},   // the app on a new phone: a random text, and a signature for a sign-in

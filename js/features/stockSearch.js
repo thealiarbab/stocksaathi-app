@@ -17,6 +17,7 @@
 // =============================================================================
 
 import { getCanonicalCategory } from "../data/universe.js";
+import { dayRule, ofDay } from "../data/dayMoves.js";
 import { sizeOf } from "../data/companySize.js";
 import { isDefence } from "../data/defence.js";
 import { AMT, figureLimits, inr, norm, parseAmount } from "./figureWords.js";
@@ -265,10 +266,10 @@ function understand(qn) {
 
   // Performance / movement
   if ((m = take(/\b(?:today ?s? )?(top )?(gainers?|gaining|up today|green today|rising today|winners today|best today|today'?s? (top(?!\s+losers?)|best|winners|gainers))(?:\s+(?:of\s+)?today)?\b/))) {
-    sort = { key: "d", dir: -1, label: "Up the most today" };
+    sort = { key: "d", dir: -1, label: ofDay("Up the most", dayRule(_snapAsOf).word) };
     chips.push({ id: "sort", label: sort.label, phrase: m[0].trim() });
   } else if ((m = take(/\b(?:today ?s? )?(top )?(losers?|losing|falling|fell|down today|red today|crash(ing|ed)?|worst today|today'?s? (worst|losers))(?:\s+(?:of\s+)?today)?\b/))) {
-    sort = { key: "d", dir: 1, label: "Down the most today" };
+    sort = { key: "d", dir: 1, label: ofDay("Down the most", dayRule(_snapAsOf).word) };
     chips.push({ id: "sort", label: sort.label, phrase: m[0].trim() });
   } else if ((m = take(/\b(high|best|top|strong|good|great)[\s-]*(perform\w*|returns?|growth|growing|gain\w*)\b|\b(perform(ing|ers?)|outperform\w*|momentum|trending|hot|rising|going up|uptrend|bullish|multibaggers?|winners|growing fast|fast growing|high growth|rocket(ing)?)\b/))) {
     sort = { key: "r2w", dir: -1, label: "Up the most in 2 weeks" };
@@ -519,7 +520,8 @@ export function search(query, list, opts = {}) {
   res.kind = u.kind;
   const ix = indexFor(list);
   const priceOf = (it) => opts.priceOf?.(it.symbol) ?? snapOf(it.symbol)?.p ?? (it.kind === "MF" ? it.nav : null);
-  const changeOf = (it) => opts.changeOf?.(it.symbol) ?? snapOf(it.symbol)?.d ?? null;
+  const rule = dayRule(_snapAsOf);
+  const changeOf = (it) => rule.of(it.symbol, opts.changeOf?.(it.symbol), snapOf(it.symbol)?.d);
 
   // Words left after the understood phrases.
   let tokens = u.rest.split(" ").map(w => w.replace(/^[.\-]+|[.\-]+$/g, "")).filter(Boolean);
@@ -688,6 +690,7 @@ export function search(query, list, opts = {}) {
     if (sort.dir === 1) out.sort((a, b) => a[2] - b[2] || b[1] - a[1]);
     else out.sort((a, b) => b[2] - a[2] || b[1] - a[1]);
     res.sortLabel = sort.label;
+    res.byDay = sort.key === "d";
   } else {
     out.sort((a, b) => b[1] - a[1]);
     res.sortLabel = scores ? "Best match first" : "Biggest first";

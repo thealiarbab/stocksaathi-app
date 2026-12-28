@@ -11,7 +11,8 @@
 // file only owns the dropdown.
 // =============================================================================
 
-import { search, onlyMeansFunds, recentSearches, rememberSearch, forgetSearches, snapOf } from "./stockSearch.js";
+import { search, onlyMeansFunds, recentSearches, rememberSearch, forgetSearches, searchSnapshotAsOf, snapOf } from "./stockSearch.js";
+import { dayRule, loadDayMoves } from "../data/dayMoves.js";
 import { fundRowName, fundRowVersion } from "../data/funds.js";
 
 const TRY = [
@@ -111,6 +112,8 @@ export function mountSearchSuggest(input, opts) {
       // Funds: at most two, so 20 plan variants of one fund don't fill the list.
       const top = [];
       let funds = 0;
+      const today = dayRule(searchSnapshotAsOf());
+      if (r.byDay) loadDayMoves();
       for (const it of r.results) {
         if (it.kind === "MF") { if (funds >= 2) continue; funds++; }
         top.push(it);
@@ -118,8 +121,10 @@ export function mountSearchSuggest(input, opts) {
       }
       for (const it of top) {
         const s = snapOf(it.symbol);
-        const p = opts.priceOf?.(it.symbol) ?? s?.p ?? (it.kind === "MF" ? it.nav : null);
-        const d = opts.changeOf?.(it.symbol) ?? s?.d;
+        // A list of the day's moves shows the move it went by.
+        const m = r.byDay && opts.changeOf?.(it.symbol) == null ? today.quote(it.symbol) : null;
+        const p = m?.p ?? opts.priceOf?.(it.symbol) ?? s?.p ?? (it.kind === "MF" ? it.nav : null);
+        const d = m?.d ?? opts.changeOf?.(it.symbol) ?? s?.d;
         if (opts.hitHtml) { row("ss-hit", opts.hitHtml(it, p, d), () => opts.onPick(it, q)); continue; }
         const name = it.kind === "MF" ? fundRowName(it) : it.name;
         const tag = it.kind === "MF" ? `<small class="ss-sub">${esc(fundRowVersion(it))}</small>` : KIND_TAG[it.kind] ? ` <span class="ss-tag">${esc(KIND_TAG[it.kind])}</span>` : "";
