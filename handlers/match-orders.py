@@ -42,6 +42,7 @@ no-op rather than a double fill.
 """
 
 import json
+import math
 import os
 import pathlib
 import re
@@ -49,7 +50,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
@@ -62,6 +63,7 @@ except Exception:
 _DIR = pathlib.Path(__file__).resolve().parent
 if str(_DIR) not in sys.path:
     sys.path.insert(0, str(_DIR))
+import _share_events  # noqa: E402
 
 SUPA_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
 SUPA_SRV = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
@@ -198,8 +200,23 @@ def _keep_open(sym, q):
         return
     if len(_OPENS) > 5000:
         _OPENS.clear()
-    day = datetime.fromtimestamp(q["ts_ms"] / 1000, tz=_IST).date()
-    _OPENS[(sym, day)] = (int(round(float(q.get("day_open") or 0) * 100)), time.time())
+    at = datetime.fromtimestamp(q["ts_ms"] / 1000, tz=_IST)
+    opened = float(q.get("day_open") or 0)
+    # Before 09:15 the exchange is still finding the opening price.
+    if (at.hour, at.minute) < (9, 15) or not _in_todays_size(sym, opened, q.get("prev_close"), at.date()):
+        opened = 0
+    _OPENS[(sym, at.date())] = (int(round(opened * 100)), time.time())
+
+
+def _in_todays_size(sym, opened, prev, day):
+    """On the day of a split or bonus: is this opening price for the new share?
+    The source sends either size until the first trade. False: the order waits
+    for the exchange's own opening price in the evening. prev: the close before,
+    in the new size already."""
+    f = _share_events.factor(sym, (day - timedelta(days=1)).isoformat(), day.isoformat())
+    if f == 1:
+        return True
+    return opened > 0 and (prev or 0) > 0 and abs(math.log(opened / prev)) < abs(math.log(opened / (prev * f)))
 
 
 def opening_price(sym, day):

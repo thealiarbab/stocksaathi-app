@@ -128,6 +128,29 @@ def test_without_an_opening_price_the_order_waits(run):
     assert calls == [] and r["no_price_symbols"] == ["A"] and r["errors"] == []
 
 
+def test_a_price_from_before_the_open_says_nothing_about_the_opening_price():
+    # At 09:08 the exchange still collects orders: the bar of that minute can
+    # hold a price nobody trades at in the end.
+    mo._OPENS.clear()
+    day = NOW.date()
+    mo._keep_open("A", {"ts_ms": OPENED - 7 * MINUTE, "day_open": 97.0})
+    assert mo.opening_price("A", day) == 0
+    mo._keep_open("A", {"ts_ms": OPENED, "day_open": 100.0})
+    assert mo.opening_price("A", day) == 10000
+
+
+@pytest.mark.parametrize("opening, kept", [(833.0, 83300), (790.0, 79000), (1000.0, 0), (980.0, 0)])
+def test_on_the_day_of_a_small_bonus_the_opening_price_is_in_the_new_size(monkeypatch, opening, kept):
+    # 6 new shares for 5 old are a factor of 1.2: 1,000.00 before is 833.33 now.
+    # The database only notices a price that is twice too high.
+    import _share_events as ev
+    day = NOW.date().isoformat()
+    monkeypatch.setattr(ev, "_events", {"A": [(day, 1.2)]})
+    mo._OPENS.clear()
+    mo._keep_open("A", {"ts_ms": OPENED + MINUTE, "day_open": opening, "prev_close": 833.33})
+    assert mo.opening_price("A", NOW.date()) == kept
+
+
 def test_limit_orders_from_before_the_open(run):
     limit = lambda oid, side, at, **k: order(oid, side=side, limit=at, kind="LIMIT", **k)  # noqa: E731
     _, calls, _ = run([limit("better", "BUY", 10200), limit("now away", "BUY", 10050), limit("later", "SELL", 10050),
