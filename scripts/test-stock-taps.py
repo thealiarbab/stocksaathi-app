@@ -1003,6 +1003,67 @@ FINISH2 = r"""() => {
 }"""
 
 
+def price_steps(browser):
+    """The exchange's price band and price steps (js/data/limitRange.js): the
+    range stands beside the price box, the rounded price on the last step, in
+    both looks, and the range never redraws the page."""
+    print("\n-- how far a limit may lie, and its price steps")
+    for name, new, hour, w, h in (("new look, open", True, 11, 360, 740), ("new look, closed", True, 20, 390, 844), ("old look, closed", False, 20, 360, 740)):
+        sent = []
+
+        def on_rpc(rpc, route):
+            if rpc == "limit_range":
+                json_route(route, {"low": 125400, "high": 138600, "step": 100, "pct": 5, "of_close": True})
+                return True
+            if rpc == "place_limit_order":
+                sent.append(route.request.post_data_json)
+                json_route(route, REFUSAL, 400)
+                return True
+            return False
+
+        ctx = new_context(browser, BASE, w, h, on_rpc=on_rpc)
+        if new:
+            ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+        page, errors = ctx.new_page(), []
+        page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        page.clock.install(time=last_weekday_at(hour, 0))
+        page.goto(URL, wait_until="domcontentloaded")
+        want = "It must be between \u20b91,254.00 and \u20b91,386.00."
+        if new:
+            page.wait_for_selector('.s2 [data-open-side="BUY"]', timeout=25000)
+            page.wait_for_timeout(1500)
+            page.locator('[data-open-side="BUY"]').tap()
+            page.wait_for_timeout(600)
+            page.locator('[data-o2-type="LIMIT"]').tap()
+            page.wait_for_timeout(600)
+            for k in "1300.37":
+                page.locator('[data-o2-key="%s"]' % k).tap()
+            says = page.locator(".o2-limit p").inner_text()
+            check("%s: the range stands under the price" % name, want in says, says)
+            n = page.locator(".o2-next").bounding_box()
+            check("%s: Next is on the screen" % name, n["y"] + n["height"] <= h, n)
+            if os.environ.get("TAPS_SHOTS"):
+                page.screenshot(path=os.path.join(os.environ["TAPS_SHOTS"], name.replace(", ", "-").replace(" ", "-") + "-1.png"))
+            page.locator(".o2-next").tap()
+            page.wait_for_timeout(900)
+            bill = page.locator(".o2-s2").inner_text()
+            check("%s: the last step has the rounded price and says so" % name, "\u20b91,300.37 is rounded to \u20b91,300.00, this share moves in steps of \u20b91.00." in bill, bill[:400])
+            if os.environ.get("TAPS_SHOTS"):
+                page.screenshot(path=os.path.join(os.environ["TAPS_SHOTS"], name.replace(", ", "-").replace(" ", "-") + "-2.png"))
+        else:
+            page.wait_for_selector('[data-otype="LIMIT"]', timeout=25000)
+            page.wait_for_timeout(1500)
+            page.locator('[data-otype="LIMIT"]').tap()
+            page.wait_for_function("() => (document.querySelector('#limit-range')?.textContent || '').includes('1,254.00')", timeout=8000)
+            check("%s: the range stands under the price" % name, page.locator("#limit-range").inner_text() == want, page.locator("#limit-range").inner_text())
+            page.fill("#limit-price-input", "1300.37")
+            page.locator("#place-trade-btn").tap()
+            page.wait_for_timeout(1500)
+            check("%s: the rounded price is sent" % name, [x.get("p_limit_price_paise") for x in sent] == [130000], sent)
+        check("%s: no script errors" % name, not errors, errors[:2])
+        ctx.close()
+
+
 def new_look(browser):
     print("\n-- new look: stock page, Sell / Buy bar, order sheet")
     held, log = [], {}
@@ -3823,7 +3884,7 @@ def main():
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
-            for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
+            for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
                          new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
