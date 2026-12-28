@@ -41,6 +41,10 @@ begin
   if v_sweep is null or v_sweep not in ('819414b0ef165a816c6b44e3eb0477e7', 'efd234c806136dad371057e1431387f5') then
     raise exception 'STOP: admin_eod_sweep is a version nobody has compared (%). Nothing was changed.', v_sweep;
   end if;
+  if exists (select 1 from pg_proc where oid = any (array[to_regprocedure('public.admin_orders_to_look_back(date)'), to_regprocedure('public._notify_order_filled()')])
+              and md5(replace(prosrc, chr(13), '')) not in ('742f34ef2a8d24bf41c7e4cf72935bf0', '9475f9c827de92916a5fac3e657b2f7f', '31b480639ac8cfce4c2d552efc0035ac', 'cd44c5e03fc6eb66d1af34511ecd8c87')) then
+    raise exception 'STOP: admin_orders_to_look_back or _notify_order_filled is a version nobody has compared. Nothing was changed.';
+  end if;
 end
 $guard$;
 
