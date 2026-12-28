@@ -144,7 +144,7 @@ function orderUnclear() {
 }
 
 // orderType: "LIMIT" (fill at this price or better), "AMO_MARKET" (after
-// hours: fill at the first live price after the open; limitPricePaise is
+// hours: fill at the opening price of the day; limitPricePaise is
 // only the reference shown) or "MF" (fund: allot at the next NAV). The
 // server forces "MF" for any fund symbol.
 export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orderType = "LIMIT" }) {
