@@ -639,5 +639,24 @@ function clean(x, pathName = "rc") {
   ok("no broken number in the art", !/NaN|undefined|Infinity/.test(all));
 }
 
+// ---- A split between buy and sale ------------------------------------------------------
+{
+  // E2E, 1 to 10 on 5 Jun 2026: 100 bought at 1,000, 100 of the 1,000 new shares sold at 110, then the Nifty goes from 25,000 to 27,500.
+  const at = (day) => Date.parse(day + "T11:00:00+05:30");
+  const buy = { id: "b", ts: at("2026-06-01"), symbol: "E2E", side: "BUY", qty: 100, pricePaise: 100000, valuePaise: 10_000_000, biasFlags: [] };
+  const sell = { id: "s", ts: at("2026-06-10"), symbol: "E2E", side: "SELL", qty: 100, pricePaise: 11000, valuePaise: 1_100_000, biasFlags: [] };
+  const nifty = [["2026-06-01", 25000], ["2026-06-10", 25000], ["2026-07-10", 27500]];
+  const t = tradesWithFlags([buy, sell]);
+  const b = core.benchmarkPl(t, nifty);
+  ok("split: the 900 shares still held go on in the Nifty", b.benchPlPaise === 900_000 && b.peakInvestedPaise === 10_000_000, JSON.stringify(b));
+  // The rest of the money is still in: a buy of 50,000 later makes 1,40,000 the most.
+  const more = { ts: at("2026-06-11"), symbol: "TCS", side: "BUY", qty: 1, pricePaise: 5_000_000, biasFlags: [] };
+  ok("split: the most money invested", core.peakInvested(tradesWithFlags([buy, sell, more])) === 14_000_000, String(core.peakInvested(tradesWithFlags([buy, sell, more]))));
+  // Buying again at 110 after the split is not buying 89% below the cost.
+  const again = tradesWithFlags([buy, { ...sell, side: "BUY", id: "b2" }]);
+  ok("split: a buy after it is no averaging down", !again.some((x) => x.flags.some((f) => f.bias === "anchoring")), JSON.stringify(again.map((x) => x.flags)));
+  ok("split: the money of a trade stays", t[0].qty * t[0].pricePaise === 10_000_000 && t[1].qty === 100);
+}
+
 console.log(`report card: ${pass}/${pass + fail} passing`);
 if (fail) process.exit(1);

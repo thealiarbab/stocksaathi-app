@@ -68,6 +68,7 @@ import { scoreReportCard, benchmarkPl } from "../js/coach/reportCardCore.js";
 import { tradesWithFlags } from "../js/coach/biasLedger.js";
 import { factText, unlockText, pillarName, overallSummary } from "../js/coach/reportCardCopy.js";
 import { computeTradeStats, returnSummary, withExactFundAverages } from "../js/data/tradeStats.js";
+import { sharesSince } from "../js/data/shareEvents.js";
 import { fromFor as niftyFrom } from "../js/data/indexCloses.js";
 import { PART_KEYS, partsOf, partPlating, stickyGrade, smoothedPl, weekStartIso, cardPlating, bestPart } from "../js/coach/reportCardWeek.js";
 import { cardSvg, ogSvg, artDefs } from "../js/coach/reportCardArt.js";
@@ -2981,7 +2982,10 @@ function computeReportCardServerSide({ transactions, coachMessages }) {
   let wins = 0, losses = 0, biggestWin = 0, biggestLoss = 0;
   let totalHoldDays = 0, closedCount = 0;
   const avgByBuy = {};
-  for (const t of txs) {
+  for (const x of txs) {
+    // A split or a bonus between a buy and a sale: counted in today's shares.
+    const f = sharesSince(x.symbol, Date.parse(x.created_at));
+    const t = f === 1 ? x : { ...x, qty: Number(x.qty) * f, price_paise: Number(x.price_paise) / f };
     if (t.side === "BUY") {
       avgByBuy[t.symbol] = avgByBuy[t.symbol] || { qty: 0, cost: 0, firstAt: t.created_at };
       avgByBuy[t.symbol].qty += Number(t.qty);

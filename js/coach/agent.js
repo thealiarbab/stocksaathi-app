@@ -1103,7 +1103,7 @@ async function execGetProfitAndLoss() {
   // history for a yearly figure to mean anything.
   try {
     const skip = new Set(leftOut);
-    const mine = tx.filter((t) => t && t.symbol && !skip.has(t.symbol) && t.qty > 0 && t.pricePaise > 0 && (t.side === "BUY" || t.side === "SELL"));
+    const mine = tx.filter((t) => t && t.symbol && !skip.has(t.symbol) && t.qty > 0 && t.pricePaise > 0 && (t.side === "BUY" || t.side === "SELL")).map((t) => inTodaysShares(t));
     const first = mine.find((t) => t.side === "BUY");
     if (first && !pf.total_not_known_yet) {
       const [{ niftyCloses }, { benchmarkPl }] = await Promise.all([import("../data/indexCloses.js"), import("./reportCardCore.js")]);
