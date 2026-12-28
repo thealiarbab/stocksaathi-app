@@ -131,7 +131,7 @@ export const ALIASES = {
   HDFCLIFE: ["HDFC Life"],
   SBILIFE: ["SBI Life"],
   SBICARD: ["SBI Card", "SBI Cards"],
-  ICICIPRULI: ["ICICI Prudential Life"],
+  ICICILIFE: ["ICICI Prudential Life"],
   ICICIGI: ["ICICI Lombard"],
   HDFCAMC: ["HDFC AMC"],
   TATAPOWER: ["Tata Power"],
@@ -169,7 +169,7 @@ export const ALIASES = {
   GRASIM: ["Grasim"],
   PIDILITIND: ["Pidilite"],
   DLF: ["DLF"],
-  LTIM: ["LTIMindtree"],
+  LTM: ["LTIMindtree"],
   PERSISTENT: ["Persistent Systems"],
   MPHASIS: ["Mphasis"],
   COFORGE: ["Coforge"],
@@ -205,7 +205,7 @@ const PICKED_KIND = {
 // words from there.
 const MORE_NAMES = [
   ["UNIONBANK", "Union Bank", "picked"], ["IDEA", "Idea", "strict"], ["NDTV", "NDTV", "caps"],
-  ["ICICILIFE", "ICICI Prudential Life", "sure"], ["NATIONALUM", "NALCO", "caps"], ["MEDANTA", "Medanta", "sure"], ["CONCOR", "Concor", "sure"],
+  ["NATIONALUM", "NALCO", "caps"], ["MEDANTA", "Medanta", "sure"], ["CONCOR", "Concor", "sure"],
   ["STARHEALTH", "Star Health", "name"], ["CAMS", "CAMS", "caps"],
   ["PRISMOYO", "OYO", "caps"], ["HONASA", "Mamaearth", "sure"], ["FIRSTCRY", "FirstCry", "sure"], ["EASEMYTRIP", "EaseMyTrip", "sure"],
   ["IXIGO", "ixigo", "sure"], ["BLACKBUCK", "BlackBuck", "name"], ["BANKINDIA", "BoI", "caps"], ["BANKINDIA", "BOI", "caps"],

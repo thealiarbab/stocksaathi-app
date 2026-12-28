@@ -34,7 +34,7 @@ const KINDS = {
 // Infrastructure, food and jewellery makers under FMCG and Consumer Durables.
 const OWN = Object.fromEntries(Object.entries({
   move: "IRCTC CONCOR ADANIPORTS JSWINFRA GMRAIRPORT DELHIVERY BLUEDART RVNL IRCON IRFC RITES RAILTEL TITAGARH JWL SCI VRLLOG TCI TVSSCS WCIL",
-  food: "NESTLEIND BRITANNIA TATACONSUM VBL ETERNAL SWIGGY UBL UNITDSPR CARLINDIA", gold: "TITAN KALYANKJIL", tech: "LTIM", car: "TATAMOTORS",
+  food: "NESTLEIND BRITANNIA TATACONSUM VBL ETERNAL SWIGGY UBL UNITDSPR CARLINDIA", gold: "TITAN KALYANKJIL", tech: "LTM",
 }).flatMap(([k, list]) => list.split(" ").map((s) => [s, k])));
 /** Which picture stands for a stock. No company in the story: a newspaper. A
  *  company without a clear kind: the office. */

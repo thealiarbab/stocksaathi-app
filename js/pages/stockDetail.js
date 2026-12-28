@@ -12,6 +12,7 @@ import { getPriceAt, getTodayChange, marketStatus } from "../data/prices.js";
 import { endTurn, endCame, seenOf } from "../data/dayEnd.js";
 import { loadLimitRange } from "../data/limitRange.js";
 import { fitting, perShareNow, quoteNow } from "../data/splitDay.js";
+import { newName, renamedWords } from "../data/newNames.js";
 import { rollDigits } from "../components/figures.js";
 import { mountValueChart } from "../components/valueChart.js";
 import { priceBand } from "../data/valueLine.js";
@@ -470,6 +471,14 @@ export function renderStockDetail(main, params) {
   }
   const symbol = params.symbol;
   const inst = getInstrument(symbol);
+  // A share with a new name: its page is under that name now. Whoever still
+  // holds it under the old one stays here and is told why nothing trades.
+  const next = inst?._stub || inst?.listed === false ? newName(symbol) : null;
+  if (next && !(Number(getState().holdings?.[symbol]?.qty) > 0)) {
+    go(`/stocks/${encodeURIComponent(next.symbol)}${location.search}`, { replace: true });
+    return;
+  }
+  if (next) _blockReason.set(symbol, renamedWords(symbol));
   // Throttled to one row per symbol per minute in track.js, so a
   // re-render or a quick back-and-forth does not inflate the count.
   track("stock_view", symbol, { sector: inst?.sector || null, kind: inst?.kind || null });

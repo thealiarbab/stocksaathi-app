@@ -161,10 +161,24 @@ jobs:
 
       # A share with a new name keeps its holders (ICICIPRULI is ICICILIFE
       # since 23 Oct 2026). Last, so a failure here never holds up a split.
+      # The site's own list (js/data/newNames.js) leads old links and old words
+      # in the search to the new name.
       - name: Shares with a new name
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-        run: python3 scripts/sync_share_events.py --names
+        run: |
+          code=0
+          python3 scripts/sync_share_events.py --names || code=1
+          git add js/data/newNames.js
+          if ! git diff --cached --quiet; then
+            git config user.name  "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "chore(data): shares with a new name, from NSE" \
+                       -m "Written by scripts/sync_share_events.py --names in .github/workflows/nse-eod.yml."
+            git pull --rebase --autostash
+            git push
+          fi
+          exit $code
 
   # Price band and price steps of each share -> public.trade_rules.
   #

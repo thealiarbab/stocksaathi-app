@@ -15,6 +15,7 @@ import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
 import { escapeHtml, escapeAttr } from "../stock/html.js";
 import { PRICE_ON_ITS_WAY, onWayWords } from "../../data/splitDay.js";
+import { newName } from "../../data/newNames.js";
 import { navDay } from "../../data/portfolioDay.js";
 import { pin, shortName } from "../stock/view2.js";
 
@@ -119,6 +120,7 @@ function holdingRow(h, marketOpen) {
   const fund = h.inst.kind === "MF";
   const name = h.isBareStub && h.isMf ? "Loading fund details…" : escapeHtml(fund ? h.inst.name || h.sym : shortName(h.inst, h.sym));
   const qty = `${formatQty(h.h.qty, h.inst.kind)} ${fund ? "units" : h.h.qty === 1 ? "share" : "shares"}`;
+  const renamed = h.inst.listed === false && newName(h.sym);
   const right = h.priceReady
     ? `<b>${formatPrice(h.value)}</b><span class="${deltaClass(h.pl)}">${formatPrice(h.pl, { sign: true })} (${formatPct(h.plPct, { sign: true })})</span>`
     : `<b>${formatPrice(h.value)}</b><span class="dim">at what you paid</span>`;
@@ -129,7 +131,7 @@ function holdingRow(h, marketOpen) {
   return `
     <a class="u-row p2-hold" href="/stocks/${encodeURIComponent(h.sym)}" data-track="p2_holding">
       ${pin(h.inst, h.sym)}
-      <span class="who"><b>${name}</b><span class="u-num">${qty}, avg ${formatPrice(h.h.avgCostPaise)}${h.inst.listed === false ? ", not listed now" : ""}</span></span>
+      <span class="who"><b>${name}</b><span class="u-num">${qty}, avg ${formatPrice(h.h.avgCostPaise)}${h.inst.listed === false ? (renamed ? `, now ${escapeHtml(renamed.symbol)}` : ", not listed now") : ""}</span></span>
       <span class="amt u-num">${right}</span>
       <span class="foot"><span class="now u-num">${now}</span><span class="p2-tb" data-track="p2_trade">Trade</span></span>
     </a>`;

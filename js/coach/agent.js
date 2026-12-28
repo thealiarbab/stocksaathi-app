@@ -15,6 +15,7 @@ import { fitting, perShareNow, splitToday } from "../data/splitDay.js";
 import { fundBenchFor } from "../data/funds.js";
 import { computeTradeStats } from "../data/tradeStats.js";
 import { inTodaysShares, sharesSince } from "../data/shareEvents.js";
+import { newName } from "../data/newNames.js";
 import { SYSTEM_PROMPT } from "./persona.js";
 import { normalizeLookupProvenance } from "./lookupProvenance.js";
 
@@ -1668,7 +1669,9 @@ function resolveSymbolFuzzy(input, { allowStub = true } = {}) {
   const s = String(input || "").toLowerCase().trim();
   if (!s) return null;
   const upper = String(input).toUpperCase().trim();
-  const direct = getInstrument(upper);
+  const direct = getInstrument(upper), next = newName(upper);
+  // Under its old name a share has only the last price of that day.
+  if (next && (direct?._stub || direct?.listed === false)) return next.symbol;
   if (direct && !direct._stub) return upper;
   const m = nameToSymbol();
   if (m[s]) return m[s];

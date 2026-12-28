@@ -6,6 +6,7 @@
 
 import { getInstrument, STOCKS } from "../data/universe.js";
 import { getQuote } from "../data/marketData.js";
+import { newName } from "../data/newNames.js";
 
 // -----------------------------------------------------------------------------
 // Crypto ID map — CoinGecko IDs for common tickers
@@ -78,7 +79,7 @@ const STOCK_ALIASES_BASE = {
   hcl: "HCLTECH", hcltech: "HCLTECH",
   wipro: "WIPRO",
   "tech mahindra": "TECHM", techm: "TECHM",
-  ltimindtree: "LTIM", ltim: "LTIM",
+  ltimindtree: "LTM", ltim: "LTM",
   "bajaj finance": "BAJFINANCE", bajfinance: "BAJFINANCE",
   "hdfc life": "HDFCLIFE", hdfclife: "HDFCLIFE",
   "sbi life": "SBILIFE", sbilife: "SBILIFE",
@@ -151,7 +152,7 @@ function resolveSymbol(q) {
   if (CRYPTO_IDS[lower]) return { kind: "crypto", id: CRYPTO_IDS[lower], label: q.toUpperCase() };
   if (STOCK_ALIASES[lower]) return { kind: "stock", symbol: STOCK_ALIASES[lower] };
   // Direct NSE-symbol check (upper)
-  const upper = lower.toUpperCase().replace(/\s+/g, "");
+  const typed = lower.toUpperCase().replace(/\s+/g, ""), upper = newName(typed)?.symbol || typed;
   if (getInstrument(upper)) return { kind: "stock", symbol: upper };
   return null;
 }

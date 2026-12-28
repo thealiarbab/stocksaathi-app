@@ -15,7 +15,7 @@ no event on file, and the database side warns the owner.
   python scripts/sync_share_events.py            update the file, POST when CRON_SECRET is set
   python scripts/sync_share_events.py --print    fetch and print, change nothing
   python scripts/sync_share_events.py --since 2026-03-01
-  python scripts/sync_share_events.py --names    shares with a new name -> the database
+  python scripts/sync_share_events.py --names    shares with a new name -> js/data/newNames.js and the database
 
 Stdlib only.
 """
@@ -33,6 +33,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FILE = ROOT / "js" / "data" / "shareEvents.js"
 START, END = "// <events> written by scripts/sync_share_events.py", "// </events>"
+NAMES_FILE = ROOT / "js" / "data" / "newNames.js"
+NAMES_START, NAMES_END = "// <names> written by scripts/sync_share_events.py --names", "// </names>"
+NAMES_SINCE = dt.date(2025, 1, 1)      # older names nobody searches for any more
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 NAMES = "https://nsearchives.nseindia.com/content/equities/symbolchange.csv"
@@ -121,6 +124,38 @@ def name_changes(text, today, back=120):
     return out
 
 
+def names_for_site(changes, companies):
+    """{old: [new, day]} of the shares and ETFs the site has. A name that is in
+    use again for another company is left out: DRL is one since 2 January 2026."""
+    listed = {r["symbol"]: r for r in companies if r.get("listed") is not False}
+    known = {r["symbol"] for r in companies}
+    after = {old: new for old, new, _ in sorted(changes, key=lambda c: c[2])}
+    out = {}
+    for old, new, day in sorted(changes, key=lambda c: c[2]):
+        end, seen = new, {old}
+        while end in after and end not in seen and end not in listed:
+            seen.add(end)
+            end = after[end]
+        soon = old in listed and new not in known and day > dt.datetime.now(IST).date().isoformat()
+        if (end in listed and old not in listed) or soon:
+            out[old] = [new, day]
+    return out
+
+
+def write_names(names, companies):
+    """Adds and corrects. An entry is only dropped when another company has its name now."""
+    t = NAMES_FILE.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    listed = {r["symbol"] for r in companies if r.get("listed") is not False}
+    i, j = t.index(NAMES_START), t.index(NAMES_END)
+    have = {o: [n, d] for o, n, d in re.findall(r'^  "([^"]+)": \["([^"]+)", "([\d-]+)"\],$', t[i:j], re.M)}
+    new = {**{o: v for o, v in have.items() if o not in listed}, **names}
+    if new == have:
+        return []
+    lines = ["export const NEW_NAMES = {"] + ['  "%s": ["%s", "%s"],' % (o, n, d) for o, (n, d) in sorted(new.items())] + ["};"]
+    NAMES_FILE.write_bytes((t[:i] + NAMES_START + "\n" + "\n".join(lines) + "\n" + t[j:]).encode("utf-8"))
+    return sorted(o for o in {**have, **new} if new.get(o) != have.get(o))
+
+
 def post(body, secret):
     req = urllib.request.Request("https://stocksaathi.co.in/api/admin-ingest-eod", data=json.dumps(body).encode(),
                                  headers={"Authorization": "Bearer " + secret, "Content-Type": "application/json"},
@@ -136,10 +171,14 @@ def sync_names(today, secret):
     try:
         req = urllib.request.Request(NAMES, headers={"User-Agent": UA})
         with urllib.request.urlopen(req, timeout=30) as r:
-            changes = name_changes(r.read().decode("latin-1"), today)
+            text = r.read().decode("latin-1")
+        changes = name_changes(text, today)
         print("NSE: %d new names" % len(changes))
         if not changes:
             raise ValueError("the list is empty")
+        companies = json.loads((ROOT / "js" / "data" / "universeFull.json").read_text(encoding="utf-8"))
+        added = write_names(names_for_site(name_changes(text, today, (today - NAMES_SINCE).days), companies), companies)
+        print("site file: %s" % (", ".join(added)[:600] or "unchanged"))
         if not secret or post({"symbol_changes": changes}, secret):
             return True
         print("::error::the database did not take the new names")
