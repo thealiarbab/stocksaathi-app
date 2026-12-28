@@ -3,9 +3,10 @@
 -- Yahoo answers "NV20.NS" with the index NIFTY50 VALUE 20 (about 12,350) and not
 -- with the fund of that name (about Rs 14.50). Since the price code refuses an
 -- index (handlers/_yahoo_price.py, is_index) the fund shows its real price, so
--- these three would lose nearly all they paid. As on 27 September
--- (2026-09-27a): the buy is put at the fund's own opening price of that day in
--- NSE's file, the difference goes back to the cash, the average cost follows.
+-- these three would lose nearly all they paid. Ali, 28 December: they get as
+-- many units as the amount they put in could buy. The price is the fund's own
+-- opening price of that day in NSE's file. Whole units; the few rupees that are
+-- left over go back to the cash.
 -- Buys that were sold again at the index price are left alone, nobody is asked
 -- for anything back.
 --
@@ -16,7 +17,7 @@ set local lock_timeout = '3s';
 
 do $$
 declare
-  r record; t record; h record; v_new bigint; v_back bigint; v_done int := 0;
+  r record; t record; h record; v_units numeric; v_new bigint; v_back bigint; v_done int := 0;
 begin
   for r in select * from (values
       ('03d72198-4aa8-48e3-a08d-5c8ef892edf7'::uuid, date '2026-11-04', 1383::bigint),
@@ -37,19 +38,20 @@ begin
     if h.qty <> t.qty or h.avg_cost_paise <> t.price_paise then
       raise exception 'NV20: the holding of trade % is not as expected, nothing changed', r.txn;
     end if;
-    v_new := round(t.qty * r.fair)::bigint;
+    v_units := floor(t.value_paise::numeric / r.fair);
+    v_new := (v_units * r.fair)::bigint;
     v_back := t.value_paise - v_new;
     update public.portfolios set cash_paise = cash_paise + v_back, updated_at = now() where user_id = t.user_id;
-    update public.holdings set avg_cost_paise = r.fair, updated_at = now() where id = h.id;
-    update public.transactions set price_paise = r.fair, value_paise = v_new,
+    update public.holdings set qty = v_units, avg_cost_paise = r.fair, updated_at = now() where id = h.id;
+    update public.transactions set qty = v_units, price_paise = r.fair, value_paise = v_new,
            bias_flags = coalesce(bias_flags, '[]'::jsonb) || jsonb_build_array(jsonb_build_object(
-             'bias', 'price_corrected', 'was_paise', t.price_paise, 'evidence', 'NSE opening price', 'on', '2026-12-28'))
+             'bias', 'price_corrected', 'was_paise', t.price_paise, 'was_qty', t.qty, 'evidence', 'NSE opening price', 'on', '2026-12-28'))
      where id = r.txn;
-    update public.limit_orders set filled_price_paise = r.fair where filled_txn_id = r.txn;
+    update public.limit_orders set qty = v_units, filled_price_paise = r.fair where filled_txn_id = r.txn;
     insert into public.remediation_audit_2026_09
       (kind, user_id, txn_id, symbol, side, qty, before_paise, fair_paise, cash_delta_paise, evidence)
-      values ('nv20_index_price', t.user_id, r.txn, 'NV20', 'BUY', t.qty, t.price_paise, r.fair, v_back,
-              'Yahoo gave the index NIFTY50 VALUE 20 for the fund; NSE opening price of ' || r.day);
+      values ('nv20_index_price', t.user_id, r.txn, 'NV20', 'BUY', v_units, t.price_paise, r.fair, v_back,
+              'Yahoo gave the index NIFTY50 VALUE 20 for the fund; NSE opening price of ' || r.day || '; was ' || t.qty || ' at the index');
     v_done := v_done + 1;
   end loop;
 
