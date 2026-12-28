@@ -1392,6 +1392,100 @@ def new_look_fund(browser):
     ctx.close()
 
 
+def fund_rules(browser):
+    """What a fund's page says, both looks: until when an order counts, a fund
+    that gets no NAV any more, the benchmark, no risk level, a new NAV without a reload."""
+    print("\n-- a fund's page: its rules")
+    rows = json.loads((ROOT / "js/data/mfFull.json").read_text(encoding="utf-8"))
+    newest = max(r["nav_date"] for r in rows if r["nav_date"])
+    ago = lambda n: (datetime.date.fromisoformat(newest) - datetime.timedelta(days=n)).isoformat()
+    pick = lambda fits: next(r for r in rows if r["plan_type"] == "Direct" and r["option_type"] == "Growth" and fits(r))
+    live = lambda r: r["nav_date"] >= ago(5)
+    liquid = pick(lambda r: live(r) and "Liquid Fund" in r["category"])
+    money = pick(lambda r: live(r) and "Money Market Fund" in r["category"])
+    night = pick(lambda r: live(r) and "Overnight Fund" in r["category"])
+    both = pick(lambda r: live(r) and "Large & Mid Cap" in r["category"])
+    index = pick(lambda r: live(r) and r["category_bucket"] == "Index")
+    quiet = pick(lambda r: ago(300) < r["nav_date"] < ago(20) and r["nav"] > 1)
+    q = datetime.date.fromisoformat(quiet["nav_date"])
+    two = datetime.datetime.fromisoformat("2026-12-29T14:00:00+05:30")
+
+    for look2 in (False, True):
+        name = "new look" if look2 else "old look"
+
+        def open_fund(row, held=0, sell=False):
+            ctx = new_context(browser, BASE, 360, 668, log={})
+            if look2:
+                ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+            if held:
+                have = [{"id": 90, "user_id": ui_stub.UID, "symbol": row["symbol"], "qty": held, "avg_cost_paise": 1000,
+                         "first_bought_at": "2026-11-03T03:45:00Z", "updated_at": "2026-11-03T03:45:00Z"}]
+                ctx.route(re.compile(r"/rest/v1/holdings"), lambda r: r.fulfill(status=200, content_type="application/json", headers=ui_stub.CORS, body=json.dumps(have)))
+            page = ctx.new_page()
+            page.errors = []
+            page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+            page.clock.install(time=two)
+            page.goto(BASE + "/stocks/" + row["symbol"], wait_until="domcontentloaded")
+            page.wait_for_function("async (s) => (await import('/js/data/prices.js')).getPriceAt(s, 0) > 0", arg=row["symbol"], timeout=40000)
+            page.wait_for_selector(".fundamentals .v", timeout=20000)
+            page.wait_for_timeout(1500)
+            if held:
+                page.wait_for_function("async (s) => !!(await import('/js/state.js')).getState().holdings?.[s]", arg=row["symbol"], timeout=20000)
+            side = "SELL" if sell else "BUY"
+            if look2 and page.locator('[data-open-side="%s"]' % side).count():
+                page.locator('[data-open-side="%s"]' % side).first.tap()
+                page.wait_for_timeout(500)
+            elif not look2 and page.locator('.lb-tab[data-side="%s"]' % side).count():
+                page.locator('.lb-tab[data-side="%s"]' % side).first.tap()
+                page.wait_for_timeout(300)
+            if os.environ.get("TAPS_SHOTS"):
+                page.screenshot(path="%s/rules-%s-%d-%s.png" % (os.environ["TAPS_SHOTS"], row["symbol"], look2, side))
+            return ctx, page
+
+        box = lambda page: page.locator(".s2-sheet, .trade-box").first.inner_text()
+        facts = lambda page: page.locator(".fundamentals").first.inner_text()
+        cut = (lambda h: "%d:%02d IST" % (h // 60, h % 60)) if look2 else (lambda h: "%d:%02d PM IST" % (h // 60 - 12, h % 60))
+        for row, sell, minute, today, real in ((money, False, 900, True, False), (liquid, False, 810, False, True), (liquid, True, 900, True, False), (night, True, 1140, True, False)):
+            ctx, page = open_fund(row, held=500 if sell else 0, sell=sell)
+            t = box(page)
+            want = ("Order before %s today gets today's NAV" if today else "After the %s cut-off, this order gets the next day's NAV") % cut(minute)
+            check("%s, %s, %s at 14:00" % (name, row["category"].split(" - ")[-1], "redeemed" if sell else "bought"), want in t and ("NAV of the day before" in t) == real, t[:300])
+            check("%s: no script errors" % name, not page.errors, page.errors)
+            ctx.close()
+
+        ctx, page = open_fund(quiet)
+        t = page.locator("body").inner_text()
+        check("%s: a fund without a new NAV says so and takes no money" % name, "has had no new NAV since" in t and str(q.year) in t and "takes no new money" in t
+              and page.locator('[data-open-side="BUY"], #mf-invest-btn').count() == 0, t[-400:])
+        ctx.close()
+        ctx, page = open_fund(quiet, held=500, sell=True)
+        t = box(page)
+        check("%s: who holds it may only redeem, and reads that it waits" % name, "A redemption waits until the fund has one" in t and "Redeem" in t
+              and page.locator('[data-open-side="BUY"]:visible, #mf-invest-btn, .lb-tab[data-side="BUY"], [data-o2-side="BUY"]:visible').count() == 0, t[:300])
+        ctx.close()
+
+        ctx, page = open_fund(index)
+        t = facts(page)
+        check("%s: an index fund names no benchmark and no risk level" % name, not re.search("benchmark|risk|linked", t, re.I) and "nav date" in t.lower(), t)
+        ctx.close()
+        ctx, page = open_fund(both)
+        t = facts(page)
+        check("%s: large & mid cap has its own benchmark" % name, "NIFTY LargeMidcap 250 or BSE 250 LargeMidCap" in t, t)
+        check("%s: nothing runs out of the page" % name, page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"))
+        # The night's list comes in while the page stays open.
+        page.evaluate("() => { window.__same = 1; }")
+        body = json.dumps([dict(both, nav=both["nav"] + 1.5, nav_date=(datetime.date.fromisoformat(newest) + datetime.timedelta(days=1)).isoformat())])
+        ctx.route("**/js/data/mfFull.meta.json", lambda r: r.fulfill(status=200, content_type="application/json", body='{"sha8":"0123abcd","generated_at":"2026-12-30T02:40:00Z"}'))
+        ctx.route("**/js/data/mfFull.0123abcd.json", lambda r: r.fulfill(status=200, content_type="application/json", body=body))
+        came = page.evaluate("async () => (await import('/js/data/universeLoader.js')).refreshFundList(Date.now() + 86400000)")
+        page.wait_for_timeout(700)
+        new = "{:,.2f}".format(both["nav"] + 1.5)
+        shown = page.locator(".s2-price .big, .price-block .price").first.inner_text().replace("\n", "")
+        check("%s: the new NAV stands there without a reload" % name, came and page.evaluate("() => window.__same === 1") and new.replace(",", "") in shown.replace(",", ""), [came, new, shown])
+        check("%s: no script errors at the end" % name, not page.errors, page.errors)
+        ctx.close()
+
+
 def news_about(browser):
     print("\n-- news, both looks: whose news a story is")
     now = int(time.time() * 1000)
@@ -3998,7 +4092,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

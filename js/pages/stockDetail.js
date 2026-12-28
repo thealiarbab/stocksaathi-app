@@ -1291,7 +1291,7 @@ function render(inst, symbol) {
     orderBookHtml: inst.kind !== "MF" && curPrice > 0 ? orderBook2(symbol, curPrice) : "",
     blockReason: blocked,
     // A fund that takes no new money, and is not held, keeps the old box: it only says so.
-    fundShut: inst.kind === "MF" && !!fundShut(inst),
+    fundShut: inst.kind === "MF" ? fundShut(inst)?.why || "" : "",
     mfBoxHtml: inst.kind === "MF" && !blocked && !holding && fundShut(inst) ? renderMfInvestBox(inst, symbol, curPrice, holding, huHtml) : "",
     rights: isRightsEntitlement(inst),
     fundVersion: fundVersionOf(inst),
