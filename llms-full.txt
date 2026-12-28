@@ -412,7 +412,7 @@ Key takeaways:
 ## NSE and BSE explained: what is the difference?
 
 URL: https://stocksaathi.co.in/learn/nse-and-bse-explained
-Updated: 2026-11-07
+Updated: 2026-12-28
 
 NSE and BSE are India's two main stock exchanges, the marketplaces where shares are bought and sold. BSE dates from 1875, while NSE was incorporated in 1992 and began trading shares in 1994. Many companies list on both, so for most beginners the choice of exchange makes little practical difference.
 

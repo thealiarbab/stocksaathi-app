@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   NSE_HOLIDAYS,
   NSE_HOLIDAY_YEARS,
@@ -41,5 +42,15 @@ assert.equal(nseHolidayYearsLabel(), NSE_HOLIDAY_YEARS.join(" and "));
 const section = nseExpected2027Section("INTRO ");
 if (NSE_HOLIDAY_YEARS.includes(2027)) assert.equal(section, "");
 else assert.match(section, /^INTRO 2027-01-26: Republic Day/);
+
+// The guide names the exchange's hours of today: SEBI's circular of 15 October
+// 2026 for the closing auction, of 16 January 2026 for the time before the open.
+for (const f of ["partials/learn/nse-and-bse-explained.html", "learn/nse-and-bse-explained.html"]) {
+  const text = readFileSync(new URL("../" + f, import.meta.url), "utf8").replace(/\s+/g, " ");
+  assert.match(text, /since 7 December 2026/i, f);
+  assert.match(text, /from 3:30 pm to 3:40 pm/, f);
+  assert.match(text, /between 9:08 am and 9:10 am/, f);
+  assert.doesNotMatch(text, /3:15 pm|3:35 pm/, f);
+}
 
 console.log(`NSE calendar checks passed (${NSE_HOLIDAY_YEARS.join(", ")}).`);
