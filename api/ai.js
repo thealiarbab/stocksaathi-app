@@ -2351,7 +2351,7 @@ async function auditWrap(req, spec, fn) {
       headers: { "Prefer": "return=minimal" },
       body: JSON.stringify({
         action: spec.action,
-        target_user_id: spec.targetUserId || null,
+        target_user_id: spec.targetUserId || result.targetUserId || null,
         target_kind: spec.targetKind || null,
         target_id: spec.targetId ? String(spec.targetId) : null,
         actor_ip: actorIp,
@@ -2427,7 +2427,13 @@ async function opAdminOverview(req, origin) {
     // and returns one compact array per user (~0.5 MB). This used to pull
     // seven whole tables (~3.5 MB) into this function on every load, which
     // was a large share of the Supabase egress quota.
-    const res = await sbAdminFetch(`/rest/v1/rpc/admin_overview`, { method: "POST", body: "{}" });
+    // admin_returns() has what the return needs (2026-12-31g): the cash held
+    // for orders and the holdings at the last price.
+    const [res, ret] = await Promise.all([
+      sbAdminFetch(`/rest/v1/rpc/admin_overview`, { method: "POST", body: "{}" }),
+      sbAdminFetch(`/rest/v1/rpc/admin_returns`, { method: "POST", body: "{}" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
+    const money = new Map((Array.isArray(ret) ? ret : []).map(([id, ...m]) => [id, m.map(Number)]));
     if (!res.ok) return j(502, { error: "query_failed", detail: `admin_overview ${res.status}` }, origin);
     const { users: rows = [], counts = {} } = await res.json();
 
@@ -2440,11 +2446,18 @@ async function opAdminOverview(req, origin) {
       heardFrom, heardFromDetail, lastSeenAt,
     ]) => {
       const hasPort = cashPaise != null;
-      const cashRupees = hasPort ? Math.round(Number(cashPaise) / 100) : null;
-      const holdingsValueRupees = Math.round(Number(holdCostPaise || 0) / 100);
-      const totalPortfolioRupees = (cashRupees || 0) + holdingsValueRupees;
+      // Without these numbers the shares count at cost and there is no
+      // percent: a wrong one is worse than none.
+      const m = money.get(id);
+      const [cash, starting, held, worth, cost, bought, sold] = m || [Number(cashPaise || 0), 0, 0, Number(holdCostPaise || 0)];
+      const cashRupees = hasPort ? Math.round(cash / 100) : null;
+      const heldRupees = Math.round(held / 100);
+      const holdingsValueRupees = Math.round(worth / 100);
+      const totalPortfolioRupees = (cashRupees || 0) + heldRupees + holdingsValueRupees;
       const startingRupees = hasPort ? Math.round(Number(startingCashPaise || 10000000) / 100) : 100000;
-      const unrealizedPLPct = startingRupees ? ((totalPortfolioRupees - startingRupees) / startingRupees) * 100 : 0;
+      // The return the student sees. Booked profit = sold - bought + the cost of what is left.
+      const pct = m ? returnSummary({ cashPaise: cash, reservedPaise: held, startingCashPaise: starting, paperPaise: worth - cost,
+        stats: { realisedPaise: sold - bought + cost, buyPaise: bought, sellPaise: sold } }).pct * 100 : null;
       const daysSinceLastTrade = lastTrade
         ? Math.floor((Date.now() - new Date(lastTrade).getTime()) / 86400000)
         : null;
@@ -2456,7 +2469,8 @@ async function opAdminOverview(req, origin) {
         startingCashRupees: startingRupees,
         holdingsValueRupees,
         totalPortfolioRupees,
-        unrealizedPLPct: Math.round(unrealizedPLPct * 100) / 100,
+        heldRupees,
+        unrealizedPLPct: pct == null ? null : Math.round(pct * 100) / 100,
         // Last time the account used the site (user_last_seen: visits and
         // in-app actions, 2026-11-22d). The old value was the portfolio's
         // updated_at, which moves on trades and on order fills while the
@@ -2484,6 +2498,7 @@ async function opAdminOverview(req, origin) {
 
     // Aggregates
     const totalCashRupees = users.reduce((a, u) => a + (u.cashRupees || 0), 0);
+    const totalHeldRupees = users.reduce((a, u) => a + u.heldRupees, 0);
     const totalHoldingsValueRupees = users.reduce((a, u) => a + (u.holdingsValueRupees || 0), 0);
     const onboardedCount = users.filter(u => u.onboarded).length;
     const activeCount = users.filter(u => u.tradeCount > 0).length;
@@ -2507,7 +2522,8 @@ async function opAdminOverview(req, origin) {
         activePct: users.length ? Math.round((activeCount / users.length) * 100) : 0,
         totalCashRupees,
         totalHoldingsValueRupees,
-        totalPortfolioRupees: totalCashRupees + totalHoldingsValueRupees,
+        totalHeldRupees,
+        totalPortfolioRupees: totalCashRupees + totalHeldRupees + totalHoldingsValueRupees,
         totalTrades: counts.transactions || 0,
         totalCoachMessages: counts.coach_messages || 0,
         totalHoldings: counts.holdings || 0,
@@ -3452,6 +3468,13 @@ async function opAdminProfilePatch(req, origin) {
   return j(200, { ok: true, profile: result.afterState }, origin);
 }
 
+// A database function that changes money. `no`: it refused, in words for the owner.
+async function adminMoneyRpc(name, args) {
+  const r = await sbAdminFetch(`/rest/v1/rpc/${name}`, { method: "POST", body: JSON.stringify(args) });
+  const out = r.ok ? await r.json() : null;
+  return { afterState: out, ok: out?.ok === true, no: out && out.ok !== true ? out.message || out.error || "Refused." : null };
+}
+
 async function opAdminOrderCancel(req, origin) {
   const gate = checkAdmin(req);
   if (!gate.ok) return j(401, { error: gate.reason }, origin);
@@ -3465,26 +3488,14 @@ async function opAdminOrderCancel(req, origin) {
     action: "order_cancel", targetKind: "limit_order", targetId: orderId, reason,
   }, async () => {
     const before = await sbFetchOne(`/rest/v1/limit_orders?select=*&id=eq.${encodeURIComponent(orderId)}`);
-    if (!before) return { beforeState: null, afterState: null, ok: false, reason: "not_found" };
-    // Refund reserved cash if pending BUY, then mark cancelled.
-    if (before.status === "pending" && before.side === "BUY" && before.reserved_cash) {
-      await sbAdminFetch(`/rest/v1/portfolios?user_id=eq.${encodeURIComponent(before.user_id)}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          cash_paise: `\${cash_paise} + ${before.reserved_cash}`,  // won't work in REST; use RPC below if needed
-        }),
-      });
-    }
-    const r = await sbAdminFetch(`/rest/v1/limit_orders?id=eq.${encodeURIComponent(orderId)}`, {
-      method: "PATCH",
-      headers: { "Prefer": "return=representation" },
-      body: JSON.stringify({ status: "cancelled" }),
-    });
-    const after = r.ok ? (await r.json())[0] : null;
-    return { beforeState: before, afterState: after, ok: r.ok };
+    if (!before) return { beforeState: null, afterState: null, no: "This order is not there any more." };
+    // One database function: it locks the order, takes only a waiting one and
+    // pays the held cash back (2026-12-31g).
+    return { beforeState: before, targetUserId: before.user_id, ...await adminMoneyRpc("admin_cancel_order", { p_order_id: orderId }) };
   });
-  if (!result.ok) return j(502, { error: "cancel_failed", reason: result.reason }, origin);
-  return j(200, { ok: true, order: result.afterState }, origin);
+  if (result.no) return j(409, { error: result.no }, origin);
+  if (!result.ok) return j(502, { error: "cancel_failed" }, origin);
+  return j(200, { ok: true, refundedPaise: result.afterState.refunded_paise, order: result.afterState.order }, origin);
 }
 
 async function opAdminTradeDelete(req, origin) {
@@ -3500,14 +3511,10 @@ async function opAdminTradeDelete(req, origin) {
     action: "trade_delete", targetKind: "transaction", targetId: txnId, reason,
   }, async () => {
     const before = await sbFetchOne(`/rest/v1/transactions?select=*&id=eq.${encodeURIComponent(txnId)}`);
-    if (!before) return { beforeState: null, afterState: null, ok: false };
-    const rpc = await sbAdminFetch(`/rest/v1/rpc/admin_reverse_trade`, {
-      method: "POST",
-      body: JSON.stringify({ p_txn_id: txnId }),
-    });
-    const rpcBody = rpc.ok ? await rpc.json() : null;
-    return { beforeState: before, afterState: rpcBody, ok: rpc.ok };
+    if (!before) return { beforeState: null, afterState: null, no: "This trade is not there any more." };
+    return { beforeState: before, targetUserId: before.user_id, ...await adminMoneyRpc("admin_reverse_trade", { p_txn_id: txnId }) };
   });
+  if (result.no) return j(409, { error: result.no }, origin);
   if (!result.ok) return j(502, { error: "reverse_failed" }, origin);
   return j(200, { ok: true, result: result.afterState }, origin);
 }
