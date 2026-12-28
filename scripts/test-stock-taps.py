@@ -263,7 +263,8 @@ def refresh_button(browser):
         return s
     page.route("**/api/quote?**", lambda route: waiting.append(route))
     page.route("**/api/live-quote**", poll)
-    page.route("https://query1.finance.yahoo.com/**", lambda route: route.abort())
+    # And the two relays the page asks after Yahoo: on the real internet they answered, or hung while the clock stood still.
+    page.route(re.compile(r"^https://(query1\.finance\.yahoo\.com|corsproxy\.io|api\.allorigins\.win)/"), lambda route: route.abort())
     page.clock.pause_at(page.evaluate("Date.now()") / 1000 + 1)
     for _ in range(14):
         if polls:
