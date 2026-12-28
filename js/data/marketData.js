@@ -18,6 +18,7 @@ import { getInstrument } from "./universe.js";
 import { nseHolidayName } from "./nseCalendar.js";
 import { adjustBars, adjustPrevClose } from "./shareEvents.js";
 import { askTime, endMissing, seenOf } from "./dayEnd.js";
+import { barsMayBeOld, barsNow, betterQuote, quoteNow } from "./splitDay.js";
 
 // Hotfix68a: BSE-only stocks need ".BO" suffix when forwarded to Yahoo via
 // /api/live-quote etc. The server's existing logic (`ticker = symbol if "."
@@ -68,6 +69,22 @@ const LEGACY_QUOTE_KEYS = ["ss.quotes.v2", "ss.quotes.v1"];
 const PERSIST_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 
 const _quoteCache = new Map();
+/** The entry of a share. On the morning of a split its price is brought to the
+ *  new share size here, so every reader gets the same number (splitDay.js). */
+function _entry(symbol) {
+  const c = _quoteCache.get(symbol);
+  const q = c?.data ? quoteNow(symbol, c.data) : null;
+  if (q && q !== c.data) { c.data = q; _intradayBuffer.delete(symbol); }
+  return c;
+}
+/** Keep a new real price. Returns what is kept. */
+function _store(symbol, q) {
+  const data = betterQuote(symbol, q, _entry(symbol)?.data);
+  _noPriceUntil.delete(symbol);
+  _quoteCache.set(symbol, { data, ts: Date.now() });
+  _touchQuote(symbol);
+  return data;
+}
 
 // Negative cache: symbols that came back with no real price anywhere
 // (delisted, suspended, dead ticker). While listed here, getQuote and
@@ -84,7 +101,7 @@ function _isNoPrice(symbol) {
   return false;
 }
 function _noPriceQuote(symbol) {
-  const c = _quoteCache.get(symbol);
+  const c = _entry(symbol);
   return c?.data || synthQuote(symbol);
 }
 const _historyCache = new Map();
@@ -182,7 +199,7 @@ export function getCachedQuotes(symbols) {
   const out = {};
   if (!symbols) return out;
   for (const s of symbols) {
-    const c = _quoteCache.get(s);
+    const c = _entry(s);
     if (c?.data) out[s] = c.data;
   }
   return out;
@@ -196,7 +213,7 @@ export function getCachedQuotes(symbols) {
 // Pages use this when they'd rather flash a skeleton for a second than
 // display a misleading stale price (stock detail, stocks grid cards).
 export function getFreshCachedQuote(symbol, maxAgeMs = 30_000) {
-  const c = _quoteCache.get(symbol);
+  const c = _entry(symbol);
   if (!c?.data) return null;
   const marketOpen = _isNseOpen(Date.now());
   if (!marketOpen) return c.data;                  // closed → cache IS truth
@@ -241,7 +258,8 @@ function normalizeFromApi(payload, symbol) {
   const stale = marketOpenNow && ageMinutes > 1.5;
   const pricePaise = Math.round(payload.price * 100);
   _appendIntraday(symbol, ts, pricePaise);
-  const prevClose = adjustPrevClose(symbol, payload.price, payload.prev_close, ts);
+  // size_day: the server has brought both to one share size and says which (splitDay.js).
+  const prevClose = payload.size_day ? payload.prev_close : adjustPrevClose(symbol, payload.price, payload.prev_close, ts);
   return {
     symbol,
     pricePaise,
@@ -256,6 +274,7 @@ function normalizeFromApi(payload, symbol) {
     stale,
     staleAgeMinutes: stale ? Math.round(ageMinutes) : 0,
     source: payload.source || "yahoo",
+    ...(payload.size_day ? { sizeDay: payload.size_day, splitDone: !!payload.split_done } : {}),
   };
 }
 
@@ -325,7 +344,7 @@ export async function getQuote(symbol, opts = {}) {
   const bustCache = opts.bustCache === true;
   const fromBatch = opts.fromBatch === true;
   if (!bustCache) {
-    const cached = _quoteCache.get(symbol);
+    const cached = _entry(symbol);
     if (cached && Date.now() - cached.ts < QUOTE_TTL_MS) return cached.data;
     if (_isNoPrice(symbol)) return _noPriceQuote(symbol);
   }
@@ -347,7 +366,7 @@ export async function getQuote(symbol, opts = {}) {
   // (bustCache) still goes straight to the source.
   if (!bustCache && !fromBatch) {
     await getQuoteBatch([symbol]).catch(() => null);
-    const hit = _quoteCache.get(symbol);
+    const hit = _entry(symbol);
     if (hit && Date.now() - hit.ts < 5000 && hit.data && hit.data.source !== "synthetic") return hit.data;
     // The batch's own fallback already ran steps 1-3 for this symbol and
     // found nothing; running them again here only doubles the requests.
@@ -365,23 +384,19 @@ export async function getQuote(symbol, opts = {}) {
   const apiRes = await fetchJsonWithTimeout(`/api/quote${qs}`);
   const apiQuote = normalizeFromApi(apiRes, symbol);
   if (apiQuote) {
-    _noPriceUntil.delete(symbol);
-    _quoteCache.set(symbol, { data: apiQuote, ts: Date.now() });
-    _touchQuote(symbol);
+    const kept = _store(symbol, apiQuote);
     persistSoon();
     _quotesUpdated();
-    return apiQuote;
+    return kept;
   }
 
   // 2. Legacy path through /api/yahoo/chart
   const fallback = await fetchYahooQuote(symbol).catch(() => null);
   if (fallback) {
-    _noPriceUntil.delete(symbol);
-    _quoteCache.set(symbol, { data: fallback, ts: Date.now() });
-    _touchQuote(symbol);
+    const kept = _store(symbol, fallback);
     persistSoon();
     _quotesUpdated();
-    return fallback;
+    return kept;
   }
 
   return _unpriced(symbol);
@@ -393,7 +408,7 @@ export async function getQuote(symbol, opts = {}) {
 // to localStorage that way). It is marked stale so the UI can say so.
 function _unpriced(symbol) {
   _noPriceUntil.set(symbol, Date.now() + NO_PRICE_TTL_MS);
-  const prev = _quoteCache.get(symbol);
+  const prev = _entry(symbol);
   if (prev?.data && prev.data.source !== "synthetic" && prev.data.pricePaise > 0) {
     if (!prev.data.stale) prev.data = { ...prev.data, stale: true };
     return prev.data;
@@ -483,10 +498,7 @@ async function _getQuoteBatchInner(symbols) {
           const ourSym = wireToOurs[w];
           const norm = normalizeFromApi({ ok: true, ...q }, ourSym);
           if (norm) {
-            out[ourSym] = norm;
-            _noPriceUntil.delete(ourSym);
-            _quoteCache.set(ourSym, { data: norm, ts: Date.now() });
-            _touchQuote(ourSym);
+            out[ourSym] = _store(ourSym, norm);
             any = true;
           }
         }
@@ -499,7 +511,7 @@ async function _getQuoteBatchInner(symbols) {
 
   // Serve from cache first
   for (const s of uniq) {
-    const c = _quoteCache.get(s);
+    const c = _entry(s);
     if (c && Date.now() - c.ts < QUOTE_TTL_MS) { out[s] = c.data; _touchQuote(s); }
     else need.push(s);
   }
@@ -532,10 +544,7 @@ async function _getQuoteBatchInner(symbols) {
       if (q) {
         const norm = normalizeFromApi({ ok: true, ...q }, s);
         if (norm) {
-          out[s] = norm;
-          _noPriceUntil.delete(s);
-          _quoteCache.set(s, { data: norm, ts: Date.now() });
-          _touchQuote(s);
+          out[s] = _store(s, norm);
           any = true;
         }
       }
@@ -573,7 +582,7 @@ export async function getHistory(symbol, range = "1y", interval = "1d", opts = {
     const cached = _historyCache.get(key);
     // opts.dayEnd: only an answer that holds the end of the session (dayEnd.js).
     const seen = opts.dayEnd ? seenOf(cached?.data) : null;
-    if (cached && Date.now() - cached.ts < HISTORY_TTL_MS && !(opts.dayEnd && (!seen || endMissing(seen)))) return cached.data;
+    if (cached && Date.now() - cached.ts < HISTORY_TTL_MS && !(opts.dayEnd && (!seen || endMissing(seen)))) return _historyOfToday(symbol, cached.data);
   }
   const askedAt = askTime();
   if (sig?.aborted) {
@@ -644,7 +653,20 @@ export async function getHistory(symbol, range = "1y", interval = "1d", opts = {
   if (h?.ohlc?.length) h = { ...h, ohlc: adjustBars(symbol, h.ohlc) };
   if (h?.source === "yahoo") h.gotAt = askedAt;
   _historyCache.set(key, { data: h, ts: cachedAt(h, HISTORY_TTL_MS) });
-  return h;
+  return _historyOfToday(symbol, h);
+}
+
+/** Past prices ({ ohlc, ... }) in the share size the price now has. On the morning
+ *  of a split they end before it, and no later bar shows the step adjustBars()
+ *  looks for. For what a page keeps, too: asked again after 09:13 it is right. */
+export function historyNow(symbol, h) {
+  if (!h?.ohlc?.length || !barsMayBeOld(symbol, h.ohlc)) return h;
+  const ohlc = barsNow(symbol, h.ohlc, getCachedQuotes([symbol])[symbol]);
+  return ohlc === h.ohlc ? h : { ...h, ohlc };
+}
+async function _historyOfToday(symbol, h) {
+  if (barsMayBeOld(symbol, h?.ohlc) && !getCachedQuotes([symbol])[symbol]) await getQuoteBatch([symbol]).catch(() => null);
+  return historyNow(symbol, h);
 }
 
 // Yahoo pads days (and months) with no trade using the last price at zero

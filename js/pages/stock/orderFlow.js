@@ -14,7 +14,9 @@ import { askChoice } from "../../components/askChoice.js";
 import { onBackdropClick } from "../../components/backdrop.js";
 import { toast as showToast } from "../../components/toast.js";
 import { pickNote, showTradeNote } from "../../components/tradeNote.js";
-import { getFreshCachedQuote } from "../../data/marketData.js";
+import { getCachedQuotes, getFreshCachedQuote } from "../../data/marketData.js";
+import { orderStop, splitToday } from "../../data/splitDay.js";
+import { serverNow } from "../../data/serverTime.js";
 import { marketStatus } from "../../data/prices.js";
 import { primeRealCloses, realBars } from "../../data/realCloses.js";
 import { getInstrument } from "../../data/universe.js";
@@ -363,6 +365,9 @@ function setTradeBusy(label) {
   }
 }
 
+// The morning of a split (data/splitDay.js): "" or why this order has to wait.
+const splitStop = (symbol, madeAt = null) => orderStop(getState(), symbol, getCachedQuotes([symbol])[symbol], madeAt);
+
 async function _reviewTrade(inst, symbol, curPrice, holding) {
   const plan = await checkOrder(inst, symbol, curPrice, holding, { askPast: false });
   if (!plan) return;
@@ -381,6 +386,10 @@ async function checkOrder(inst, symbol, curPrice, holding, {
   askPast = true,      // false: the Confirm box says that a limit is past the market price
 } = {}) {
   const side = ui.side;
+  const stop = splitStop(symbol);
+  if (stop) { say({ kind: "error", message: stop, duration: 6000 }); return null; }
+  if (splitToday(symbol)) curPrice = getCachedQuotes([symbol])[symbol]?.pricePaise || curPrice;   // not the one drawn before 09:13
+  const madeAt = +serverNow();
   // Cash does not cover one whole share: say that, not "Enter a valid quantity."
   if (side === "BUY" && short) {
     const cashPaise = getState().portfolio?.cashPaise || 0;
@@ -432,7 +441,7 @@ async function checkOrder(inst, symbol, curPrice, holding, {
         : "Not enough cash to reserve for this AMO.", duration: 6000 });
       return null;
     }
-    return { path: "amo", side, qty, atOpen, limitPaise, limitRupees, holdPaise, pricePaise: curPrice, when: openWhen(ms) };
+    return { path: "amo", madeAt, side, qty, atOpen, limitPaise, limitRupees, holdPaise, pricePaise: curPrice, when: openWhen(ms) };
   }
 
   // ---- Limit order path — DB RPC reserves cash and records order --------
@@ -471,7 +480,7 @@ async function checkOrder(inst, symbol, curPrice, holding, {
         return null;
       }
     }
-    return { path: "limit", side, qty, limitPaise, limitRupees, pricePaise: curPrice, firesNow: wouldFireNow };
+    return { path: "limit", madeAt, side, qty, limitPaise, limitRupees, pricePaise: curPrice, firesNow: wouldFireNow };
   }
 
   // ---- Market order path — existing flow --------------------------------
@@ -496,7 +505,7 @@ async function checkOrder(inst, symbol, curPrice, holding, {
     say({ kind: "error", message: "Not enough cash." });
     return null;
   }
-  return { path: "market", side, qty, pricePaise: curPrice };
+  return { path: "market", madeAt, side, qty, pricePaise: curPrice };
 }
 
 // Send a plan from checkOrder. Market and limit orders go straight in here (the
@@ -504,12 +513,14 @@ async function checkOrder(inst, symbol, curPrice, holding, {
 // steps say how it went in their own slider: o.onBooked(message, result) once
 // the order is in, o.onFailed(message) if it is not, and no toast either way.
 async function sendOrder(inst, symbol, plan, o = {}) {
-  if (plan.path === "market") return executeTrade(inst, plan.side, plan.qty, plan.pricePaise, o);
   const { side, qty } = plan;
   const fail = (message, duration) => {
     if (o.quiet) { orderEnd("error", { error: String(message).slice(0, 200) }); o.onFailed?.(message); }
     else toast({ kind: "error", message, ...(duration ? { duration } : {}) });
   };
+  const stop = splitStop(symbol, plan.madeAt);
+  if (stop) { fail(stop, 6000); return; }
+  if (plan.path === "market") return executeTrade(inst, side, qty, plan.pricePaise, o);
 
   if (plan.path === "amo") {
     const { atOpen, limitPaise } = plan;
@@ -726,6 +737,8 @@ function showConfirm(inst, symbol, plan) {
     track("trade_modal", symbol, { action: "confirm", side });
     close();
     if (limit) { sendConfirmedLimit(inst, symbol, plan); return; }   // sendOrder notes the heads-up itself
+    const stop = splitStop(symbol, plan.madeAt);
+    if (stop) { toast({ kind: "error", message: stop, duration: 6000 }); return; }
     headsUpPlaced(symbol, side);
     executeTrade(inst, side, qty, curPrice);
   });

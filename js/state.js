@@ -542,11 +542,11 @@ function _navPaise(sym) {
 // drawer, the coach and the report card cannot drift from the page again.
 // Never the seeded walk, so anything that JUDGES a user (coach bias
 // detectors, report card) can't be fed an invented number (D3).
-// On the morning of a split a price in the old share size is none (splitDay.js).
+// On the morning of a split it is in the size of the shares this page has (splitDay.js).
 export function getRealPricePaise(sym) {
   return pickPricePaise(fitting(getState(), sym, [getCachedQuotes([sym])[sym]]), _navPaise(sym));
 }
-/** Held shares that split and have no price in the new size yet. While there is
+/** Held shares that split and have no close known in either size. While there is
  *  one, a total would be wrong: the pages say "Price on its way" instead. */
 export function pricesOnWay(state = getState()) {
   return Object.keys(state.holdings || {}).filter((sym) => priceOnWay(state, sym, [getCachedQuotes([sym])[sym]]));

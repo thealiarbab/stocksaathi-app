@@ -6,6 +6,7 @@ import { STOCKS, MUTUAL_FUNDS, SECTORS, INSTRUMENTS, getAllInstruments, getAllSe
 import { getTodayChange, marketStatus } from "../data/prices.js";
 import { get52wReal, request52w, on52wLoaded } from "../data/range52w.js";
 import { mountThemedSelect } from "../components/themedSelect.js";
+import { quotesNow } from "../data/splitDay.js";
 import { getQuoteBatch, getDataSource, subscribeToQuotes, getCachedQuotes, getFreshCachedQuotes, getIntradaySparkline } from "../data/marketData.js";
 import { sparkline } from "../components/charts.js";
 import { formatRupees, formatPrice, formatPct, deltaClass } from "../money.js";
@@ -711,7 +712,7 @@ export function renderStocks(main) {
   pollUnsub = subscribeToQuotes(symbolsToPoll, (all) => {
     if (cancelled) return;
     const quotes = realQuotes(all);
-    quoteCache = { ...quoteCache, ...quotes };
+    quoteCache = quotesNow({ ...quoteCache, ...quotes });
     // Quote-tick update — patch hydrated cards in place instead of doing a
     // full innerHTML rewrite. The full-rewrite path was wiping the grid
     // every 10 s, dropping the IntersectionObserver bindings, re-emitting

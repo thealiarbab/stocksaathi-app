@@ -13,9 +13,10 @@
 // Prices that come in later change the card in place; it is never built again.
 import { getState, getReservedCashPaise, subscribe } from "../../state.js";
 import { getInstrument, ensureUniverseLoaded } from "../../data/universe.js";
-import { getHistory, getMfHistory, getQuoteBatch, getCachedQuotes, subscribeToQuotes } from "../../data/marketData.js";
+import { getHistory, getMfHistory, getQuoteBatch, getCachedQuotes, historyNow, subscribeToQuotes } from "../../data/marketData.js";
 import { endTurn, endCame, endRange, newestDay, seenOf } from "../../data/dayEnd.js";
 import { pfDay, loadPfDay, pfDayWindow, dayChangePaise, heldNow } from "../../data/portfolioDay.js";
+import { quoteNow, splitToday } from "../../data/splitDay.js";
 import { listPendingOrders } from "../../features/limitOrders.js";
 import { loadSearchSnapshot, searchSnapshotAsOf } from "../../features/stockSearch.js";
 import { reportedMove, latestSession } from "../../data/news.js";
@@ -39,7 +40,13 @@ const pct = (n) => formatPct(n, { sign: true });
 /** The name to say in a question: the company, or the ticker when the name is long. */
 const spare = (inst, sym) => { const n = shortName(inst, sym); return n.length > 14 && sym.length < n.length && !sym.startsWith("MF_") ? sym : n; };
 const real = (q) => (q && q.source !== "synthetic" && q.pricePaise > 0 ? q : null);
-const quoteOf = (sym) => real(getCachedQuotes([sym])[sym]) || real(pfDay.quotes[sym]);
+const quoteOf = (sym) => real(getCachedQuotes([sym])[sym]) || real(quoteNow(sym, pfDay.quotes[sym]));
+/** A line kept since before a split, in the size of the price beside it. */
+const lineOf = (sym, range) => {
+  const pts = lines.get(`${sym}|${range}`);
+  if (!pts || !splitToday(sym)) return pts;
+  return historyNow(sym, { ohlc: pts.map((p) => ({ t: p.t, c: p.v })) }).ohlc.map((k) => ({ t: k.t, v: k.c }));
+};
 
 /** Sixty points are enough for a drawing one hand wide. The last one stays. */
 function thin(pts, n = 60) {
@@ -74,7 +81,7 @@ function stockHere() {
 
 /** One stock or fund as a card: its price and its move. null without a real price. */
 function oneFacts(sym, range, ask) {
-  const inst = getInstrument(sym), q = quoteOf(sym), pts = lines.get(`${sym}|${range}`);
+  const inst = getInstrument(sym), q = quoteOf(sym), pts = lineOf(sym, range);
   const price = q?.pricePaise || (isFund(sym) && inst?.nav > 0 ? Math.round(inst.nav * 100) : 0) || pts?.[pts.length - 1].v;
   if (!price) return null;
   const s = pts ? thin(pts) : null;

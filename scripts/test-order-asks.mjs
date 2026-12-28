@@ -18,7 +18,8 @@ const STUBS = {
   "components/backdrop.js": `export const onBackdropClick = (el, f) => { el.backdrop = f; };`,
   "components/toast.js": `export const toast = (x) => { globalThis.__t.toasts.push(x.kind + ": " + x.message); };`,
   "components/tradeNote.js": `export const pickNote = () => null, showTradeNote = () => {};`,
-  "data/marketData.js": `export const getFreshCachedQuote = () => ({ source: "live", pricePaise: 10000, ts: Date.now() });`,
+  "data/marketData.js": `export const getFreshCachedQuote = () => ({ source: "live", pricePaise: 10000, ts: Date.now() }), getCachedQuotes = () => ({ TCS: { pricePaise: globalThis.__t.price || 10000 } });`,
+  "data/splitDay.js": `export const orderStop = (s, sym, q, madeAt) => madeAt ? globalThis.__t.stopSent || "" : globalThis.__t.stop || "", splitToday = () => !!globalThis.__t.price;`,
   "data/prices.js": `export const marketStatus = () => ({ open: globalThis.__t.open, nextOpenLabel: "Opens Mon 9:15 AM" });`,
   "data/realCloses.js": `export const primeRealCloses = async () => {}, realBars = () => null;`,
   "data/universe.js": `export const getInstrument = () => null;`,
@@ -69,7 +70,7 @@ const box = () => modal.innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").
 const STOCK = { symbol: "TCS", name: "Tata Consultancy", kind: "STOCK", exchange: "NSE" }, ETF = { symbol: "NIFTYBEES", name: "Nifty BeES", kind: "ETF", exchange: "NSE" };
 const tap = async (o, inst = STOCK, holding = { qty: 10 }) => {
   T.done?.({}); await calm();
-  Object.assign(T, { sent: [], toasts: [], asked: [], open: true, answer: "ok", ends: [], focus: null, done: null }, o.t); modal.innerHTML = "";
+  Object.assign(T, { sent: [], toasts: [], asked: [], open: true, answer: "ok", ends: [], focus: null, done: null, stop: "", stopSent: "", price: 0 }, o.t); modal.innerHTML = "";
   Object.assign(ui, { side: "BUY", qty: 2, orderType: "LIMIT", limitPrice: "95" }, o.ui);
   flow.reviewTrade(inst, inst.symbol, 10000, holding); await calm();
 };
@@ -105,6 +106,16 @@ is("a market order asks as before", [T.sent.length, /Confirm your buy/.test(box(
 await press("#confirm-btn"); is("a market order goes out after Confirm", T.sent.map((o) => [o.symbol, o.side, o.qty]), [["TCS", "BUY", 2]]);
 await tap({ t: { open: false } });
 is("market closed, where the line does not stand: as before", [T.sent.length, box()], [1, ""]); T.done({}); await calm(); await wait(20);
+// The morning of a split (data/splitDay.js): no order while the shares change.
+for (const orderType of ["LIMIT", "MARKET"]) {
+  await tap({ t: { stop: "changing" }, ui: { orderType } });
+  is(`the shares are changing, ${orderType}: he is told, nothing goes out`, [T.sent.length, box(), T.toasts], [0, "", ["error: changing"]]);
+  await tap({ t: { stopSent: "look again" }, ui: { orderType } }); await press("#confirm-btn"); await calm();
+  is(`the shares changed while the box was open, ${orderType}: not sent`, [T.sent.length, T.toasts], [0, ["error: look again"]]);
+}
+await tap({ t: { price: 5000 }, ui: { limitPrice: "60" } });
+is("that morning the box has the price of now, not the one drawn before", box().includes("already above the market price (₹50.00)"), true);
+await press("#cancel-btn");
 // The new look has two steps of its own: they get the plan and no box.
 await tap({ t: { answer: "cancel" }, ui: { side: "SELL", qty: 99 } });
 Object.assign(ui, { side: "BUY", limitPrice: "95" }); modal.innerHTML = ""; T.sent = [];

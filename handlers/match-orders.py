@@ -229,6 +229,10 @@ def equity_prices(symbols, ts_out=None):
                 fetched.update(lq.fetch_yahoo_batch(missing) or {})
             except Exception:
                 pass
+        try:
+            lq.settle(fetched)   # a split today: the size and the close before it
+        except Exception:
+            pass
         rows = []
         for sym, q in fetched.items():
             try:

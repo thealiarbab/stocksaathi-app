@@ -17,6 +17,8 @@
 // =============================================================================
 
 import { getCanonicalCategory } from "../data/universe.js";
+import { serverNow } from "../data/serverTime.js";
+import { sharesSince } from "../data/shareEvents.js";
 
 // ---------------------------------------------------------------------------
 // Snapshot: symbol -> { p, d, r2w, mc, pe, dy, roe, de, b, hi, lo }
@@ -50,7 +52,13 @@ export function loadSearchSnapshot() {
 export function onSearchSnapshot(fn) { _snapListeners.add(fn); return () => _snapListeners.delete(fn); }
 export function searchSnapshotReady() { return !!_snap; }
 export function searchSnapshotAsOf() { return _snapAsOf; }
-export function snapOf(sym) { return _snap?.get(sym) || null; }
+/** On the morning of a split the closes in the file are for the old share. */
+export function snapOf(sym) {
+  const s = _snap?.get(sym) || null, f = s && _snapAsOf ? sharesSince(sym, Date.parse(`${_snapAsOf}T15:30:00+05:30`), +serverNow()) : 1;
+  if (f === 1) return s;
+  const cut = (v) => (v > 0 ? Math.floor(v * 100 / f + 0.5 + 1e-9) / 100 : v);
+  return { ...s, p: cut(s.p), d: 0, hi: cut(s.hi), lo: cut(s.lo) };
+}
 
 // Real NSE daily closes for the last ~3 weeks, as a 0-35 shape (the server
 // packs each day into one 0-9a-z character). Enough for the small list
