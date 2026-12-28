@@ -20,7 +20,7 @@
 -- Running it twice changes nothing.
 -- Undo: supabase/undo/2026-12-31f_price_band_and_steps.undo.sql
 --
--- _place_limit_order_core: md5 02f41fa6ebff9d71471f06d58138908e before, 3f18e921ebc1f285da730e56d50295ce after.
+-- _place_limit_order_core: md5 02f41fa6ebff9d71471f06d58138908e before, 32eabd33c3d9576c6d34e0b515befa4e after.
 begin;
 set local lock_timeout = '5s';
 
@@ -29,7 +29,7 @@ declare v_core text;
 begin
   select md5(replace(prosrc, chr(13), '')) into v_core from pg_proc
    where oid = to_regprocedure('public._place_limit_order_core(text, text, numeric, bigint, text, text, bigint, boolean)');
-  if v_core is null or v_core not in ('02f41fa6ebff9d71471f06d58138908e', '3f18e921ebc1f285da730e56d50295ce') then
+  if v_core is null or v_core not in ('02f41fa6ebff9d71471f06d58138908e', '32eabd33c3d9576c6d34e0b515befa4e') then
     raise exception 'STOP: _place_limit_order_core is a version nobody has compared (%). It comes with 2026-12-30a. Nothing was changed.', v_core;
   end if;
 end
@@ -195,8 +195,9 @@ begin
       if v_old.symbol is distinct from p_symbol or v_old.side <> p_side or v_old.order_type <> v_type
          or (v_by_amount and v_old.reserved_cash <> p_amount_paise)
          or (((not v_by_amount and not v_sell_all and not (v_type = 'MF' and p_side = 'BUY') and v_old.qty <> round(p_qty, 6))
-              or (v_type = 'LIMIT' and v_old.limit_price_paise not in (p_limit_price_paise,
-                    public._limit_to_step(p_side, p_limit_price_paise, (select r.step_paise from public._limit_range(p_symbol, p_limit_price_paise) r)))))
+              -- The price may have been rounded, by a step that is another one by now.
+              or (v_type = 'LIMIT' and v_old.limit_price_paise is distinct from p_limit_price_paise
+                  and not exists (select 1 from unnest(array[1, 5, 10, 50, 100, 500]) s where v_old.limit_price_paise = public._limit_to_step(p_side, p_limit_price_paise, s))))
              and not exists (select 1 from public.share_event_log e where e.kind = 'order' and e.row_id = v_old.id)) then
         raise exception 'This key belongs to another order. Nothing was placed.';
       end if;

@@ -69,3 +69,12 @@ def test_the_database_refuses_by_the_band_of_the_share():
     sql = (ROOT / "supabase" / "migrations" / "2026-12-31f_price_band_and_steps.sql").read_text(encoding="utf-8")
     assert "v_ref * 0.8" not in sql and "public._limit_range(p_symbol, v_ref)" in sql
     assert "revoke execute on function public._limit_range(text, bigint, timestamptz) from public, anon, authenticated" in sql
+
+
+def test_a_repeat_of_an_order_is_known_whatever_step_it_was_rounded_by():
+    """249.03 at a last price of 251.00 became 249.00. The repeat counted the
+    step from the typed price, found none, and said "Nothing was placed"."""
+    sql = (ROOT / "supabase" / "migrations" / "2026-12-31f_price_band_and_steps.sql").read_text(encoding="utf-8")
+    repeat = sql[sql.index("if v_old.symbol is distinct from p_symbol"):sql.index("This key belongs to another order")]
+    steps = sorted({1, 5, *(step for _, step in s.STEPS), 500})
+    assert "array[%s]" % ", ".join(map(str, steps)) in repeat and "_limit_range" not in repeat

@@ -9,7 +9,7 @@ declare v_core text;
 begin
   select md5(replace(prosrc, chr(13), '')) into v_core from pg_proc
    where oid = to_regprocedure('public._place_limit_order_core(text, text, numeric, bigint, text, text, bigint, boolean)');
-  if v_core is null or v_core not in ('3f18e921ebc1f285da730e56d50295ce', '02f41fa6ebff9d71471f06d58138908e') then
+  if v_core is null or v_core not in ('32eabd33c3d9576c6d34e0b515befa4e', '02f41fa6ebff9d71471f06d58138908e') then
     raise exception 'STOP: _place_limit_order_core is a version nobody has compared (%). It comes with 2026-12-30a. Nothing was changed.', v_core;
   end if;
 end
