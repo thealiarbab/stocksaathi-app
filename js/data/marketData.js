@@ -246,7 +246,8 @@ function normalizeFromApi(payload, symbol) {
     pricePaise,
     gotAt: +serverNow(),       // when we got it; ts is when it was traded (splitDay.js)
     prevClosePaise: paise(prevClose),
-    changePct: prevClose === payload.prev_close ? (payload.change_pct ?? 0) : payload.price / prevClose - 1,
+    // No close of the day before: no move, not "+0.00%".
+    changePct: !(prevClose > 0) ? null : prevClose === payload.prev_close ? (payload.change_pct ?? 0) : payload.price / prevClose - 1,
     high: paise(payload.day_high),
     low: paise(payload.day_low),
     volume: payload.volume || 0,

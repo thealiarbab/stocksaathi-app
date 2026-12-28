@@ -113,7 +113,7 @@ function editDistance(a, b, max) {
 // Everyday names students type -> NSE symbols. Entries whose symbol is not in
 // the loaded universe are ignored, so a wrong guess here can't show junk.
 const BRANDS = {
-  jio: ["RELIANCE", "JIOFIN"], "reliance jio": ["RELIANCE"], "jio financial": ["JIOFIN"], ril: ["RELIANCE"],
+  jio: ["JPL", "JIOFIN"], "reliance jio": ["JPL"], "jio platforms": ["JPL"], "jio financial": ["JIOFIN"], ril: ["RELIANCE"],
   airtel: ["BHARTIARTL"], bharti: ["BHARTIARTL"],
   sbi: ["SBIN"], "state bank": ["SBIN"], hul: ["HINDUNILVR"], unilever: ["HINDUNILVR"],
   "l and t": ["LT"], lnt: ["LT"], larsen: ["LT"], "m and m": ["M&M"], mahindra: ["M&M"],

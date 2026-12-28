@@ -437,7 +437,8 @@ async function execGetStockPrice(input) {
     // A fund has one price a day, for a day that is over: its move carries
     // that day, and without the price before it there is no move to tell.
     const nav = q.source === "mf-static";
-    const noMove = nav && !q.changeOn;
+    // A share too: without the close of the day before, no move.
+    const noMove = nav ? !q.changeOn : !(q.prevClosePaise > 0 && Number.isFinite(q.changePct));
     return {
       ok: true,
       symbol: sym,
@@ -1602,7 +1603,7 @@ function nameToSymbol() {
     if (first.length >= 3 && !m[first]) m[first] = s.symbol;
   }
   Object.assign(m, {
-    ril: "RELIANCE", jio: "RELIANCE",
+    ril: "RELIANCE", jio: "JPL", "jio platforms": "JPL", "reliance jio": "JPL",
     hdfc: "HDFCBANK", "hdfc bank": "HDFCBANK",
     icici: "ICICIBANK", "icici bank": "ICICIBANK",
     infy: "INFY", infosys: "INFY",
