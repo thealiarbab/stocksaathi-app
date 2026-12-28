@@ -8,8 +8,19 @@ import {
   nseHolidayName,
   nseHolidayYearsLabel,
 } from "../js/data/nseCalendar.js";
-import { nseExpected2027Section } from "../js/data/nseCalendarExpected.js";
 import { lastSessionIst } from "../api/_session.js";
+import { appInfo } from "../api/_appInfo.js";
+import { sessionKey } from "../js/features/digestRules.js";
+import { dayInfo } from "../edge/ops-watch/src/calendar.js";
+
+// Page files ask the browser a few things when they load.
+const none = { matches: false, addEventListener() {}, getItem: () => null, setItem() {}, removeItem() {} };
+Object.assign(globalThis, { matchMedia: () => none, screen: { width: 1280, height: 800 }, localStorage: none, sessionStorage: none, location: new URL("http://127.0.0.1/"), addEventListener() {}, dispatchEvent() {}, window: globalThis, document: { ...none, documentElement: none, querySelector: () => null, cookie: "" } });
+const { marketStatus } = await import("../js/data/prices.js");
+const { sessionDay } = await import("../js/data/portfolioDay.js");
+const { latestSession } = await import("../js/data/companyNews.js");
+const { getActiveEvents } = await import("../js/components/eventMarquee.js");
+const { SYSTEM_PROMPT, SYSTEM_PROMPT_LEAN } = await import("../js/coach/persona.js");
 
 assert.equal(nseHolidayName("2026-10-20"), "Dussehra");
 assert.equal(isNseTradingDay("2026-10-20", "Tue"), false);
@@ -38,10 +49,37 @@ const thisYear = Number(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolka
 assert.ok(NSE_HOLIDAY_YEARS.includes(thisYear), `the calendar has no holidays for ${thisYear}`);
 assert.equal(nseHolidayYearsLabel(), NSE_HOLIDAY_YEARS.join(" and "));
 
-// The coach's "expected 2027" section shows only while 2027 is not official.
-const section = nseExpected2027Section("INTRO ");
-if (NSE_HOLIDAY_YEARS.includes(2027)) assert.equal(section, "");
-else assert.match(section, /^INTRO 2027-01-26: Republic Day/);
+// The days of 2027 that no moon can move: they were missing until 28 December 2026.
+if (thisYear < 2029) for (const d of ["2027-01-26", "2027-03-26", "2027-04-14"]) assert.ok(nseHolidayName(d), `${d} is not in the calendar`);
+
+// On every listed weekday each part of the site knows it at 11:00, and names the last open day.
+const weekday = (ymd) => new Date(`${ymd}T00:00:00Z`).toUTCString().slice(0, 3);
+const shut = (ymd) => ["Sat", "Sun"].includes(weekday(ymd)) || !!NSE_HOLIDAYS[ymd];
+const listed = Object.keys(NSE_HOLIDAYS).filter((d) => !["Sat", "Sun"].includes(weekday(d)));
+const RealDate = Date;
+const setClock = (ms) => { globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [ms])); } static now() { return ms; } }; };
+for (const day of listed) {
+  const now = RealDate.parse(`${day}T11:00:00+05:30`);
+  let before = day;
+  do before = new RealDate(RealDate.parse(before) - 86_400_000).toISOString().slice(0, 10); while (shut(before));
+  setClock(now);
+  const s = marketStatus(), line = getActiveEvents().find((e) => e.kind === "holiday");
+  assert.ok(s.state === "closed" && s.isHoliday && s.holidayName === NSE_HOLIDAYS[day] && s.nextOpenAt > now + 12 * 3_600_000, `the market badge on ${day}`);
+  assert.ok(line?.text.includes(NSE_HOLIDAYS[day]), `the line at the top on ${day}`);
+  assert.equal(sessionDay(now), before, `today's move on ${day}`);
+  assert.equal(latestSession(now), before, `the news of a move on ${day}`);
+  assert.equal(sessionKey(new Date(now)), before, `the summary on ${day}`);
+  assert.equal(lastSessionIst(now).ymd, before, `the server's last session on ${day}`);
+  assert.equal(dayInfo(now).trading, false, `the watcher on ${day}`);
+  globalThis.Date = RealDate;
+}
+// Saathi is told the official dates and no guessed ones, the Android app too.
+for (const brief of [SYSTEM_PROMPT, SYSTEM_PROMPT_LEAN]) {
+  assert.ok(brief.includes(`# NSE HOLIDAYS ${nseHolidayYearsLabel()}`));
+  const told = brief.match(/\b20\d\d-\d\d-\d\d(?=: )/g);
+  assert.deepEqual([...new Set(told)].sort(), Object.keys(NSE_HOLIDAYS).sort());
+}
+assert.deepEqual(appInfo(null).holidays, { ...NSE_HOLIDAYS });
 
 // The guide names the exchange's hours of today: SEBI's circular of 15 October
 // 2026 for the closing auction, of 16 January 2026 for the time before the open.

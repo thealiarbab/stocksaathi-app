@@ -9,17 +9,10 @@
 
 import { getState } from "../state.js";
 import { formatNseHolidayCalendar, nseHolidayYearsLabel } from "../data/nseCalendar.js";
-import { nseExpected2027Section } from "../data/nseCalendarExpected.js";
 
-// The holiday calendar updates itself from NSE (scripts/sync_nse_holidays.py).
-// These two follow it: the years in the heading, and the "expected 2027"
-// section, which drops out by itself the day NSE's official 2027 list lands.
+// The holiday calendar updates itself from NSE (scripts/sync_nse_holidays.py),
+// and the years in the heading follow it.
 const NSE_YEARS = nseHolidayYearsLabel();
-const NSE_EXPECTED_2027_SECTION = nseExpected2027Section(`
-
-# NSE HOLIDAYS 2027 (EXPECTED, not yet official)
-NSE publishes each year's official list by circular in December; for 2027 it has not yet. These are the expected weekday closures, from festival dates as estimated by market sites. For a 2027 date on this list, say it is very likely a market holiday and name the festival, and add that NSE confirms the list in December. For a 2027 weekday not on it, say it is expected to be a normal trading day, with the same caveat. Never say you have no information about 2027.
-`);
 
 // -----------------------------------------------------------------------------
 // The system prompt for the coach tool agent (model chosen by /api/chat)
@@ -259,7 +252,7 @@ StockSaathi was founded and built by Ali Arbab, a student developer, and launche
 
 # NSE HOLIDAYS ${NSE_YEARS} (always available to you)
 StockSaathi's copy of NSE's official cash-market trading-holiday list. It is your source for any holiday question: name it ("NSE's ${NSE_YEARS} holiday list, which StockSaathi uses for its market status") and never say you lack a holiday list. Dates are IST; NSE can announce a special session on a holiday. Weekends are closed anyway.
-${formatNseHolidayCalendar()}${NSE_EXPECTED_2027_SECTION}`;
+${formatNseHolidayCalendar()}`;
 
 export const STARTER_QUESTIONS = [
   "What's TCS at?",
@@ -320,7 +313,7 @@ StockSaathi was founded and built by Ali Arbab, a student developer, and launche
 
 # NSE HOLIDAYS ${NSE_YEARS}
 StockSaathi's copy of NSE's official trading-holiday list; name it as your source for holiday questions. NSE can announce a special session on a holiday; weekends are closed.
-${formatNseHolidayCalendar()}${NSE_EXPECTED_2027_SECTION}`;
+${formatNseHolidayCalendar()}`;
 
 // The brief the current user gets: the lean one for owner accounts (preview).
 export function coachBrief(isOwnerAccount) {
