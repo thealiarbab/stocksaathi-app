@@ -80,6 +80,24 @@ for (const [category, name, word] of [
 eq(F.fundKindWord({ category: "Index Funds - Hybrid Fund", name: "HDFC Nifty LargeMidcap250 Plus 8-13 yr G-sec 70:30 Index Fund - Direct Plan - Growth", category_bucket: "Index" }), "Index of shares and bonds", "an index fund that also holds shares");
 eq(F.fundRowLine({ category: "Exchange Traded Funds (ETFs) - Debt ETF", name: "UTI Nifty 1D Rate Liquid ETF - Growth - Direct Plan - Growth", category_bucket: "Index" }), "ETF", "a name that says Growth twice");
 
+// Until when an order counts for the same day (the server: 2027-01-02a).
+{
+  const at = (category, side) => F.fundCutoff({ category }, side) / 60;
+  eq([at("Debt Scheme - Money Market Fund", "BUY"), at("Income/Debt Oriented Schemes - Money Market Fund", "SELL")], [15, 15], "a money market fund closes at 15:00");
+  eq([at("Debt Scheme - Liquid Fund", "BUY"), at("Debt Scheme - Liquid Fund", "SELL")], [13.5, 15], "a liquid fund: 13:30 to buy, 15:00 to redeem");
+  eq([at("Debt Scheme - Overnight Fund", "BUY"), at("Debt Scheme - Overnight Fund", "SELL")], [13.5, 19], "an overnight fund: 13:30 to buy, 19:00 to redeem");
+  eq([at("Equity Scheme - Flexi Cap Fund", "BUY"), at(undefined, "SELL")], [15, 15], "every other fund: 15:00");
+  const say = (category, side, minute, more) => F.fundOrderNote({ category }, side, { minute, shut: false, clock24: true, ...more });
+  const REAL = " A real liquid or overnight fund usually gives the NAV of the day before.";
+  eq(say("Debt Scheme - Money Market Fund", "BUY", 840), "Order before 15:00 IST today gets today's NAV (declared by 23:00 IST per SEBI).", "50,000 into a money market fund at 14:00");
+  eq(say("Debt Scheme - Liquid Fund", "SELL", 840), "Order before 15:00 IST today gets today's NAV (declared by 23:00 IST per SEBI).", "a liquid fund redeemed at 14:00");
+  eq(say("Debt Scheme - Liquid Fund", "BUY", 809), "Order before 13:30 IST today gets today's NAV (declared by 23:00 IST per SEBI)." + REAL, "a liquid buy says what a real one gets");
+  eq(say("Debt Scheme - Overnight Fund", "BUY", 810), "After the 13:30 IST cut-off, this order gets the next day's NAV." + REAL, "an overnight buy at 13:30");
+  eq(say("Debt Scheme - Overnight Fund", "SELL", 1140, { clock24: false }), "After the 7:00 PM IST cut-off, this order gets the next day's NAV.", "an overnight fund redeemed at 19:00, old look");
+  eq(say("Equity Scheme - Flexi Cap Fund", "BUY", 600, { shut: true, clock24: false }), "Markets are shut today, so this order gets the next business day's NAV (declared by 11 PM IST per SEBI).", "a closed day");
+  eq(say("Debt Scheme - Liquid Fund", "BUY", 600, { shut: true }), "Markets are shut today, so this order gets the next NAV this fund publishes (declared by 23:00 IST per SEBI).", "a liquid fund has a NAV for Sunday too");
+}
+
 // The real list, on the day the app counted it.
 {
   const now = Date.parse("2026-12-24T06:00:00Z");

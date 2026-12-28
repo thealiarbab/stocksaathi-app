@@ -80,8 +80,8 @@ const ORDER_TIMEOUT_MS = 30_000;
 const ORDER_TIMEOUT_MSG = "The server didn't answer in time, so we couldn't confirm this order. Check pending orders on your Portfolio before placing it again.";
 
 // Fund buys and redemptions are orders at any hour: units are allotted at
-// the NAV for the day the order counts for (cut-off 15:00 IST, 13:30 for
-// liquid funds), like at a real AMC. They used to go through the share
+// the NAV for the day the order counts for (cut-offs: fundCutoff in
+// ../../data/funds.js), like at a real AMC. They used to go through the share
 // path, where apply_trade has no fund price, so they only ever worked
 // after hours, and then as a price limit on the NAV.
 async function placeMfOrder(inst, side, units, navPaise, amountPaise) {

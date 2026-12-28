@@ -4,7 +4,7 @@
 // =============================================================================
 
 import { getInstrument, canonicalSymbol, ensureMfUniverseLoaded, ensureUniverseLoaded, isMfUniverseLoaded, fundFamiliesReady, getFundFamilies } from "../data/universe.js";
-import { categoryWord, fundCategory, versionChoices, versionIn, versionLabel } from "../data/funds.js";
+import { categoryWord, fundCategory, fundOrderNote, versionChoices, versionIn, versionLabel } from "../data/funds.js";
 import { track } from "../features/track.js";
 import { getQuote, getHistory, getMfHistory, historyNow, subscribeToQuotes, getFundamentals, getFreshCachedQuote } from "../data/marketData.js";
 import { buildOrderBook, buildRecentTrades } from "../data/orderBook.js";
@@ -2283,12 +2283,13 @@ function versionHint(v) {
 //
 // Indian MF mechanics that drive this UI:
 //   - Buy in RUPEES (not units). User says "invest ₹5,000".
-//   - Cutoff: 3:00 PM IST; 1:30 PM for liquid, overnight and money market
-//     funds (the server's _mf_nav_from_date). Pre-cutoff order = today's NAV
-//     (declared ~9 PM IST). Post-cutoff = tomorrow's NAV.
+//   - Cutoff: 3:00 PM IST; 1:30 PM to buy a liquid or overnight fund, 7 PM to
+//     redeem an overnight one (fundCutoff in js/data/funds.js, the server's
+//     _mf_nav_from_date). Pre-cutoff order = today's NAV (declared ~9 PM IST).
+//     Post-cutoff = tomorrow's NAV.
 //   - Settlement: T+1 (liquid) to T+3 (equity). No intraday exit.
 //   - SIP: monthly auto-debit ₹100/₹500 min, fixed deduction date.
-//   - Redemption: ₹ amount or units. Same cutoff. Exit load 1% within
+//   - Redemption: ₹ amount or units. Exit load 1% within
 //     1 year for most equity funds.
 //   - No bid/ask, no Market/Limit, no order book, no AMO.
 //
@@ -2444,21 +2445,14 @@ function _synthMfDayOverDayOhlc(rawOhlc) {
 // What an order for this fund goes by today: which day's NAV it gets, and the
 // amounts it starts from. Both looks read it from here.
 function fundOrderRules(inst, holding) {
-  // The group ("Debt") does not say it, the full category ("Debt Scheme -
-  // Liquid Fund") does. The server reads the full one.
-  const isLiquidLike = /liquid|overnight|money market/i.test(`${inst.category_bucket || ""} ${inst.category || ""}`);
-  // Same cut-offs as the server's _mf_nav_from_date.
-  const cutoffLabel = isLiquidLike ? "1:30 PM IST" : "3:00 PM IST";
   // Compute current IST hour:minute to pick same-day vs next-day NAV msg.
-  let beforeCutoff = false;
+  let minute = 24 * 60;
   try {
     const fmt = new Intl.DateTimeFormat("en-IN", {
       timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false,
     });
     const parts = fmt.formatToParts(new Date()).reduce((a, p) => (a[p.type] = p.value, a), {});
-    const totalMin = parseInt(parts.hour, 10) * 60 + parseInt(parts.minute, 10);
-    const cutoffMin = isLiquidLike ? (13 * 60 + 30) : (15 * 60);
-    beforeCutoff = totalMin < cutoffMin;
+    minute = (parseInt(parts.hour, 10) % 24) * 60 + parseInt(parts.minute, 10);
   } catch (_) {}
   // Hotfix51e: corrected NAV declaration timing. SEBI mandates AMCs
   // publish daily NAVs by 11 PM IST on every business day. In practice
@@ -2482,19 +2476,15 @@ function fundOrderRules(inst, holding) {
   // more than it may have left.
   const minMore = smallStart ? Math.max(1, Math.min(100, cashRupeesNow)) : 100;
   const amtStep = smallStart ? 1 : 100;
-  return { cutoffLabel, beforeCutoff, nonBusinessDay, smallStart, defaultAmount, minInitial, minMore, amtStep };
+  const note = (side, clock24) => fundOrderNote(inst, side, { minute, shut: nonBusinessDay, clock24 });
+  return { note, smallStart, defaultAmount, minInitial, minMore, amtStep };
 }
 
 // The same for the new look's order steps, in its words and 24-hour times.
 function fundStepRules(inst, holding) {
   const r = fundOrderRules(inst, holding);
-  const cut = /^1:30/.test(r.cutoffLabel) ? "13:30" : "15:00";
   return {
-    note: r.nonBusinessDay
-      ? "Markets are shut today, so this order gets the next business day's NAV (declared by 23:00 IST per SEBI)."
-      : r.beforeCutoff
-        ? `Order before ${cut} IST today gets today's NAV (declared by 23:00 IST per SEBI).`
-        : `After the ${cut} IST cut-off, this order gets the next day's NAV.`,
+    note: { BUY: r.note("BUY", true), SELL: r.note("SELL", true) },
     navDay: inst.nav_date ? fmtNavDay(inst.nav_date) : "", version: fundVersionOf(inst),
     start: r.defaultAmount, minFirst: r.minInitial, minMore: r.minMore, small: r.smallStart,
     closed: isTerminatedFund(inst).terminated,
@@ -2529,12 +2519,8 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
     `;
   }
   const cat = (inst.category_bucket || inst.category || "").toLowerCase();
-  const { cutoffLabel, beforeCutoff, nonBusinessDay, smallStart, defaultAmount, minInitial, minMore, amtStep } = fundOrderRules(inst, holding);
-  const navNote = nonBusinessDay
-    ? `Markets are shut today, so this order gets the <strong>next business day's NAV</strong> (declared by 11 PM IST per SEBI).`
-    : beforeCutoff
-      ? `Order before <strong>${cutoffLabel}</strong> today gets <strong>today's NAV</strong> (declared by 11 PM IST per SEBI).`
-      : `After the <strong>${cutoffLabel}</strong> cut-off, this order gets the <strong>next day's NAV</strong>.`;
+  const { note, smallStart, defaultAmount, minInitial, minMore, amtStep } = fundOrderRules(inst, holding);
+  const navNote = escapeHtml(note(ui.side === "SELL" && holding ? "SELL" : "BUY"));
 
   // Holding card (only when user holds the fund).
   const holdingHtml = holding ? (() => {

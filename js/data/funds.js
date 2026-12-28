@@ -30,6 +30,30 @@ export function fundHasEnded(inst, nowMs = Date.now()) {
   return false;
 }
 
+// ── Until when an order counts for the same day ─────────────────────────────
+// Minutes of the day in India, the same times as the server's
+// _mf_nav_from_date. From this minute on the order counts for the next day.
+export function fundCutoff(inst, side) {
+  const c = String(inst?.category || "").toLowerCase();
+  const overnight = c.includes("overnight");
+  if (side === "SELL") return overnight ? 19 * 60 : 15 * 60;
+  return overnight || c.includes("liquid") ? 13 * 60 + 30 : 15 * 60;
+}
+
+/** What the page says about the day an order placed now counts for. clock24: "13:30", else "1:30 PM". */
+export function fundOrderNote(inst, side, { minute, shut, clock24 = false }) {
+  const cut = fundCutoff(inst, side), h = Math.floor(cut / 60), m = String(cut % 60).padStart(2, "0");
+  const at = clock24 ? `${h}:${m} IST` : `${h > 12 ? h - 12 : h}:${m} ${h >= 12 ? "PM" : "AM"} IST`;
+  const by = clock24 ? "23:00 IST" : "11 PM IST";
+  // Real money for these two arrives in the morning and gets the price of the day before.
+  const early = side === "BUY" && /liquid|overnight/i.test(inst?.category || "");
+  if (shut) return `Markets are shut today, so this order gets the next ${early ? "NAV this fund publishes" : "business day's NAV"} (declared by ${by} per SEBI).`;
+  const real = early ? " A real liquid or overnight fund usually gives the NAV of the day before." : "";
+  return minute < cut
+    ? `Order before ${at} today gets today's NAV (declared by ${by} per SEBI).${real}`
+    : `After the ${at} cut-off, this order gets the next day's NAV.${real}`;
+}
+
 // ── Group and risk, from AMFI's category in words ───────────────────────────
 // Order matters: a gold ETF is a commodity before it is an index fund.
 export function fundGroupFor(category) {

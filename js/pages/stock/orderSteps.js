@@ -213,7 +213,7 @@ export function mountOrderSteps(el, first) {
     const navLine = $(".o2-nav");
     navLine.hidden = !fund();
     $(".o2-type").hidden = !!fund();
-    if (fund()) navLine.lastElementChild.textContent = c.fund.note;
+    if (fund()) navLine.lastElementChild.textContent = c.fund.note[b ? "BUY" : "SELL"];
     const notes = [];
     for (const el2 of el.querySelectorAll(".o2-shut")) {
       el2.hidden = open() || !!fund();
@@ -425,7 +425,7 @@ export function mountOrderSteps(el, first) {
         row("About", `${formatQty(p.qty, "MF")} units`),
         b ? row("Cash left", formatPrice(c.cashPaise - p.holdPaise)) : row("You get about", formatPrice(p.holdPaise)),
       ]);
-      $(".o2-fine").textContent = `${c.fund.note} The exact ${b ? "units" : "amount"} ${b ? "come" : "comes"} with it. Virtual money.`;
+      $(".o2-fine").textContent = `${c.fund.note[b ? "BUY" : "SELL"]} The exact ${b ? "units" : "amount"} ${b ? "come" : "comes"} with it. Virtual money.`;
       return;
     }
     const n = `${formatQty(p.qty, c.inst.kind)} ${plural(p.qty, "share", "shares")}`;
