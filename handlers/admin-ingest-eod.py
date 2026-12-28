@@ -34,8 +34,9 @@ flows) and "ipos" (the IPO list) from scripts/market_extras.py, stored by
 admin_ingest_market_extras() (migration 2026-11-24j).
 
 With "share_events": [[symbol, ex_date, factor, subject], ...] (splits and
-bonus issues, scripts/sync_share_events.py): stored and applied by
-admin_ingest_share_events() (migration 2026-12-24b).
+bonus issues, scripts/sync_share_events.py), or {rows, from, to, unclear} when
+the list came whole: stored and applied by admin_ingest_share_events()
+(migrations 2026-12-24b and 2027-01-04c).
 With "symbol_changes": [[old, new, day], ...] (same script): shares with a new
 name, moved by admin_ingest_symbol_changes() (migration 2026-12-28h).
 

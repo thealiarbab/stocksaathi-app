@@ -7,7 +7,7 @@
 // [ex-date, shares after for each share before], from NSE corporate actions. A
 // bonus of 1 for 3 is 4/3 with all its digits: 30 shares are 40 then.
 // The holdings side is public.share_events in the database. The list is
-// written every day by a script; it only grows.
+// written every day by a script. An event the exchange moves or calls off goes out.
 // <events> written by scripts/sync_share_events.py
 export const SHARE_EVENTS = {
   "AASTHA": [["2026-09-28", 2]],

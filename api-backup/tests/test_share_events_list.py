@@ -57,6 +57,50 @@ def test_a_bonus_of_one_for_three_gives_whole_shares(tmp_path, monkeypatch):
     assert s.write_file(s.combine([("CUB", day, "Bonus 1:3")], print)) == []
 
 
+def _nse(monkeypatch, tmp_path, lists):
+    def get(url, referer):
+        got = lists[url.split("index=")[1].split("&")[0]]
+        if isinstance(got, Exception):
+            raise got
+        return [{"symbol": a, "isin": None, "exDate": d.strftime("%d-%b-%Y"), "subject": w} for a, d, w in got]
+    monkeypatch.setattr(s, "get", get)
+    (tmp_path / "js" / "data").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "js" / "data" / "mfFull.json").write_text("[]", encoding="utf-8")
+    f = tmp_path / "js" / "data" / "shareEvents.js"
+    f.write_text("%s\nexport const SHARE_EVENTS = {\n  \"MOVES\": [[\"2027-01-08\", 2]],\n};\n%s\n" % (s.START, s.END), encoding="utf-8")
+    monkeypatch.setattr(s, "ROOT", tmp_path)
+    monkeypatch.setattr(s, "FILE", f)
+    monkeypatch.setattr(sys, "argv", ["x"])
+    monkeypatch.setenv("CRON_SECRET", "x")
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    return f
+
+
+def test_a_split_that_is_moved_stands_for_the_new_day_only(tmp_path, monkeypatch):
+    sent = []
+    lists = {"equities": [("MOVES", dt.date(2027, 1, 15), "Bonus 1:1"), ("ODD", dt.date(2027, 1, 5), "Bonus issue")], "sme": [("X", dt.date(2027, 1, 4), "Dividend - Rs 1 Per Share")], "mf": []}
+    f = _nse(monkeypatch, tmp_path, lists)
+
+    def post(body, secret):
+        sent.append(body["share_events"])
+        return {"ok": True, "by_hand": [], "taken_out": [["MOVES", "2027-01-08"]]}
+    monkeypatch.setattr(s, "post", post)
+    assert s.main() == 0
+    assert '"MOVES": [["2027-01-15", 2]],' in f.read_text(encoding="utf-8")
+    today = dt.datetime.now(s.IST).date()
+    assert sent[0]["rows"] == [["MOVES", "2027-01-15", 2, "Bonus 1:1"]] and sent[0]["unclear"] == [["ODD", "2027-01-05"]]
+    assert (sent[0]["from"], sent[0]["to"]) == ((today - dt.timedelta(days=s.BACK)).isoformat(), (today + dt.timedelta(days=s.AHEAD)).isoformat())
+
+
+def test_a_list_that_came_in_part_takes_nothing_out(tmp_path, monkeypatch):
+    row, sent = [("MOVES", dt.date(2027, 1, 15), "Bonus 1:1")], []
+    for lists in ({"equities": row, "sme": [], "mf": []}, {"equities": [], "sme": row, "mf": []}, {"equities": row, "sme": row, "mf": OSError("no answer")}):
+        _nse(monkeypatch, tmp_path, lists)
+        monkeypatch.setattr(s, "post", lambda body, secret: sent.append(body["share_events"]) or {"ok": True})
+        assert s.main() == 0
+    assert sent == [[["MOVES", "2027-01-15", 2, "Bonus 1:1"]]] * 3         # rows only, without the days
+
+
 def test_one_event_under_two_days_stands_once(tmp_path, monkeypatch):
     # The owner entered it for the 29th and it reached holdings; NSE says the 30th.
     f = tmp_path / "shareEvents.js"
