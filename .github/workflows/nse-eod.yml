@@ -181,7 +181,7 @@ jobs:
           exit $code
 
   # Dividends -> public.share_dividends. The database pays the holders 30 days
-  # after the ex-date (cron job dividends). Three runs a day: a run that cannot
+  # after the ex-date (cron job dividends). Three runs each weekday: a run that cannot
   # read all of NSE's list sends nothing, the next one makes it good.
   dividends:
     runs-on: ubuntu-latest
