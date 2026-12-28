@@ -134,7 +134,7 @@ def main():
     secret = os.environ.get("CRON_SECRET", "").strip()
     if "--print" in sys.argv or not secret:
         return 0
-    return 0 if post({"kind": "status", "rows": rows}, secret) else 1
+    return 0 if post({"kind": "status", "rows": rows}, secret) is not None else 1
 
 
 if __name__ == "__main__":

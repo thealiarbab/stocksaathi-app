@@ -18,7 +18,7 @@ import { nseHolidayName } from "./nseCalendar.js";
 import { adjustBars, adjustPrevClose } from "./shareEvents.js";
 import { navToPaise } from "./valuation.js";
 import { askTime, endMissing, seenOf } from "./dayEnd.js";
-import { barsMayBeOld, barsNow, betterQuote, quoteNow } from "./splitDay.js";
+import { barsMayBeOld, barsNow, betterQuote, navBefore, quoteNow } from "./splitDay.js";
 
 // Hotfix68a: BSE-only stocks need ".BO" suffix when forwarded to Yahoo via
 // /api/live-quote etc. The server's existing logic (`ticker = symbol if "."
@@ -742,7 +742,7 @@ export async function getMfHistory(symbol, tf = "1Y") {
   const key = `${symbol}|${tf}`;
 
   const cached = _mfHistoryCache.get(key);
-  if (cached && Date.now() - cached.ts < MF_HISTORY_TTL_MS) return cached.data;
+  if (cached && Date.now() - cached.ts < MF_HISTORY_TTL_MS) return _historyOfToday(symbol, cached.data);
 
   // "MF_118718" → "118718". Reject anything that doesn't look like an
   // AMFI scheme code so we don't burn an upstream call we know will fail.
@@ -758,7 +758,7 @@ export async function getMfHistory(symbol, tf = "1Y") {
     );
     if (res?.ok && Array.isArray(res.ohlc) && res.ohlc.length) {
       result = {
-        ohlc:        res.ohlc,
+        ohlc:        adjustBars(symbol, res.ohlc),
         source:      "mfapi",
         scheme_name: res.scheme_name || "",
         fund_house:  res.fund_house  || "",
@@ -782,7 +782,7 @@ export async function getMfHistory(symbol, tf = "1Y") {
     result = { ...result, ohlc: _sliceLastDays(result.ohlc, 7) };
   }
   _mfHistoryCache.set(key, { data: result, ts: cachedAt(result, MF_HISTORY_TTL_MS) - (result.stale ? MF_HISTORY_TTL_MS - 5 * 60_000 : 0) });
-  return result;
+  return _historyOfToday(symbol, result);
 }
 
 // ---------- Live polling ---------------------------------------------------
@@ -906,14 +906,11 @@ function synthMFQuote(symbol, inst) {
     if (!key.startsWith(symbol + "|")) continue;
     const ohlc = entry?.data?.ohlc;
     if (Array.isArray(ohlc) && ohlc.length >= 2) {
-      // The NAV before this one is told by its day: the history can end a day
-      // before the list or be a day ahead of it. A liquid fund moves by less
-      // than a paisa, so the price itself tells nothing. More than ten days
-      // back it is an old copy (or a fund that is hardly ever priced), no day's move.
-      const navDay = Date.parse(inst.nav_date);
-      const prev = ohlc.filter((k) => k.t < navDay).pop();
-      if (prev && prev.c > 0 && navDay - prev.t <= 10 * 86400000) {
-        prevPaise = prev.c;
+      // The NAV before this one is told by its day. A liquid fund moves by less
+      // than a paisa, so the price itself tells nothing.
+      const prev = navBefore(symbol, ohlc, inst.nav_date, inst.nav_size);
+      if (prev) {
+        prevPaise = prev;
         changePct = (basePaise - prevPaise) / prevPaise;
         changeOn = inst.nav_date;
         break;
@@ -933,6 +930,8 @@ function synthMFQuote(symbol, inst) {
     ts: Date.now(),
     stale: false,
     source: "mf-static",
+    // Whose units the NAV is in, for a fund with a unit split (splitDay.js).
+    ...(inst.nav_size ? { sizeDay: inst.nav_size } : null),
   };
 }
 

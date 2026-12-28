@@ -10,7 +10,11 @@ Ratios and dates come from the exchange only, never from a price move. An
 entry whose wording gives no clear ratio is printed as a warning and left out.
 BSE answers scripts with 403, so a share listed only there is not covered:
 admin_share_event_gaps() lists held shares whose close fell like a split with
-no event on file, and the database side warns the owner.
+no event on file, and the database side warns the owner. He enters ratio and
+day on his page (Tools, Markets); the answer of the database brings them here.
+
+An ETF stands on the site twice, as a share (GOLDADD) and in the fund list
+(MF_151737). Its unit splits (NSE's list "mf") are stored for both.
 
   python scripts/sync_share_events.py            update the file, POST when CRON_SECRET is set
   python scripts/sync_share_events.py --print    fetch and print, change nothing
@@ -71,15 +75,30 @@ def get(url, referer):
         return json.loads(r.read().decode("utf-8", "replace"))
 
 
+def with_funds(rows, funds):
+    """[(symbol, ISIN, day, subject), ...] -> the same without ISIN, and once more
+    for the fund of the fund list with that ISIN. The ISIN changes with the split,
+    so the two are only found as long as the day has not come."""
+    by_isin = {i: f["symbol"] for f in funds for i in (f.get("isin_growth"), f.get("isin_idcw")) if i}
+    out = [(s, day, subject) for s, _, day, subject in rows]
+    return out + [(by_isin[i], day, subject) for _, i, day, subject in rows if i in by_isin]
+
+
 def nse(a, b):
     out = []
-    for index in ("equities", "sme"):
-        rows = get("https://www.nseindia.com/api/corporates-corporateActions?index=%s&from_date=%s&to_date=%s"
-                   % (index, a.strftime("%d-%m-%Y"), b.strftime("%d-%m-%Y")),
-                   "https://www.nseindia.com/companies-listing/corporate-filings-actions")
+    for index in ("equities", "sme", "mf"):
+        try:
+            rows = get("https://www.nseindia.com/api/corporates-corporateActions?index=%s&from_date=%s&to_date=%s"
+                       % (index, a.strftime("%d-%m-%Y"), b.strftime("%d-%m-%Y")),
+                       "https://www.nseindia.com/companies-listing/corporate-filings-actions")
+        except Exception as e:
+            if index != "mf":
+                raise
+            print("::warning::the list of ETFs was not read, the shares go on: %s" % e)
+            rows = []
         for x in rows:
-            out.append((x["symbol"], dt.datetime.strptime(x["exDate"], "%d-%b-%Y").date(), " ".join(x["subject"].split())))
-    return out
+            out.append((x["symbol"], x.get("isin"), dt.datetime.strptime(x["exDate"], "%d-%b-%Y").date(), " ".join(x["subject"].split())))
+    return with_funds(out, json.loads((ROOT / "js" / "data" / "mfFull.json").read_text(encoding="utf-8")))
 
 
 def combine(rows, warn):
@@ -163,7 +182,7 @@ def post(body, secret):
     with urllib.request.urlopen(req, timeout=60) as r:
         res = json.loads(r.read())
     print(json.dumps(res)[:600])
-    return bool(res.get("ok"))
+    return res if res.get("ok") else None
 
 
 def sync_names(today, secret):
@@ -201,10 +220,11 @@ def read_file():
     return text, i, j, have
 
 
-def write_file(events):
-    """Adds and corrects; an entry is never dropped, old charts still need it."""
+def write_file(events, gone=()):
+    """Adds and corrects; an entry is never dropped, old charts still need it.
+    gone: what the owner had entered and took out again."""
     text, i, j, have = read_file()
-    new = dict(have)
+    new = {k: f for k, f in have.items() if k not in gone}
     new.update({(s, d.isoformat()): float(num(f)) for (s, d), (f, _) in events.items()})
     if new == have:
         return []
@@ -213,7 +233,13 @@ def write_file(events):
         by.setdefault(s, []).append('["%s", %s]' % (d, int(f) if f == int(f) else repr(f)))
     lines = ["export const SHARE_EVENTS = {"] + ['  "%s": [%s],' % (s, ", ".join(v)) for s, v in by.items()] + ["};"]
     FILE.write_bytes((text[:i] + START + "\n" + "\n".join(lines) + "\n" + text[j:]).encode("utf-8"))
-    return sorted(k for k in new if new[k] != have.get(k))
+    return sorted(k for k in {**have, **new} if new.get(k) != have.get(k))
+
+
+def by_hand(res):
+    """The owner's own entries out of the answer of the database."""
+    events = {(s, dt.date.fromisoformat(d)): (Fraction(str(f)), "by hand") for s, d, f in res.get("by_hand") or []}
+    return events, {(s, d) for s, d in res.get("taken_out") or []}
 
 
 def main():
@@ -232,19 +258,20 @@ def main():
         for (s, d), (f, why) in sorted(events.items(), key=lambda x: x[0][1]):
             print(s, d, num(f), why, sep="|")
         return 0
+    secret, taken = os.environ.get("CRON_SECRET"), True
     added = write_file(events)
+    if secret:
+        res = post({"share_events": [[s, d.isoformat(), num(f), why[:300]] for (s, d), (f, why) in events.items()]}, secret)
+        taken = res is not None
+        added += [k for k in write_file(*by_hand(res or {})) if k not in added]
     summary = ", ".join("%s %s" % k for k in added)
     print("site file: %s" % (summary or "unchanged"))
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
             fh.write("summary=%s\n" % summary[:180])
-    secret = os.environ.get("CRON_SECRET")
-    if secret and events:
-        body = {"share_events": [[s, d.isoformat(), num(f), why[:300]] for (s, d), (f, why) in events.items()]}
-        if not post(body, secret):
-            print("::error::the database did not take the events")
-            return 1
-    return 0
+    if not taken:
+        print("::error::the database did not take the events")
+    return 0 if taken else 1
 
 
 if __name__ == "__main__":

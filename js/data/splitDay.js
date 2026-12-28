@@ -16,7 +16,7 @@
 //
 // Tests: scripts/test-split-day.mjs, scripts/test-split-day-page.py.
 // =============================================================================
-import { SHARE_EVENTS, TURN_MS, missingPart } from "./shareEvents.js";
+import { SHARE_EVENTS, TURN_MS, adjustBars, missingPart, sharesSince } from "./shareEvents.js";
 import { serverNow } from "./serverTime.js";
 
 export const PRICE_ON_ITS_WAY = "Price on its way";
@@ -25,6 +25,7 @@ const DAY = 86400000;
 const at = (day, hhmm) => Date.parse(`${day}T${hhmm}:00+05:30`);
 const istDay = (ms) => new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10);
 const realNow = () => +serverNow();
+const isNav = (q) => q?.source === "mf-static";
 const isReal = (q) => !!q && q.source !== "synthetic" && q.pricePaise > 0;
 const timeOf = (q) => Number(q.ts) || Date.parse(q.ts);
 const opens = (day) => at(day, "09:15");
@@ -55,7 +56,8 @@ function priceAfter(day, q) {
 }
 
 function times(q, f) {
-  const cut = (v) => (v > 0 ? paise(v * f) : v);
+  // A NAV has four decimals, so two of a paisa.
+  const cut = (v) => (!(v > 0) ? v : isNav(q) ? Math.round(v * f * 100) / 100 : paise(v * f));
   return { ...q, pricePaise: cut(q.pricePaise), prevClosePaise: cut(q.prevClosePaise), high: cut(q.high), low: cut(q.low), volume: q.volume > 0 ? Math.round(q.volume / f) : q.volume };
 }
 
@@ -74,8 +76,29 @@ export function quoteNow(symbol, q, now = realNow(), events = SHARE_EVENTS) {
   }
   if (f === 1) return q;
   const out = { ...times(q, f), sizeDay: size || "0" };
-  // The day of the event has not moved before its first trade.
-  return old ? { ...out, prevClosePaise: out.pricePaise, changePct: 0 } : out;
+  // The day of the event has not moved before its first trade. The move of a fund
+  // belongs to the day of its NAV and stays.
+  return old && !isNav(q) ? { ...out, prevClosePaise: out.pricePaise, changePct: 0 } : out;
+}
+
+/** The NAV of a row of the fund list in units of now, and the day whose size that
+ *  is ("" for a fund without an event). An ETF in the fund list has unit splits:
+ *  until the evening of the day its newest NAV is of the old unit. */
+export function navToday(row, now = realNow(), events = SHARE_EVENTS) {
+  if (!events[row.symbol] || !(row.nav > 0) || !row.nav_date) return { nav: row.nav, sizeDay: "" };
+  const day = String(row.nav_date).slice(0, 10), f = sharesSince(row.symbol, at(day, "12:00"), now, events);
+  return { nav: f === 1 ? row.nav : Math.round(row.nav / f * 10000) / 10000, sizeDay: f === 1 ? day : istDay(now) };
+}
+
+/** The NAV before that of navDate out of a fund's history ([{ t, c }]), in the size
+ *  of sizeDay. The history can end a day before the list or be a day ahead of it.
+ *  null: none in the ten days before, an old copy or a fund that is hardly ever priced. */
+export function navBefore(symbol, ohlc, navDate, sizeDay = "", events = SHARE_EVENTS) {
+  const day = Date.parse(navDate), bars = events[symbol] ? adjustBars(symbol, ohlc, events) : ohlc;
+  const prev = (bars || []).filter((k) => k.t < day).pop();
+  if (!prev || !(prev.c > 0) || day - prev.t > 10 * DAY) return null;
+  const last = events[symbol] && sizeDay ? istDay(bars[bars.length - 1].t) : sizeDay;
+  return (events[symbol] || []).reduce((c, [d, f]) => (d > last && d <= sizeDay ? c / f : d <= last && d > sizeDay ? c * f : c), prev.c);
 }
 
 /** All quotes of a page's own copy in the size of now. Same object when none changes. */

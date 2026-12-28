@@ -3,7 +3,7 @@
 // The page itself: scripts/test-split-day-page.py.
 //   node scripts/test-split-day.mjs
 import assert from "node:assert/strict";
-import { barsMayBeOld, barsNow, betterQuote, fitting, heldToday, onWayWords, orderStop, perShareNow, priceOnWay, quoteNow, quotesNow, sharesBehind, sharesBehindBy, sharesToReadAgain, splitToday } from "../js/data/splitDay.js";
+import { barsMayBeOld, barsNow, betterQuote, fitting, heldToday, navBefore, navToday, onWayWords, orderStop, perShareNow, priceOnWay, quoteNow, quotesNow, sharesBehind, sharesBehindBy, sharesToReadAgain, splitToday } from "../js/data/splitDay.js";
 
 let n = 0;
 const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -138,6 +138,28 @@ ok(per(five, 20000, "28T09:13") === five && per(five, 20200, "29T10:00") === fiv
 is(per({ ...five, eps: 50 }, 20000, "29T10:00"), five, "each by its own: only the profit was still old");
 is(per(facts, 50000, "28T10:00", events(2)).fifty_two_week_high, 600, "a price inside both ranges, on the day itself: divided");
 ok(per(facts, 20000, "28T10:00", { X: [["2026-11-30", 5]] }) === facts && per(facts, null, "28T10:00") === facts && per(null, 20000, "28T10:00") === null, "weeks later, without a price or without figures: left alone");
+
+// ---- a unit split of an ETF in the fund list: one NAV a day, in the evening ----
+// The gold ETF: 154.9612 and 152.3813 before the day, 15.3425 on it. Here 1 to 10 on the 28th.
+{
+  const F = { X: [["2026-12-28", 10]] }, row = { symbol: "X", nav: 152.3813, nav_date: "2026-12-24" };
+  const navs = [["23", 1549612], ["24", 1523813]].map(([d, c]) => ({ t: t(`${d}T00:00`), c: c / 100 }));
+  is([navToday(row, t("28T09:12"), F), navToday(row, t("28T09:13"), F)], [{ nav: 152.3813, sizeDay: "2026-12-24" }, { nav: 15.2381, sizeDay: "2026-12-28" }], "the NAV of the evening before, in the units of now");
+  is(navToday({ ...row, nav: 15.3425, nav_date: "2026-12-28" }, t("29T10:00"), F), { nav: 15.3425, sizeDay: "2026-12-28" }, "the NAV of the day itself is in new units already");
+  is(navToday({ ...row, symbol: "TCS" }, t("29T10:00"), F), { nav: 152.3813, sizeDay: "" }, "a fund without a split");
+  const q = { symbol: "X", source: "mf-static", pricePaise: 15238.13, prevClosePaise: 15496.12, changePct: -0.016649, changeOn: "2026-12-24", sizeDay: "2026-12-24", ts: t("28T09:20") };
+  const now = quoteNow("X", q, t("28T09:20"), F);
+  ok(now.pricePaise === 1523.81 && now.prevClosePaise === 1549.61 && now.changePct === q.changePct && now.sizeDay === "2026-12-28", "a page left open: divided, the move of the 24th stays");
+  ok(quoteNow("X", q, t("28T09:12"), F) === q, "until 09:13 as it was");
+  // The NAV before, whichever of the two lists is ahead.
+  is(navBefore("X", navs, "2026-12-24", "2026-12-24", F), 15496.12, "both old");
+  is(navBefore("X", navs, "2026-12-24", "2026-12-28", F), 1549.612, "the list read again after 09:13, the history still old");
+  is(Math.round(navBefore("X", [...navs, { t: t("28T00:00"), c: 1534.25 }], "2026-12-28", "2026-12-28", F) * 1000), 1523813, "both new, the step still in the history");
+  const cutNavs = [...navs.map((k) => ({ ...k, c: k.c / 10 })), { t: t("28T00:00"), c: 1534.25 }];
+  is(Math.round(navBefore("X", cutNavs, "2026-12-28", "2026-12-28", F) * 1000), 1523813, "both new, the history divided");
+  is(Math.round(navBefore("X", cutNavs, "2026-12-24", "2026-12-24", F) * 100), 1549612, "the history a day ahead of a page left open");
+  is(navBefore("X", [], "2026-12-24", "2026-12-24", F), null, "no history");
+}
 
 // ---- the 1D line of the portfolio, still of the session before -------------
 // 10 bought at 1,000.00 on the 24th at 11:00, worth 1,000.00 all day: a flat line.

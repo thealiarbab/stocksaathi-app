@@ -57,9 +57,13 @@ const W = [bar("2026-05-25", 25000), bar("2026-06-01", 26400), bar("2026-06-08",
 ok(adjustBars("CUB", W)[1].c === 19800 && adjustBars("CUB", W)[2].c === 19900, "bars of a week: the week with the day ends in the new size");
 ok(adjustBars("CUB", W.slice(0, 2)).length === 2 && adjustBars("CUB", W.slice(0, 2))[1].c === 26400, "no bar after the day");
 
-// The daily list: every entry is a real date and a ratio, none for a fund.
+// The daily list: every entry is a real date and a ratio. A fund is only there
+// as the twin of an ETF (GOLDADD is MF_151737 in the fund list).
 for (const [s, list] of Object.entries(SHARE_EVENTS)) for (const [d, f] of list)
-  assert.ok(!s.startsWith("MF_") && /^20\d\d-\d\d-\d\d$/.test(d) && f > 0 && f <= 100 && f !== 1, `${s} ${d} ${f}`);
+  assert.ok((!s.startsWith("MF_") || Object.entries(SHARE_EVENTS).some(([e, l]) => !e.startsWith("MF_") && l.some((x) => x[0] === d && x[1] === f))) && /^20\d\d-\d\d-\d\d$/.test(d) && f > 0 && f <= 100 && f !== 1, `${s} ${d} ${f}`);
+for (const [etf, fund, day] of [["PSUBANK", "MF_106929", "2026-07-10"], ["HEALTHADD", "MF_152306", "2026-07-03"], ["MIDQ50ADD", "MF_149403", "2026-07-03"],
+  ["IVZINNIFTY", "MF_115284", "2026-07-31"], ["GOLDADD", "MF_151737", "2026-08-28"], ["SILVERADD", "MF_150523", "2026-08-28"]])
+  ok([etf, fund].every((x) => SHARE_EVENTS[x]?.[0][0] === day && SHARE_EVENTS[x][0][1] === 10), `${etf}: 1 unit became 10, in both lists`);
 ok(SHARE_EVENTS.BOSCHLTD[0][1] === 20 && SHARE_EVENTS.TECHM[0][1] === 2, "Bosch and Tech Mahindra are on the list");
 // Shares since: before the open of the day, from the open on, and a day not come yet.
 const at = (s) => Date.parse(s + "+05:30"), now = at("2026-12-24T12:00:00");
