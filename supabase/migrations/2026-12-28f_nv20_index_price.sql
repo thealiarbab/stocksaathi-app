@@ -55,6 +55,12 @@ begin
     v_done := v_done + 1;
   end loop;
 
+  -- It could be bought at the index until the price code went live.
+  if exists (select 1 from public.holdings where symbol = 'NV20' and avg_cost_paise > 100000)
+     or exists (select 1 from public.limit_orders where symbol = 'NV20' and status = 'pending') then
+    raise exception 'NV20: somebody else holds or orders it at the index price, nothing changed: look first';
+  end if;
+
   -- The saved price: the fund's last close at NSE, with the time of that close.
   update public.quote_cache q
      set price_paise = e.close_paise, prev_close_paise = e.prev_close_paise, day_high_paise = e.high_paise, day_low_paise = e.low_paise,
