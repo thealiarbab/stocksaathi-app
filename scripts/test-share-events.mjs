@@ -1,7 +1,7 @@
 // js/data/shareEvents.js: a split or bonus must not draw as a crash, and a
 // real fall must stay a real fall.
 import assert from "node:assert/strict";
-import { SHARE_EVENTS, adjustBars, adjustPrevClose, inTodaysShares, sharesSince } from "../js/data/shareEvents.js";
+import { SHARE_EVENTS, adjustBars, adjustPrevClose, inTodaysShares, missingPart, sharesSince } from "../js/data/shareEvents.js";
 import { computeTradeStats } from "../js/data/tradeStats.js";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const T = (s) => Date.parse(s + "T10:00:00+05:30");
@@ -32,6 +32,30 @@ ok(Math.abs(adjustPrevClose("SBCL", 390.9, 1165.4, T("2026-12-24")) - 388.4667) 
 ok(adjustPrevClose("SBCL", 390.9, 392.0, T("2026-12-24")) === 392.0, "already right");
 ok(adjustPrevClose("BOSCHLTD", 2905, 3270, T("2026-12-24")) === 3270, "the day after");
 ok(adjustPrevClose("TCS", 100, 300, T("2026-12-24")) === 300, "no event");
+
+// Small bonus issues: the nearer of "nothing missing" and "all of it missing" wins.
+ok(missingPart(1, 1.2) === null && missingPart(1.2, 1.2) === 1.2 && missingPart(1.09, 1.2) === null && missingPart(1.1, 1.2) === 1.2, "1.2: the middle is 1.095");
+ok(adjustPrevClose("SAHANA", 1000, 1005, T("2026-07-31")) === 1005, "SAHANA, already right: +0.5%, not +19%");
+ok(Math.abs(adjustPrevClose("SAHANA", 1000, 1200, T("2026-07-31")) - 1000) < 1e-6, "SAHANA, not yet divided");
+ok(Math.abs(adjustPrevClose("CUB", 200, 264, T("2026-06-12")) - 198) < 0.001, "4 for 3, not yet divided: +1.01%, not -24%");
+const four3 = adjustBars("CUB", [bar("2026-06-10", 26000), bar("2026-06-11", 26400), bar("2026-06-12", 20000), bar("2026-06-15", 20100)]);
+ok(four3[1].c === 19800 && four3[0].c === 19500 && four3[2].c === 20000, "4 for 3 in the chart");
+ok(adjustBars("CUB", four3) === four3, "4 for 3, a second pass");
+const up = adjustBars("TRENT", [bar("2026-06-03", 450000), bar("2026-06-04", 330000)]);
+ok(up[0].c === 300000, "3 for 2 on a day it rose by 10%: the step is only 1.36");
+// Closes as Yahoo sent them on 28 December: SAHANA divided from eight days before
+// the bonus on, TRENT from 1 January on (bonus on 4 June).
+const sah = [bar("2026-07-21", 100000), bar("2026-07-22", 81600), bar("2026-07-30", 80000), bar("2026-07-31", 80500)];
+ok(adjustBars("SAHANA", sah)[0].c === 83333, "SAHANA, divided only from 22 July on");
+const tr = [bar("2025-12-31", 427900), bar("2026-01-01", 286493), bar("2026-06-03", 283840), bar("2026-06-04", 283760)];
+ok(adjustBars("TRENT", tr)[0].c === 285267 && adjustBars("TRENT", tr)[1].c === 286493, "TRENT, divided only from 1 January on");
+for (const [s, d0, d1] of [["SAHANA", "2026-07-22", "2026-07-23"], ["TRENT", "2026-02-10", "2026-02-11"]]) {
+  const drop = [bar(d0, 100000), bar(d1, 92000), bar("2026-07-31", 92500)];
+  ok(adjustBars(s, drop) === drop, `${s}: a fall of 8% stays one`);
+}
+const W = [bar("2026-05-25", 25000), bar("2026-06-01", 26400), bar("2026-06-08", 19900), bar("2026-06-15", 20100)];
+ok(adjustBars("CUB", W)[1].c === 19800 && adjustBars("CUB", W)[2].c === 19900, "bars of a week: the week with the day ends in the new size");
+ok(adjustBars("CUB", W.slice(0, 2)).length === 2 && adjustBars("CUB", W.slice(0, 2))[1].c === 26400, "no bar after the day");
 
 // The daily list: every entry is a real date and a ratio, none for a fund.
 for (const [s, list] of Object.entries(SHARE_EVENTS)) for (const [d, f] of list)

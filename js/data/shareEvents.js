@@ -84,17 +84,54 @@ export const TURN_MS = 2 * 60000;
 const istDay = (ms) => new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10);
 
 // The part of the event still missing: the whole-number divisor of the factor
-// (or the factor itself) that explains the step. null when none does, so a
-// real fall, or a history that is already right, is left alone.
+// (or the factor itself) that explains the step best. "Nothing is missing" is
+// one of the answers and the nearest wins: with a bonus of 1 for 5 a step of
+// 1.00 is a close that is already divided, one of 1.18 is not. null when none
+// explains it, so a real fall is left alone.
 export function missingPart(step, factor) {
-  const parts = [factor];
+  const parts = [1, factor];
   for (let d = 2; d < factor; d++) if (Number.isInteger(factor) && factor % d === 0) parts.push(d);
   let best = null;
   for (const p of parts) {
     const off = Math.abs(Math.log(step / p));
     if (off < 0.22 && (!best || off < best.off)) best = { p, off };
   }
-  return best && best.p;
+  return best && best.p !== 1 ? best.p : null;
+}
+
+// The first bar that ends on or after the day of the event. A bar of a week or
+// a month carries the day it began on.
+function barOfDay(bars, day) {
+  const gaps = bars.slice(1).map((k, i) => k.t - bars[i].t).sort((a, b) => a - b), long = gaps[gaps.length >> 1];
+  const from = Date.parse(day + "T00:00:00+05:30");
+  return bars.findIndex((k) => (long > 4 * DAY ? k.t + long > from : k.t >= from));
+}
+
+const isIt = (step, factor) => step > 1 && Math.abs(Math.log(step / factor)) < 0.08;
+
+// Where the history changes from the old share size to the new: the first bar
+// in the new size and the step to it, or null when nothing is missing.
+function stepOf(bars, day, factor) {
+  const ex = Date.parse(day + "T09:15:00+05:30");
+  const by = (i) => bars[i - 1].c / bars[i].c;
+  // The step of a small bonus is no bigger than a bad day. At the day itself
+  // the nearer of the two wins.
+  if (factor < 2) {
+    const i = barOfDay(bars, day);
+    if (i > 0 && missingPart(by(i), factor)) return [i, by(i)];
+  }
+  // Yahoo often divides only the last six to ten days before the event (OLIL,
+  // SAHANA), and once only the calendar year (TRENT: a step of 1.49 on 1 January
+  // for the bonus of June). So long before the event only the whole factor counts.
+  let near = null, far = null;
+  for (let i = 1; i < bars.length; i++) {
+    const age = ex - bars[i].t;
+    if (age < -5 * DAY || age > 400 * DAY) continue;
+    const r = by(i);
+    if (age <= 14 * DAY) { if (!near || r > near[1]) near = [i, r]; }
+    else if (factor >= 1.45 && isIt(r, factor) && (!far || r > far[1])) far = [i, r];
+  }
+  return near && (near[1] > 1.4 || isIt(near[1], factor)) ? near : far;
 }
 
 /** Bars [{t,o,h,l,c,v}] with the prices before a known event brought down to
@@ -104,16 +141,8 @@ export function adjustBars(symbol, bars, events = SHARE_EVENTS) {
   if (!list || !Array.isArray(bars) || bars.length < 2) return bars;
   let out = bars;
   for (const [day, factor] of list) {
-    const ex = Date.parse(day + "T09:15:00+05:30");
-    let at = -1, step = 1.4;
-    for (let i = 1; i < out.length; i++) {
-      // Yahoo sometimes adjusts only the last few days, so the step can sit
-      // up to two weeks before the event.
-      if (out[i].t < ex - 14 * DAY || out[i].t > ex + 5 * DAY) continue;
-      const r = out[i - 1].c / out[i].c;
-      if (r > step) { step = r; at = i; }
-    }
-    if (at < 0) continue;
+    const [at, step] = stepOf(out, day, factor) || [];
+    if (!at) continue;
     const p = missingPart(step, factor);
     if (!p) continue;
     const cut = (x) => (typeof x === "number" ? Math.round(x / p) : x);
