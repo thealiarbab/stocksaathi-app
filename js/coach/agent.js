@@ -11,7 +11,7 @@ import { listPendingOrders, listAllOrders } from "../features/limitOrders.js";
 import { getNews, getCompanyNews, getMoveReason } from "../data/news.js";
 import { search as searchStocks, loadSearchSnapshot, companyNamed } from "../features/stockSearch.js";
 import { getState, getPortfolioValue, getReturnSummary, getRealPricePaise, pricesOnWay } from "../state.js";
-import { fitting, splitToday } from "../data/splitDay.js";
+import { fitting, perShareNow, splitToday } from "../data/splitDay.js";
 import { computeTradeStats } from "../data/tradeStats.js";
 import { inTodaysShares, sharesSince } from "../data/shareEvents.js";
 import { SYSTEM_PROMPT } from "./persona.js";
@@ -469,10 +469,11 @@ async function execGetFundamentals(input) {
   const sym = resolveSymbolFuzzy(raw);
   if (!sym) return { ok: false, error: `No NSE stock matching "${raw}". Try search_stocks.` };
   try {
-    const [f, q] = await Promise.all([
+    const [kept, q] = await Promise.all([
       getFundamentals(sym),
       Promise.race([getQuote(sym).catch(() => null), new Promise((r) => setTimeout(() => r(null), 2500))]),
     ]);
+    const f = perShareNow(sym, kept, q && q.source !== "synthetic" ? q.pricePaise : 0);
     if (!f) return { ok: false, error: `No fundamentals on file for ${sym}. Say you don't have them; do not estimate.` };
     const num = (v, d = 2) => (typeof v === "number" && Number.isFinite(v) ? +v.toFixed(d) : null);
     const asOf = f.cached_at_ms ? new Date(f.cached_at_ms).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }) : null;

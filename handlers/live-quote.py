@@ -40,7 +40,7 @@ from urllib.parse import urlparse, parse_qs, quote as url_quote
 import os as _os_yp, sys as _sys_yp
 _sys_yp.path.insert(0, _os_yp.path.dirname(_os_yp.path.abspath(__file__)))
 from _yahoo_price import pick_price, yahoo_get  # noqa: E402
-from _prev_close import apply_eod_prev, settle  # noqa: E402
+from _prev_close import apply_eod_prev, settle, size_unsure  # noqa: E402
 import _share_events  # noqa: E402
 import _supa_http  # noqa: E402
 
@@ -594,11 +594,10 @@ class handler(BaseHTTPRequestHandler):
             for s in [s for s, q in fresh.items() if _older_than_known(s, q)]:
                 del fresh[s]
             apply_eod_prev(fresh)
-            rows = [_to_cache_row(q) for q in fresh.values()]
-            for r in rows:
-                _MEM[r["symbol"]] = r
+            for q in fresh.values():
+                _MEM[q["symbol"]] = _to_cache_row(q)
             # Still written: trades and order fills price from quote_cache.
-            write_cache(rows)
+            write_cache([_MEM[q["symbol"]] for q in fresh.values() if not size_unsure(q)])
 
         # 3b. Last known REAL price for anything still missing. A symbol with
         # no live feed (Yahoo has no listing for many new NSE SME stocks) used
@@ -632,8 +631,13 @@ class handler(BaseHTTPRequestHandler):
         keep_settled(quotes)
 
         hits = sum(1 for v in quotes.values() if v)
-        # No copy of this answer may live past the morning's change of size.
-        change_s = _share_events.next_change_s(syms, int(time.time() * 1000))
+        # No copy from before the open may hide the first prices of the day.
+        now_ms = int(time.time() * 1000)
+        to_open_ms = _share_events.opens(_share_events.day_of(now_ms)) - now_ms
+        if to_open_ms > 0 and is_market_open_ist(now_ms + to_open_ms):
+            ttl_ms = min(ttl_ms, max(1000, to_open_ms))
+        # Nor may one live past the morning's change of size.
+        change_s = _share_events.next_change_s(syms, now_ms)
         if change_s is not None:
             waits = any(q and q.get("split_done") is False for q in quotes.values())
             ttl_ms = min(ttl_ms, 5000 if waits else change_s * 1000)

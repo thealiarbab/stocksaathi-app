@@ -37,7 +37,9 @@ const paise = (v) => Math.floor(v + 0.5 + 1e-9);
  *  read from the server. updatedAt: when the server last changed this one. */
 function sharesAfter(day, h, readAt, now) {
   const turn = turnOf(day);
-  if (now < turn || (readAt ?? now) < turn) return false;
+  if (now < turn) return false;
+  if (h?.updatedAt >= turn) return true;      // changed or traded since, even if the page asked before
+  if ((readAt ?? now) < turn) return false;
   // The change can come a little late, or be waiting for a person to look at it.
   return !(istDay(now) === day && h?.updatedAt > 0 && h.updatedAt < turn);
 }
@@ -106,6 +108,12 @@ export function sharesBehindBy(state, symbol, now = realNow(), events = SHARE_EV
   return f;
 }
 
+/** What this page has of a share, in the size of now: what a trade is added to. */
+export function heldToday(state, symbol, now = realNow(), events = SHARE_EVENTS) {
+  const h = state.holdings?.[symbol], f = h ? sharesBehindBy(state, symbol, now, events) : 1;
+  return f === 1 ? h : { ...h, qty: h.qty * f, avgCostPaise: Math.round(h.avgCostPaise / f) };
+}
+
 /** The quotes that may be used with what the student holds of `symbol`, each in
  *  the size of the shares this page has. */
 export function fitting(state, symbol, quotes, now = realNow(), events = SHARE_EVENTS) {
@@ -155,6 +163,27 @@ export function barsNow(symbol, bars, q, now = realNow(), events = SHARE_EVENTS)
   const cut = (v) => (typeof v === "number" ? paise(v / p) : v);
   const out = bars.map((k) => ({ ...k, o: cut(k.o), h: cut(k.h), l: cut(k.l), c: cut(k.c), v: typeof k.v === "number" ? k.v * p : k.v }));
   sized.set(bars, { p, out });
+  return out;
+}
+
+/** The figures for one share that a source sends (52 weeks, averages, profit per
+ *  share) in the size of the price: it can be days late with them after an event.
+ *  f: as /api/fundamentals has it, in rupees. The same object when nothing changes. */
+export function perShareNow(symbol, f, pricePaise, now = realNow(), events = SHARE_EVENTS) {
+  const price = pricePaise / 100;
+  if (!f || !events[symbol] || !(price > 0)) return f;
+  let out = f;
+  for (const [day, factor] of events[symbol]) {
+    if (now < turnOf(day) || now > opens(day) + 14 * DAY) continue;
+    const off = (by) => Math.max(Math.log(out.fifty_two_week_low / by / price), Math.log(price * by / out.fifty_two_week_high), 0);
+    const near = (v, by) => Math.abs(Math.log(v / by / price));
+    const cut = (key) => { if (out[key] > 0) out = { ...out, [key]: Math.round(out[key] / factor * 100) / 100 }; };
+    // Both fit: on the day itself the figures are from the night before.
+    if (off(factor) < off(1) || (off(factor) === off(1) && istDay(now) === day))
+      ["fifty_two_week_low", "fifty_two_week_high", "fifty_day_average", "two_hundred_day_average"].forEach(cut);
+    const profit = out.eps * out.pe_ratio;      // P/E times the profit of a share is its price
+    if (profit > 0 && near(profit, factor) < near(profit, 1)) cut("eps");
+  }
   return out;
 }
 

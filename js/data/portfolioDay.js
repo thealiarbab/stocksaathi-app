@@ -7,6 +7,7 @@ import { getQuoteBatch, getHistory, getCachedQuotes } from "./marketData.js";
 import { marketStatus } from "./prices.js";
 import { dayValueLine } from "./dayValue.js";
 import { pickPricePaise, valueHolding } from "./valuation.js";
+import { sharesSince } from "./shareEvents.js";
 import { barsNow, fitting, sharesBehindBy } from "./splitDay.js";
 
 // 1D: the day worked out from every share's own prices (data/dayValue.js). The
@@ -68,7 +69,11 @@ function dayBars(state, sym) {
 /** The 1D line in the shape of pfWindow, or null when it cannot be worked out. */
 export function pfDayWindow(state, holdings, pfValue, allPriced) {
   if (!allPriced || !pfDay.bars || pfDay.key !== pfDaySyms(state).join()) return null;
-  const trades = pfRecentTrades(state);
+  // A trade from before a split in the size of the shares this page has, as the prices are.
+  const trades = pfRecentTrades(state).map((t) => {
+    const f = sharesSince(t.sym, t.ts) / sharesBehindBy(state, t.sym);
+    return f === 1 ? t : { ...t, qty: t.qty * f, pricePaise: t.pricePaise / f };
+  });
   const held = new Map(holdings.map((h) => [h.sym, h]));
   const items = [...new Set([...held.keys(), ...trades.map((t) => t.sym)])].map((sym) => {
     const h = held.get(sym), q = fitting(state, sym, [pfDay.quotes[sym]])[0];

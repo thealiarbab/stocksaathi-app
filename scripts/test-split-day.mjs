@@ -3,7 +3,7 @@
 // The page itself: scripts/test-split-day-page.py.
 //   node scripts/test-split-day.mjs
 import assert from "node:assert/strict";
-import { barsMayBeOld, barsNow, betterQuote, fitting, onWayWords, orderStop, priceOnWay, quoteNow, quotesNow, sharesBehind, sharesBehindBy, sharesToReadAgain, splitToday } from "../js/data/splitDay.js";
+import { barsMayBeOld, barsNow, betterQuote, fitting, heldToday, onWayWords, orderStop, perShareNow, priceOnWay, quoteNow, quotesNow, sharesBehind, sharesBehindBy, sharesToReadAgain, splitToday } from "../js/data/splitDay.js";
 
 let n = 0;
 const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -74,6 +74,16 @@ for (const f of [2, 5, 20, 1.4, 2.5]) for (const now of ["28T09:12", "28T09:13",
 }
 is(sharesBehindBy(state(SAME, "28T09:05"), "X", t("28T09:14"), EV), 5, "one share on this page is five now");
 
+// A page open since before 09:13 on which something was bought or sold after it, and a
+// slow answer asked for at 09:12:59: the time of the shares themselves counts.
+const bought = { qty: 5, updatedAt: t("28T09:20:03") };
+is(worth(bought, "28T09:05", first, "28T09:20:04"), 101000, "bought today, never held before: 5 at 202.00");
+is(worth(NEW, "28T09:12:59", marked, "28T09:14:10"), 1000000, "read just before 09:13, answered after the change");
+ok(sharesBehind(state(bought, "28T09:05"), t("28T09:21"), EV).length === 0, "and there is nothing to read again");
+const mine = (h, readAt, now) => heldToday(state(h, readAt), "X", t(now), EV);
+is([mine({ ...SAME, avgCostPaise: 90000 }, "28T09:05", "28T09:16").qty, mine({ ...SAME, avgCostPaise: 90000 }, "28T09:05", "28T09:16").avgCostPaise], [50, 18000], "a trade is added to the shares of today");
+is([mine(NEW, "28T09:14:20", "28T09:16"), mine(SAME, "28T09:05", "28T09:12"), heldToday({ holdings: {} }, "X", t("28T09:16"), EV)], [NEW, SAME, undefined], "which are the ones on the page on every other day");
+
 // ---- the words, only without any close -------------------------------------
 const way = (h, readAt, quotes, now) => priceOnWay(state(h, readAt), "X", quotes, t(now), EV);
 const drawn = { source: "synthetic", pricePaise: 5, ts: t("28T09:16") }, unknown = q("24T15:30", "28T09:14");
@@ -118,4 +128,38 @@ ok(line(withDay, first, "28T10:00") === withDay, "a line that reaches into the d
 for (const f of [1.333333, 1.2]) is(line(old, evening, "28T09:13", events(f)).at(-1).c, Math.round(100000 / f), `a bonus of ${f}`);
 ok(line(old, null, "28T09:13") === old, "no price to tell it by: left alone");
 ok(barsMayBeOld("X", old, t("28T09:13"), EV) && !barsMayBeOld("X", old, t("28T09:12"), EV) && !barsMayBeOld("Y", old, t("28T09:13"), EV), "asked only when it matters");
+// ---- the figures for one share: 52 weeks, averages, profit per share --------
+const facts = { fifty_two_week_low: 800, fifty_two_week_high: 1200, fifty_day_average: 950, two_hundred_day_average: 900, eps: 50, pe_ratio: 20, market_cap: 7 };
+const five = { fifty_two_week_low: 160, fifty_two_week_high: 240, fifty_day_average: 190, two_hundred_day_average: 180, eps: 10, pe_ratio: 20, market_cap: 7 };
+const per = (f, price, now, ev = EV) => perShareNow("X", f, price, t(now), ev);
+ok(per(facts, 100000, "28T09:12") === facts, "until 09:13 as they were");
+is([per(facts, 20000, "28T09:13"), per(facts, 20200, "29T10:00")], [five, five], "then in the size of the price, while the source is late");
+ok(per(five, 20000, "28T09:13") === five && per(five, 20200, "29T10:00") === five, "ones the source has divided already stay");
+is(per({ ...five, eps: 50 }, 20000, "29T10:00"), five, "each by its own: only the profit was still old");
+is(per(facts, 50000, "28T10:00", events(2)).fifty_two_week_high, 600, "a price inside both ranges, on the day itself: divided");
+ok(per(facts, 20000, "28T10:00", { X: [["2026-11-30", 5]] }) === facts && per(facts, null, "28T10:00") === facts && per(null, 20000, "28T10:00") === null, "weeks later, without a price or without figures: left alone");
+
+// ---- the 1D line of the portfolio, still of the session before -------------
+// 10 bought at 1,000.00 on the 24th at 11:00, worth 1,000.00 all day: a flat line.
+{
+  globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
+  const RealDate = Date;
+  let now = t("28T09:14:30");
+  globalThis.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(now); } static now() { return now; } };
+  const answer = (o) => ({ ok: true, status: 200, json: async () => o, text: async () => JSON.stringify(o) });
+  const bars = Array.from({ length: 75 }, (_, i) => ({ t: t("24T09:15") + i * 300000, o: 100000, h: 100000, l: 100000, c: 100000, v: 1 }));
+  globalThis.fetch = async (url) => (/api\/live-quote/.test(url) ? answer({ ok: true, quotes: { X: { price: 200, prev_close: 200, change_pct: 0, ts_ms: t("24T15:30"), source: "nse_eod", size_day: "2026-12-28", split_done: true } } })
+    : /api\/history/.test(url) ? answer({ ok: true, ohlc: bars, host: "test" }) : { ok: false, status: 404, json: async () => null, text: async () => "" });
+  const { SHARE_EVENTS } = await import("../js/data/shareEvents.js");
+  SHARE_EVENTS.X = EV.X;
+  const { heldNow, loadPfDay, pfDayWindow } = await import("../js/data/portfolioDay.js");
+  const buy = { symbol: "X", side: "BUY", qty: 10, pricePaise: 100000, valuePaise: 1000000, ts: t("24T11:00") };
+  for (const [what, h, readAt] of [["the new number of shares", NEW, "28T09:14:20"], ["the old number still on the page", { ...SAME, updatedAt: t("24T11:00") }, "28T09:05"]]) {
+    const st = { holdings: { X: { ...h, avgCostPaise: 1000000 / h.qty } }, holdingsAt: t(readAt), transactions: [buy], portfolio: { cashPaise: 500000 } };
+    await loadPfDay(st, () => {});
+    const own = heldNow(st), all = pfDayWindow(st, own, own[0].value + 500000, true);
+    is([...new Set(all.pts.map((p) => p.v))], [1500000], `the line of the 24th with ${what}: no step at the buy`);
+  }
+  globalThis.Date = RealDate;
+}
 console.log(`test-split-day: ok (${n} checks)`);

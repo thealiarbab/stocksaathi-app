@@ -110,6 +110,8 @@ class Day:
             return json_route(route, {"ok": True, "quotes": {s: self.quote(s) for s in syms if s in PX}, "failed": []})
         if u.path.startswith("/api/quote") and parse_qs(u.query).get("symbol", [""])[0] in PX:
             return json_route(route, {"ok": True, **self.quote(parse_qs(u.query)["symbol"][0])})
+        if u.path.startswith("/api/fundamentals"):
+            return json_route(route, {"ok": True, "symbol": "HDFCBANK", "fifty_two_week_low": 700, "fifty_two_week_high": 1100, "eps": 45, "pe_ratio": 20, "pb_ratio": 2, "market_cap": 9e12})
         if u.path.startswith("/api/history") and parse_qs(u.query).get("symbol", [""])[0].startswith("HDFCBANK"):
             return json_route(route, self.history())
         return route.fulfill(status=503, content_type="application/json", body="{}")
@@ -165,6 +167,12 @@ def morning(browser, look):
     d.page.wait_for_function("document.querySelector('#main').innerText.replace(/\\s/g, '').includes('450.00')", timeout=15000)
     text = d.page.evaluate("document.querySelector('#main').innerText")
     check(name + ": the stock page has it too", "900.00" not in text and WAY not in text and "-50" not in text, text[:500])
+    try:
+        d.page.wait_for_function("document.querySelector('#main').innerText.includes('550.00')", timeout=8000)
+    except Exception:
+        pass
+    text = d.page.evaluate("document.querySelector('#main').textContent")
+    check(name + ": the 52 weeks and the profit per share are for the new share", all(x in text for x in ("350.00", "550.00", "22.50")) and "1,100.00" not in text and "700.00" not in text, [x for x in ("350.00", "550.00", "22.50", "1,100.00", "700.00") if x in text])
     if look == 2:
         pos = d.page.locator(".s2-sec[aria-label='Your position']").inner_text()
         check(name + ": with the worth of 24 shares", "10,800.00" in pos and "24" in pos, pos)

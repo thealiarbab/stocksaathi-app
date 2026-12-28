@@ -301,6 +301,81 @@ def test_the_list_of_closes_is_a_day_behind(w):
         assert {q["price"] for q in w.everywhere().values()} == {200.0}
 
 
+@pytest.mark.parametrize("eod", [{}, {("SPLIT", "2026-12-21"): 98000}])
+@pytest.mark.parametrize("sent", [EARLY, (201.5, ms(DAY, "09:07"))])
+def test_a_source_that_divided_early_is_not_divided_again(w, eod, sent):
+    """NSE's list is a day behind or empty, and the source sends the new size before 09:13."""
+    w.db.eod = dict(eod)
+    w.db.cache["SPLIT"] = {"symbol": "SPLIT", "price_paise": 100000, "ts_ms": CLOSE, "cached_at_ms": 1}
+    for hhmm, early in (("08:00", EARLY), ("09:12", sent)):
+        w.source["SPLIT"] = early
+        w.at(DAY, hhmm)
+        w.everywhere()
+    assert w.db.cache["SPLIT"]["price_paise"] == 100000     # what the job divides is in the old size
+    w.source["SPLIT"] = sent
+    w.db.job(5)
+    for hhmm in ("09:14:20", "09:15:03", "11:00"):
+        w.at(DAY, hhmm)
+        assert {(q["price"], q["size_day"]) for q in w.everywhere().values()} == {(200.0, DAY)}
+
+
+@pytest.mark.parametrize("eod", [{}, {("SPLIT", "2026-12-21"): 98000}])
+@pytest.mark.parametrize("sent", [OLD, EARLY, (201.5, ms(DAY, "09:07"))])
+def test_before_0913_the_saved_close_tells_a_source_that_divided_early(w, eod, sent):
+    w.db.eod = dict(eod)
+    w.db.cache["SPLIT"] = {"symbol": "SPLIT", "price_paise": 99900, "prev_close_paise": 98000, "ts_ms": CLOSE, "cached_at_ms": 1}
+    w.source["SPLIT"] = sent
+    w.at(DAY, "09:12")
+    want = 1000.0 if sent == OLD else 999.0
+    for where, q in w.everywhere().items():
+        assert q["price"] == want and q["size_day"] < DAY, where
+
+
+def test_a_saved_price_that_was_divided_twice_is_not_believed(w):
+    del w.db.eod[("SPLIT", EVE)]
+    w.db.cache["SPLIT"] = {"symbol": "SPLIT", "price_paise": 20000, "ts_ms": CLOSE, "cached_at_ms": 1}
+    w.db.job(5)
+    assert w.db.cache["SPLIT"]["price_paise"] == 4000
+    for sent in (OLD, EARLY):
+        w.source["SPLIT"] = sent
+        w.at(DAY, "09:14:20")
+        assert {q["price"] for q in w.everywhere().values()} == {200.0}
+
+
+def test_without_the_source_the_saved_close_is_newer_than_a_list_behind(w):
+    del w.db.eod[("SPLIT", EVE)]
+    w.db.cache["SPLIT"] = {"symbol": "SPLIT", "price_paise": 100000, "ts_ms": CLOSE, "cached_at_ms": 1}
+    w.db.job(5)
+    w.at(DAY, "09:14:20")
+    assert {(q["price"], q["ts_ms"]) for q in w.everywhere().values()} == {(200.0, CLOSE)}
+
+
+def test_the_other_writers_do_not_save_a_size_nobody_can_tell(w):
+    match = _load("match-orders")
+    w.mp.setattr(match, "_load_live_quote", lambda: w.live)
+    w.db.eod = {}
+    w.db.cache["SPLIT"] = {"symbol": "SPLIT", "price_paise": 100000, "ts_ms": CLOSE, "cached_at_ms": 1}
+    w.split(5.0, NEXT)
+    w.source["SPLIT"] = EARLY
+    w.mp.setattr(w.live, "read_cache", lambda *a, **k: {})
+    w.at(DAY, "09:15:05")
+    match.equity_prices(["SPLIT"])
+    assert w.db.cache["SPLIT"]["price_paise"] == 100000
+    w.source["SPLIT"] = (1010.0, ms(DAY, "09:15:30"))      # a trade of today is in today's size
+    w.at(DAY, "09:16")
+    match.equity_prices(["SPLIT"])
+    assert w.db.cache["SPLIT"]["price_paise"] == 101000
+
+
+def test_a_database_that_does_not_answer_is_asked_once(w):
+    w.mp.setattr(ev, "_events", {s: [(DAY, 5.0)] for s in ("A", "B", "C", "D")})
+    asked = []
+    w.mp.setattr(_supa_http, "request", lambda *a, **k: asked.append(a) or (_ for _ in ()).throw(OSError("down")))
+    w.at(DAY, "10:00")
+    pc._newest_rows(["A", "B", "C", "D"], NEXT)
+    assert len(asked) == 1
+
+
 def test_a_failed_read_leaves_the_answer_as_it_came(w):
     w.db.down = True
     w.source["SPLIT"] = OLD
@@ -368,7 +443,15 @@ def test_no_copy_of_an_answer_lives_past_the_change(w, hhmm, most):
     w.source["SPLIT"], w.source["TCS"] = OLD, (3000.0, CLOSE)
     w.at(DAY, hhmm)
     assert 0 < w.ask(w.live, "/api/live-quote?symbols=SPLIT")[2]["ttl_ms"] <= most * 1000
-    assert w.ask(w.live, "/api/live-quote?symbols=TCS")[2]["ttl_ms"] == w.live.current_ttl_ms()
+    left = ms(DAY, "09:15") - w.now
+    assert w.ask(w.live, "/api/live-quote?symbols=TCS")[2]["ttl_ms"] == min(w.live.current_ttl_ms(), left if left > 0 else 300000)
+
+
+@pytest.mark.parametrize("day,hhmm,most", [(DAY, "09:14:30", 30), (DAY, "09:14:59", 1), (DAY, "09:00", 300), (DAY, "15:31", 300), ("2026-12-26", "09:14", 300)])
+def test_no_answer_from_before_the_open_is_kept_past_it(w, day, hhmm, most):
+    w.source["TCS"] = (3000.0, CLOSE)
+    w.at(day, hhmm)
+    assert w.ask(w.live, "/api/live-quote?symbols=TCS")[2]["ttl_ms"] == most * 1000
 
 
 def test_the_evening_snapshot_of_every_portfolio(w):

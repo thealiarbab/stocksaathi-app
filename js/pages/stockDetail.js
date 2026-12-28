@@ -10,7 +10,7 @@ import { getQuote, getHistory, getMfHistory, historyNow, subscribeToQuotes, getF
 import { buildOrderBook, buildRecentTrades } from "../data/orderBook.js";
 import { getPriceAt, getTodayChange, marketStatus } from "../data/prices.js";
 import { endTurn, endCame, seenOf } from "../data/dayEnd.js";
-import { fitting, quoteNow } from "../data/splitDay.js";
+import { fitting, perShareNow, quoteNow } from "../data/splitDay.js";
 import { rollDigits } from "../components/figures.js";
 import { mountValueChart } from "../components/valueChart.js";
 import { priceBand } from "../data/valueLine.js";
@@ -977,6 +977,7 @@ function render(inst, symbol) {
   // ticks over.
   // On the morning of a split the price turns to the new share size at 09:13.
   liveQuote = quoteNow(symbol, liveQuote) || liveQuote;
+  const facts = perShareNow(symbol, liveFundamentals, liveQuote?.pricePaise);
   const priceLoading = inst.kind !== "MF" && !liveQuote;
   // A share without a real price has none here: the order box waits, and the
   // price reads as loading or "No price right now". Funds: the NAV.
@@ -1253,9 +1254,9 @@ function render(inst, symbol) {
     navDate: inst.kind === "MF" ? fmtNavDate(inst.nav_date || (history.length ? navDayKey(history[history.length - 1].t) : null)) : "",
     navMoveDay,
     quote: liveQuote, refresh: _refresh, openWhen: openWhen(ms), isWatched,
-    week52: Number.isFinite(liveFundamentals?.fifty_two_week_low) && Number.isFinite(liveFundamentals?.fifty_two_week_high)
-      && liveFundamentals.fifty_two_week_high > liveFundamentals.fifty_two_week_low && liveFundamentals.fifty_two_week_low > 0
-      ? { lowPaise: Math.round(liveFundamentals.fifty_two_week_low * 100), highPaise: Math.round(liveFundamentals.fifty_two_week_high * 100) }
+    week52: Number.isFinite(facts?.fifty_two_week_low) && Number.isFinite(facts?.fifty_two_week_high)
+      && facts.fifty_two_week_high > facts.fifty_two_week_low && facts.fifty_two_week_low > 0
+      ? { lowPaise: Math.round(facts.fifty_two_week_low * 100), highPaise: Math.round(facts.fifty_two_week_high * 100) }
       : null,
     chart: {
       fs: _chartFs, fsAnimate: _chartFsAnimate, loading: historyLoading, terminated: wound, none: noChart, fundNote,
@@ -1274,7 +1275,7 @@ function render(inst, symbol) {
       mode: ui.chartMode, modes: !wound, canFs: !noChart && !_chartFs,
     },
     fundamentals: {
-      html: renderFundamentals(inst, liveFundamentals, hi, lo),
+      html: renderFundamentals(inst, facts, hi, lo),
       loaded: !!liveFundamentals,
       gaps: !!(liveFundamentals && inst.kind !== "MF" && (liveFundamentals.market_cap == null || liveFundamentals.pe_ratio == null || liveFundamentals.pb_ratio == null)),
     },
@@ -1461,7 +1462,7 @@ function render(inst, symbol) {
             </div>
           ` : ""}
           <div class="fundamentals">
-            ${renderFundamentals(inst, liveFundamentals, hi, lo)}
+            ${renderFundamentals(inst, facts, hi, lo)}
           </div>
         </div>
       </div>

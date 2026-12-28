@@ -478,7 +478,7 @@ function makeLocalTxn({ symbol, side, qty, pricePaise, valuePaise, biasFlags, id
 function applyLocalTradeEffect(txn) {
   setState(state => {
     const { symbol, side, qty, pricePaise, valuePaise } = txn;
-    const cur = state.holdings[symbol];
+    const cur = heldToday(state, symbol), updatedAt = +serverNow();
     let nextHoldings;
     if (side === "BUY") {
       const newQty = (cur?.qty || 0) + qty;
@@ -494,6 +494,7 @@ function applyLocalTradeEffect(txn) {
           qty: newQty,
           avgCostPaise,
           firstBoughtAt: cur?.firstBoughtAt || Date.now(),
+          updatedAt,
         },
       };
     } else {
@@ -504,7 +505,7 @@ function applyLocalTradeEffect(txn) {
       } else {
         // Keep avgCostPaise on partial sells — cost basis per
         // share is unchanged by selling any amount.
-        nextHoldings = { ...state.holdings, [symbol]: { ...cur, qty: remainingQty } };
+        nextHoldings = { ...state.holdings, [symbol]: { ...cur, qty: remainingQty, updatedAt } };
       }
     }
     const cashDelta = side === "BUY" ? -valuePaise : +valuePaise;
@@ -525,7 +526,8 @@ import { getPriceAt } from "./data/prices.js";
 import { getCachedQuotes } from "./data/marketData.js";
 import { computeTradeStats, returnSummary } from "./data/tradeStats.js";
 import { pickPricePaise, valueHoldings, accountValuePaise } from "./data/valuation.js";
-import { fitting, priceOnWay } from "./data/splitDay.js";
+import { fitting, heldToday, priceOnWay } from "./data/splitDay.js";
+import { serverNow } from "./data/serverTime.js";
 
 // A fund's published NAV (from the fund list), else null. Never the chart walk:
 // getPriceAt returns null for a fund whose NAV has not loaded.

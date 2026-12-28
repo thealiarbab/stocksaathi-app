@@ -172,7 +172,8 @@ def _price_symbols(symbols):
             continue
         prices[sym] = paise
         try:
-            cache_rows.append(lq._to_cache_row(q))
+            if not lq.size_unsure(q):
+                cache_rows.append(lq._to_cache_row(q))
         except Exception:
             pass
 

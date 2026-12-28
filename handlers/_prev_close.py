@@ -190,7 +190,7 @@ def _newest_rows(symbols, before):
                     "&trade_date=gte." + ev.day_of(ev.at(before, 0) - _BASE_GAP_DAYS * ev.DAY) +
                     "&order=trade_date.desc&limit=2")
         if got is None:
-            continue
+            break                  # no answer: the others would only wait as long again
         rows = sorted((r for r in got if r.get("symbol") == s and r.get("trade_date", "") < before
                        and (r.get("close_paise") or 0) > 0), key=lambda r: r["trade_date"], reverse=True)[:2]
         with _MEMO_LOCK:
@@ -213,14 +213,21 @@ def split_done(symbol, day):
     return done
 
 
-def _saved_row(symbol, day):
-    """The saved price, when it is certain that the database has divided it."""
-    if not split_done(symbol, day):
+def _saved_row(symbol, day, now):
+    """The saved price from before the event, when it is in the size of now: until
+    09:13 as it was, later once the database has divided it."""
+    if now >= ev.turns(day) and not split_done(symbol, day):
         return None
-    got = _rest("/rest/v1/quote_cache?select=price_paise,day_high_paise,day_low_paise,volume,ts_ms"
-                "&symbol=" + _in([symbol]) + "&ts_ms=lt." + str(ev.opens(day)))
+    key, clock = (symbol, day, now >= ev.turns(day)), time.monotonic()
+    hit = _DONE.get(key)
+    if hit and hit[1] > clock:
+        return hit[0]
+    got = _rest("/rest/v1/quote_cache?select=price_paise,prev_close_paise,day_high_paise,day_low_paise,volume,ts_ms"
+                "&symbol=" + _in([symbol]) + "&ts_ms=lt." + str(ev.at(day, 0)))
     row = got[0] if got else None
-    return row if row and (row.get("price_paise") or 0) > 0 and (row.get("ts_ms") or 0) > 0 else None
+    row = row if row and (row.get("price_paise") or 0) > 0 and (row.get("ts_ms") or 0) > 0 else None
+    _DONE[key] = (row, clock + _NOT_DONE_TTL_S)
+    return row
 
 
 def _halfway(step, by):
@@ -229,18 +236,31 @@ def _halfway(step, by):
     return 1 if one < other / 2 else by if other < one / 2 else None
 
 
+def _follows(symbol, r, saved, size, day):
+    """Is the saved price from a later session than this NSE close, and in the size of
+    now? One saved in the new size before the event has been divided a second time."""
+    step = math.log(r["close_paise"] / saved["price_paise"]) - math.log(ev.factor(symbol, r["trade_date"], size))
+    return (ev.day_of(saved["ts_ms"]) > r["trade_date"]
+            and abs(step) < abs(math.log(ev.factor(symbol, r["trade_date"], day))) / 2)
+
+
 def _base(symbol, rows, q, now, day=None):
     """The last close in the share size of now, as a quote, or None.
-    day: the event it was brought over. Until a trade of that day there is no move."""
+    day: the event it is brought over, or the next one before 09:13. Until a trade
+    of that day there is no move."""
     size, ts = ev.size_day(now), (q or {}).get("ts_ms") or 0
     r = rows[0] if rows else None
+    seen = ev.day_of(ts) if ts else ""
     # The source has seen a later session than NSE's list has: that list is behind.
-    behind = bool(day and r and ts and r["trade_date"] < ev.day_of(ts) < day)
-    if day and (not r or behind):
-        saved = _saved_row(symbol, day)
-        if saved and (not r or ev.day_of(saved["ts_ms"]) > r["trade_date"]):
-            px = saved["price_paise"] / 100.0
-            return _quote(symbol, px, px, saved.get("day_high_paise"), saved.get("day_low_paise"), 1,
+    behind = bool(day and r and r["trade_date"] < seen < day)
+    # Unless the source agrees which session was the last one, the saved price can be newer.
+    if day and (not r or seen != r["trade_date"] < day):
+        saved = _saved_row(symbol, day, now)
+        if saved and (not r or _follows(symbol, r, saved, size, day)):
+            px = prev = saved["price_paise"] / 100.0
+            if now < ev.turns(day) and (saved.get("prev_close_paise") or 0) > 0:
+                prev = saved["prev_close_paise"] / 100.0
+            return _quote(symbol, px, prev, saved.get("day_high_paise"), saved.get("day_low_paise"), 1,
                           saved.get("volume"), saved["ts_ms"], size)
     if behind:
         by = ev.factor(symbol, r["trade_date"], size)
@@ -269,15 +289,30 @@ def _quote(symbol, px, prev, high, low, by, volume, ts, size):
     }
 
 
-def _changed_early(q, rows, symbol, day):
+def _changed_early(q, rows, symbol, day, now):
     """Before 09:13: has the source divided its close already? None: cannot be told."""
     ts = q.get("ts_ms") or 0
     if ts >= ev.at(day, 0):
         return True                # the call auction of the morning, in the new size
-    if not rows or rows[0]["trade_date"] != ev.day_of(ts):
+    last = ev.day_of(ts)
+    close = rows[0]["close_paise"] if rows and rows[0]["trade_date"] == last else None
+    if not close and last < ev.day_of(now):
+        saved = _saved_row(symbol, day, now)      # NSE's list is behind
+        close = saved["price_paise"] if saved and ev.day_of(saved["ts_ms"]) == last else None
+    if not close:
         return None
-    step = math.log(rows[0]["close_paise"] / 100.0 / q["price"])
-    return abs(step - math.log(ev.factor(symbol, rows[0]["trade_date"], day))) < abs(step)
+    step = math.log(close / 100.0 / q["price"])
+    return abs(step - math.log(ev.factor(symbol, last, day))) < abs(step)
+
+
+def size_unsure(q, now_ms=None):
+    """A price of a share about to split that may be in the new size already: a close
+    from an earlier day, or the call auction of the morning itself. Not to be saved:
+    at 09:14 the database divides what is there."""
+    now, ts = now_ms or int(time.time() * 1000), q.get("ts_ms") or 0
+    old = ev.day_of(ts) < ev.day_of(now)
+    return not q.get("size_day") and any(
+        now < ev.turns(d) and (old or ts >= ev.at(d, 0)) for d, _ in ev.near(q["symbol"], now))
 
 
 def settle(quotes, now_ms=None):
@@ -309,9 +344,9 @@ def settle(quotes, now_ms=None):
             if prev:
                 q.update(prev_close=prev, change_pct=(q["price"] - prev) / prev, size_day=ev.day_of(ts))
         if q and len(past) < len(near):
-            early = _changed_early(q, rows.get(s), s, near[len(past)][0])
+            early = _changed_early(q, rows.get(s), s, near[len(past)][0], now)
             if early is False:
                 q["size_day"] = ev.day_of(ts)
-            elif early and rows.get(s):
-                quotes[s] = {**q, **_base(s, rows[s], q, now)}
+            elif early:
+                quotes[s] = {**q, **(_base(s, rows.get(s), q, now, near[len(past)][0]) or {})}
     return quotes
