@@ -242,11 +242,32 @@ function findPlace(y, w, at) {
   for (let top = y; top <= end; top += 14) for (const x of edges) if (fits(x, top)) return { x, top };
   if (card) return null;
   // The long search runs at most every 10 seconds. A change in between gets one later look.
-  const wait = lastLong.at === at ? lastLong.t + 10000 - performance.now() : 0;
-  if (wait > 0) { if (!longAgain) longAgain = setTimeout(safe(() => { longAgain = 0; placeSwitch(); }), wait); return null; }
-  lastLong = { at, t: performance.now() };
-  for (let top = y; top <= end; top += 14) for (let x = w - 60; x > 4; x -= 16) if (fits(x, top)) return { x, top };
+  // It takes a few milliseconds at a time and goes on where it stopped.
+  const go = lastLong.at === at && lastLong.next, wait = lastLong.at === at && !go ? lastLong.t + 10000 - performance.now() : 0;
+  const later = (ms) => { if (!longAgain) longAgain = setTimeout(safe(() => { longAgain = 0; if (theme) placeSwitch(); }), ms); return null; };
+  if (wait > 0) return later(wait);
+  const began = performance.now();
+  if (!go) lastLong = { at, t: began };
+  lastLong.next = null;
+  let x = go ? go.x : w - 60;
+  for (let top = go ? go.top : y; top <= end; top += 14, x = w - 60) for (; x > 4; x -= 16) {
+    if (performance.now() - began > 6) { lastLong.next = { x, top }; return later(60); }
+    if (fits(x, top)) return { x, top };
+  }
   return null;
+}
+// Does something lie over the whole window: a box with a question, a sheet, a chart as large as the screen?
+// Then no place is free, and looking for one stopped the page for seconds (28 December 2026).
+function boxOver() {
+  const w = root.clientWidth, h = innerHeight, seen = new Set();
+  return [[w / 2, h * .3], [w / 2, h - 4], [4, h * .7]].every(([x, y]) => {
+    for (let el = document.elementFromPoint(x, y); el && el !== document.body && el !== root; el = el.parentElement) {
+      if (seen.has(el)) return true;
+      const q = el.getBoundingClientRect();
+      if (q.left <= 1 && q.top <= 1 && q.right >= w - 1 && q.bottom >= h - 1 && getComputedStyle(el).position === "fixed") { seen.add(el); return true; }
+    }
+    return false;
+  });
 }
 function placeSwitch() {
   if (!sw) return;
@@ -255,6 +276,7 @@ function placeSwitch() {
   if (sw.hidden && performance.now() - stir < 600) return;      // the page is still being built: wait until its places are known
   if (!main || mode === "none") { sw.hidden = true; return; }
   if (scrollY > 40) { sw.hidden = true; return; }   // out of sight, and nobody checked the place: not shown
+  if (boxOver()) return;
   sw.hidden = false;
   const y = main.getBoundingClientRect().top, w = root.clientWidth, at = location.pathname + w;
   if (!spot || spot.at !== at || !fits(spot.x, spot.top - scrollY)) {
