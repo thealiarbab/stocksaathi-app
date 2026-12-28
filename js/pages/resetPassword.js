@@ -104,11 +104,11 @@ export function renderResetPassword(main) {
       return;
     }
 
-    // supabase-js has read the fragment by the time this answers. A fragment it
-    // could not use leaves nobody signed in.
+    // supabase-js has read the fragment by the time this answers. The link was
+    // good when the session here is the one the fragment brought.
     const { data } = await client.auth.getSession();
     const userId = data?.session?.user?.id;
-    if (userId && cameBack) noteLink(userId);
+    if (userId && cameBack?.token && cameBack.token === data.session.access_token) noteLink(userId);
     if (userId && notedLink(userId)) showForm();
     else if (cameBack) showExpired();
     else showNoLink(!!userId);

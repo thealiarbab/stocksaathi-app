@@ -74,14 +74,18 @@ export function takeGoogleReturn() {
 }
 
 // The same for a reset email that goes over the sign-in service: it comes back
-// to /reset-password with the session in the fragment.
-let resetReturn = typeof location !== "undefined" && location.pathname === "/reset-password"
-  && /[#&]access_token=/.test(location.hash) && /[#&]type=recovery(&|$)/.test(location.hash);
+// to /reset-password with the session, or the reason there is none, in the
+// fragment. The page compares the token with the session it finds.
+let resetReturn = null;
+if (typeof location !== "undefined" && location.pathname === "/reset-password" && /[#&](access_token|error|error_code|error_description)=/.test(location.hash)) {
+  const p = new URLSearchParams(location.hash.slice(1));
+  resetReturn = { token: (p.get("type") === "recovery" && p.get("access_token")) || "" };
+}
 
-/** Did this page load come back from a reset email? Answers once. */
+/** Did this page load come back from a reset email? Answers once: { token } or null. */
 export function takeResetReturn() {
   const r = resetReturn;
-  resetReturn = false;
+  resetReturn = null;
   return r;
 }
 
