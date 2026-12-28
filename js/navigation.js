@@ -73,6 +73,18 @@ export function takeGoogleReturn() {
   return h;
 }
 
+// The same for a reset email that goes over the sign-in service: it comes back
+// to /reset-password with the session in the fragment.
+let resetReturn = typeof location !== "undefined" && location.pathname === "/reset-password"
+  && /[#&]access_token=/.test(location.hash) && /[#&]type=recovery(&|$)/.test(location.hash);
+
+/** Did this page load come back from a reset email? Answers once. */
+export function takeResetReturn() {
+  const r = resetReturn;
+  resetReturn = false;
+  return r;
+}
+
 /**
  * Rewrite a legacy "#/…" URL in place. Returns true if it did.
  * Uses replaceState so the old form never lands in the back stack.

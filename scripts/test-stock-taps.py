@@ -2910,6 +2910,87 @@ def wrong_password(browser):
         ctx.close()
 
 
+def reset_link(browser):
+    """The new password form opens from our reset email and from nothing else."""
+    print("\n-- /reset-password: the form comes with a reset link only")
+    answer = {**ui_stub.SESSION, "user": ui_stub.USER}
+    see = """() => { const v = (q) => { const e = document.querySelector(q); return !!e && e.getClientRects().length > 0; };
+      const pw = document.querySelector('#rp-pw');
+      return { form: v('#rp-pw') && !pw.disabled, mail: v('#rp-expired a[href="/reset-password-request"]'), settings: v('#rp-expired a[href="/settings"]'),
+               text: document.querySelector('.auth-card').innerText, url: location.pathname + location.search + location.hash }; }"""
+    saved = []
+
+    def open_at(path, signed_in, look="1", verify=200):
+        ctx = new_context(browser, BASE, 360, 668)
+        ctx.add_init_script("localStorage.setItem('ss.ui2', '%s')" % look)
+        if not signed_in:
+            ctx.add_init_script("if (!sessionStorage.__once) { sessionStorage.__once = 1; localStorage.removeItem('ss.sb.session.v1'); }")
+        ctx.route("**/auth/v1/verify*", lambda r: r.fallback() if r.request.method == "OPTIONS" else json_route(r, answer if verify == 200 else {"code": 403, "error_code": "otp_expired", "msg": "Email link is invalid or has expired"}, verify))
+
+        def user(r):
+            if r.request.method != "PUT":
+                return r.fallback()
+            saved.append(r.request.post_data)
+            json_route(r, ui_stub.USER)
+
+        ctx.route("**/auth/v1/user*", user)
+        page = ctx.new_page()
+        page.errors = []
+        page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+        page.goto(BASE + path, wait_until="domcontentloaded")
+        return ctx, page
+
+    def settled(page):
+        try:
+            page.wait_for_function("() => { const f = document.querySelector('#rp-pw'), x = document.querySelector('#rp-expired'); return f && (!f.disabled || x.getClientRects().length); }", timeout=20000)
+        except Exception:
+            pass
+        page.wait_for_timeout(700)
+        return page.evaluate(see)
+
+    link = "/reset-password?token_hash=pkce_abc123&type=recovery"
+    old_link = "/reset-password#access_token=%s&expires_in=3600&refresh_token=r2&token_type=bearer&type=recovery" % ui_stub.SESSION["access_token"]
+    for look in ("0", "1"):
+        ctx, page = open_at("/reset-password", True, look)
+        s = settled(page)
+        check("look %s, signed in, address typed by hand: no form" % look, not s["form"], s)
+        check("look %s: it names the way by email and the way in Settings" % look, s["mail"] and s["settings"], s)
+        check("look %s: it does not speak of a link that has expired" % look, "expired" not in s["text"], s["text"])
+        ctx.close()
+    ctx, page = open_at("/reset-password", False)
+    s = settled(page)
+    check("signed out, by hand: no form, the way by email, no Settings", not s["form"] and s["mail"] and not s["settings"], s)
+    ctx.close()
+    ctx, page = open_at(link, True, verify=403)
+    s = settled(page)
+    check("a used link, signed in: no form, and it says the link has expired", not s["form"] and s["mail"] and "expired" in s["text"], s)
+    ctx.close()
+    ctx, page = open_at("/reset-password?token_hash=abc&type=magiclink", True)
+    check("another kind of link: no form", not settled(page)["form"], page.evaluate(see))
+    ctx.close()
+    ctx, page = open_at(old_link, False)
+    s = settled(page)
+    check("a link that comes back from the sign-in service: the form", s["form"], s)
+    ctx.close()
+
+    ctx, page = open_at(link, False)
+    s = settled(page)
+    check("our reset link: the form, and no token in the address", s["form"] and s["url"] == "/reset-password", s)
+    page.reload(wait_until="domcontentloaded")
+    check("the phone loads the page again before the password is typed: still the form", settled(page)["form"], page.evaluate(see))
+    page.fill("#rp-pw", "a-new-one-9")
+    page.fill("#rp-pw2", "a-new-one-9")
+    page.click("#rp-btn")
+    page.wait_for_function("() => location.pathname !== '/reset-password'", timeout=20000)
+    check("the new password was sent once", len(saved) == 1 and "a-new-one-9" in saved[0], saved)
+    page.wait_for_timeout(1000)
+    page.go_back()
+    page.wait_for_function("() => location.pathname === '/reset-password'", timeout=10000)
+    check("Back after the change: no form", not settled(page)["form"], page.evaluate(see))
+    check("no script errors", not page.errors, page.errors)
+    ctx.close()
+
+
 def order_troubles(browser):
     """An order without internet, and an order whose sign-in ended elsewhere."""
     print("\n-- new look: an order without internet, and one whose sign-in has ended")
@@ -3916,7 +3997,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()
