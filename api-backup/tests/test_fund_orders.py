@@ -49,3 +49,15 @@ def test_a_fund_without_a_new_nav_takes_no_new_money():
     assert "if v_type = ''MF'' and p_side = ''BUY'' then" in b
     js = (ROOT / "js/data/funds.js").read_text(encoding="utf-8")
     assert "export const QUIET_DAYS = 10;" in js
+
+
+def test_a_fund_order_gets_the_first_nav_on_or_after_its_day():
+    c = sql("2027-01-02c_first_nav_of_the_order")
+    helpers_are_closed(c)
+    assert "alter table public.mf_order_navs enable row level security;" in c
+    assert "revoke all on table public.mf_order_navs from public, anon, authenticated;" in c
+    assert "'from public._mf_nav_for_order(v_order_symbol, v_nav_from);'" in c
+    assert "k.nav_date >= p_from" in c and "x.nav_date nulls last" in c
+    # The two files that change the same select find their place in either order.
+    assert "nav_date into" not in c
+    assert "round\\(nav \\* 100\\)::bigint, nav_date" in sql("2026-12-28q_fund_nav_four_decimals")
