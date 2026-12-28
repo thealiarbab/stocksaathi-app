@@ -584,6 +584,13 @@ export function renderStockDetail(main, params) {
   // the title back to 'MF_100037'.
   let activeInst = inst;
   render(activeInst, symbol);
+  // The fund list came in anew: a page left open overnight shows the new NAV.
+  const onFunds = () => {
+    if (myToken.cancelled || !symbol.startsWith("MF_") || !activeInst.nav) return;
+    activeInst = getInstrument(symbol) || activeInst;
+    if (!_gestureActive) render(activeInst, symbol);
+  };
+  window.addEventListener("ss:mf-universe-loaded", onFunds);
   // Guard: any render() call during an in-flight zoom/pan gesture replaces
   // main.innerHTML and wipes the SVG mid-gesture. Defer until the next
   // tick lands after the gesture ends. render() is idempotent so skipping
@@ -608,6 +615,7 @@ export function renderStockDetail(main, params) {
     myToken.cancelled = true;
     unsub?.();
     pollUnsub?.();
+    window.removeEventListener("ss:mf-universe-loaded", onFunds);
     if (_historyPoll) { clearInterval(_historyPoll); _historyPoll = null; }
     if (_historyAbortCtrl) { try { _historyAbortCtrl.abort(); } catch {} _historyAbortCtrl = null; }
     if (_zoomDetach) { _zoomDetach(); _zoomDetach = null; }

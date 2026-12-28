@@ -179,5 +179,31 @@ eq(F.fundRowLine({ category: "Exchange Traded Funds (ETFs) - Debt ETF", name: "U
   eq((await ask([trade("MF_LATE", "BUY", 1, 10, 1)])).mutual_fund_trades_left_out, 1, "a fund whose name is not loaded yet is a fund too");
 }
 
+// A page left open overnight asks for the new list, at most once an hour.
+{
+  const asked = [], realFetch = globalThis.fetch, hadWindow = globalThis.window;
+  let sha = "aaaaaaaa", made = "2026-12-28T02:40:00Z", nav = 11.2349, day = "2026-12-24", down = false;
+  globalThis.window ??= { dispatchEvent() {}, addEventListener() {} };
+  globalThis.fetch = async (url) => {
+    asked.push(url.replace("/js/data/", ""));
+    if (down) throw new Error("no net");
+    return { ok: true, json: async () => (/meta/.test(url) ? { sha8: sha, generated_at: made } : [{ symbol: "MF_1", name: "A liquid fund", amc: "A house", category: "Debt Scheme - Liquid Fund", nav, nav_date: day }]) };
+  };
+  const L = await import("../js/data/universeLoader.js");
+  const at = (s) => Date.parse(s), take = () => asked.splice(0).join(" ");
+  await L.ensureMfUniverseLoaded();
+  eq([take(), L.getInstrument("MF_1").price, L.getNewestNavDay()], ["mfFull.meta.json mfFull.aaaaaaaa.json", 1123.49, "2026-12-24"], "the list of the day");
+  eq([await L.refreshFundList(at("2026-12-28T18:00:00Z")), take()], [false, ""], "the same day: nothing is asked");
+  eq([await L.refreshFundList(at("2026-12-28T19:00:00Z")), take()], [false, "mfFull.meta.json"], "after midnight in India, no new list yet");
+  eq([await L.refreshFundList(at("2026-12-28T19:50:00Z")), take()], [false, ""], "not twice within an hour");
+  sha = "bbbbbbbb"; made = "2026-12-28T20:35:00Z"; nav = 11.2451; day = "2026-12-28";
+  down = true;
+  eq([await L.refreshFundList(at("2026-12-28T20:40:00Z")), take(), L.getInstrument("MF_1").price], [false, "mfFull.meta.json", 1123.49], "without a net the page keeps what it has");
+  down = false;
+  eq([await L.refreshFundList(at("2026-12-28T21:41:00Z")), take(), L.getInstrument("MF_1").price], [true, "mfFull.meta.json mfFull.bbbbbbbb.json", 1124.51], "the new NAV without a reload");
+  eq([await L.refreshFundList(at("2026-12-29T10:00:00Z")), take()], [false, ""], "then quiet until the next day");
+  globalThis.fetch = realFetch;
+  if (!hadWindow) delete globalThis.window;
+}
 console.log(bad ? `${bad} FAILED, ${ok} passed` : `funds: ${ok} checks passed`);
 process.exit(bad ? 1 : 0);
