@@ -286,7 +286,7 @@ const TOOLS = [
     function: {
       name: "get_mutual_fund",
       description:
-        "Look up an Indian mutual fund scheme by name: fund house, category, plan, latest NAV and its date, risk level and benchmark, plus the returns over one, three and five years for the best match. Use for any question about a specific fund ('Parag Parikh Flexi Cap', 'SBI Small Cap NAV', 'how has the UTI Nifty 50 index fund done').",
+        "Look up an Indian mutual fund scheme by name: fund house, category, plan, latest NAV and its date, plus the returns over one, three and five years for the best match. Use for any question about a specific fund ('Parag Parikh Flexi Cap', 'SBI Small Cap NAV', 'how has the UTI Nifty 50 index fund done').",
       parameters: {
         type: "object",
         properties: { query: { type: "string", description: "Fund name words, e.g. 'parag parikh flexi cap'." } },
@@ -453,7 +453,7 @@ async function execGetStockPrice(input) {
       pe_ratio: fund?.pe_ratio > 0 ? +Number(fund.pe_ratio).toFixed(1) : null,
       pb_ratio: fund?.pb_ratio > 0 ? +Number(fund.pb_ratio).toFixed(2) : null,
       market_cap_crore_inr: fund?.market_cap ? Math.round(fund.market_cap / 1e7) : null,
-      risk_tier: inst.risk,
+      our_own_risk_guess: inst.kind === "MF" ? undefined : inst.risk,   // not published by anyone
       data_source: q.source,
       is_live: !q.stale && !nav,
     };
@@ -549,7 +549,7 @@ async function execSearchStocks(input) {
   if (!q) return { ok: false, error: "Empty query." };
   await Promise.race([loadSearchSnapshot().catch(() => null), new Promise((r) => setTimeout(r, 2500))]);   // sizes, for the order
   const r = searchStocks(q, getAllInstruments() || []);
-  const results = r.results.slice(0, limit).map((x) => ({ symbol: x.symbol, name: x.name, sector: x.sector, kind: x.kind, risk: x.risk }));
+  const results = r.results.slice(0, limit).map((x) => ({ symbol: x.symbol, name: x.name, sector: x.sector, kind: x.kind, our_own_risk_guess: x.kind === "MF" ? undefined : x.risk }));
   return {
     ok: true, query: q, results, count: results.length,
     ...(r.chips.length ? { understood_as: r.chips.map((c) => c.label).join(", ") } : {}),
@@ -1429,6 +1429,10 @@ async function execGetMutualFund(args = {}) {
     const { data, error } = await client.rpc("coach_mf_lookup", { p_query: String(args.query || args.name || ""), p_limit: 5 });
     if (error || !data) return { ok: false, error: "Fund lookup failed." };
     const top = data.results?.[0];
+    for (const r of data.results || []) {
+      // The list's risk is our own guess, and a fund's level is the fund house's to name.
+      delete r.risk;
+    }
     if (!top) return { ok: false, error: `No mutual fund matches "${args.query || ""}". Try the fund house and scheme name.` };
     // Returns for the best match, from its NAV history.
     try {
@@ -1450,7 +1454,7 @@ async function execGetMutualFund(args = {}) {
         top.returns = ret;
       }
     } catch { /* details without returns are still an answer */ }
-    return { ...data, returns_note: "Returns are for the first result only, from its NAV history; three- and five-year figures are per year (annualised). Past returns do not predict future ones." };
+    return { ...data, returns_note: "Returns are for the first result only, from its NAV history; three- and five-year figures are per year (annualised). Past returns do not predict future ones.", risk_note: "The fund's risk level (Riskometer) is set by the fund house every month and is not on file here. Say so when asked, never guess one." };
   } catch (e) { return { ok: false, error: String(e?.message || e) }; }
 }
 

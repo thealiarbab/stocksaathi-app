@@ -2158,6 +2158,9 @@ function fmtNavDay(d) {
   return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 }
 
+// Our guess for a share or an ETF. Nobody publishes it, and the row says so.
+const RISK_WORD = { low: "Low", med: "Medium", high: "High" };
+
 function fundRow(l, v, html = false, key = "") {
   return `<div class="item"${key ? ` data-k="${key}"` : ""}><div class="l">${l}</div><div class="v">${html ? v : escapeHtml(v)}</div></div>`;
 }
@@ -2204,7 +2207,7 @@ function renderFundamentals(inst, live, hi52, lo52) {
   // ── MF branch: a totally different shape than equity fundamentals ──
   // MFs don't have PE/PB/Beta/Dividend Yield in the equity sense — they
   // have NAV, AUM, expense ratio, fund manager, benchmark, plan/option,
-  // risk-o-meter level. Build script ships category_bucket, nav,
+  // Riskometer level. Build script ships category_bucket, nav,
   // nav_date, plan_type, scheme_kind, amfi_code, amc, bench, isin_growth.
   // We'll show those today; a follow-up PR can add AUM + expense ratio
   // once mfdata.in is wired up.
@@ -2222,7 +2225,7 @@ function renderFundamentals(inst, live, hi52, lo52) {
       fundRow(termHtml("AMFI code"), escapeHtml(inst.amfi_code || (inst.symbol || "").replace(/^MF_/, ""))),
       inst.isin_growth ? fundRow(termHtml("ISIN (Growth)"), escapeHtml(inst.isin_growth)) : "",
       fundRow(termHtml("Scheme type"), escapeHtml(inst.scheme_kind ? inst.scheme_kind + " Ended" : "—")),
-      fundRow(termHtml("Risk-O-Meter"), `<span class="risk-pill ${inst.risk || "med"}">${(inst.risk || "med").toUpperCase()}</span>`, true),
+      // No risk row: SEBI's Riskometer is set by the fund house every month, and we do not have it.
     ].filter(Boolean).join("");
   }
 
@@ -2242,7 +2245,7 @@ function renderFundamentals(inst, live, hi52, lo52) {
       fundRow(termHtml("52-week low", "52W Low"), lo, false, "w52"),
       fma ? fundRow(termHtml("50-day moving average", "50-day avg"), fma) : "",
       tma ? fundRow(termHtml("200-day moving average", "200-day avg"), tma) : "",
-      fundRow(termHtml("Risk tier"), `<span class="risk-pill ${inst.risk || "med"}">${(inst.risk || "med").toUpperCase()}</span>`, true),
+      fundRow(termHtml("Risk tier", "Our own risk guess"), RISK_WORD[inst.risk] || RISK_WORD.med),
     ].filter(Boolean).join("");
   }
 
@@ -2263,7 +2266,7 @@ function renderFundamentals(inst, live, hi52, lo52) {
     fundRow(termHtml("EPS", "EPS (TTM)"), eps),
     fma ? fundRow(termHtml("50-day moving average", "50-day avg"), fma) : "",
     tma ? fundRow(termHtml("200-day moving average", "200-day avg"), tma) : "",
-    fundRow(termHtml("Risk tier"), `<span class="risk-pill ${inst.risk || "med"}">${(inst.risk || "med").toUpperCase()}</span>`, true),
+    fundRow(termHtml("Risk tier", "Our own risk guess"), RISK_WORD[inst.risk] || RISK_WORD.med),
   ].filter(Boolean).join("");
 }
 

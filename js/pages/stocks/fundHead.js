@@ -5,7 +5,7 @@
 //   [data-fund-kind="flexi"] one kind of a goal  [data-fund-retry]  loads the list again
 import { icon } from "../../components/icons.js";
 import { escapeHtml } from "../stock/html.js";
-import { FUND_GOALS, fundKind, goalFunds, kindWord, riskRange } from "../../data/funds.js";
+import { FUND_GOALS, fundKind, goalFunds, kindWord } from "../../data/funds.js";
 import { isUi2 } from "../../features/ui2.js";
 
 const num = (n) => Number(n).toLocaleString("en-IN");
@@ -58,8 +58,7 @@ export function goalsHtml(fams) {
 // One goal: what these funds are, then a chip for each kind.
 export function goalHtml(fams, goal, kind) {
   const all = fams ? goalFunds(fams, goal) : [];
-  const risk = riskRange(all);
-  const facts = [["Usually held for", goal.held], ["Price swings", goal.swings], ["Locked in", goal.locked], ["Risk label on these funds", risk]].filter(f => f[1]);
+  const facts = [["Usually held for", goal.held], ["Price swings", goal.swings], ["Locked in", goal.locked]].filter(f => f[1]);
   const here = new Set(all.map(f => fundKind(f.versions[0].inst)));
   const kinds = goal.kinds.filter(k => here.has(k));
   const chip = (cls) => kinds.length < 2 ? "" : ["all", ...kinds].map(k =>

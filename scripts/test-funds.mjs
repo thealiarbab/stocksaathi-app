@@ -80,6 +80,13 @@ for (const [category, name, word] of [
 eq(F.fundKindWord({ category: "Index Funds - Hybrid Fund", name: "HDFC Nifty LargeMidcap250 Plus 8-13 yr G-sec 70:30 Index Fund - Direct Plan - Growth", category_bucket: "Index" }), "Index of shares and bonds", "an index fund that also holds shares");
 eq(F.fundRowLine({ category: "Exchange Traded Funds (ETFs) - Debt ETF", name: "UTI Nifty 1D Rate Liquid ETF - Growth - Direct Plan - Growth", category_bucket: "Index" }), "ETF", "a name that says Growth twice");
 
+// Our own risk guess never stands on a page as the fund's level, and a share's says that it is ours.
+{
+  const src = (f) => readFileSync(new URL(`../js/${f}`, import.meta.url), "utf8");
+  eq(["pages/stockDetail.js", "pages/stocks.js", "pages/stocks/view2.js", "pages/stocks/fundHead.js"].filter(f => /Risk-O-Meter|risk label|medium risk/i.test(src(f))), [], "no made-up risk level of a fund");
+  eq([...src("pages/stockDetail.js").matchAll(/termHtml\("Risk tier"(.*?)\)/g)].map(m => m[1]), Array(2).fill(', "Our own risk guess"'), "a share's guess is called ours");
+}
+
 // A fund without a new NAV takes no new money (the server: 2027-01-02b).
 {
   const now = Date.parse("2026-12-28T06:00:00Z"), nav = (nav_date) => ({ kind: "MF", nav: 12, nav_date });
@@ -133,7 +140,6 @@ eq(F.fundRowLine({ category: "Exchange Traded Funds (ETFs) - Debt ETF", name: "U
   for (const g of F.FUND_GOALS) {
     const list = F.goalFunds(fams, g);
     eq(list.length > 0 && g.kinds.every(k => count[k] > 0), true, `goal ${g.id} has funds of each kind`);
-    eq(F.riskRange(list) !== "", true, `goal ${g.id} has a risk label`);
   }
   if (process.argv.includes("--words")) {
     const w = {};

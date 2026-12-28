@@ -89,6 +89,9 @@ export function fundGroupFor(category) {
   return "Other";
 }
 
+// Our own guess, never shown: SEBI's Riskometer is set by the fund house every
+// month and is often another level (an index fund of the Nifty 50: Very High).
+// The list still carries the field for the app.
 export function fundRiskFor(category, group) {
   const c = String(category || "").toLowerCase();
   if (/sectoral|thematic|small cap|micro cap/.test(c)) return "high";
@@ -324,14 +327,6 @@ export const sortByName = (families) => families.slice().sort((a, b) => byName.c
 export function goalFunds(fams, goal, kind = "all") {
   const want = new Set(kind === "all" ? goal.kinds : [kind]);
   return sortByName(fams.all.filter(f => want.has(fundKind(f.versions[0].inst))));
-}
-
-/** "Low to high" from the risk labels of these funds. */
-export function riskRange(families) {
-  const order = ["low", "med", "high"], word = { low: "Low", med: "Medium", high: "High" };
-  const has = order.filter(r => families.some(f => f.versions[0].inst.risk === r));
-  if (!has.length) return "";
-  return has.length === 1 ? word[has[0]] : `${word[has[0]]} to ${word[has[has.length - 1]].toLowerCase()}`;
 }
 
 /**
