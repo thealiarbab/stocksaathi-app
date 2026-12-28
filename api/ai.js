@@ -1564,7 +1564,9 @@ async function opHistory(req, origin, url) {
       const result = data?.chart?.result?.[0];
       const ts = result?.timestamp;
       const q = result?.indicators?.quote?.[0];
-      if (Array.isArray(ts) && q && ts.length >= 5) {
+      // "NV20.NS" is an index at Yahoo, not the fund (handlers/_yahoo_price.py).
+      const wrongKind = result?.meta?.instrumentType === "INDEX" && !symbol.startsWith("^");
+      if (Array.isArray(ts) && q && ts.length >= 5 && !wrongKind) {
         const points = [];
         for (let i = 0; i < ts.length; i++) {
           const c = q.close?.[i];

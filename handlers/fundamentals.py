@@ -30,6 +30,7 @@ from urllib.parse import urlparse, parse_qs, quote as url_quote
 # explicitly. Confirmed via /api/debug-fundamentals: tiers work when called
 # from a handler that does sys.path.insert; silently fail otherwise.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _yahoo_price import is_index  # noqa: E402
 
 # ── Yahoo crumb session + Tickertape wrapper (sibling modules) ───────────────
 # Tolerate import failure on cold deploy edge cases — fall back to legacy
@@ -214,6 +215,8 @@ def fetch_v7(ticker):
     if not arr:
         return None
     q = arr[0]
+    if q.get("quoteType") == "INDEX" and not ticker.startswith("^"):
+        return None  # "NV20.NS" is an index there, not the fund
     return {
         "name": q.get("longName") or q.get("shortName"),
         "exchange": q.get("fullExchangeName") or q.get("exchange"),
@@ -285,6 +288,8 @@ def fetch_v10(ticker):
     pr = result.get("price") or {}
     sp = result.get("summaryProfile") or {}
     ap = result.get("assetProfile") or {}
+    if pr.get("quoteType") == "INDEX" and not ticker.startswith("^"):
+        return None  # as in fetch_v7
     price_val = _raw(pr, "regularMarketPrice") or _raw(sd, "regularMarketPreviousClose")
     shares = _raw(ks, "sharesOutstanding")
     mcap = _raw(pr, "marketCap") or (price_val * shares if (price_val and shares) else None)
@@ -379,6 +384,8 @@ def fetch_v8_chart(ticker, status=None):
         if not res:
             continue
         meta = res.get("meta") or {}
+        if is_index(meta):
+            continue  # "NV20.NS" is an index there, not the fund (_yahoo_price.py)
         hi = meta.get("fiftyTwoWeekHigh")
         lo = meta.get("fiftyTwoWeekLow")
         closes = ((res.get("indicators", {}).get("quote") or [{}])[0].get("close") or [])

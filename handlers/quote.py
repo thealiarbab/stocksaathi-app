@@ -1,147 +1,30 @@
 """GET /api/quote?symbol=RELIANCE  —  single-symbol live quote.
 
 Normalized JSON output so the client doesn't need to parse Yahoo's nested
-structure. Tries query1 then query2 with a realistic User-Agent.
+structure. Where the price comes from: _price_source.py.
 """
 
 import re
 import json
 import time
-import urllib.request
-import urllib.error
 from http.server import BaseHTTPRequestHandler
-from urllib.parse import urlparse, parse_qs, quote as url_quote
+from urllib.parse import urlparse, parse_qs
 
 import os as _os_yp, sys as _sys_yp
 _sys_yp.path.insert(0, _os_yp.path.dirname(_os_yp.path.abspath(__file__)))
-from _yahoo_price import pick_price, yahoo_get  # noqa: E402
+from _price_source import DEADLINE_S as YAHOO_DEADLINE_S, yahoo_quote  # noqa: E402
+from _yahoo_price import yahoo_get  # noqa: E402
 from _prev_close import apply_eod_prev  # noqa: E402
 
-
-UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-      "AppleWebKit/537.36 (KHTML, like Gecko) "
-      "Chrome/125.0.0.0 Safari/537.36")
-
-HOSTS = [
-    "https://query1.finance.yahoo.com/v8/finance/chart",
-    "https://query2.finance.yahoo.com/v8/finance/chart",
-]
-
-# All Yahoo work for one request shares this limit: the browser drops the
-# answer after 7 s (FETCH_TIMEOUT_MS in js/data/marketData.js). Same value as
-# LIVE_YAHOO_DEADLINE_S in live-quote.py.
-YAHOO_DEADLINE_S = 5.0
 
 _SYMBOL_RE = re.compile(r"^[A-Z0-9.\-\^=_&]{1,24}$")
 
 
 def fetch_one(symbol):
-    """Fetch a single symbol from Yahoo. Returns dict or None."""
-    # Match the other API files: only skip the .NS suffix when the symbol
-    # already has an exchange dot-suffix (e.g. TATAMOTORS.BO). Hyphenated
-    # NSE tickers like BAJAJ-AUTO still need .NS appended.
-    # The universe ships 1,145 BSE rows and 542 NSE_SME rows alongside
-    # 2,680 NSE ones, but this only ever asked Yahoo for ".NS", so every
-    # BSE-only listing resolved to nothing. Try NSE first (unchanged for
-    # the common case), then fall back to ".BO". Costs one extra request
-    # only for symbols that were previously returning no price at all.
-    #
-    # NSE SME shares are at Yahoo as "GOLDSTAR-SM.NS", as in live-quote.py:
-    # asked only after Yahoo itself said ".NS" does not exist or is the old
-    # entry marked MUTUALFUND, whose price lags while the market is open.
-    ns, sm, bo = f"{symbol}.NS", f"{symbol}-SM.NS", f"{symbol}.BO"
-    tickers = [symbol] if "." in symbol else [ns, sm, bo]
-    not_found, old = 0, None
-    # "Yahoo answered: no such symbol / no price" is not an outage. Count
-    # the real failures (timeout, connection, 429, 5xx) apart so a symbol
-    # Yahoo does not carry gets a 404, and only a real failure gets 502.
-    failed = False
-    # A timeout or dropped connection on one host is not retried on the
-    # other host for the same ticker: that doubled the wait and
-    # the upstream connections in a burst. A 429/5xx still tries it.
-    dead = set()
-    t0 = time.monotonic()
-    for ticker, base in ((t, b) for t in tickers for b in HOSTS):
-        if ticker in dead:
-            continue
-        if (ticker == ns and old) or (ticker == sm and not (old or not_found == len(HOSTS))):
-            continue
-        if ticker == bo and old:
-            break  # it has a price at NSE, so never the other exchange's
-        left = YAHOO_DEADLINE_S - (time.monotonic() - t0)
-        if left < 0.5:
-            failed = True
-            break
-        try:
-            url = f"{base}/{url_quote(ticker, safe='.')}?interval=1d&range=5d"
-            raw = yahoo_get(url, {
-                "User-Agent": UA,
-                "Accept": "application/json,text/plain,*/*",
-                "Accept-Language": "en-US,en;q=0.9",
-            }, left)
-            data = json.loads(raw)
-            result = (data.get("chart") or {}).get("result") or [{}]
-            if not result:
-                continue
-            meta = result[0].get("meta") or {}
-            kind = meta.get("instrumentType")
-            # pick_price, not meta.regularMarketPrice -- see _yahoo_price.py.
-            price, picked_ts, _prev = pick_price(result[0])
-            if price is None:
-                continue
-            if picked_ts is not None and picked_ts != (meta.get("regularMarketTime") or 0):
-                meta = {}  # every meta field is as stale as its price
-            # Yahoo strips "premium" meta fields (regularMarketPreviousClose,
-            # previousClose) when rate-limiting our IPs — only chartPreviousClose
-            # survives, and that's the close from 5d ago for range=5d. Grab
-            # yesterday's close from the chart's closes[] array instead: the
-            # last non-null entry before closes[-1] (today) is yesterday.
-            closes_arr = ((result[0].get("indicators", {}).get("quote") or [{}])[0]
-                          .get("close") or [])
-            prev_from_chart = None
-            # Walk back from second-to-last — closes[-1] is today's running bar
-            for i in range(len(closes_arr) - 2, -1, -1):
-                c = closes_arr[i]
-                if c is not None:
-                    prev_from_chart = c
-                    break
-            prev = (meta.get("regularMarketPreviousClose")
-                    or meta.get("previousClose")
-                    or prev_from_chart
-                    or meta.get("chartPreviousClose")
-                    or price)
-            answer = {
-                "symbol": symbol,
-                "ticker": ticker,
-                "price": float(price),
-                "prev_close": float(prev),
-                "change_pct": ((float(price) - float(prev)) / float(prev)) if prev else 0.0,
-                "day_high": float(meta.get("regularMarketDayHigh") or price),
-                "day_low": float(meta.get("regularMarketDayLow") or price),
-                "volume": int(meta.get("regularMarketVolume") or 0),
-                "ts_ms": int(picked_ts or 0) * 1000,
-                "currency": meta.get("currency") or "INR",
-                "exchange": meta.get("exchangeName") or "",
-                "source": "yahoo",
-                "host": base.split("//")[1].split("/")[0],
-            }
-            if ticker == ns and kind == "MUTUALFUND":
-                old = answer
-                continue
-            return answer
-        except urllib.error.HTTPError as e:
-            if e.code != 404:
-                failed = True
-            elif ticker == ns:
-                not_found += 1
-            continue
-        except Exception:
-            failed = True
-            dead.add(ticker)
-            continue
-    if old and not failed:
-        return old
-    return {"error": "yahoo_unreachable" if failed else "no_data", "symbol": symbol}
+    """One price from Yahoo. Its rules are in _price_source.py. A share Yahoo
+    does not carry is told apart from Yahoo not answering (404 and 502)."""
+    quote, failed = yahoo_quote(symbol, lambda *a: yahoo_get(*a))
+    return quote or {"error": "yahoo_unreachable" if failed else "no_data", "symbol": symbol}
 
 
 class handler(BaseHTTPRequestHandler):

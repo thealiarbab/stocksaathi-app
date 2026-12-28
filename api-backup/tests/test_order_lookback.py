@@ -30,6 +30,7 @@ if DRAFT.is_dir():  # the draft: website files plus our two
     SITE = WORK / "handlers"
 sys.path.insert(0, str(SITE))
 import _order_lookback as lb  # noqa: E402
+import _price_source as ps  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("mo", SITE / "match-orders.py")
 mo = importlib.util.module_from_spec(spec)
@@ -246,7 +247,7 @@ class LiveName(unittest.TestCase):
     """live-quote.py: which of Yahoo's names gives the live price."""
 
     def setUp(self):
-        lq._OTHER_TICKER.clear()
+        ps._OTHER_TICKER.clear()
 
     def go(self, symbol, answers):
         """answers = {ticker: price | "old" | error code | exception | whole chart result}"""
@@ -276,26 +277,28 @@ class LiveName(unittest.TestCase):
 
     def test_a_normal_share_is_asked_once(self):
         self.assertEqual(self.go("TCS", {"TCS.NS": 100.0}), (100.0, ["TCS.NS"]))
-        self.assertEqual(lq._OTHER_TICKER, {})
+        self.assertEqual(ps._OTHER_TICKER, {})
 
     def test_sme_share_and_the_next_poll(self):
         for first, tries in (("old", 1), (404, 2)):
-            lq._OTHER_TICKER.clear()
+            ps._OTHER_TICKER.clear()
             a = {"G.NS": first, "G-SM.NS": 13.2, "G.BO": 77.0}
             self.assertEqual(self.go("G", a), (13.2, ["G.NS"] * tries + ["G-SM.NS"]))
             self.assertEqual(self.go("G", a), (13.2, ["G-SM.NS"]))
-        lq._OTHER_TICKER["G"] = ("G-SM.NS", 1)  # from another day: looked up again
+        ps._OTHER_TICKER["G"] = ("G-SM.NS", 1)  # from another day: looked up again
         self.assertEqual(self.go("G", {"G.NS": 20.0, "G-SM.NS": 13.2}), (20.0, ["G.NS"]))
 
     def test_an_outage_never_brings_another_name_into_the_memory(self):
         for e in (OSError("slow"), 429, 502):
             price, asked = self.go("TCS", {"TCS.NS": e, "TCS-SM.NS": 5.0, "TCS.BO": 100.5})
-            self.assertEqual((price, "TCS-SM.NS" in asked), (100.5, False))  # as today
-            self.assertEqual(lq._OTHER_TICKER, {})
+            # BSE's price is another one: no answer from NSE is no price (28 Dec 2026).
+            self.assertEqual((price, set(asked)), (None, {"TCS.NS"}))
+            self.assertEqual(ps._OTHER_TICKER, {})
 
     def test_the_old_entry_is_the_last_resort(self):
-        self.assertEqual(self.go("G", {"G.NS": "old", "G-SM.NS": OSError("slow"), "G.BO": 77.0}), (94.0, ["G.NS", "G-SM.NS", "G-SM.NS"]))
-        self.assertEqual(lq._OTHER_TICKER, {})
+        self.assertEqual(self.go("G", {"G.NS": "old", "G-SM.NS": OSError("slow"), "G.BO": 77.0}), (None, ["G.NS", "G-SM.NS", "G-SM.NS"]))
+        self.assertEqual(ps._OTHER_TICKER, {})
+        self.assertEqual(self.go("G", {"G.NS": "old", "G.BO": 77.0})[0], 94.0)
 
     def test_bse_only(self):
         self.assertEqual(self.go("B", {"B.BO": 50.0})[0], 50.0)
@@ -310,15 +313,15 @@ class LiveName(unittest.TestCase):
         for bo in (101.0, 102.0):
             self.assertEqual(self.go("TCS", {"TCS.NS": 100.0, "TCS.BO": bo}), (100.0, ["TCS.NS"]))
         # .BO is remembered only when Yahoo said "not found" about -SM.NS too.
-        lq._OTHER_TICKER.clear()
+        ps._OTHER_TICKER.clear()
         self.go("G", {"G-SM.NS": OSError("slow"), "G.BO": 77.0})
-        self.assertEqual(lq._OTHER_TICKER, {})
+        self.assertEqual(ps._OTHER_TICKER, {})
         self.assertEqual(self.go("G", {"G-SM.NS": 13.2, "G.BO": 77.0})[0], 13.2)
 
     def test_what_is_left_of_a_moved_share_is_not_remembered(self):
         left = {"meta": {"regularMarketPrice": 30.0, "regularMarketTime": int(time.time()) - 90 * 86400, "currency": "INR"}}
         self.go("MOVED", {"MOVED-SM.NS": left})
-        self.assertEqual(lq._OTHER_TICKER, {})
+        self.assertEqual(ps._OTHER_TICKER, {})
         self.assertEqual(self.go("MOVED", {"MOVED.NS": 50.0, "MOVED-SM.NS": left}), (50.0, ["MOVED.NS"]))
 
     def test_a_price_without_a_time_is_never_stamped_with_now(self):

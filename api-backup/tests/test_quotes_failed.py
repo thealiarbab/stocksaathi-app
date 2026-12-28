@@ -75,14 +75,16 @@ def test_429_or_5xx_is_a_failure(monkeypatch):
         assert quotes.fetch_one("RELIANCE") == quotes.FAILED
 
 
-def test_a_price_from_the_second_listing_is_not_a_failure(monkeypatch):
+def test_a_price_from_the_second_listing_only_when_nse_has_none(monkeypatch):
     def _answer(url):
         if ".NS" in url:
-            raise socket.timeout()
+            raise nse
         return GOOD
     _yahoo(monkeypatch, _answer)
-    got = quotes.fetch_one("BSEONLY")
-    assert isinstance(got, dict) and got["price"] > 0
+    nse = _http(404)
+    assert quotes.fetch_one("BSEONLY")["price"] > 0
+    nse = socket.timeout()   # says nothing about the share: no price of the other exchange
+    assert quotes.fetch_one("NSESHARE") == quotes.FAILED
 
 
 def _get(monkeypatch, symbols):

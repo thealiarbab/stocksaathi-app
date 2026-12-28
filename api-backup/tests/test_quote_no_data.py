@@ -62,8 +62,9 @@ def test_timeout_tries_one_host_per_ticker(monkeypatch):
         raise socket.timeout()
     monkeypatch.setattr(quote, "yahoo_get", _get)
     quote.fetch_one("RELIANCE")
-    # .NS and .BO, one host each.
-    assert len(calls) == 2
+    # Only .NS, one host. BSE's price is another one than NSE's, so it is no
+    # stand-in for an answer that did not come.
+    assert len(calls) == 1
 
 
 def test_429_still_tries_the_other_host(monkeypatch):
@@ -74,7 +75,7 @@ def test_429_still_tries_the_other_host(monkeypatch):
         raise _http(429)
     monkeypatch.setattr(quote, "yahoo_get", _get)
     quote.fetch_one("RELIANCE")
-    assert len(calls) == 4
+    assert len(calls) == 2
 
 
 def test_slow_yahoo_stops_at_the_deadline(monkeypatch):

@@ -4,9 +4,8 @@
 // Priority:
 //   1. /api/quote?symbol=X           — normalized single-symbol endpoint
 //   2. /api/quotes?symbols=A,B,C     — parallel batch endpoint (for lists)
-//   3. Direct Yahoo (many browsers)  — if browser allows CORS
-//   4. Public CORS proxies           — last resort
-//   5. Synthetic baseline            — never fails; clearly marked "stale"
+//   3. Synthetic baseline            — never fails; clearly marked "stale"
+// Prices come from our own server only. It compares them with the exchange.
 //
 // All prices paise. TTL 8s (tight for live feel). Batch uses all 50+ symbols
 // in parallel server-side for the Markets page.
@@ -373,17 +372,9 @@ export async function getQuote(symbol, opts = {}) {
     return apiQuote;
   }
 
-  // 2. Legacy path through /api/yahoo/chart
-  const fallback = await fetchYahooQuote(symbol).catch(() => null);
-  if (fallback) {
-    _noPriceUntil.delete(symbol);
-    _quoteCache.set(symbol, { data: fallback, ts: Date.now() });
-    _touchQuote(symbol);
-    persistSoon();
-    _quotesUpdated();
-    return fallback;
-  }
-
+  // Nothing else is asked. Until 28 December 2026 the browser went on to Yahoo
+  // itself and to two strangers' relays: up to 21 s more, for a price nobody
+  // had compared with the exchange and that no order would be booked at.
   return _unpriced(symbol);
 }
 
@@ -595,10 +586,9 @@ export async function getHistory(symbol, range = "1y", interval = "1d", opts = {
   }
 
   let h = null;
-  let serverAnswered = false;
   if (inst.kind === "EQUITY" || inst.kind === "ETF") {
     // Preferred: dedicated /api/history endpoint (reliable, returns paise).
-    // Falls through to legacy fetchYahooHistory → synthHistory on failure.
+    // Without an answer the exchange's own daily closes are shown (below).
     try {
       // Hotfix48a: when opts.from + opts.to provided, request a custom
       // date window via from/to params (server uses period1/period2).
@@ -609,7 +599,7 @@ export async function getHistory(symbol, range = "1y", interval = "1d", opts = {
       const wireHist = _wireSym(symbol);
       const res = await fetchJsonWithTimeout(
         `/api/history?symbol=${encodeURIComponent(wireHist)}&range=${range}&interval=${interval}${customQs}`,
-        { signal: sig, errorBody: true }
+        { signal: sig }
       );
       if (sig?.aborted) {
         const err = new Error("aborted"); err.name = "AbortError"; throw err;
@@ -617,22 +607,8 @@ export async function getHistory(symbol, range = "1y", interval = "1d", opts = {
       if (res?.ok && Array.isArray(res.ohlc) && res.ohlc.length) {
         h = { ohlc: res.ohlc, source: "yahoo", host: res.host };
       }
-      // Our server answered, it just has no Yahoo data for this symbol
-      // (e.g. {"ok":false,"error":"yahoo_unreachable"} for RNFI). The
-      // browser-side Yahoo + public-proxy chain below would ask the same
-      // source again, 7 s a hop, before the NSE closes could show.
-      if (!h && res && typeof res === "object") serverAnswered = true;
     } catch (e) {
       if (e?.name === "AbortError") throw e;
-    }
-    if (!h && !serverAnswered) {
-      h = await fetchYahooHistory(symbol, range, interval, { signal: sig }).catch((e) => {
-        if (e?.name === "AbortError") throw e;
-        return null;
-      });
-      if (sig?.aborted) {
-        const err = new Error("aborted"); err.name = "AbortError"; throw err;
-      }
     }
   }
   // Never the synthetic walk (D2: /stocks/RNFI drew a Rs 4-5k year ending at
@@ -878,93 +854,6 @@ export async function getFundamentals(symbol) {
   return null;
 }
 
-// ---------- Legacy Yahoo proxy chain (kept as fallback) --------------------
-
-const YAHOO_BASE = "https://query1.finance.yahoo.com/v8/finance/chart";
-function yahooTicker(sym) { return sym.includes(".") ? sym : `${sym}.NS`; }
-
-async function fetchYahooUrl(yahooUrl, opts = {}) {
-  const sig = opts.signal || null;
-  // Direct first (works in some browsers / same-origin proxies)
-  let res = await fetchJsonWithTimeout(yahooUrl, { signal: sig });
-  if (sig?.aborted) { const e = new Error("aborted"); e.name = "AbortError"; throw e; }
-  if (res) return res;
-  // Public CORS proxies as last resort
-  const p1 = `https://corsproxy.io/?url=${encodeURIComponent(yahooUrl)}`;
-  res = await fetchJsonWithTimeout(p1, { signal: sig });
-  if (sig?.aborted) { const e = new Error("aborted"); e.name = "AbortError"; throw e; }
-  if (res) return res;
-  const p2 = `https://api.allorigins.win/get?url=${encodeURIComponent(yahooUrl)}`;
-  const w = await fetchJsonWithTimeout(p2, { signal: sig });
-  if (sig?.aborted) { const e = new Error("aborted"); e.name = "AbortError"; throw e; }
-  if (w?.contents) { try { return JSON.parse(w.contents); } catch {} }
-  return null;
-}
-
-async function fetchYahooQuote(symbol) {
-  const url = `${YAHOO_BASE}/${encodeURIComponent(yahooTicker(symbol))}?interval=1d&range=5d`;
-  const data = await fetchYahooUrl(url);
-  const r = data?.chart?.result?.[0];
-  if (!r) return null;
-  let meta = r.meta || {};
-  // Yahoo mislabels some NSE SME listings as MUTUALFUND and freezes their
-  // meta.regularMarketPrice at 2024-07-23 while the bars keep trading
-  // (AILIMITED: meta Rs 94, real Rs 15.60). Believe the newest bar when it is
-  // more than 3 days newer than the meta price. Mirrors handlers/_yahoo_price.py.
-  let price = meta.regularMarketPrice;
-  const stamps = r.timestamp || [];
-  const closes = r.indicators?.quote?.[0]?.close || [];
-  let lastIdx = -1;
-  for (let i = Math.min(stamps.length, closes.length) - 1; i >= 0; i--) {
-    if (closes[i] != null) { lastIdx = i; break; }
-  }
-  if (lastIdx >= 0 && (price == null
-      || (meta.regularMarketTime && stamps[lastIdx] - meta.regularMarketTime > 3 * 86400))) {
-    let prev = null;
-    for (let i = lastIdx - 1; i >= 0; i--) { if (closes[i] != null) { prev = closes[i]; break; } }
-    price = closes[lastIdx];
-    meta = { chartPreviousClose: prev, regularMarketTime: stamps[lastIdx], currency: meta.currency };
-  }
-  const prevClose = meta.chartPreviousClose || meta.previousClose || price;
-  if (price == null) return null;
-  return {
-    symbol,
-    pricePaise: Math.round(price * 100),
-    gotAt: +serverNow(),
-    prevClosePaise: Math.round(prevClose * 100),
-    changePct: prevClose ? (price - prevClose) / prevClose : 0,
-    high: Math.round((meta.regularMarketDayHigh || price) * 100),
-    low: Math.round((meta.regularMarketDayLow || price) * 100),
-    volume: meta.regularMarketVolume || 0,
-    currency: meta.currency || "INR",
-    ts: (meta.regularMarketTime || Math.floor(Date.now() / 1000)) * 1000,
-    stale: false,
-    source: "yahoo",
-  };
-}
-
-async function fetchYahooHistory(symbol, range, interval, opts = {}) {
-  const url = `${YAHOO_BASE}/${encodeURIComponent(yahooTicker(symbol))}?interval=${interval}&range=${range}`;
-  const data = await fetchYahooUrl(url, { signal: opts.signal });
-  const r = data?.chart?.result?.[0];
-  if (!r) return null;
-  const timestamps = r.timestamp || [];
-  const q = r.indicators?.quote?.[0] || {};
-  const ohlc = [];
-  for (let i = 0; i < timestamps.length; i++) {
-    const c = q.close?.[i], o = q.open?.[i], h = q.high?.[i], l = q.low?.[i], v = q.volume?.[i];
-    if (c == null || o == null || h == null || l == null) continue;
-    ohlc.push({
-      t: timestamps[i] * 1000,
-      o: Math.round(o * 100), h: Math.round(h * 100),
-      l: Math.round(l * 100), c: Math.round(c * 100),
-      v: v || 0,
-    });
-  }
-  if (!ohlc.length) return null;
-  return { ohlc, source: "yahoo" };
-}
-
 function synthMFQuote(symbol, inst) {
   // Hotfix54: Hotfix51b correctly switched basePaise from inst.price to
   // inst.nav*100, but kept the random drift formula from when this
@@ -1065,15 +954,12 @@ function fetchJsonWithTimeout(url, options = {}) {
     // Build a fetch-safe options bag: drop our `signal` key so we control it.
     const fetchOpts = { ...options };
     delete fetchOpts.signal;
-    delete fetchOpts.errorBody;
     fetch(url, { ...fetchOpts, signal: ctrl.signal, cache: "no-store" })
       .then(r => {
         clearTimeout(t);
         if (external) external.removeEventListener("abort", onExternalAbort);
         if (externalAborted) return;
-        // errorBody: callers that need to tell "server said no" from
-        // "server unreachable" get the JSON body of a non-2xx reply too.
-        if (!r.ok) { return options.errorBody ? r.json().catch(() => null) : null; }
+        if (!r.ok) return null;
         return r.json();
       })
       .then(j => { if (!externalAborted) resolve(j || null); })

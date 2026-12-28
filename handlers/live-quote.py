@@ -39,7 +39,8 @@ from urllib.parse import urlparse, parse_qs, quote as url_quote
 
 import os as _os_yp, sys as _sys_yp
 _sys_yp.path.insert(0, _os_yp.path.dirname(_os_yp.path.abspath(__file__)))
-from _yahoo_price import pick_price, yahoo_get  # noqa: E402
+from _price_source import yahoo_quote  # noqa: E402
+from _yahoo_price import yahoo_get  # noqa: E402
 from _prev_close import apply_eod_prev  # noqa: E402
 import _supa_http  # noqa: E402
 
@@ -104,14 +105,6 @@ def current_ttl_ms():
 CACHE_TTL_MS = CACHE_TTL_OPEN_MS   # "worst case" default for static refs
 
 _SYMBOL_RE = re.compile(r"^[A-Z0-9.\-\^=_&]{1,24}$")
-_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-       "AppleWebKit/537.36 (KHTML, like Gecko) "
-       "Chrome/125.0.0.0 Safari/537.36")
-
-YAHOO_HOSTS = [
-    "https://query1.finance.yahoo.com/v8/finance/chart",
-    "https://query2.finance.yahoo.com/v8/finance/chart",
-]
 MAX_SYMBOLS = 80
 
 
@@ -302,11 +295,11 @@ def fetch_dhan_ltp(symbols):
                 "source": "dhan",
                 "currency": "INR",
             }
-    return out
+    return apply_eod_prev(out)
 
 
 # --------------------------------------------------------------------------
-# Yahoo fallback (mirrors api/quotes.py fetch_one but inlined + concurrent)
+# Yahoo, many shares at once
 # --------------------------------------------------------------------------
 
 def _indian_symbol(s):
@@ -316,104 +309,10 @@ def _indian_symbol(s):
     return bool(_SYMBOL_RE.match(s)) and ("." not in s or s.endswith(".BO"))
 
 
-# {symbol: (ticker, day)}, per instance: where Yahoo has a share that is not
-# under ".NS". "-SM.NS" is then asked alone for the rest of the day. ".BO" only
-# means "no -SM.NS here": ".NS" is still asked first every time, because one
-# false 404 must not put an NSE share on the other exchange's prices.
-_OTHER_TICKER = {}
-_SM_MAX_AGE_MS = 7 * 24 * 3600 * 1000
-
-
 def fetch_yahoo_one(symbol):
-    # The universe ships 1,145 BSE rows and 542 NSE_SME rows alongside
-    # 2,680 NSE ones, but this only ever asked Yahoo for ".NS", so every
-    # BSE-only listing resolved to nothing. Try NSE first (unchanged for
-    # the common case), then fall back to ".BO". Costs one extra request
-    # only for symbols that were previously returning no price at all.
-    #
-    # NSE SME shares are at Yahoo as "GOLDSTAR-SM.NS" (24 Dec 2026: 30 of 30
-    # tried, high, low and volume as in NSE's own list). "GOLDSTAR.NS" does
-    # not exist or is an old entry marked MUTUALFUND without live prices.
-    # "-SM" is asked only after Yahoo itself said that about ".NS", never
-    # because of a timeout, and the old entry stays the last resort.
-    ns, sm = f"{symbol}.NS", f"{symbol}-SM.NS"
-    today = int(time.time() // 86400)  # a share can move from SME to the main list
-    known, day = _OTHER_TICKER.get(symbol, (None, 0))
-    known = known if day == today else None
-    bo = f"{symbol}.BO"
-    tickers = [symbol] if "." in symbol else [sm] if known == sm else [ns, bo] if known == bo else [ns, sm, bo]
-    missing, old = {ns: 0, sm: 0}, None  # how often Yahoo itself said "not found"
-    for ticker, base in ((t, b) for t in tickers for b in YAHOO_HOSTS):
-        not_ns = old is not None or missing[ns] == len(YAHOO_HOSTS)
-        if (ticker == ns and old) or (ticker == sm and not (known or not_ns)):
-            continue
-        if ticker == bo and old:
-            break  # it has a price at NSE, so never the other exchange's
-        try:
-            url = f"{base}/{url_quote(ticker, safe='.')}?interval=1d&range=5d"
-            data = json.loads(yahoo_get(url, {
-                "User-Agent": _UA,
-                "Accept": "application/json,text/plain,*/*",
-                "Accept-Language": "en-US,en;q=0.9",
-            }, 3.5))
-            result = (data.get("chart") or {}).get("result") or [{}]
-            if not result:
-                continue
-            meta = result[0].get("meta") or {}
-            if (meta.get("currency") or "INR") != "INR":
-                continue
-            # pick_price, not meta.regularMarketPrice: for Yahoo's mislabelled
-            # SME listings the meta price is frozen at 2024-07-23 while bars
-            # keep trading. See handlers/_yahoo_price.py.
-            price, picked_ts, prev_from_chart = pick_price(result[0])
-            if price is None:
-                continue
-            stale_meta = picked_ts is not None and picked_ts != (meta.get("regularMarketTime") or 0)
-            if stale_meta:
-                prev = prev_from_chart or price
-            else:
-                prev = (meta.get("regularMarketPreviousClose")
-                        or meta.get("previousClose")
-                        or prev_from_chart
-                        or meta.get("chartPreviousClose")
-                        or price)
-            if not picked_ts:
-                # No time: that of the last bar with a price, else 0. Never
-                # "now": orders fill only on a price from after them, and with
-                # 0 the matcher and the database both refuse.
-                bars = ((result[0].get("indicators") or {}).get("quote") or [None])[0] or {}
-                picked_ts = max((t for t, c in zip(result[0].get("timestamp") or [], bars.get("close") or [])
-                                 if t and c is not None), default=0)
-            ts_ms = int(picked_ts) * 1000
-            quote = {
-                "symbol": symbol,
-                "ticker": ticker,
-                "price": float(price),
-                "prev_close": float(prev),
-                "change_pct": ((float(price) - float(prev)) / float(prev)) if prev else 0.0,
-                "day_high": float((not stale_meta and meta.get("regularMarketDayHigh")) or price),
-                "day_low": float((not stale_meta and meta.get("regularMarketDayLow")) or price),
-                "volume": int((not stale_meta and meta.get("regularMarketVolume")) or 0),
-                "ts_ms": ts_ms,
-                "source": "yahoo",
-                "currency": meta.get("currency") or "INR",
-            }
-            if ticker == ns and meta.get("instrumentType") == "MUTUALFUND":
-                old = quote
-                continue
-            # An SME entry without a price for days may be what is left of a
-            # share that moved to the main list: ".NS" is asked again then.
-            if (ticker == sm and not_ns and ts_ms > time.time() * 1000 - _SM_MAX_AGE_MS) or (
-                    ticker == bo and not_ns and missing[sm] == len(YAHOO_HOSTS)):
-                _OTHER_TICKER[symbol] = (ticker, today)
-            return quote
-        except urllib.error.HTTPError as e:
-            if e.code == 404 and ticker in missing:
-                missing[ticker] += 1
-        except Exception:
-            continue
-    _OTHER_TICKER.pop(symbol, None)
-    return old
+    """One price from Yahoo, or None. The rules are in _price_source.py."""
+    quote, _ = yahoo_quote(symbol, lambda *a: yahoo_get(*a), try_s=3.5)
+    return quote
 
 
 YAHOO_BATCH_TIMEOUT_S = 8
@@ -435,6 +334,9 @@ LAST_KNOWN_MAX_AGE_MS = 14 * 24 * 3600 * 1000
 
 
 def fetch_yahoo_batch(symbols, timeout_s=None):
+    """{symbol: quote}, compared with the exchange's own closes. The order job
+    and the evening snapshot save what this gives, so the check stands here and
+    not in the page's own route."""
     out = {}
     if not symbols:
         return out
@@ -460,7 +362,7 @@ def fetch_yahoo_batch(symbols, timeout_s=None):
                 pass
     finally:
         ex.shutdown(wait=False, cancel_futures=True)
-    return out
+    return apply_eod_prev(out)
 
 
 # --------------------------------------------------------------------------
@@ -567,11 +469,9 @@ class handler(BaseHTTPRequestHandler):
                 y = fetch_yahoo_batch(yahoo_targets, timeout_s=budget)
                 fresh.update(y)
 
-        # 3. Previous close from NSE's own EOD file, not Yahoo's bars (a
-        # null session bar made it two days old; see _prev_close.py). Then
-        # write fresh rows back to cache.
+        # 3. Write fresh rows back to cache. They were compared with the
+        # exchange's own closes where they were fetched (_prev_close.py).
         if fresh:
-            apply_eod_prev(fresh)
             rows = [_to_cache_row(q) for q in fresh.values()]
             for r in rows:
                 _MEM[r["symbol"]] = r

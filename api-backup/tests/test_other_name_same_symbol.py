@@ -9,6 +9,7 @@ import pathlib
 import sys
 import urllib.error
 import urllib.parse
+import urllib.request
 
 import pytest
 
@@ -68,7 +69,7 @@ def test_no_price_route_gives_the_index(name, monkeypatch):
     mod, asked = _load(name), []
     get = _yahoo({"NV20.NS": NV20, "NV20.BO": _chart("NV20.BO", [0.0], "INDEX")}, asked)
     if name == "quotes":
-        monkeypatch.setattr(mod.urllib.request, "urlopen", lambda req, timeout=None: io.BytesIO(get(req.full_url)))
+        monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=None: io.BytesIO(get(req.full_url)))
     else:
         monkeypatch.setattr(mod, "yahoo_get", lambda u, h, t: get(u))
     got = (mod.fetch_yahoo_one if name == "live-quote" else mod.fetch_one)("NV20")
@@ -83,7 +84,7 @@ def test_the_look_back_takes_no_minute_of_an_index():
 def _history(monkeypatch, answers, symbol, interval):
     mod, asked = _load("history"), []
     get = _yahoo(answers, asked)
-    monkeypatch.setattr(mod.urllib.request, "urlopen", lambda req, timeout=None: io.BytesIO(get(req.full_url)))
+    monkeypatch.setattr(urllib.request, "urlopen", lambda req, timeout=None: io.BytesIO(get(req.full_url)))
     return mod.fetch_yahoo(symbol, "1mo", interval), asked
 
 
@@ -113,15 +114,3 @@ def test_a_normal_share_is_asked_once_and_a_bse_one_is_still_found(monkeypatch):
     assert asked == ["TCS.NS"] and got["ticker"] == "TCS.NS"
     got, _ = _history(monkeypatch, {"BOSCHLTD.BO": _chart("BOSCHLTD.BO", [2900.0, 2901.0])}, "BOSCHLTD", "1d")
     assert got["ticker"] == "BOSCHLTD.BO"
-
-
-@pytest.mark.parametrize("ticker, price, stays", [
-    ("RAJPUTANA.BO", 29.5, False),       # another company
-    ("RAJPUTANA.BO", 212.0, True),       # the same one, a moment without NSE
-    ("RAJPUTANA-SM.NS", 29.5, True),     # NSE itself: a split nobody told us about
-])
-def test_a_bse_price_far_from_the_nse_close_is_taken_out(monkeypatch, ticker, price, stays):
-    monkeypatch.setattr(_prev_close, "eod_prev_closes", lambda q: {"RAJPUTANA": 210.8})
-    quotes = {"RAJPUTANA": {"ticker": ticker, "price": price, "ts_ms": T * 1000}, "TCS": None}
-    _prev_close.apply_eod_prev(quotes)
-    assert ("RAJPUTANA" in quotes) is stays and "TCS" in quotes

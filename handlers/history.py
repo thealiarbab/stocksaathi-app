@@ -23,31 +23,14 @@ Prices are in PAISE (integer) to keep all math in the frontend integer-safe.
 import re
 import json
 import time
-import urllib.request
-import urllib.error
 from http.server import BaseHTTPRequestHandler
-from urllib.parse import urlparse, parse_qs, quote as url_quote
+from urllib.parse import urlparse, parse_qs
 
 import os as _os_yp, sys as _sys_yp
 _sys_yp.path.insert(0, _os_yp.path.dirname(_os_yp.path.abspath(__file__)))
+from _price_source import DEADLINE_S as YAHOO_DEADLINE_S, ask  # noqa: E402,F401
 from _yahoo_price import is_index  # noqa: E402
 
-
-UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-      "AppleWebKit/537.36 (KHTML, like Gecko) "
-      "Chrome/125.0.0.0 Safari/537.36")
-
-YAHOO_HOSTS = [
-    "https://query1.finance.yahoo.com/v8/finance/chart",
-    "https://query2.finance.yahoo.com/v8/finance/chart",
-]
-
-# The browser drops this answer after 7 s (FETCH_TIMEOUT_MS in
-# js/data/marketData.js) and then tries Yahoo itself and two public proxies
-# before it shows the exchange closes. Four 8 s calls in a row ran to 21 s in
-# a slow-Yahoo spell, so all Yahoo work for one request shares this limit.
-# Same value as LIVE_YAHOO_DEADLINE_S in live-quote.py.
-YAHOO_DEADLINE_S = 5.0
 
 _SYMBOL_RE = re.compile(r"^[A-Z0-9.\-\^=_&]{1,24}$")
 _RANGE_RE = re.compile(r"^(1d|5d|1mo|3mo|6mo|1y|2y|5y|10y|ytd|max)$")
@@ -75,103 +58,51 @@ def _events(result):
             "splits": sorted(splits, key=lambda s: s["t"])}
 
 
-def fetch_yahoo(symbol, range_, interval, period1=None, period2=None, events=False):
-    """Yahoo /v8 chart fetch. Either pass `range_` (preset) OR `period1`+
-    `period2` (custom epoch-second range). Custom range takes precedence
-    when both are provided."""
-    # BSE-only listings 404 on ".NS" — try NSE first, then ".BO". See the
-    # same fallback in quote.py / quotes.py / live-quote.py.
-    # An index ("^NSEI", "^BSESN") is its own ticker: no exchange suffix.
-    # "-SM.NS" before ".BO": RAJPUTANA at BSE is another company than the small
-    # share RAJPUTANA at NSE. Asked only when Yahoo has no ".NS".
-    ns, sm, bo = f"{symbol}.NS", f"{symbol}-SM.NS", f"{symbol}.BO"
-    tickers = [symbol] if ("." in symbol or symbol.startswith("^")) else [ns, sm, bo]
-    not_ns = 0
-    # "Yahoo answered: no such symbol / no candles" is not an outage. Count
-    # the real failures (timeout, connection, 429, 5xx) apart so a symbol
-    # Yahoo does not carry gets a 404, and only a real failure gets 502.
-    failed = False
-    t0 = time.monotonic()
-    for ticker, base in ((t, b) for t in tickers for b in YAHOO_HOSTS):
-        if ticker == sm and not_ns < len(YAHOO_HOSTS):
-            continue
-        left = YAHOO_DEADLINE_S - (time.monotonic() - t0)
-        if left < 0.5:
-            failed = True
-            break
-        if period1 and period2:
-            url = f"{base}/{url_quote(ticker, safe='.')}?interval={interval}&period1={int(period1)}&period2={int(period2)}"
-        else:
-            url = f"{base}/{url_quote(ticker, safe='.')}?interval={interval}&range={range_}"
-        if events:
-            url += "&events=div%2Csplits"
-        try:
-            req = urllib.request.Request(url, headers={
-                "User-Agent": UA,
-                "Accept": "application/json,text/plain,*/*",
-                "Accept-Language": "en-US,en;q=0.9",
-            })
-            with urllib.request.urlopen(req, timeout=left) as r:
-                data = json.loads(r.read())
-        except urllib.error.HTTPError as e:
-            if e.code != 404:
-                failed = True
-            elif ticker == ns:
-                not_ns += 1
-            continue
-        except Exception:
-            failed = True
-            continue
-        result = ((data.get("chart") or {}).get("result") or [None])[0]
-        if not result:
-            continue
-        timestamps = result.get("timestamp") or []
+def _bars_of(interval, events):
+    """parse() for _price_source.ask: the candles of a chart, in paise."""
+    def parse(result, ticker):
         q = (result.get("indicators", {}).get("quote") or [{}])[0]
-        closes = q.get("close") or []
-        opens = q.get("open") or []
-        highs = q.get("high") or []
-        lows = q.get("low") or []
-        volumes = q.get("volume") or []
+        cols = [q.get(k) or [] for k in ("open", "high", "low", "close", "volume")]
         meta = result.get("meta") or {}
         ohlc = []
-        for i in range(len(timestamps)):
-            c = closes[i] if i < len(closes) else None
-            o = opens[i] if i < len(opens) else None
-            h = highs[i] if i < len(highs) else None
-            l = lows[i] if i < len(lows) else None
-            v = volumes[i] if i < len(volumes) else 0
+        for i, t in enumerate(result.get("timestamp") or []):
+            o, h, l, c, v = (col[i] if i < len(col) else None for col in cols)
             # Skip no-trade gaps (nulls) so the chart doesn't break at weekends.
-            if c is None or o is None or h is None or l is None:
+            if None in (o, h, l, c):
                 continue
-            ohlc.append({
-                "t": int(timestamps[i]) * 1000,
-                "o": int(round(o * 100)),
-                "h": int(round(h * 100)),
-                "l": int(round(l * 100)),
-                "c": int(round(c * 100)),
-                "v": int(v or 0),
-            })
+            ohlc.append({"t": int(t) * 1000, "o": int(round(o * 100)), "h": int(round(h * 100)),
+                         "l": int(round(l * 100)), "c": int(round(c * 100)), "v": int(v or 0)})
         if is_index(meta):
             # The index in place of the fund (_yahoo_price.py). The days before
             # are the fund's own; today's bar and every minute are the index.
             if interval in _INTRADAY:
-                continue
+                return None, False
             while len(ohlc) > 1 and not 1 / 3 < ohlc[-1]["c"] / max(1, ohlc[-2]["c"]) < 3:
                 ohlc.pop()
         if not ohlc:
-            continue
+            return None, False
         return {
             **({"events": _events(result)} if events else {}),
             "ohlc": ohlc,
-            # The ticker this loop actually succeeded on. The caller used to
-            # re-derive it as symbol + ".NS", which is wrong for every BSE and
-            # SME listing -- the exact symbols the fallback above exists for.
-            "ticker": ticker,
             "currency": meta.get("currency") or "INR",
             "exchange": meta.get("exchangeName") or "",
-            "host": base.split("//")[1].split("/")[0],
-        }
-    return {"error": "yahoo_unreachable" if failed else "no_data"}
+        }, False
+    return parse
+
+
+def fetch_yahoo(symbol, range_, interval, period1=None, period2=None, events=False):
+    """Yahoo /v8 chart fetch. Either pass `range_` (preset) OR `period1`+
+    `period2` (custom epoch-second range). Custom range takes precedence
+    when both are provided. Under which name the share is found is decided in
+    _price_source.py, so chart and price are always of the same company."""
+    span = f"period1={int(period1)}&period2={int(period2)}" if period1 and period2 else f"range={range_}"
+    query = f"interval={interval}&{span}" + ("&events=div%2Csplits" if events else "")
+    data, ticker, host, failed = ask(symbol, query, _bars_of(interval, events))
+    if not data:
+        # "Yahoo answered: no such symbol / no candles" is not an outage: that
+        # is a 404, and only a real failure gets 502.
+        return {"error": "yahoo_unreachable" if failed else "no_data"}
+    return {**data, "ticker": ticker, "host": host}
 
 
 class handler(BaseHTTPRequestHandler):
