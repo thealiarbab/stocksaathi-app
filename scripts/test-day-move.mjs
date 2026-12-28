@@ -52,6 +52,8 @@ const fund = (over) => ({ sym: "MF_101", h: { qty: 1000 }, curPx: 1124.51, price
 is(move([], [share("X", 10, 95, 90), fund({ dayChange: null, moveOn: "" })], "18T15:45"), { paise: 5000, basePaise: 90000, sold: false, funds: "out" }, "NAV of the day not there yet: left out, and said");
 is(move([], [share("X", 10, 95, 90), fund()], "19T12:00"), { paise: 6020, basePaise: 1213490, sold: false, funds: "in" }, "NAV of the session: 1,000 units, +10.20");
 is(move([], [share("X", 10, 95, 90), fund()], "21T10:00")?.funds, "out", "Friday's NAV is not Monday's move");
+is(move([], [share("X", 10, 95, 90), fund({ moveOn: "2026-12-20" })], "20T22:00"), { paise: 5000, basePaise: 90000, sold: false, funds: "out" }, "a liquid fund's NAV of Sunday is not Friday's move");
+is(move([], [share("X", 10, 95, 90), fund(), fund({ sym: "MF_102", dayChange: null, moveOn: "" })], "19T12:00"), { paise: 5000, basePaise: 90000, sold: false, funds: "out" }, "one of two funds without its NAV: both left out, as the words say");
 is(move([], [fund({ dayChange: null, moveOn: "" })], "19T12:00"), null, "only a fund without a known move: nothing is said, not 0.00");
 is([{ sold: true, funds: "out" }, { sold: false, funds: "in" }, { sold: false, funds: "" }].map(P.dayMoveWords),
   ["on what you hold and sold, without your funds", "on what you hold, funds included", "on what you hold"], "the words");

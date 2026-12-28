@@ -1235,7 +1235,7 @@ def new_look_fund(browser):
           return m.getPriceAt('MF_122639', 0) > 0; }""", timeout=40000)
         page.wait_for_timeout(1200)
         nav = page.evaluate("async () => (await import('/js/data/prices.js')).getPriceAt('MF_122639', 0)")
-        return ctx, page, nav
+        return ctx, page, round(nav)   # an order goes out in whole paise, and its units fit that
 
     def slide(page):
         kb, tb = page.locator(".o2-knob").bounding_box(), page.locator(".o2-slide").bounding_box()

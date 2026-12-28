@@ -111,8 +111,9 @@ export function soldOut(state, now = +serverNow()) {
  * The move of that day in rupees, as the evening note counts it
  * (daily_recap_rows): what was held at the close before moves from that close,
  * what was bought in the day from its own price, what was sold up to its own
- * price. A fund counts only when its last NAV is of that very day; before that
- * it has not moved yet, and `funds` says so.
+ * price. Funds count only when the last NAV of each is of that very day; before
+ * that they have not moved yet (a liquid fund also has one for Sunday, and that
+ * is not the session's either), and `funds` says so.
  * { paise, basePaise, sold, funds: "" | "in" | "out" }, or null when a share has
  * no real move yet (a part of it would read as the whole day).
  * holdings: heldNow(), or the same fields from the portfolio page.
@@ -127,7 +128,8 @@ export function dayMove(state, holdings, now = +serverNow()) {
     const value = Number(t.valuePaise) > 0 ? Number(t.valuePaise) : qty * Number(t.pricePaise);
     if (t.side === "SELL") { d.sold += qty; d.got += value; } else { d.bought += qty; d.paid += value; }
   }
-  let sum = 0, base = 0, counted = 0, sold = false, fundsIn = false, fundsOut = false;
+  const funds = holdings.filter((h) => h.fund ?? h.isMf ?? pfIsFund(h.sym)), fundsIn = funds.length > 0 && funds.every((h) => h.priceReady && h.moveOn === day);
+  let sum = 0, base = 0, counted = 0, sold = false;
   const add = (qty, px, prev, d) => {
     let before = qty - (d?.bought || 0) + (d?.sold || 0);
     if (Math.abs(before) < 1e-6) before = 0;
@@ -138,10 +140,10 @@ export function dayMove(state, holdings, now = +serverNow()) {
     return true;
   };
   for (const h of holdings) {
-    const fund = h.fund ?? h.isMf ?? pfIsFund(h.sym), d = done[h.sym];
-    if (fund && !(h.priceReady && h.moveOn >= day)) { fundsOut = true; continue; }
+    const fund = funds.includes(h), d = done[h.sym];
+    if (fund && !fundsIn) continue;
     if (!h.priceReady || !add(Number(h.h.qty), h.curPx, Number.isFinite(h.dayChange) && h.dayChange > -1 ? h.curPx / (1 + h.dayChange) : null, d)) return null;
-    if (fund) fundsIn = true; else if (d?.sold) sold = true;
+    if (d?.sold) sold = true;
   }
   for (const sym of soldOut(state, now)) {
     const q = fitting(state, sym, [getCachedQuotes([sym])[sym], pfDay.quotes[sym]])
@@ -150,7 +152,7 @@ export function dayMove(state, holdings, now = +serverNow()) {
     sold = true;
   }
   if (!counted) return null;
-  return { paise: Math.round(sum), basePaise: Math.round(base), sold, funds: fundsOut ? "out" : fundsIn ? "in" : "" };
+  return { paise: Math.round(sum), basePaise: Math.round(base), sold, funds: !funds.length ? "" : fundsIn ? "in" : "out" };
 }
 /** What the number covers, for behind it: "on what you hold and sold, without your funds". */
 export const dayMoveWords = (m) => `on what you hold${m.sold ? " and sold" : ""}${m.funds === "out" ? ", without your funds" : m.funds === "in" ? ", funds included" : ""}`;
