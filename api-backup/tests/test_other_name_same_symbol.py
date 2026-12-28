@@ -104,9 +104,15 @@ def test_the_index_itself_keeps_its_chart(monkeypatch):
 
 
 def test_the_chart_of_a_small_share_is_its_own(monkeypatch):
-    two = {"RAJPUTANA-SM.NS": _chart("RAJPUTANA-SM.NS", [210.0]), "RAJPUTANA.BO": _chart("RAJPUTANA.BO", [29.5, 29.5])}
+    two = {"RAJPUTANA-SM.NS": _chart("RAJPUTANA-SM.NS", [210.0] * 6), "RAJPUTANA.BO": _chart("RAJPUTANA.BO", [29.5, 29.5])}
     got, _ = _history(monkeypatch, two, "RAJPUTANA", "1d")
-    assert got["ticker"] == "RAJPUTANA-SM.NS" and [b["c"] for b in got["ohlc"]] == [21000]
+    assert got["ticker"] == "RAJPUTANA-SM.NS" and [b["c"] for b in got["ohlc"]] == [21000] * 6
+
+
+def test_one_day_of_a_small_share_is_no_chart(monkeypatch):
+    answers = {"RAJPUTANA-SM.NS": _chart("RAJPUTANA-SM.NS", [210.0]), "RAJPUTANA.BO": _chart("RAJPUTANA.BO", [29.5] * 9)}
+    got, asked = _history(monkeypatch, answers, "RAJPUTANA", "1d")
+    assert got == {"error": "no_data"} and "RAJPUTANA.BO" not in asked
 
 
 def test_a_normal_share_is_asked_once_and_a_bse_one_is_still_found(monkeypatch):

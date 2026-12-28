@@ -102,6 +102,10 @@ def fetch_yahoo(symbol, range_, interval, period1=None, period2=None, events=Fal
         # "Yahoo answered: no such symbol / no candles" is not an outage: that
         # is a 404, and only a real failure gets 502.
         return {"error": "yahoo_unreachable" if failed else "no_data"}
+    if ticker.endswith("-SM.NS") and interval not in _INTRADAY and len(data["ohlc"]) < 5:
+        # Yahoo has today's price of NSE's small companies, seldom their past.
+        # One point is no chart: the page then draws the exchange's own closes.
+        return {"error": "no_data"}
     return {**data, "ticker": ticker, "host": host}
 
 
