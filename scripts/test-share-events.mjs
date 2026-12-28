@@ -120,4 +120,13 @@ answer = { PAGEA: [[day, 1.25]] }; await getQuoteBatch(["OTHERONE"]);
 ok(names() === "PAGEA", "PAGEB was taken back: the next page does not begin with it");
 answer = {}; await getQuoteBatch(["OTHERTWO"]);
 ok(names() === "", "all in the site's own list: nothing kept");
+// A bonus of 1 for 3 (BRIGADE, 17 June 2026): 30 are 40 whole shares, and sold they are a finished trade.
+{
+  const b = { id: 1, ts: at("2026-06-01T10:00:00"), symbol: "BRIGADE", side: "BUY", qty: 30, pricePaise: 80000, valuePaise: 2400000 };
+  const s = (id, qty, px) => ({ id, ts: at("2026-07-01T10:00:00") + id, symbol: "BRIGADE", side: "SELL", qty, pricePaise: px, valuePaise: qty * px });
+  const told = (...t) => { const r = computeTradeStats(t); return [r.wins, r.losses, Object.keys(r.openPositions).length].join(); };
+  ok(inTodaysShares(b, now).qty === 40, "30 are 40"); ok(told(b, s(2, 40, 70000)) === "1,0,0", "all sold at 700: won, nothing left");
+  ok(told(b, s(2, 39, 70000), s(3, 0.99999, 70000)) === "1,0,0", "a holding from before the exact ratio, sold in two parts");
+  ok(told({ ...b, qty: 10 }, s(2, 13.333333, 70000)) === "1,0,0", "10 are 13.333333, as the database keeps them"); ok(told(b, s(2, 39, 70000)) === "0,0,1", "one left is not finished");
+}
 console.log(`test-share-events: ok (${n} checks)`);

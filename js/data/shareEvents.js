@@ -4,7 +4,8 @@
 // 4 for the bonus) and it is late on small companies. Without this the chart
 // draws a crash that never happened.
 //
-// [ex-date, shares after for each share before], from NSE corporate actions.
+// [ex-date, shares after for each share before], from NSE corporate actions. A
+// bonus of 1 for 3 is 4/3 with all its digits: 30 shares are 40 then.
 // The holdings side is public.share_events in the database. The list is
 // written every day by a script; it only grows.
 // <events> written by scripts/sync_share_events.py
@@ -22,20 +23,20 @@ export const SHARE_EVENTS = {
   "BLSE": [["2026-10-06", 2]],
   "BNAGROCHEM": [["2026-11-16", 10]],
   "BOSCHLTD": [["2026-12-23", 20]],
-  "BRIGADE": [["2026-06-17", 1.333333]],
+  "BRIGADE": [["2026-06-17", 1.3333333333333333]],
   "BUILDPRO": [["2026-10-08", 5]],
   "CHAVDA": [["2026-09-24", 2]],
   "CHOICEIN": [["2026-12-18", 2]],
   "CKKRETAIL": [["2026-12-08", 6]],
   "CONCORDBIO": [["2026-11-04", 2]],
   "CORDELIA": [["2026-08-25", 10]],
-  "CUB": [["2026-06-12", 1.333333]],
+  "CUB": [["2026-06-12", 1.3333333333333333]],
   "DBEIL": [["2026-06-19", 10]],
   "DIVINEHIRA": [["2026-07-02", 3]],
   "E2E": [["2026-06-05", 10]],
   "GNRL": [["2026-11-05", 10]],
   "GOLDADD": [["2026-08-28", 10]],
-  "GOLDIAM": [["2026-07-10", 1.333333]],
+  "GOLDIAM": [["2026-07-10", 1.3333333333333333]],
   "GOODLUCK": [["2026-08-21", 3]],
   "HARDWYN": [["2026-07-28", 1.4]],
   "HEALTHADD": [["2026-07-03", 10]],

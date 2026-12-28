@@ -209,7 +209,8 @@ def sync_names(today, secret):
 
 
 def num(f):
-    return int(f) if f.denominator == 1 else round(float(f), 6)
+    """4/3 with all its digits: with six of them 30 shares became 39.99999."""
+    return int(f) if f.denominator == 1 else float(f)
 
 
 def read_file():

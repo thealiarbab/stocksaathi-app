@@ -38,12 +38,23 @@ def test_what_the_owner_entered_reaches_the_site(tmp_path, monkeypatch):
     f = tmp_path / "shareEvents.js"
     f.write_text("// top\n%s\nexport const SHARE_EVENTS = {\n  \"CALM\": [[\"2026-12-30\", 3]],\n  \"TCS\": [[\"2026-05-05\", 2]],\n};\n%s\n// rest\n" % (s.START, s.END), encoding="utf-8")
     monkeypatch.setattr(s, "FILE", f)
-    events, gone = s.by_hand({"ok": True, "by_hand": [["ONLYBSE", "2026-12-27", 10], ["THIRD", "2026-12-27", 1.333333]], "taken_out": [["CALM", "2026-12-30"]]})
+    events, gone = s.by_hand({"ok": True, "by_hand": [["ONLYBSE", "2026-12-27", 10], ["THIRD", "2026-12-27", 1.3333333333333333]], "taken_out": [["CALM", "2026-12-30"]]})
     assert s.write_file(events, gone) == [("CALM", "2026-12-30"), ("ONLYBSE", "2026-12-27"), ("THIRD", "2026-12-27")]
     text = f.read_text(encoding="utf-8")
-    assert '  "ONLYBSE": [["2026-12-27", 10]],' in text and '["2026-12-27", 1.333333]' in text and "CALM" not in text and "TCS" in text
+    assert '  "ONLYBSE": [["2026-12-27", 10]],' in text and '["2026-12-27", 1.3333333333333333]' in text and "CALM" not in text and "TCS" in text
     assert s.write_file(events, gone) == []
     assert s.by_hand({"ok": True}) == ({}, set())         # the database before 2027-01-02h
+
+
+def test_a_bonus_of_one_for_three_gives_whole_shares(tmp_path, monkeypatch):
+    f = tmp_path / "shareEvents.js"
+    f.write_text("%s\nexport const SHARE_EVENTS = {\n  \"OLD\": [[\"2026-12-01\", 1.333333]],\n};\n%s\n" % (s.START, s.END), encoding="utf-8")
+    monkeypatch.setattr(s, "FILE", f)
+    day = dt.date(2026, 12, 30)
+    s.write_file(s.combine([("CUB", day, "Bonus 1:3"), ("OLD", dt.date(2026, 12, 1), "Bonus 1:3")], print))
+    have = s.read_file()[3]
+    assert 30 * have[("CUB", "2026-12-30")] == 40 and 30 * have[("OLD", "2026-12-01")] == 40
+    assert s.write_file(s.combine([("CUB", day, "Bonus 1:3")], print)) == []
 
 
 def test_one_event_under_two_days_stands_once(tmp_path, monkeypatch):
