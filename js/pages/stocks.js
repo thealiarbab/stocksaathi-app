@@ -8,6 +8,8 @@ import { get52wReal, request52w, on52wLoaded } from "../data/range52w.js";
 import { mountThemedSelect } from "../components/themedSelect.js";
 import { perShareNow, quotesNow } from "../data/splitDay.js";
 import { navToPaise } from "../data/valuation.js";
+import { moveOf } from "../data/portfolioDay.js";
+import { codaText } from "./stocks/coda.js";
 import { getQuoteBatch, getDataSource, subscribeToQuotes, getCachedQuotes, getFreshCachedQuotes, getIntradaySparkline } from "../data/marketData.js";
 import { sparkline } from "../components/charts.js";
 import { formatRupees, formatPrice, formatPct, deltaClass } from "../money.js";
@@ -3247,45 +3249,13 @@ function _renderPersonalCoda() {
     const persisted = realQuotes(getCachedQuotes(syms));
     const rows = [];
     for (const sym of syms) {
-      const inst = getInstrument(sym);
-      if (!inst) continue;
-      const q = quoteCache[sym] || persisted[sym] || null;
-      let px = q && Number.isFinite(q.pricePaise) ? q.pricePaise : null;
-      let ch = q && Number.isFinite(q.changePct) ? q.changePct : null;
-      // MF defensive: AMFI publishes one NAV per day, no intraday
-      // motion. If we don't have a live quote, use inst.nav directly
-      // so the coda still gets a price; ch defaults to 0.
-      if (sym.startsWith("MF_") && (px == null || px <= 0)) {
-        if (navToPaise(inst.nav)) {
-          px = navToPaise(inst.nav);
-          if (ch == null) ch = 0;
-        }
-      }
-      if (px == null || px <= 0 || ch == null) continue;
-      const qty = state.holdings[sym]?.qty || 0;
-      rows.push({ sym, inst, name: inst.name || sym, value: qty * px, ch });
+      const inst = getInstrument(sym), qty = Number(state.holdings[sym]?.qty) || 0;
+      if (!inst || !(qty > 0)) continue;
+      const q = quoteCache[sym] || persisted[sym] || null, fund = inst.kind === KIND_MF || sym.startsWith("MF_");
+      const px = q?.pricePaise > 0 ? q.pricePaise : fund ? navToPaise(inst.nav) : null;
+      if (px) rows.push({ label: _codaLabel(sym, inst), value: qty * px, ch: moveOf(q, fund), fund, moveOn: q?.changeOn || "" });
     }
-    if (!rows.length) return "";
-    rows.sort((a, b) => b.value - a.value);
-    const top = rows[0];
-    const sign = top.ch >= 0 ? "+" : "";
-    const pct = `${sign}${(top.ch * 100).toFixed(2)}%`;
-    const label = _codaLabel(top.sym, top.inst);
-    if (rows.length === 1) {
-      return `Your holding <strong>${escapeHtml(label)}</strong> ${escapeHtml(pct)} today.`;
-    }
-    let up = 0, down = 0, flat = 0;
-    for (const r of rows) {
-      if (Math.abs(r.ch) < 0.001) flat++;
-      else if (r.ch > 0) up++;
-      else down++;
-    }
-    const tally = [];
-    if (up)   tally.push(`${up} up`);
-    if (down) tally.push(`${down} down`);
-    if (flat) tally.push(`${flat} flat`);
-    if (isUi2()) return `Your biggest holding, <strong>${escapeHtml(label)}</strong>, is ${escapeHtml(pct)} today. Of what you hold: ${tally.join(", ")}.`;
-    return `Your top holding <strong>${escapeHtml(label)}</strong> ${escapeHtml(pct)} · portfolio today: ${tally.join(", ")}.`;
+    return codaText(rows, isUi2());
   } catch {
     return "";
   }
