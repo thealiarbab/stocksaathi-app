@@ -132,7 +132,7 @@ function stepOf(bars, day, factor) {
     const i = barOfDay(bars, day);
     if (i > 0 && missingPart(by(i), factor)) return [i, by(i)];
   }
-  // Yahoo often divides only the last six to ten days before the event (OLIL,
+  // Yahoo often divides only the last four to nine trading days before the event (OLIL,
   // SAHANA), and once only the calendar year (TRENT: a step of 1.49 on 1 January
   // for the bonus of June). So long before the event only the whole factor counts.
   let near = null, far = null;
