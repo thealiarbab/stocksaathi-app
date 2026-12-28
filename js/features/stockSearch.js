@@ -17,6 +17,7 @@
 // =============================================================================
 
 import { getCanonicalCategory } from "../data/universe.js";
+import { AMT, figureLimits, inr, norm, parseAmount } from "./figureWords.js";
 
 // ---------------------------------------------------------------------------
 // Snapshot: symbol -> { p, d, r2w, mc, pe, dy, roe, de, b, hi, lo }
@@ -68,18 +69,7 @@ export function dailyShape(sym) {
 }
 
 // ---------------------------------------------------------------------------
-// Text helpers
-function norm(s) {
-  return String(s || "")
-    .toLowerCase()
-    .normalize("NFKD").replace(/[̀-ͯ]/g, "")
-    .replace(/&/g, " and ")
-    .replace(/[₹]/g, " rs ")
-    .replace(/(\d),(?=\d)/g, "$1")   // "1,000" is 1000: before the next line turns commas into spaces
-    .replace(/[^a-z0-9.%<>\s-]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+// Text helpers (norm, amounts and "P/E under 15" are in figureWords.js)
 const NAME_DROP = new Set(["limited", "ltd", "ltd.", "pvt", "private", "the", "co", "corpn", "inc", "plc"]);
 const ACRO_SKIP = new Set(["and", "of", "the", "limited", "ltd", "india", "co", "company"]);
 function nameWords(name) {
@@ -183,22 +173,8 @@ const STOP = new Set(("best good great top nice stock stocks share shares equity
   "wala wale ke ki ka me hai mein sabse that are is be to my portfolio buy sell " +
   "most least more less very much many highest lowest high low max min maximum minimum lot lots amount " +
   "has have having who whose where how why does do did get got from by at as it's its their them they " +
-  "please pls plz tell know about all").split(" "));
+  "please pls plz tell know about all price prices priced").split(" "));
 
-function parseAmount(raw) {
-  if (!raw) return null;
-  let s = String(raw).toLowerCase().replace(/rs\.?|inr|rupees?|₹/g, "").trim();
-  let mult = 1;
-  if (/k$/.test(s) || /thousand$/.test(s)) { mult = 1000; s = s.replace(/k$|thousand$/, ""); }
-  if (/lakh$|lac$/.test(s)) { mult = 100000; s = s.replace(/lakh$|lac$/, ""); }
-  const n = parseFloat(s);
-  return Number.isFinite(n) && n > 0 ? n * mult : null;
-}
-const AMT = String.raw`(?:rs\.?\s*|inr\s*)?(\d+(?:\.\d+)?\s*(?:k|thousand|lakh|lac)?)(?:\s*(?:rs|rupees?|inr))?`;
-
-function inr(n) {
-  return "₹" + Number(n).toLocaleString("en-IN", { maximumFractionDigits: n < 10 ? 2 : 0 });
-}
 
 const FUND_WORDS = /\b(etfs?|exchange traded funds?|mfs?|sips?|elss|funds?)\b/;
 
@@ -234,6 +210,22 @@ function understand(qn) {
     return m;
   };
 
+  // "P/E under 15", "dividend above 3%": the number belongs to the figure.
+  const figures = figureLimits(qn);
+  if (figures.limits.length || figures.debtInRupees) rest = ` ${figures.rest} `;
+  if (figures.debtInRupees) note = "We only know a company's debt compared with its own money, not in rupees. Try \"low debt\" or \"debt under 0.5\".";
+  f.limits = [];
+  for (const l of figures.limits) {
+    if (l.key === "eps" || l.key === "pb") {
+      note = `This list has no ${l.key === "eps" ? "profit per share" : "price to book"}. Type "highest ${l.key === "eps" ? "EPS" : "price to book"}" and tap Ask Saathi.`;
+      continue;
+    }
+    f.limits.push(l);
+    chips.push({ id: { dy: "div", de: "debt", b: "beta", mc: "worth" }[l.key] || l.key, label: l.label, phrase: l.phrase });
+    if (l.key === "dy" && l.min != null) sort = { key: "dy", dir: -1, label: "Highest dividend first" };
+  }
+  const limited = (key) => f.limits.some((l) => l.key === key);
+
   // Price range
   let m;
   if ((m = take(new RegExp(String.raw`\b(?:between|from)\s+${AMT}\s+(?:and|to|-)\s+${AMT}`)))) {
@@ -252,7 +244,7 @@ function understand(qn) {
     const a = parseAmount(m[1]);
     if (a) { f.pMax = a; chips.push({ id: "price", label: `Price under ${inr(a)}`, phrase: m[0].trim() }); }
   }
-  if ((m = take(/\b(low|cheap)[\s-]*(p\/?e|pe ratio|valuations?)\b|\b(undervalued|value stocks?|value picks?)\b/))) {
+  if (!limited("pe") && (m = take(/\b(low|cheap)[\s-]*(p\/?e|pe ratio|valuations?)\b|\b(undervalued|value stocks?|value picks?)\b/))) {
     f.peMax = 18; chips.push({ id: "pe", label: "P/E under 18", phrase: m[0].trim() });
   }
   if ((m = take(/\bpenny\b(\s+stocks?)?/))) {
@@ -287,6 +279,7 @@ function understand(qn) {
   if ((m = take(/\b(near|at|close to|hitting)?\s*(52[\s-]?(week|wk|w)[\s-]?high|year high|all[\s-]?time[\s-]?high|ath)\b/))) {
     sort = { key: "nearHi", dir: -1, label: "Closest to 52-week high" };
     chips.push({ id: "sort", label: sort.label, phrase: m[0].trim() });
+    if (/all|ath/.test(m[2])) note = "We know the highest price of the last year, not of all time. This list goes by the last year.";
   } else if ((m = take(/\b(near|at|close to|hitting)?\s*(52[\s-]?(week|wk|w)[\s-]?low|year low)\b|\b(discount(ed)?|dips?|fallen|beaten|bottomed|sale)\b/))) {
     sort = { key: "nearLo", dir: -1, label: "Closest to 52-week low" };
     chips.push({ id: "sort", label: sort.label, phrase: m[0].trim() });
@@ -321,6 +314,7 @@ function understand(qn) {
       chips.push({ id: "index", label: f.follows === "sensex" ? "Sensex funds" : "Nifty 50 funds", phrase: m[0].trim() });
     } else {
       f.tierMin = 5; chips.push({ id: "size", label: "Nifty 50 companies", phrase: m[0].trim() });
+      if (m[0] === "sensex") note = "We have no list of the 30 Sensex companies. These are the 50 of the Nifty 50.";
     }
   } else if ((m = take(/\b(blue ?chips?|large ?caps?|big|biggest|largest|giants?|top companies|well known|famous|established|safe|safest|stable|reliable|trusted|for beginners?|beginner friendly|nifty ?100)\b/))) {
     f.tierMin = 4; chips.push({ id: "size", label: "Big, established companies", phrase: m[0].trim() });
@@ -329,20 +323,20 @@ function understand(qn) {
   } else if ((m = take(/\bsmall ?caps?\b|\bsmall companies\b|\bmicro ?caps?\b/))) {
     f.cap = "micro"; chips.push({ id: "size", label: "Small companies", phrase: m[0].trim() });
   }
-  if ((m = take(/\b(high )?(dividends?|dividend yield|yield|passive income|income|payouts?)\b/))) {
+  if (!limited("dy") && (m = take(/\b(high )?(dividends?|dividend yield|yield|passive income|income|payouts?)\b/))) {
     f.dyMin = 2; if (!sort) sort = { key: "dy", dir: -1, label: "Highest dividend first" };
     chips.push({ id: "div", label: "Dividend 2%+ a year", phrase: m[0].trim() });
   }
-  if ((m = take(/\b(low|less|little|zero|no)[\s-]*(debt|loans?|borrowings?)\b|\bdebt[\s-]*free\b/))) {
+  if (!limited("de") && (m = take(/\b(low|less|little|zero|no)[\s-]*(debt|loans?|borrowings?)\b|\bdebt[\s-]*free\b/))) {
     f.deMax = /zero|no|free/.test(m[0]) ? 0.05 : 0.3;
     chips.push({ id: "debt", label: f.deMax < 0.1 ? "Almost no debt" : "Low debt", phrase: m[0].trim() });
   }
-  if ((m = take(/\b(high )?(roe|return on equity)\b|\b(profitable|quality|efficient|strong fundamentals|good fundamentals)\b/))) {
+  if (!limited("roe") && (m = take(/\b(high )?(roe|return on equity)\b|\b(profitable|quality|efficient|strong fundamentals|good fundamentals)\b/))) {
     f.roeMin = 15; chips.push({ id: "roe", label: "Return on equity 15%+", phrase: m[0].trim() });
   }
-  if ((m = take(/\b(low|less)[\s-]*(risk|volatility|volatile)\b|\b(defensive|steady)\b/))) {
+  if ((m = take(/\b(low|less|lower)[\s-]*(risk|volatility|volatile|beta)\b|\b(defensive|steady)\b/))) {
     f.betaMax = 0.9; chips.push({ id: "beta", label: "Moves less than the market", phrase: m[0].trim() });
-  } else if ((m = take(/\b(high|more)[\s-]*(risk|volatility)\b|\b(risky|volatile|aggressive)\b/))) {
+  } else if ((m = take(/\b(high|more|higher)[\s-]*(risk|volatility|beta)\b|\b(risky|volatile|aggressive)\b/))) {
     f.betaMin = 1.3; chips.push({ id: "beta", label: "Moves more than the market", phrase: m[0].trim() });
   }
 
@@ -561,9 +555,9 @@ export function search(query, list, opts = {}) {
   if (tokens.length) {
     const qj = tokens.join(" ");
     // Multi-word brand names first ("tata motors", "asian paints").
-    const aliasIds = new Set();
+    const aliasIds = new Map();   // -> the first company of a brand comes first: "jio" is Jio Platforms
     for (const [phrase, ids] of ix.aliasHits) {
-      if (phrase.length >= 2 && (qj === phrase || (phrase.includes(" ") && qj.includes(phrase)))) ids.forEach(i => aliasIds.add(i));
+      if (phrase.length >= 2 && (qj === phrase || (phrase.includes(" ") && qj.includes(phrase)))) ids.forEach((id, i) => aliasIds.set(id, Math.max(aliasIds.get(id) || 0, i ? 260 : 290)));
     }
     const perToken = tokens.map(t => matchToken(ix, t, false));
     // Retry the words that matched nothing, allowing typos.
@@ -584,7 +578,7 @@ export function search(query, list, opts = {}) {
         for (const m of need) for (const [id, v] of m) scores.set(id, (scores.get(id) || 0) + v * 0.6);
       }
     }
-    for (const id of aliasIds) scores.set(id, (scores.get(id) || 0) + 260);
+    for (const [id, more] of aliasIds) scores.set(id, (scores.get(id) || 0) + more);
     // Whole query as one word: "hdfcbank", "hdfc bank", "bajaj finance"
     const qc = tokens.join("");
     // A whole name word ("tata", "adani") is a group: rank the group by size,
@@ -612,9 +606,9 @@ export function search(query, list, opts = {}) {
   // Filters
   const f = u.f;
   const follows = f.follows ? followRe(f.follows, f.offshoots) : null;
-  const needsSnap = f.pMax != null || f.pMin != null || f.dyMin != null || f.deMax != null || f.roeMin != null || f.peMax != null || f.betaMax != null || f.betaMin != null || (u.sort && u.sort.key !== "d");
+  const needsSnap = f.limits.length > 0 || f.pMax != null || f.pMin != null || f.dyMin != null || f.deMax != null || f.roeMin != null || f.peMax != null || f.betaMax != null || f.betaMin != null || (u.sort && u.sort.key !== "d");
   if (needsSnap && !_snap) { res.needsSnapshot = true; loadSearchSnapshot().catch(() => {}); }
-  const metricFilter = f.dyMin != null || f.deMax != null || f.roeMin != null || f.peMax != null || f.betaMax != null || f.betaMin != null
+  const metricFilter = f.limits.length > 0 || f.dyMin != null || f.deMax != null || f.roeMin != null || f.peMax != null || f.betaMax != null || f.betaMin != null
     || (u.sort && u.sort.key !== "d" && u.sort.key !== "p");
   const pass = (it) => {
     if (keep && !keep(it)) return false;
@@ -635,6 +629,11 @@ export function search(query, list, opts = {}) {
     if (metricFilter && s.p == null) return false;
     if (f.pMax != null && !(p > 0 && p <= f.pMax)) return false;
     if (f.pMin != null && !(p >= f.pMin)) return false;
+    for (const l of f.limits) {
+      const v = s[l.key];
+      if (v == null || (l.key === "pe" && !(v > 0))) return false;
+      if ((l.max != null && !(v <= l.max)) || (l.min != null && !(v >= l.min))) return false;
+    }
     if (f.dyMin != null && !(s.dy >= f.dyMin)) return false;
     if (f.deMax != null && !(s.de != null && s.de <= f.deMax)) return false;
     if (f.roeMin != null && !(s.roe >= f.roeMin)) return false;

@@ -19,6 +19,8 @@ import { go } from "../navigation.js";
 import { aiLang } from "../features/aiLang.js";
 import { dailyShape, loadSearchSnapshot, onSearchSnapshot, snapOf, search as searchStocks, queryKind, onlyMeansFunds, removeChipFromQuery, searchSnapshotReady, searchSnapshotAsOf, warmSearchIndex } from "../features/stockSearch.js";
 import { mountSearchSuggest } from "../features/stockSearchUi.js";
+import { screenerUrl, sortedAsk } from "../features/sortedAsk.js";
+import { inr } from "../features/figureWords.js";
 import { FUND_CATEGORIES, categoryWord, fundCategory, fundGoal, fundHasEnded, fundRowLine, fundRowName, fundRowPlan, goalFunds, isListedVersion, oncePerFund, opensOn, sortByName } from "../data/funds.js";
 import { fundsFoot, fundsWait, goalHtml, goalsHtml } from "./stocks/fundHead.js";
 import { icon as lineIcon } from "../components/icons.js";
@@ -2042,82 +2044,15 @@ export function renderStocks(main) {
   }
 }
 
-// Hotfix28b: detect "highest/lowest/biggest/top X" queries that map
-// to a single fundamentals_cache column, and route them to the
-// deterministic /api/screener endpoint instead of the LLM. The LLM
-// can't actually answer these queries because the candidates table
-// it sees has no 52w-high / market-cap / etc. columns â€” the
-// fundamentals data lives only in Supabase. By detecting the pattern
-// up front and going straight to the SQL sort, we get correct
-// results in <100 ms with zero LLM tokens spent. Returns the same
-// shape as opMarketSearch so the existing aiSearch render path
-// handles screener results identically.
-function detectScreenerQuery(query) {
-  const q = query.toLowerCase().trim();
-  // Order phrases â€” a stronger word ("highest") wins over a generic
-  // word ("biggest") if both match.
-  const desc = /\b(highest|biggest|largest|most|top|priciest|costliest)\b/;
-  const asc = /\b(lowest|smallest|least|bottom|cheapest)\b/;
-  // Metric phrases. Each maps query language to a fundamentals_cache
-  // column. Order matters â€” more specific phrases first.
-  const metricPatterns = [
-    [/\b52[\s-]?(?:week|w|wk)[\s-]?high\b|\bone[\s-]?year[\s-]?high\b|\b1y[\s-]?high\b|\byearly[\s-]?high\b/, "fifty_two_week_high"],
-    [/\b52[\s-]?(?:week|w|wk)[\s-]?low\b|\bone[\s-]?year[\s-]?low\b|\b1y[\s-]?low\b|\byearly[\s-]?low\b/,  "fifty_two_week_low"],
-    [/\bmarket[\s-]?cap(italization)?\b|\bmcap\b/,                                                          "market_cap"],
-    [/\bp\/?e\b|\bprice[\s-]?to[\s-]?earnings\b/,                                                           "pe_ratio"],
-    [/\bp\/?b\b|\bprice[\s-]?to[\s-]?book\b/,                                                                "pb_ratio"],
-    [/\b(dividend[\s-]?yield|yield|dividend)\b/,                                                             "dividend_yield"],
-    [/\bbeta\b/,                                                                                              "beta"],
-    [/\broe\b|\breturn[\s-]?on[\s-]?equity\b/,                                                                "roe"],
-    [/\beps\b|\bearnings[\s-]?per[\s-]?share\b/,                                                              "eps"],
-    [/\bdebt[\s-]?to[\s-]?equity\b|\bd\/?e\b|\bdebt\b|\bleverage\b|\bleveraged\b/,                            "debt_to_equity"],
-    // ETF-specific. AUM (assets under management) is the fund-side
-    // equivalent of market cap. Expense ratio is a fee. Tracking
-    // error is how closely the ETF mirrors its index.
-    [/\bassets[\s-]?under[\s-]?management\b|\baum\b/,                                                          "aum"],
-    [/\bexpense[\s-]?ratio\b|\bfees?\b|\bcheap(est)?[\s-]?etf/,                                                 "expense_ratio"],
-    [/\btracking[\s-]?error\b/,                                                                                  "tracking_error"],
-    // 'highest price', 'priciest', 'most expensive stock': the last price of
-    // one share, worked out in runAiSearch below (/api/screener has no price).
-    // Keep this AFTER the pe/pb/yield patterns so 'price-to-earnings' /
-    // 'price-to-book' don't match here; the lookahead guards 'price-to-'.
-    [/\b(price|priciest|costliest|most[\s-]?expensive|stock[\s-]?price|share[\s-]?price)\b(?![\s-]?(?:to|tag))/, "price"],
-  ];
-  // Optional kind filter â€” query mentions 'etf' or 'mutual fund' or
-  // 'stock' to restrict the universe.
-  const kindMatch =
-    /\bmutual[\s-]?funds?\b|\bmfs?\b|\bsips?\b|\belss\b/.test(q) ? "MF" :
-    /\b(etfs?|exchange[\s-]?traded[\s-]?fund)\b/.test(q) ? "ETF" :
-    /\b(stocks?|equit(y|ies)|share[s]?)\b/.test(q) ? "STOCK" :
-    null;
-  // Detect stock/ETF metric. metric stays null if no pattern matched
-  // (e.g., a pure MF query like "highest NAV mutual fund" doesn't
-  // mention any stock metric word).
-  let metric = null;
-  for (const [re, col] of metricPatterns) { if (re.test(q)) { metric = col; break; } }
-  // MF override: NAV is the only sortable metric we have for the MF
-  // universe (mfFull.json doesn't ship AUM or expense ratio). If the
-  // query targets MFs, force metric=nav â€” regardless of whether a
-  // stock metric matched above. Even "highest market cap mutual fund"
-  // semantically means "biggest MF" which we approximate via NAV.
-  if (kindMatch === "MF") {
-    metric = "nav";
-  }
-  if (!metric) return null;
-  let order = null;
-  if (desc.test(q)) order = "desc";
-  else if (asc.test(q)) order = "asc";
-  // For most metrics the natural reading of the bare metric name is
-  // descending ("the 52-week high" implies the biggest). Default to
-  // desc if a direction word is absent.
-  if (!order) order = "desc";
-  return { metric, order, kind: kindMatch };
+// " under ₹50", " from ₹100 to ₹200", or nothing.
+function limitWords({ min, max }) {
+  return min != null && max != null ? ` from ${inr(min)} to ${inr(max)}` : max != null ? ` under ${inr(max)}` : min != null ? ` over ${inr(min)}` : "";
 }
 
 async function runAiSearch(query, render, showGoals) {
   if (aiSearchLoading) return;
   // Funds, and not by their price: the goals are the answer.
-  if (onlyMeansFunds(query) || (detectScreenerQuery(query)?.kind === KIND_MF && !/\b(nav|price\w*|expensive|costliest|cheapest)\b/i.test(query))) {
+  if (onlyMeansFunds(query) || (sortedAsk(query)?.kind === KIND_MF && !/\b(nav|price\w*|expensive|costliest|cheapest)\b/i.test(query))) {
     filter.q = "";
     showGoals();
     return;
@@ -2148,9 +2083,11 @@ async function runAiSearch(query, render, showGoals) {
   render();
   try {
     // Try the deterministic screener path first. If the query maps to
-    // a known sortable metric, /api/screener returns a SQL-sorted top-N
-    // from fundamentals_cache â€” correct, fast, no LLM tokens.
-    const screen = detectScreenerQuery(query);
+    // a known sortable metric, /api/screener returns a sorted top-N
+    // from last night's figures â€” correct, fast, no LLM tokens.
+    const screen = sortedAsk(query);
+    const priceLimit = screen?.limits.find(l => l.key === "p") || {};
+    const inPriceLimit = (rupees) => (priceLimit.max == null || rupees <= priceLimit.max) && (priceLimit.min == null || rupees >= priceLimit.min);
     let d;
     if (screen) {
       // MF queries: screen client-side from the loaded INSTRUMENTS
@@ -2164,7 +2101,7 @@ async function runAiSearch(query, render, showGoals) {
         await ensureMfUniverseLoaded();
         if (signal.aborted) return;
         // Running funds only, each once.
-        const mfs = getFundFamilies().all.map(f => opensOn(f).inst).filter(i => i.nav > 0);
+        const mfs = getFundFamilies().all.map(f => opensOn(f).inst).filter(i => i.nav > 0 && inPriceLimit(i.nav));
         mfs.sort((a, b) => screen.order === "desc" ? b.nav - a.nav : a.nav - b.nav);
         const top = mfs.slice(0, 12);
         const direction = screen.order === "desc" ? "highest" : "lowest";
@@ -2182,7 +2119,7 @@ async function runAiSearch(query, render, showGoals) {
         d = {
           matches: top.map(m => m.symbol),
           rationale: top.length
-            ? `The ${top.length} mutual funds with the ${direction} price of one unit (NAV): ${sample}. A high or low NAV does not make a fund better.`
+            ? `The ${top.length} mutual funds with the ${direction} price of one unit (NAV)${limitWords(priceLimit)}: ${sample}. A high or low NAV does not make a fund better.`
             : "No mutual funds with NAV data loaded yet.",
           source: "client_mf",
         };
@@ -2197,20 +2134,22 @@ async function runAiSearch(query, render, showGoals) {
         const kind = screen.kind === "ETF" ? KIND_ETF : KIND_EQUITY;
         screen.kind = kind === KIND_ETF ? "ETF" : "STOCK";
         const paise = (i) => quoteCache[i.symbol]?.pricePaise ?? eodQuote(i.symbol)?.pricePaise ?? 0;
-        const top = !ready ? [] : getAllInstruments().filter(i => i.kind === kind && paise(i) > 0)
+        // With a limit ("price below 50") the same companies as in the search box's
+        // ranked lists: the cheapest of all are tiny shares hardly anyone trades.
+        const limited = priceLimit.max != null || priceLimit.min != null;
+        const known = (i) => !limited || kind === KIND_ETF || idxTier(i.idx) >= 1 || (snapOf(i.symbol)?.mc || 0) >= 10000;
+        const top = !ready ? [] : getAllInstruments().filter(i => i.kind === kind && paise(i) > 0 && inPriceLimit(paise(i) / 100) && known(i))
           .sort((a, b) => (screen.order === "desc" ? paise(b) - paise(a) : paise(a) - paise(b))).slice(0, 12);
         const what = kind === KIND_ETF ? "ETF" : "share";
         d = {
           matches: top.map(i => i.symbol),
           rationale: top.length
-            ? `The ${top.length} ${kind === KIND_ETF ? "ETFs" : "companies"} with the ${screen.order === "desc" ? "highest" : "lowest"} last price of one ${kind === KIND_ETF ? "unit" : "share"}: ${top.slice(0, 3).map(i => `${i.name || i.symbol} (${formatPrice(paise(i))})`).join("; ")}. A high or low price does not make ${kind === KIND_ETF ? "an" : "a"} ${what} better.`
-            : "No prices right now. Try again in a moment.",
+            ? `The ${top.length} ${kind === KIND_ETF ? "ETFs" : "companies"} with the ${screen.order === "desc" ? "highest" : "lowest"} last price of one ${kind === KIND_ETF ? "unit" : "share"}${limitWords(priceLimit)}: ${top.slice(0, 3).map(i => `${i.name || i.symbol} (${formatPrice(paise(i))})`).join("; ")}. A high or low price does not make ${kind === KIND_ETF ? "an" : "a"} ${what} better.${limited && kind !== KIND_ETF ? " Only companies in a Nifty index or worth ₹10,000 crore or more." : ""}`
+            : ready ? `No ${kind === KIND_ETF ? "ETF" : "bigger company"} has a last price${limitWords(priceLimit)}.` : "No prices right now. Try again in a moment.",
           source: "client_price",
         };
       } else {
-        const kindParam = screen.kind ? `&kind=${encodeURIComponent(screen.kind)}` : "";
-        const url = `/api/screener?metric=${encodeURIComponent(screen.metric)}&order=${encodeURIComponent(screen.order)}&limit=12${kindParam}`;
-        const res = await fetch(url, { signal });
+        const res = await fetch(screenerUrl(screen), { signal });
         if (!res.ok) throw new Error("http_" + res.status);
         d = await res.json();
       }
@@ -2541,7 +2480,7 @@ function searchSummaryHtml(r, total) {
   const chips = r.chips.map((c, i) =>
     `<button type="button" class="ss-pill ss-pill-x" data-ss-chip="${i}" title="${c.add ? "Include all sizes" : "Remove"}">${escapeHtml(c.label)} <span aria-hidden="true">×</span></button>`).join("");
   const sortShown = r.sortLabel && !r.chips.some(c => c.label === r.sortLabel);
-  const usesClose = r.chips.some(c => /^(price|pricemin|div|debt|roe|pe|beta|sort|floor)$/.test(c.id));
+  const usesClose = r.chips.some(c => /^(price|pricemin|div|debt|roe|pe|beta|worth|sort|floor)$/.test(c.id));
   const asOf = searchSnapshotAsOf();
   const asOfTxt = asOf ? new Date(asOf + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "";
   return `<div class="ss-summary" role="status">

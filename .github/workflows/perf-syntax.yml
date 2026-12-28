@@ -212,6 +212,9 @@ jobs:
       # browser read the same rules.
       - name: No stock tips in News
         run: node scripts/test-news-tips.mjs && python3 scripts/test-news-tips.py
+      # "P/E under 15", "debt free", "jio": the search box and Ask Saathi.
+      - name: The search reads a student's words right
+        run: node scripts/test-share-search.mjs
       - name: Share splits never draw as a crash
         run: node scripts/test-share-events.mjs
       - name: On the morning of a split no old price meets the new number of shares
