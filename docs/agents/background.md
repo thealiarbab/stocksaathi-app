@@ -119,7 +119,7 @@ on a schedule. The user does **not** need the app open.
 - **Order types** (`limit_orders.order_type`, 2026-10-14): `LIMIT` (price or
   better), `AMO_MARKET` (after hours: the opening price of the day; BUY holds
   20% headroom), `MF` (fund: allots at the NAV for `nav_from_date` or later,
-  cut-off 15:00 IST / 13:30 liquid; BUY is a rupee amount). Live fills need a
+  the cut-offs are in the section on funds in `stock-page.md`; BUY is a rupee amount). Live fills need a
   live quote (`_quote_not_live_reason`): never an `nse_eod` row, never a quote
   from before today's open. `apply_nse_eod` then runs `admin_eod_sweep`, filling
   waiting LIMIT orders at the opening price or the limit, whichever is better for
