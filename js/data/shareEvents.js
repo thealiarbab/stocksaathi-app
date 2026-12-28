@@ -157,7 +157,9 @@ export function adjustBars(symbol, bars, events = SHARE_EVENTS) {
     if (!at) continue;
     const p = missingPart(step, factor);
     if (!p) continue;
-    const cut = (x) => (typeof x === "number" ? Math.round(x / p) : x);
+    // A NAV has two decimals of a paisa.
+    const whole = symbol.startsWith("MF_") ? (n) => Math.round(n * 100) / 100 : Math.round;
+    const cut = (x) => (typeof x === "number" ? whole(x / p) : x);
     out = out.map((k, i) => i >= at ? k
       : { ...k, o: cut(k.o), h: cut(k.h), l: cut(k.l), c: cut(k.c), v: typeof k.v === "number" ? k.v * p : k.v });
   }

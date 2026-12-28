@@ -183,7 +183,7 @@ export function barsNow(symbol, bars, q, now = realNow(), events = SHARE_EVENTS)
   if (p === 1) return bars;
   const had = sized.get(bars);
   if (had?.p === p) return had.out;
-  const cut = (v) => (typeof v === "number" ? paise(v / p) : v);
+  const cut = (v) => (typeof v !== "number" ? v : isNav(quote) ? Math.round(v / p * 100) / 100 : paise(v / p));
   const out = bars.map((k) => ({ ...k, o: cut(k.o), h: cut(k.h), l: cut(k.l), c: cut(k.c), v: typeof k.v === "number" ? k.v * p : k.v }));
   sized.set(bars, { p, out });
   return out;
