@@ -159,6 +159,13 @@ jobs:
           git pull --rebase --autostash
           git push
 
+      # A share with a new name keeps its holders (ICICIPRULI is ICICILIFE
+      # since 23 Oct 2026). Last, so a failure here never holds up a split.
+      - name: Shares with a new name
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: python3 scripts/sync_share_events.py --names
+
   # NSE's official holiday list -> js/data/nseCalendar.js.
   #
   # WHY: the calendar was typed in by hand once a year. The order matcher, the

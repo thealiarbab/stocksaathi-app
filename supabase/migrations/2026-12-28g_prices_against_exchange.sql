@@ -100,7 +100,7 @@ revoke all on function public.official_closes(date) from public, anon, authentic
 grant execute on function public.price_watch() to service_role;
 grant execute on function public.official_closes(date) to service_role;
 
--- UTC. 09:30 to 15:30 IST; then 19:35, 21:35 and 23:35 IST (the imports run from 17:30 to about 23:00).
+-- UTC. 09:30 to 15:15 IST; then 19:35, 21:35 and 23:35 IST (the imports run from 17:30 to about 23:00).
 select cron.schedule('price-watch', '0,15,30,45 4-9 * * 1-5', $c$set statement_timeout = '20s'; select public.price_watch()$c$);
 select cron.schedule('official-closes', '5 14,16,18 * * 1-5', $c$set statement_timeout = '60s'; select public.official_closes()$c$);
 commit;

@@ -15,10 +15,13 @@ no event on file, and the database side warns the owner.
   python scripts/sync_share_events.py            update the file, POST when CRON_SECRET is set
   python scripts/sync_share_events.py --print    fetch and print, change nothing
   python scripts/sync_share_events.py --since 2026-03-01
+  python scripts/sync_share_events.py --names    shares with a new name -> the database
 
 Stdlib only.
 """
+import csv
 import datetime as dt
+import io
 import json
 import os
 import re
@@ -32,6 +35,7 @@ FILE = ROOT / "js" / "data" / "shareEvents.js"
 START, END = "// <events> written by scripts/sync_share_events.py", "// </events>"
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+NAMES = "https://nsearchives.nseindia.com/content/equities/symbolchange.csv"
 AHEAD, BACK = 45, 10          # days
 WORDS = re.compile(r"bonus|split|sub-?\s*division|consolidat", re.I)
 NOT_SHARES = re.compile(r"debenture|preference|ncrps|warrant", re.I)
@@ -103,6 +107,47 @@ def fetch(a, b, warn):
     return combine(rows, warn)
 
 
+def name_changes(text, today, back=120):
+    """[[old, new, day], ...] out of NSE's symbolchange.csv. NSE lists a
+    change ahead of its day; the database waits for the day and the prices."""
+    out = []
+    for row in csv.reader(io.StringIO(text)):
+        try:
+            old, new, day = row[-3].strip(), row[-2].strip(), dt.datetime.strptime(row[-1].strip(), "%d-%b-%Y").date()
+        except (IndexError, ValueError):
+            continue          # the heading
+        if old and new and old != new and today - dt.timedelta(days=back) <= day <= today + dt.timedelta(days=AHEAD):
+            out.append([old, new, day.isoformat()])
+    return out
+
+
+def post(body, secret):
+    req = urllib.request.Request("https://stocksaathi.co.in/api/admin-ingest-eod", data=json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + secret, "Content-Type": "application/json"},
+                                 method="POST")
+    with urllib.request.urlopen(req, timeout=60) as r:
+        res = json.loads(r.read())
+    print(json.dumps(res)[:600])
+    return bool(res.get("ok"))
+
+
+def sync_names(today, secret):
+    """Shares that got a new name on the exchange. True when all went well."""
+    try:
+        req = urllib.request.Request(NAMES, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            changes = name_changes(r.read().decode("latin-1"), today)
+        print("NSE: %d new names" % len(changes))
+        if not changes:
+            raise ValueError("the list is empty")
+        if not secret or post({"symbol_changes": changes}, secret):
+            return True
+        print("::error::the database did not take the new names")
+    except Exception as e:
+        print("::error::new names of shares: %s" % e)
+    return False
+
+
 def num(f):
     return int(f) if f.denominator == 1 else round(float(f), 6)
 
@@ -136,6 +181,8 @@ def main():
     def warn(m):
         print("::warning::" + m)
     today = dt.datetime.now(IST).date()
+    if "--names" in sys.argv:
+        return 0 if sync_names(today, os.environ.get("CRON_SECRET")) else 1
     since = today - dt.timedelta(days=BACK)
     if "--since" in sys.argv:
         since = dt.date.fromisoformat(sys.argv[sys.argv.index("--since") + 1])
@@ -155,13 +202,7 @@ def main():
     secret = os.environ.get("CRON_SECRET")
     if secret and events:
         body = {"share_events": [[s, d.isoformat(), num(f), why[:300]] for (s, d), (f, why) in events.items()]}
-        req = urllib.request.Request("https://stocksaathi.co.in/api/admin-ingest-eod", data=json.dumps(body).encode(),
-                                     headers={"Authorization": "Bearer " + secret, "Content-Type": "application/json"},
-                                     method="POST")
-        with urllib.request.urlopen(req, timeout=60) as r:
-            res = json.loads(r.read())
-        print(json.dumps(res)[:600])
-        if not res.get("ok"):
+        if not post(body, secret):
             print("::error::the database did not take the events")
             return 1
     return 0

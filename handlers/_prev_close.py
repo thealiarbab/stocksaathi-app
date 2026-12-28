@@ -169,6 +169,27 @@ def _split_between(symbol, after, until):
     return factor
 
 
+_bse_names = None
+
+
+def _listed_at_bse(symbol):
+    """Is this one of our BSE shares? True too when our list cannot be read.
+    Read only for a BSE price that neither exchange's closes can confirm."""
+    global _bse_names
+    if _bse_names is None:
+        here = os.path.dirname(os.path.abspath(__file__))
+        for d in (os.path.join(here, "..", "js", "data"), os.path.join(os.getcwd(), "js", "data"), "/var/task/js/data"):
+            try:
+                with open(os.path.join(d, "universeFull.json"), encoding="utf-8") as f:
+                    _bse_names = {r["symbol"]: r.get("exchange") for r in json.load(f)}
+                break
+            except (OSError, ValueError):
+                continue
+        else:
+            return True
+    return _bse_names.get(symbol, "BSE") == "BSE"
+
+
 def _fits(symbol, quote, prev, prev_day):
     """Can this be the price of the share that closed at `prev`?"""
     price = quote["price"]
@@ -208,6 +229,12 @@ def apply_eod_prev(quotes):
             continue
         elif prev and s in bse and not _fits(s + ".BO", q, prev, prev_day):
             print(f"[price] {s}: {q['price']} does not fit BSE's close of {prev} on {prev_day}, not used")
+            del quotes[s]
+            continue
+        elif s in bse and not prev and rows.get(keys[s]) == (None, None, None) and not _listed_at_bse(s):
+            # KEL: gone from NSE (now VISDEM, Rs 95.00). BSE's KEL is another
+            # company at Rs 20.89.
+            print(f"[price] {s}: {q['price']} from BSE for a share of NSE with no close to compare, not used")
             del quotes[s]
             continue
         if prev:

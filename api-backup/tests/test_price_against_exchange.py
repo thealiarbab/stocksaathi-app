@@ -155,3 +155,16 @@ def test_a_timeout_at_nse_never_brings_the_bse_price(monkeypatch):
     assert ps.yahoo_quote("ABC", get) == (None, True) and asked == ["ABC.NS"]
     quiet = True
     assert ps.yahoo_quote("ABC", get)[0]["ticker"] == "ABC.BO"
+
+@pytest.mark.parametrize("exchange, stays", [("NSE_SME", False), ("NSE", False), ("BSE", True)])
+def test_a_bse_price_nobody_can_confirm_is_only_for_bse_shares(db, monkeypatch, exchange, stays):
+    monkeypatch.setattr(pc, "_bse_names", {"KEL": exchange})
+    assert bool(_go("KEL", 20.89, "KEL.BO")) is stays
+    db.status = 500            # the database is silent: nothing is known, nothing is refused
+    pc._MEMO.clear()
+    assert _go("KEL", 20.89, "KEL.BO")
+
+
+def test_the_list_of_shares_is_readable():
+    pc._bse_names = None
+    assert not pc._listed_at_bse("KEL") and pc._listed_at_bse("SPICEJET") and pc._listed_at_bse("NOT-IN-THE-LIST")

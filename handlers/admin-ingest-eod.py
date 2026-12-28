@@ -34,6 +34,8 @@ admin_ingest_market_extras() (migration 2026-11-24j).
 With "share_events": [[symbol, ex_date, factor, subject], ...] (splits and
 bonus issues, scripts/sync_share_events.py): stored and applied by
 admin_ingest_share_events() (migration 2026-12-24b).
+With "symbol_changes": [[old, new, day], ...] (same script): shares with a new
+name, moved by admin_ingest_symbol_changes() (migration 2026-12-28h).
 
 With "nse_holidays": [[YYYY-MM-DD, name], ...] (the whole calendar,
 scripts/sync_nse_holidays.py --push): public.nse_holidays is made equal to it
@@ -229,6 +231,12 @@ class handler(BaseHTTPRequestHandler):
             # them and applies the ones whose day has come.
             try:
                 return self._respond(200, _post("rpc/admin_ingest_share_events", {"p": data["share_events"]}, timeout=55))
+            except Exception as e:
+                return self._respond(500, {"ok": False, "error": str(e)[:300]})
+        if data.get("symbol_changes") is not None:
+            # Shares that got a new name (same script).
+            try:
+                return self._respond(200, _post("rpc/admin_ingest_symbol_changes", {"p": data["symbol_changes"]}, timeout=55))
             except Exception as e:
                 return self._respond(500, {"ok": False, "error": str(e)[:300]})
         if data.get("nse_holidays") is not None:
