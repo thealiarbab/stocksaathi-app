@@ -16,6 +16,7 @@
 // =============================================================================
 
 import { fundFamilies, fundGrouper, fundGroupFor, fundRiskFor } from "./funds.js";
+import { navToPaise } from "./valuation.js";
 import { FEATURED_SYMBOLS, FEATURED_MF_CODES, FEATURED_MFS, LEGACY_MF_ALIASES, ONBOARDING_PORTFOLIOS } from "./curated.js";
 
 export { ONBOARDING_PORTFOLIOS, FEATURED_SYMBOLS, FEATURED_MF_CODES, LEGACY_MF_ALIASES };
@@ -227,7 +228,7 @@ export function ensureMfUniverseLoaded() {
           // wrong portfolio valuations, and a chart anchored to a random
           // synthetic walk (₹50–5000) instead of the real NAV (e.g. ₹1006
           // for Money Market). Audited and root-caused 2026-04-25.
-          price: r.nav != null ? Math.round(r.nav * 100) : null,
+          price: navToPaise(r.nav),
           marketCap: null,
           pe: null,
           pb: null,

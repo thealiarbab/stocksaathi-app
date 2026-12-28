@@ -22,7 +22,7 @@ const PUBLIC = {
   "stock-why": {}, "chat-title": {}, "trade-nudge": {}, "market-mood": {}, "market-search": {},
   "report-card": {}, "crash-suggestions": {}, "command": {}, "history": {}, "time": {},
   "app-check-start": {}, "app-check": {},   // counts per day and a pass; nothing about a person
-  "human-check": {}, "signup-count": {}, "ev": {}, "search-snapshot": {},
+  "human-check": {}, "signup-count": {}, "ev": {}, "search-snapshot": {}, "day-moves": {},
   "card-page": {}, "card-og-svg": {},
   "auth-resolve-username": {}, "auth-login": {}, "auth-login-hint": {}, "auth-code-attempt": {},
   "restore-start": {}, "restore-sign-in": {},   // the app on a new phone: a random text, and a signature for a sign-in
@@ -45,6 +45,10 @@ const kindOf = (op) => (op in PUBLIC ? "public" : SESSION.has(op) ? "session"
   : SECRET.has(op) || op.startsWith("admin-") ? "locked" : null);
 for (const op of ops) if (!kindOf(op)) problems.push(`op "${op}" is not marked: add it to PUBLIC, SESSION or SECRET in scripts/check-op-access.mjs`);
 for (const op of [...Object.keys(PUBLIC), ...SESSION, ...SECRET]) if (!ops.includes(op)) problems.push(`op "${op}" is marked here but no longer exists in api/ai.js`);
+
+// Taken out on purpose: it saved days at what the shares had cost, not at what
+// they were worth. The nightly run (handlers/admin-snapshot-portfolios.py) saves the day.
+if (ops.includes("admin-backfill-history")) problems.push(`op "admin-backfill-history" is back: it saves days of the value chart at cost`);
 
 // ---- fake network ------------------------------------------------------------
 const UID = "0ca11ab1-e000-4000-8000-000000000001";

@@ -69,7 +69,7 @@ globalThis.fetch = async (input, init = {}) => {
   if (table === "report_card_weeks") return u.searchParams.get("week_start") ? json(db.weeks.slice(-1)) : page([...db.weeks].reverse(), u);
   if (table === "report_card_shares") { const seen = json(db.share ? [{ ...db.share }] : []); db.afterLook?.(); return seen; }
   if (table === "transactions") return page([...db.transactions].reverse(), u);
-  const rows = { profiles: [db?.profile], portfolios: [db?.portfolio], holdings: db?.holdings, limit_orders: db?.orders, quote_cache: db?.prices }[table];
+  const rows = { profiles: [db?.profile], portfolios: [db?.portfolio], holdings: db?.holdings, limit_orders: db?.orders, quote_cache: db?.prices, mf_master: db?.navs }[table];
   return json(rows || []);
 };
 
@@ -80,6 +80,7 @@ const { v4Kit } = await import("../js/pages/reportCard.js");
 const { niftyCloses } = await import("../js/data/indexCloses.js");
 const state = await import("../js/state.js");
 const real = await import("../js/data/realCloses.js");
+const { withExactFundAverages } = await import("../js/data/tradeStats.js");
 const { ensureUniverseLoaded } = await import("../js/data/universe.js");
 const { getHistory } = await import("../js/data/marketData.js");
 
@@ -119,14 +120,15 @@ async function pageMarks() {
   const transactions = db.transactions.map((t) => ({ id: t.id, ts: RealDate.parse(t.created_at), symbol: t.symbol, side: t.side, qty: Number(t.qty), pricePaise: t.price_paise, valuePaise: t.value_paise, biasFlags: t.bias_flags }));
   const st = {
     ...state.getState(), user: { id: UID, createdAt: db.profile.created_at }, transactions,
-    holdings: Object.fromEntries(db.holdings.map((h) => [h.symbol, { qty: h.qty, avgCostPaise: h.avg_cost_paise }])),
+    // As js/db/sync.js reads them.
+    holdings: withExactFundAverages(Object.fromEntries(db.holdings.map((h) => [h.symbol, { qty: h.qty, avgCostPaise: h.avg_cost_paise }])), transactions),
     portfolio: { cashPaise: db.portfolio.cash_paise, startingCashPaise: db.portfolio.starting_cash_paise, reservedCashPaise: 500000 },
   };
   const input = v4Kit.buildInput(st, { universeReady: true, pricesReady: true, nifty: await niftyCloses(transactions[0].ts), activity: { weeks: db.signals.w, research: db.signals.r, curve: db.signals.cv } });
   // The page has live prices; here they are the server's own, so that only the rules can differ.
-  const px = Object.fromEntries(db.prices.map((p) => [p.symbol, p.price_paise]));
+  const px = Object.fromEntries([...db.prices.map((p) => [p.symbol, p.price_paise]), ...(db.navs || []).map((m) => [m.symbol, Math.round(m.nav * 10000) / 100])]);
   for (const p of input.portfolio.positions) p.valuePaise = Math.round(st.holdings[p.symbol].qty * px[p.symbol]);
-  const pl = input.stats.realisedPaise + db.holdings.reduce((s, h) => s + Math.round((px[h.symbol] - h.avg_cost_paise) * h.qty), 0);
+  const pl = input.stats.realisedPaise + db.holdings.reduce((s, h) => s + Math.round((px[h.symbol] - st.holdings[h.symbol].avgCostPaise) * h.qty), 0);
   input.profit = { plPaise: pl, scorePlPaise: pl };
   if (input.market) input.market.userPlPaise = pl;
   return core.scoreReportCard(input);
@@ -161,6 +163,12 @@ await check("first buy on Sunday the 1st: both start from the close before it", 
   const sunday = Math.round((NOW - RealDate.parse("2026-11-01T12:00:00+05:30")) / DAY);
   student({ transactions: [T(sunday, "RELIANCE", "BUY", 40, 140000), ...SIX.slice(1)] });
   db.closes = db.closes.map(([d, c]) => [d, d < "2026-11-01" ? c : c * 1.2]);
+  await sameMarks();
+});
+await check("a fund bought at 1.0049: no profit on the card that the page does not have", async () => {
+  // The database keeps 1.00 as the average: 90,00,000.00 in it would be a profit of 44,099.99 at once.
+  const buy = { ...T(5, "MF_1", "BUY", 8956114.7378, 100), value_paise: 900000000 };
+  student({ transactions: [...SIX, buy], navs: [{ symbol: "MF_1", nav: 1.0049 }] });
   await sameMarks();
 });
 await check("2,300 trades: every one is counted", async () => {

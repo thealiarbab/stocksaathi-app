@@ -671,10 +671,11 @@ def new_look_markets(browser):
 
     page.locator('[data-m2-pick="sort"]').tap()
     page.wait_for_selector(".ps-opt", timeout=5000)
-    page.locator(".ps-opt", has_text="Top gainers today").tap()
+    page.locator(".ps-opt", has_text="Top gainers").tap()
     page.wait_for_timeout(1500)
     s = page.evaluate(MK2)
-    check("sort is picked from a sheet and shows on the chip", any("Top gainers today" in c for c in s["chips"]), s["chips"])
+    # No prices of today came (see top_gainers for the other case), so it may not say "today".
+    check("sort is picked from a sheet and shows on the chip", any("Top gainers, last session" in c for c in s["chips"]), s["chips"])
 
     sym = page.evaluate("() => document.querySelector('.m2-row[data-sym]').dataset.sym")
     page.locator('.m2-row[data-sym]').first.tap()
@@ -758,6 +759,36 @@ PINS = """(sel) => [...document.querySelectorAll(sel)].map((p) => {
     hidden: cs.color === 'rgba(0, 0, 0, 0)', seen: img ? getComputedStyle(img).opacity : '' };
 })"""
 RELIANCE_LOGO = "/logos/RELIANCE."
+
+
+def top_gainers(browser):
+    print("\n-- top gainers go by today's prices of all shares, not by the rows on screen")
+    clock = last_weekday_at(11)
+    names = [x["symbol"] for x in json.loads((Path(ROOT) / "js/data/universeFull.json").read_text(encoding="utf-8")) if x["kind"] == "EQUITY" and x.get("listed") is not False]
+    up = "BLS"   # in the Nifty 500 and on no first screen: up 15% today
+    moves = {"day": clock.strftime("%Y-%m-%d"), "rows": [[n, 11500 if n == up else 10010, 10000] for n in names[:900] + [up]]}
+    for look, two in (("today's look", None), ("new look", "1")):
+        ctx = new_context(browser, BASE, 360, 668, log={})
+        if two:
+            ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+        ctx.route("**/api/ai?op=day-moves", lambda route: json_route(route, moves))
+        ctx.route("**/api/*quote*", lambda route: route.abort())
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        page.clock.install(time=clock)
+        page.goto(BASE + "/stocks?q=top+gainers+today", wait_until="domcontentloaded")
+        row = ".m2-row[data-sym]" if two else ".stock-card[data-sym]"
+        try:
+            page.wait_for_function("([row, up]) => document.querySelector(row)?.dataset.sym === up", arg=[row, up], timeout=30000)
+        except Exception:
+            pass
+        first = page.evaluate("(row) => document.querySelector(row)?.dataset.sym", row)
+        said = page.locator(".ss-summary").inner_text()
+        check("%s: the share that is up 15%% today stands first" % look, first == up, first)
+        check("%s: and the line above says today, not a close of before" % look, "Up the most today" in said and "NSE close" not in said, said)
+        check("%s: no script errors" % look, not errors, errors[:2])
+        ctx.close()
 
 
 def new_look_logos(browser):
@@ -1296,7 +1327,7 @@ def new_look_fund(browser):
           return m.getPriceAt('MF_122639', 0) > 0; }""", timeout=40000)
         page.wait_for_timeout(1200)
         nav = page.evaluate("async () => (await import('/js/data/prices.js')).getPriceAt('MF_122639', 0)")
-        return ctx, page, nav
+        return ctx, page, round(nav)   # an order goes out in whole paise, and its units fit that
 
     def slide(page):
         kb, tb = page.locator(".o2-knob").bounding_box(), page.locator(".o2-slide").bounding_box()
@@ -3885,7 +3916,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

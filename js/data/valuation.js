@@ -17,6 +17,16 @@ export function isRealQuote(q) {
 }
 
 /**
+ * A fund's NAV in paise, with the four decimals AMFI gives (11.2349 rupees is
+ * 1123.49 paise). Cut to whole paise it moved in steps: 11.2349 to 11.2451 read
+ * +0.18% instead of +0.09%, and most liquid funds stood still. The pages round
+ * when they write a price; nothing is counted from the rounded one. null: none.
+ */
+export function navToPaise(nav) {
+  return typeof nav === "number" && nav > 0 ? Math.round(nav * 10000) / 100 : null;
+}
+
+/**
  * The price a holding is valued at: the first real quote in `quotes`, of any
  * age (an hours-old quote or an end-of-day row is still a real price), else a
  * fund's published NAV, else null. null means there is no real price at all,

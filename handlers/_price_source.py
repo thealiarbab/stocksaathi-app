@@ -136,12 +136,28 @@ def _day_open(result, ts):
     return None
 
 
+def _close_before(result, price_ts):
+    """The close of the session before the price's, out of the chart, or None.
+    An empty bar in between means that close is missing: an older one is not it,
+    and neither is chartPreviousClose, the close before the whole chart."""
+    stamps = result.get("timestamp") or []
+    closes = (((result.get("indicators") or {}).get("quote") or [None])[0] or {}).get("close") or []
+    bars = [(t, c) for t, c in zip(stamps, closes) if t]
+    day = lambda t: (t + 19800) // 86400  # noqa: E731  the day in India
+    before = [c for t, c in bars if not price_ts or day(t) < day(price_ts)]
+    if not price_ts:
+        while before and before[-1] is None:
+            before.pop()
+        before = before[:-1]
+    return before[-1] if before else None
+
+
 def _quote_of(result, ticker):
     """A price out of a daily chart, or None. Only rupees, never an index."""
     meta = result.get("meta") or {}
     if (meta.get("currency") or "INR") != "INR":
         return None, False
-    price, picked_ts, prev_from_chart = pick_price(result)
+    price, picked_ts, _ = pick_price(result)
     if price is None or not price > 0:
         return None, False
     last_resort = meta.get("instrumentType") == "MUTUALFUND"
@@ -155,11 +171,11 @@ def _quote_of(result, ticker):
         bars = ((result.get("indicators") or {}).get("quote") or [None])[0] or {}
         picked_ts = max((t for t, c in zip(result.get("timestamp") or [], bars.get("close") or [])
                          if t and c is not None), default=0)
-    # Yahoo leaves these fields out for our addresses at times, and
-    # chartPreviousClose is the close before the whole chart. The exchange's
-    # own close replaces this one anyway wherever we have it.
+    # Yahoo leaves these fields out for our addresses at times. The exchange's
+    # own close replaces this one anyway wherever we have it. 0: not known, and
+    # then the pages show no move of the day.
     prev = float(meta.get("regularMarketPreviousClose") or meta.get("previousClose")
-                 or prev_from_chart or meta.get("chartPreviousClose") or price)
+                 or _close_before(result, picked_ts) or 0)
     return {
         "ticker": ticker,
         "price": price,

@@ -19,6 +19,9 @@
 //           fall", "Q2" or "gains 3%" must follow. "Anup shares his story" is
 //           not about a share.
 //   caps    TCS, NTPC: in capitals.
+// The Indian share of a house abroad (PARENTS: Nestle, Siemens): news of the
+// house is not news of the share. Rupees, India, "shares" or "Q2" must be there,
+// and nothing of the world outside.
 // Never: a state, a city or a trade alone ("Karnataka", "Solar"); a name that
 // goes on ("Reliance Defence", "Trent Boult"); a surname after a first name
 // ("Uday Kotak"). A longer name wins over a shorter one inside it, also when it
@@ -274,6 +277,7 @@ merger board listing listed buyback bonus split sebi nclt ebitda margin margins
 mcap investors investor shareholders fy26 fy27 fy25 rally surges jumps falls slumps
 tanks soars plunges climbs gains rises declines outlook guidance deal contract
 company firm ceo md chairman subsidiary plant capex
+usfda factory factories demerge demerges demerged demerger
 upside upgrade upgrades downgrade downgrades merge merges fy28 h1 h2
 `.trim().split(/\s+/));
 
@@ -296,6 +300,27 @@ const NOT_WITH = new Map([
 // the like: only with "shares" or "Q2" after them.
 const CAPS_WITH_MARKET = words("ncc iti acc ioc dcm icds sis grp til");
 const CAPS_WITH_SHARES = words("epl kse mps bpl pds fdc dcw efc bsl avax ems");
+// Some of them also count when the company does something ("FDC gets", "BPL to")
+// and the text has a second sign of business, but not one of the other meaning.
+const BUSINESS = words(`
+usfda anda plant plants factory factories capacity capex stake acquire acquires acquisition subsidiary
+revenue profit ebitda dividend buyback bonus demerger demerge merger qip ipo crore cr
+`);
+const OTHER_MEANING = new Map([
+  ["bpl", words("family families card cards cardholders household households ration poor poverty lpg quota league team teams season cricket player players franchise franchises match final scheme beneficiaries women students")],
+  ["fdc", words("dose combination combinations ban bans banned drugs film films festival")],
+  ["dcw", words("chief women woman police rape swati maliwal member members notice")],
+  ["pds", words("rice ration rations wheat grain grains kerosene shop shops dealers scam beneficiaries sugar dal")],
+]);
+// Houses abroad whose Indian company is on the exchange too.
+const PARENTS = words(`
+nestle nestlé siemens bosch pfizer abb whirlpool colgate hyundai timken hitachi wendt ksb castrol cummins gillette
+glaxosmithkline ingersoll sanofi skf schaeffler procter astrazeneca honeywell goodyear abbott basf bayer kennametal
+linde vesuvius huhtamaki heidelbergcement ge lg 3m oracle novartis honda
+`);
+const RUPEES = /₹|\brs\b|\b(?:crore|cr|lakh)\b/i;
+const IN_INDIA = /\bindia\b|\bindian (?:unit|arm|market|operations|subsidiary)\b|\b(?:mumbai|delhi|gujarat|maharashtra|karnataka|tamil nadu|nifty|sensex|nse|bse|gst|sebi|nclt|fmcg)\b/i;
+const ABROAD = /[$€£¥]|\bUS\b|\bU\.S\.|\bUK\b|\bEU\b|\b(?:worldwide|global|globally|wall street|nyse|nasdaq|billion|bn|swiss|switzerland|zurich|german|germany|frankfurt|europe|european|euros?|dollars?|america|american|britain|british|london|france|french|paris|japan|japanese|tokyo|china|chinese|korea|korean|seoul|egypt|brazil|mexico|canada|africa|australia|vietnam|indonesia|dow jones)\b/i;
 // In A HEADLINE ALL IN CAPITALS these are words.
 const CAPS_ALSO_A_WORD = words("sail rec hal bel gail take rites pakka sonam nava cams");
 // Houses that write about other companies' shares.
@@ -529,6 +554,10 @@ function companiesIn(text, byFirst) {
   /** 2: it is the company. 1: only beside another one ("Eternal, Swiggy"). 0: no. */
   function judge({ c, a, b }) {
     const next = after(b);
+    if (PARENTS.has(c.list[0].key) && !c.list.some((x) => x.key === "india") && !RUPEES.test(src)) {
+      if (ABROAD.test(src)) return 0;
+      if (!has(FOLLOW, next) && !isShares(next) && !IN_INDIA.test(src)) return 1;
+    }
     if (has(HOUSE, next)) return 0;
     if (NOT_BEFORE.has(c.key) && has(NOT_BEFORE.get(c.key), next) && !has(DAYS, next + 1)) return 0;
     if (NOT_WITH.has(c.key) && w.some((x) => NOT_WITH.get(c.key).has(x.key))) return 0;
@@ -539,7 +568,11 @@ function companiesIn(text, byFirst) {
     if (c.kind === "caps") {
       if (w[a].raw !== c.list[0].raw) return 0;
       if (isLoud && CAPS_ALSO_A_WORD.has(c.key)) return isDoing ? 2 : 1;
-      if (CAPS_WITH_SHARES.has(c.key)) return isFollowed ? 2 : 1;
+      if (CAPS_WITH_SHARES.has(c.key)) {
+        const other = OTHER_MEANING.get(c.key);
+        const isFirst = !isNext(a) || has(BEFORE, a - 1);
+        return isFollowed || (other && isFirst && has(DOES, next) && w.some((x) => BUSINESS.has(x.key)) && !w.some((x) => other.has(x.key))) ? 2 : 1;
+      }
       return !CAPS_WITH_MARKET.has(c.key) || isFollowed || isAboutMarkets(a, b) ? 2 : 1;
     }
     const own = w.slice(a, b);

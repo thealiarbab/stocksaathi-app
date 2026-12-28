@@ -307,7 +307,7 @@ def fetch_v10(ticker):
         # Absolute INR-per-share annual dividend (cross-checked in
         # _normalize_dividend_yield to reconcile fraction vs percent).
         "dividend_rate": _raw(sd, "trailingAnnualDividendRate") or _raw(sd, "dividendRate"),
-        "eps": _raw(ks, "trailingEps") or _raw(fd, "currentPrice"),
+        "eps": _raw(ks, "trailingEps"),   # nothing else: the share price once stood here
         # ROE comes from financialData on Yahoo v10 (NOT defaultKeyStatistics
         # which has it under returnOnEquity but often null for non-US tickers).
         "roe": _raw(fd, "returnOnEquity"),

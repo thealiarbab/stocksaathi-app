@@ -51,7 +51,7 @@ SAIL JINDALSTEL | SAIL and Jindal Steel lead metals
 SUZLON | ₹500 crore order for Suzlon
 PAYTM | Paytm parent One 97 Communications Q3 loss narrows
 NESTLEIND | Nestlé India raises Maggi prices
-NESTLEIND | Nestle to cut jobs
+- | Nestle to cut jobs
 DRREDDY | Dr Reddy's gets US nod
 DRREDDY | Dr. Reddy's recalls a drug
 DIVISLAB | Divi’s Labs shares up
@@ -791,3 +791,28 @@ PERMAGN | Permanent Magnets shares hit upper circuit
 PERMAGN | Permanent Magnets Q2 profit jumps
 PFOCUS | Prime Focus shares surge 10%
 SUZLON | 🚀 Suzlon shares jump 9% 🚀
+# The house abroad is not the Indian share; short names need a second sign, not silence
+- | Nestle cuts 16,000 jobs worldwide
+- | Nestle To Cut 16,000 Jobs Worldwide
+- | Nestle recalls baby formula in Europe
+- | Nestle shares fall 3% in Zurich
+NESTLEIND | Nestle Q3 profit up 7% to ₹980 crore
+NESTLEIND | Nestle shares gain 2% as GST cut lifts FMCG
+NESTLEIND | Maggi maker Nestle raises prices in India
+- | Siemens wins $2 billion rail order in Egypt
+SIEMENS | Siemens wins order from Mumbai Metro
+- | Pfizer raises full-year profit outlook
+PFIZER | Pfizer Q2 profit rises to ₹190 crore
+- | Colgate-Palmolive cuts sales outlook as US demand slows
+- | Whirlpool shares tumble 14% on Wall Street
+WHIRLPOOL | Whirlpool of India shares surge
+FDC | FDC gets USFDA nod for eye drops
+FDC | FDC Gets USFDA Nod For Eye Drops
+- | New FDC gets DCGI nod for diabetes
+BPL | BPL to open a plant in Karnataka
+- | BPL families to get new plant saplings
+- | BPL gets new franchise as league expands
+DCW | DCW to expand PVC capacity
+- | PDS rice to reach every plant worker
+RAYMOND | Raymond to demerge realty arm
+- | Raymond Wang to open a factory outlet

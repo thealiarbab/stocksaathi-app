@@ -57,6 +57,65 @@ for (const x of Object.values(holdings)) oldDrawer += Math.round(x.qty * x.avgCo
 ok("the old drawer figure was the cost figure (Rs 98,040.09)", oldDrawer === 9804009, String(oldDrawer));
 ok("the shared rule does not give the cost figure", total !== oldDrawer);
 
+// ---- A fund's NAV has four decimals --------------------------------------------
+{
+  // 11.2349 to 11.2451 is +0.09%. From 11.23 and 11.25 it read +0.18%.
+  const N = V.navToPaise;
+  ok("a NAV keeps its decimals", N(11.2349) === 1123.49 && N(1006) === 100600 && N(0.0123) === 1.23, String(N(11.2349)));
+  ok("no NAV is no price", [null, undefined, 0, -1, NaN, "12"].every((x) => N(x) === null));
+  ok("1,000 units at 11.2349 are 11,234.90", V.valueHolding({ qty: 1000, avgCostPaise: 1000 }, N(11.2349)).valuePaise === 1123490);
+
+  const { computeTradeStats, withExactFundAverages } = await import("../js/data/tradeStats.js");
+  // 10,000.00 at 11.2349: 890.0835 units. The database keeps 11.23 as the average.
+  const buy = { id: 1, ts: 1, symbol: "MF_1", side: "BUY", qty: 890.0835, pricePaise: 1123, valuePaise: 1000000 };
+  const held = { MF_1: { qty: 890.0835, avgCostPaise: 1123 }, TCS: { qty: 1, avgCostPaise: 5 } };
+  const exact = withExactFundAverages(held, [buy]);
+  ok("bought a minute ago: no profit yet", Math.abs(V.valueHolding(exact.MF_1, N(11.2349)).plPaise) <= 1 && exact.MF_1.avgCostPaise === 1123.49, JSON.stringify(exact));
+  ok("shares are left alone, and so is the object that came in", exact.TCS === held.TCS && held.MF_1.avgCostPaise === 1123);
+  ok("units the trades do not explain: the average as sent", withExactFundAverages({ MF_1: { qty: 900, avgCostPaise: 1123 } }, [buy]).MF_1.avgCostPaise === 1123);
+  ok("an average far from the trades: as sent", withExactFundAverages({ MF_1: { qty: 890.0835, avgCostPaise: 1200 } }, [buy]).MF_1.avgCostPaise === 1200);
+  const sold = computeTradeStats([buy, { id: 2, ts: 2, symbol: "MF_1", side: "SELL", qty: 890.0835, pricePaise: 1125, valuePaise: 1000908 }]);
+  ok("sold at 11.2451: 9.08 booked, not 17.80", sold.realisedPaise === 908, String(sold.realisedPaise));
+  const { exactFundTrade } = await import("../js/data/tradeStats.js");
+  ok("since you bought: from 11.2349, not from 11.23", exactFundTrade(buy).pricePaise === 1123.49, String(exactFundTrade(buy).pricePaise));
+  ok("a trade booked at the cut NAV keeps it", exactFundTrade({ ...buy, qty: 890.4719 }).pricePaise === 1123);
+  ok("a tiny amount never moves the price past its rounding", exactFundTrade({ ...buy, qty: 0.0009, valuePaise: 1 }).pricePaise === 1122.5);
+  const tcs = { ...buy, symbol: "TCS" };
+  ok("a share's trade is left alone", exactFundTrade(tcs) === tcs);
+  const share = computeTradeStats([{ ...buy, symbol: "TCS", qty: 3, pricePaise: 100, valuePaise: 301 }]).openPositions.TCS;
+  ok("a share's average stays in whole paise", share.avgCostPaise === 100, JSON.stringify(share));
+
+  // The move of the last NAV, told by its day and not by its price.
+  const L = await import("../js/data/universeLoader.js"), M = await import("../js/data/marketData.js");
+  const day = (d, nav) => ({ t: Date.parse(d), c: Math.round(nav * 10000) / 100 });
+  const funds = {
+    MF_101: [11.2451, day("2026-12-22", 11.2), day("2026-12-23", 11.2349), day("2026-12-24", 11.2451)],
+    MF_102: [10.0146, day("2026-12-22", 10.0112), day("2026-12-23", 10.0129)],
+    MF_103: [10.0146, day("2026-12-23", 10.0129), day("2026-12-24", 10.0146), day("2026-12-28", 10.0163)],
+    MF_104: [11.2451, day("2026-11-02", 9), day("2026-11-03", 9.1)],
+  };
+  const asked = globalThis.fetch, hadWindow = globalThis.window;
+  globalThis.window ??= { dispatchEvent() {}, addEventListener() {} };
+  globalThis.fetch = async (url) => ({ ok: true, json: async () => {
+    const code = /code=(\d+)/.exec(url);
+    if (code) return { ok: true, ohlc: funds[`MF_${code[1]}`].slice(1) };
+    return /meta/.test(url) ? {} : Object.entries(funds).map(([symbol, [nav]]) => ({ symbol, name: "A liquid fund", amc: "A house", category: "Liquid Fund", nav, nav_date: "2026-12-24" }));
+  } });
+  await L.ensureMfUniverseLoaded();
+  const moveOf = async (symbol) => { await M.getMfHistory(symbol, "1M"); return M.getQuote(symbol); };
+  let q = await moveOf("MF_101");
+  ok("RB 15: +0.09%, not +0.18%", (q.changePct * 100).toFixed(2) === "0.09" && q.changeOn === "2026-12-24", JSON.stringify(q));
+  ok("the list has the exact price too", L.getInstrument("MF_101").price === 1124.51);
+  q = await moveOf("MF_102");
+  ok("a liquid fund moves, also when its history ends a day before", (q.changePct * 100).toFixed(2) === "0.02" && q.changeOn === "2026-12-24", JSON.stringify(q));
+  q = await moveOf("MF_103");
+  ok("a history that is ahead of the list", Math.abs(q.prevClosePaise - 1001.29) < 1e-9 && q.changeOn === "2026-12-24", JSON.stringify(q));
+  q = await moveOf("MF_104");
+  ok("an old copy of the history tells no move", q.changeOn === null && q.changePct === 0, JSON.stringify(q));
+  if (!hadWindow) delete globalThis.window;
+  globalThis.fetch = asked;
+}
+
 // ---- Rule edges ----------------------------------------------------------------
 const synth = { pricePaise: 999900, source: "synthetic", stale: true };
 ok("synthetic is never a price", V.pickPricePaise([synth], null) === null);

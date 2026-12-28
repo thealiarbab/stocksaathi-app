@@ -15,8 +15,9 @@ import { getState, getReservedCashPaise, subscribe } from "../../state.js";
 import { getInstrument, ensureUniverseLoaded } from "../../data/universe.js";
 import { getHistory, getMfHistory, getQuoteBatch, getCachedQuotes, historyNow, subscribeToQuotes } from "../../data/marketData.js";
 import { endTurn, endCame, endRange, newestDay, seenOf } from "../../data/dayEnd.js";
-import { pfDay, loadPfDay, pfDayWindow, dayChangePaise, heldNow } from "../../data/portfolioDay.js";
+import { pfDay, loadPfDay, pfDayWindow, dayMove, loadFundMoves, heldNow } from "../../data/portfolioDay.js";
 import { quoteNow, splitToday } from "../../data/splitDay.js";
+import { navToPaise } from "../../data/valuation.js";
 import { listPendingOrders } from "../../features/limitOrders.js";
 import { loadSearchSnapshot, searchSnapshotAsOf } from "../../features/stockSearch.js";
 import { reportedMove, latestSession } from "../../data/news.js";
@@ -82,7 +83,7 @@ function stockHere() {
 /** One stock or fund as a card: its price and its move. null without a real price. */
 function oneFacts(sym, range, ask) {
   const inst = getInstrument(sym), q = quoteOf(sym), pts = lineOf(sym, range);
-  const price = q?.pricePaise || (isFund(sym) && inst?.nav > 0 ? Math.round(inst.nav * 100) : 0) || pts?.[pts.length - 1].v;
+  const price = q?.pricePaise || (isFund(sym) && navToPaise(inst?.nav)) || pts?.[pts.length - 1].v;
   if (!price) return null;
   const s = pts ? thin(pts) : null;
   const move = range === "1D" ? (Number.isFinite(q?.changePct) ? q.changePct : null) : s ? (price - s[0].v) / s[0].v : null;
@@ -104,17 +105,17 @@ function heroFacts(embedded) {
   const state = getState();
   const held = heldNow(state);
   if (!held.length) return null;
-  const day = held.every((h) => h.priceReady) ? dayChangePaise(held, state.transactions) : null;
+  const m = held.every((h) => h.priceReady) ? dayMove(state, held) : null, day = m?.paise;
   if (day) {
     const worth = held.reduce((n, h) => n + h.value, 0);
     const win = pfDayWindow(state, held, worth + state.portfolio.cashPaise + getReservedCashPaise(state), true);
     if (!win && !tried) return { wait: true };
     if (win && win.pts.length > 7) {
-      const today = istDay(win.toMs) === istDay(Date.now()), base = worth - day, start = win.pts[0].v;
+      const today = istDay(win.toMs) === istDay(Date.now()), base = m.basePaise, start = win.pts[0].v;
       const pts = thin(win.pts).map((p) => ({ t: p.t, v: p.v - start }));
       pts[pts.length - 1].v = day;
       return {
-        title: today ? "Your holdings today" : "Your holdings, last session", big: formatPrice(day, { sign: true }), side: base > 0 ? pct(day / base) : "", tone: day, pts,
+        title: `Your ${m.funds === "out" ? "shares" : "holdings"}${today ? " today" : ", last session"}`, big: formatPrice(day, { sign: true }), side: base > 0 ? pct(day / base) : "", tone: day, pts,
         read: (p) => ({ big: formatPrice(p.v, { sign: true }), side: base > 0 ? pct(p.v / base) : "", when: `At ${clock(p.t)}` }),
         ask: today ? `Why is my portfolio ${day > 0 ? "up" : "down"} today?` : "What moved my portfolio in the last session?",
       };
@@ -289,6 +290,7 @@ export function mountEmpty2(main, { ask, embedded }) {
     const state = getState(), sym = embedded ? stockHere() : "", held = Object.keys(state.holdings || {}).filter((s) => Number(state.holdings[s].qty) > 0);
     if (sym) await Promise.all([loadLine(sym, "1Y"), getQuoteBatch([sym, ...held]).catch(() => {})]);
     if (held.length) {
+      if (!sym) loadFundMoves(state, () => { if (tried && here() && box.querySelector("[data-hero]")) patch(); }).catch(() => {});
       const jobs = [getQuoteBatch(held).catch(() => {}), listPendingOrders().then((o) => { orders = o; }).catch(() => {})];
       if (!sym) jobs.push(loadPfDay(state, () => {}));
       await Promise.all(jobs);

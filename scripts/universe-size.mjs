@@ -9,6 +9,8 @@
  * to 2 significant figures so the file (and its cache hash) doesn't change
  * every day. If the snapshot can't be fetched, existing values are kept.
  *
+ * Then large, mid or small and the risk of each company (company-sizes.mjs).
+ *
  * Run after build-universe.mjs (universe-refresh.yml), or alone:
  *   node scripts/universe-size.mjs
  */
@@ -18,6 +20,7 @@ import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+import { loadSizes, sizer } from "./company-sizes.mjs";
 
 const brotli = promisify(zlib.brotliCompress);
 const OUT_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "js", "data");
@@ -49,6 +52,17 @@ for (const r of rows) {
   if (r.kind !== "EQUITY" || !mcBySym) continue;
   const mc = round2(mcBySym.get(r.symbol));
   if (mc) { r.mc = mc; set++; } else delete r.mc;
+}
+const sizes = await loadSizes();
+if (sizes) {
+  const sizeOf = sizer(sizes), n = {};
+  for (const r of rows) {
+    if (r.kind !== "EQUITY") continue;
+    // The market value of today, not the one rounded for the file.
+    Object.assign(r, sizeOf(r, mcBySym?.get(r.symbol) ?? r.mc));
+    if (r.listed !== false) n[r.capBucket] = (n[r.capBucket] || 0) + 1;
+  }
+  console.log(`[size] by AMFI's list of ${sizes.asOf}: ${n.large} large, ${n.mid} mid, ${n.small} small`);
 }
 if (mcBySym) console.log(`[size] ${set} of ${rows.filter(r => r.kind === "EQUITY").length} companies have a size`);
 
