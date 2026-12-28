@@ -111,12 +111,16 @@ export function missingPart(step, factor) {
   return best && best.p !== 1 ? best.p : null;
 }
 
-// The first bar that ends on or after the day of the event. A bar of a week or
-// a month carries the day it began on.
-function barOfDay(bars, day) {
-  const gaps = bars.slice(1).map((k, i) => k.t - bars[i].t).sort((a, b) => a - b), long = gaps[gaps.length >> 1];
+// A bar of a week or a month carries the day it began on. This long it goes on; 0
+// for bars of a day or less.
+function lengthOf(bars) {
+  const gaps = bars.slice(1).map((k, i) => k.t - bars[i].t).sort((a, b) => a - b), mid = gaps[gaps.length >> 1];
+  return mid > 4 * DAY ? mid : 0;
+}
+// The first bar that ends on or after the day of the event.
+function barOfDay(bars, day, long) {
   const from = Date.parse(day + "T00:00:00+05:30");
-  return bars.findIndex((k) => (long > 4 * DAY ? k.t + long > from : k.t >= from));
+  return bars.findIndex((k) => (long ? k.t + long > from : k.t >= from));
 }
 
 const isIt = (step, factor) => step > 1 && Math.abs(Math.log(step / factor)) < 0.08;
@@ -125,25 +129,30 @@ const isIt = (step, factor) => step > 1 && Math.abs(Math.log(step / factor)) < 0
 // in the new size and the step to it, or null when nothing is missing.
 function stepOf(bars, day, factor) {
   const ex = Date.parse(day + "T09:15:00+05:30");
-  const by = (i) => bars[i - 1].c / bars[i].c;
+  const by = (i) => bars[i - 1].c / bars[i].c, long = lengthOf(bars);
+  const newYear = (i) => istDay(bars[i].t + long - DAY).slice(0, 4) !== istDay(bars[i - 1].t + long - DAY).slice(0, 4);
   // The step of a small bonus is no bigger than a bad day. At the day itself
-  // the nearer of the two wins.
+  // the nearer of the two wins. A week or a month falls that far more often, so
+  // there the step has to be the whole bonus.
   if (factor < 2) {
-    const i = barOfDay(bars, day);
-    if (i > 0 && missingPart(by(i), factor)) return [i, by(i)];
+    const i = barOfDay(bars, day, long);
+    if (i > 0 && (long ? isIt(by(i), factor) : missingPart(by(i), factor))) return [i, by(i)];
   }
   // Yahoo often divides only the last four to nine trading days before the event (OLIL,
   // SAHANA), and once only the calendar year (TRENT: a step of 1.49 on 1 January
   // for the bonus of June). So long before the event only the whole factor counts.
+  // A month can really lose a third, so in long bars only the turn of the year does.
+  // A bonus of 1 for 10 is a fall of 9%: many shares have one of those in two weeks.
   let near = null, far = null;
   for (let i = 1; i < bars.length; i++) {
     const age = ex - bars[i].t;
     if (age < -5 * DAY || age > 400 * DAY) continue;
     const r = by(i);
-    if (age <= 14 * DAY) { if (!near || r > near[1]) near = [i, r]; }
-    else if (factor >= 1.45 && isIt(r, factor) && (!far || r > far[1])) far = [i, r];
+    // A month that began before the two weeks can hold the days too.
+    if (age - (factor < 2 ? 0 : long) <= 14 * DAY) { if (!near || r > near[1]) near = [i, r]; }
+    else if (factor >= 1.45 && isIt(r, factor) && (!long || newYear(i)) && (!far || r > far[1])) far = [i, r];
   }
-  return near && (near[1] > 1.4 || isIt(near[1], factor)) ? near : far;
+  return near && (near[1] > 1.4 || (factor >= 1.15 && isIt(near[1], factor))) ? near : far;
 }
 
 /** Bars [{t,o,h,l,c,v}] with the prices before a known event brought down to

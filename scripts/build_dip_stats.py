@@ -143,7 +143,7 @@ def in_new_shares(sym, rows):
         hit = next(((i, r) for i, age, r in steps if age <= 0), None) if factor < 2 else None
         if not (hit and missing_part(hit[1], factor)):
             hit = max(((i, r) for i, age, r in steps if -5 <= age <= 14), key=lambda x: x[1], default=None)
-            if not (hit and (hit[1] > 1.4 or is_it(hit[1]))):
+            if not (hit and (hit[1] > 1.4 or (factor >= 1.15 and is_it(hit[1])))):
                 hit = max(((i, r) for i, age, r in steps if 14 < age <= 400 and factor >= 1.45 and is_it(r)),
                           key=lambda x: x[1], default=None)
         part = hit and missing_part(hit[1], factor)

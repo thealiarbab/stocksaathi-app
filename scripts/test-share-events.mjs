@@ -57,6 +57,17 @@ const W = [bar("2026-05-25", 25000), bar("2026-06-01", 26400), bar("2026-06-08",
 ok(adjustBars("CUB", W)[1].c === 19800 && adjustBars("CUB", W)[2].c === 19900, "bars of a week: the week with the day ends in the new size");
 ok(adjustBars("CUB", W.slice(0, 2)).length === 2 && adjustBars("CUB", W.slice(0, 2))[1].c === 26400, "no bar after the day");
 
+// Bars of a month. BANSALWIRE (1 to 5 on 16 October) as Yahoo sent it: the month
+// began more than two weeks before the day, and rose by 9%.
+const M = [bar("2026-08-01", 160000), bar("2026-09-01", 150000), bar("2026-10-01", 32700), bar("2026-11-01", 33000), bar("2026-12-01", 32000)];
+ok(adjustBars("BANSALWIRE", M)[1].c === 30000, "bars of a month: the event in the middle of one");
+const calm = [bar("2026-05-01", 10000), bar("2026-06-01", 9900), bar("2026-07-01", 8600), bar("2026-08-01", 8700), bar("2026-09-01", 8800)];
+ok(adjustBars("SAHANA", calm, { SAHANA: [["2026-07-31", 1.333333]] }) === calm, "a month with a fall of 13% is no bonus of 1 for 3");
+const third = [bar("2025-11-01", 10000), bar("2025-12-01", 6700), bar("2026-01-01", 6800), bar("2026-02-01", 6900), bar("2026-03-01", 7000), bar("2026-06-01", 7100)];
+ok(adjustBars("TRENT", third) === third, "a month that really lost a third stays one, half a year before a bonus of 1 for 2");
+const ten = [bar("2026-09-01", 10000), bar("2026-09-02", 9300), bar("2026-09-10", 9350), bar("2026-09-11", 9400), bar("2026-09-14", 9380)];
+ok(adjustBars("X", ten, { X: [["2026-09-11", 1.1]] }) === ten, "a fall of 7% nine days before a bonus of 1 for 10 stays one");
+
 // The daily list: every entry is a real date and a ratio. A fund is only there
 // as the twin of an ETF (GOLDADD is MF_151737 in the fund list).
 for (const [s, list] of Object.entries(SHARE_EVENTS)) for (const [d, f] of list)
