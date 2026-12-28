@@ -3763,7 +3763,7 @@ def slash_tools(browser):
         page.keyboard.press("Escape")
         check("%s: Escape closes the list" % name, page.evaluate("document.querySelector('#cc-slash').hidden"))
         if w < 900:
-            d = page.evaluate("() => { const s = document.querySelector('#xmas-switch'); return !s || s.getClientRects().length === 0; }")
+            d = page.evaluate("() => { const s = document.querySelector('#xmas-switch')?.getBoundingClientRect(), b = document.querySelector('.composer-shell').getBoundingClientRect(); return !s || !s.width || s.bottom <= b.top; }")
             check("%s: the snow's switch is not on the box while typing" % name, d)
         if ui2:
             meta = "document.querySelector('meta[name=viewport]').content.includes('interactive-widget=resizes-content')"
