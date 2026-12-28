@@ -1471,6 +1471,7 @@ def fund_rules(browser):
         ctx, page = open_fund(both)
         t = facts(page)
         check("%s: large & mid cap has its own benchmark" % name, "NIFTY LargeMidcap 250 or BSE 250 LargeMidCap" in t, t)
+        check("%s: the category is written with a plain &" % name, "Large & Mid Cap Fund" in t and "&amp;" not in t, t)
         check("%s: nothing runs out of the page" % name, page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"))
         # The night's list comes in while the page stays open.
         page.evaluate("() => { window.__same = 1; }")

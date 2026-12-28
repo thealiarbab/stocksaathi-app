@@ -2225,13 +2225,13 @@ function renderFundamentals(inst, live, hi52, lo52) {
     return [
       fundRow(termHtml("Current NAV"), navStr),
       fundRow(termHtml("NAV date"), navDate),
-      fundRow(termHtml("Category"), escapeHtml(inst.category || categoryWord(fundCategory(inst)) || "—")),
-      fundRow(termHtml("Plan type"), escapeHtml(inst.plan_type || "—")),
-      fundRow(termHtml("Option"), escapeHtml(versionLabel(versionIn(inst)).replace(/^(Direct|Regular) plan, /, ""))),
-      fundRow(termHtml("AMC"), escapeHtml(inst.amc || "—")),
+      fundRow(termHtml("Category"), inst.category || categoryWord(fundCategory(inst)) || "—"),
+      fundRow(termHtml("Plan type"), inst.plan_type || "—"),
+      fundRow(termHtml("Option"), versionLabel(versionIn(inst)).replace(/^(Direct|Regular) plan, /, "")),
+      fundRow(termHtml("AMC"), inst.amc || "—"),
       inst.bench ? fundRow(termHtml("Benchmark"), inst.bench) : "",
-      fundRow(termHtml("AMFI code"), escapeHtml(inst.amfi_code || (inst.symbol || "").replace(/^MF_/, ""))),
-      inst.isin_growth ? fundRow(termHtml("ISIN (Growth)"), escapeHtml(inst.isin_growth)) : "",
+      fundRow(termHtml("AMFI code"), inst.amfi_code || (inst.symbol || "").replace(/^MF_/, "")),
+      inst.isin_growth ? fundRow(termHtml("ISIN (Growth)"), inst.isin_growth) : "",
       fundRow(termHtml("Scheme type"), inst.scheme_kind === "Interval" ? "Interval fund" : inst.scheme_kind ? inst.scheme_kind + " Ended" : "—"),
       // No risk row: SEBI's Riskometer is set by the fund house every month, and we do not have it.
     ].filter(Boolean).join("");
