@@ -159,6 +159,32 @@ def test_holiday_fallback_matches_prices_js():
     )
 
 
+def test_matcher_and_news_rest_on_republic_day():
+    """26 January 2027 is a Tuesday: no order may be matched on it."""
+    import datetime as dt
+    import importlib.util
+    import sys
+    sys.path.insert(0, str(ROOT / "handlers"))
+    mods = []
+    for name in ("match-orders", "news"):
+        spec = importlib.util.spec_from_file_location("holiday_" + name.replace("-", "_"), ROOT / "handlers" / (name + ".py"))
+        mods.append(importlib.util.module_from_spec(spec))
+        spec.loader.exec_module(mods[-1])
+    matcher, news = mods
+
+    def at(day):
+        class Clock(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2027, 1, day, 11, 0, tzinfo=tz)
+        matcher.datetime = Clock
+        return matcher.market_state()
+
+    assert at(26) == ("closed", "holiday")
+    assert at(27) == ("open", "")
+    assert not news.is_session("2027-01-26") and news.is_session("2027-01-27")
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
 

@@ -187,6 +187,11 @@ def _listed_at_bse(symbol):
     return _bse_names.get(symbol, "BSE") == "BSE"
 
 
+def only_at_bse(symbol):
+    """Is this a share that only BSE has? False when our list cannot be read."""
+    return _listed_at_bse(symbol) and _bse_names is not None and _bse_names.get(symbol) == "BSE"
+
+
 def _fits(symbol, quote, prev, prev_day):
     """Can this be the price of the share that closed at `prev`?"""
     name, ts = symbol.replace(".BO", ""), quote.get("ts_ms") or int(time.time() * 1000)

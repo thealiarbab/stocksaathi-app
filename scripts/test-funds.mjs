@@ -1,6 +1,6 @@
 // Funds: one row per fund, groups, kinds and goals (js/data/funds.js).
 // The cases are the Android app's own (FundTest.kt): both must answer the same.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import * as F from "../js/data/funds.js";
 
 let ok = 0, bad = 0;
@@ -80,6 +80,60 @@ for (const [category, name, word] of [
 eq(F.fundKindWord({ category: "Index Funds - Hybrid Fund", name: "HDFC Nifty LargeMidcap250 Plus 8-13 yr G-sec 70:30 Index Fund - Direct Plan - Growth", category_bucket: "Index" }), "Index of shares and bonds", "an index fund that also holds shares");
 eq(F.fundRowLine({ category: "Exchange Traded Funds (ETFs) - Debt ETF", name: "UTI Nifty 1D Rate Liquid ETF - Growth - Direct Plan - Growth", category_bucket: "Index" }), "ETF", "a name that says Growth twice");
 
+// Our own risk guess never stands on a page as the fund's level, and a share's says that it is ours.
+{
+  const src = (f) => readFileSync(new URL(`../js/${f}`, import.meta.url), "utf8");
+  eq(["pages/stockDetail.js", "pages/stocks.js", "pages/stocks/view2.js", "pages/stocks/fundHead.js"].filter(f => /Risk-O-Meter|risk label|medium risk/i.test(src(f))), [], "no made-up risk level of a fund");
+  eq([...src("pages/stockDetail.js").matchAll(/termHtml\("Risk tier"(.*?)\)/g)].map(m => m[1]), Array(2).fill(', "Our own risk guess"'), "a share's guess is called ours");
+}
+
+// A fund without a new NAV takes no new money (the server: 2027-01-02b).
+{
+  const now = Date.parse("2026-12-28T06:00:00Z"), nav = (nav_date) => ({ kind: "MF", nav: 12, nav_date });
+  const newest = F.newestNavDay([nav("2026-12-24"), nav("2026-12-27"), nav("2027-12-27"), nav(null)], now);
+  eq(newest, "2026-12-27", "the newest NAV of the list, not a day that has not come");
+  eq(["2026-09-30", "2026-12-16", "2026-12-17", "2026-12-24"].map(d => F.fundQuietSince(nav(d), newest)), ["2026-09-30", "2026-12-16", "", ""], "more than 10 days behind the list");
+  eq([F.fundQuietSince(nav("2026-09-30"), ""), F.fundQuietSince({ kind: "MF" }, newest)], ["", ""], "no list yet, or no day: not closed");
+  eq(F.fundQuietSince(nav("2026-11-01"), F.newestNavDay([nav("2026-11-01"), nav("2026-10-30")], now)), "", "a list that stopped coming in closes no fund");
+}
+
+// AMFI's file as the list builder reads it. The server's reader gives the same
+// answers for the same file (api-backup/tests/test_fund_orders.py).
+{
+  const { parseNavAll } = await import("./build-mf-universe.mjs");
+  const read = (f) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8");
+  const got = parseNavAll(read("amfi-list.txt")).rows.map(r => [r.symbol, r.scheme_kind, r.category, r.category_bucket, r.bench]);
+  if (process.argv.includes("--write")) writeFileSync(new URL("./fixtures/amfi-list.json", import.meta.url), "[\n" + got.map(r => "  " + JSON.stringify(r)).join(",\n") + "\n]\n");
+  eq(got, JSON.parse(read("amfi-list.json")), "AMFI's file: heading, group and benchmark");
+  const kinds = got.filter(r => r[1] === "Interval");
+  eq([kinds.length > 0, kinds.every(r => r[2] === "Income" && r[3] === "Debt")], [true, true], "an interval fund stands under its own heading");
+  eq(F.fundKindWord({ category: "Income", name: "Nippon India Interval Fund-Quarterly Interval Fund Serie-II", scheme_kind: "Interval" }), "Interval fund", "and is called one");
+  eq(F.fundBenchFor("Equity Scheme - Large & Mid Cap Fund"), "NIFTY LargeMidcap 250 or BSE 250 LargeMidCap", "large & mid is not mid");
+  eq([F.fundBenchFor("Equity Scheme - Mid Cap Fund"), F.fundBenchFor("Hybrid Schemes - Conservative Hybrid Fund")], ["NIFTY Midcap 150 or BSE Midcap 150", "NIFTY 50 Hybrid Composite Debt 15:85 or CRISIL Hybrid 85+15 Conservative"], "AMFI's own list");
+  eq(["Index Funds - Equity Funds", "Other Scheme - Index Funds", "Other Scheme - Other  ETFs", "Other Scheme - FoF Domestic", "Equity Schemes - Thematic Fund", "Hybrid Scheme - Multi Asset Allocation", "Solution Oriented Scheme - Retirement Fund",
+    "Income/Debt Oriented Schemes - Ultra Short to Short Term Fund", "Income", "", undefined].map(F.fundBenchFor).filter(Boolean), [], "no index known: none named");
+}
+
+// Until when an order counts for the same day (the server: 2027-01-02a).
+{
+  const at = (category, side) => F.fundCutoff({ category }, side) / 60;
+  eq([at("Debt Scheme - Money Market Fund", "BUY"), at("Income/Debt Oriented Schemes - Money Market Fund", "SELL")], [15, 15], "a money market fund closes at 15:00");
+  eq([at("Debt Scheme - Liquid Fund", "BUY"), at("Debt Scheme - Liquid Fund", "SELL")], [13.5, 15], "a liquid fund: 13:30 to buy, 15:00 to redeem");
+  eq([at("Debt Scheme - Overnight Fund", "BUY"), at("Debt Scheme - Overnight Fund", "SELL")], [13.5, 19], "an overnight fund: 13:30 to buy, 19:00 to redeem");
+  eq([at("Equity Scheme - Flexi Cap Fund", "BUY"), at(undefined, "SELL")], [15, 15], "every other fund: 15:00");
+  const say = (category, side, minute, more) => F.fundOrderNote({ category }, side, { minute, shut: false, clock24: true, ...more });
+  const REAL = " A real liquid or overnight fund usually gives the NAV of the day before.";
+  eq(say("Debt Scheme - Money Market Fund", "BUY", 840), "Order before 15:00 IST today gets today's NAV (declared by 23:00 IST per SEBI).", "50,000 into a money market fund at 14:00");
+  eq(say("Debt Scheme - Liquid Fund", "SELL", 840), "Order before 15:00 IST today gets today's NAV (declared by 23:00 IST per SEBI).", "a liquid fund redeemed at 14:00");
+  eq(say("Debt Scheme - Liquid Fund", "BUY", 809), "Order before 13:30 IST today gets today's NAV (declared by 23:00 IST per SEBI)." + REAL, "a liquid buy says what a real one gets");
+  eq(say("Debt Scheme - Overnight Fund", "BUY", 810), "After the 13:30 IST cut-off, this order gets the next day's NAV." + REAL, "an overnight buy at 13:30");
+  eq(say("Debt Scheme - Overnight Fund", "SELL", 1140, { clock24: false }), "After the 7:00 PM IST cut-off, this order gets the next day's NAV.", "an overnight fund redeemed at 19:00, old look");
+  eq(say("Equity Scheme - Flexi Cap Fund", "BUY", 600, { shut: true, clock24: false }), "Markets are shut today, so this order gets the next business day's NAV (declared by 11 PM IST per SEBI).", "a closed day");
+  eq(say("Debt Scheme - Liquid Fund", "BUY", 600, { shut: true }), "Markets are shut today, so this order gets the next NAV this fund publishes (declared by 23:00 IST per SEBI).", "a liquid fund has a NAV for Sunday too");
+  eq(say("Debt Scheme - Liquid Fund", "SELL", 600, { shut: true }), "Markets are shut today, so this order gets the next NAV this fund publishes (declared by 23:00 IST per SEBI).", "also when it is redeemed: the server's day is the same");
+  eq(say("Debt Scheme - Money Market Fund", "SELL", 600, { shut: true }), "Markets are shut today, so this order gets the next business day's NAV (declared by 23:00 IST per SEBI).", "every other fund: the next business day");
+}
+
 // The real list, on the day the app counted it.
 {
   const now = Date.parse("2026-12-24T06:00:00Z");
@@ -105,13 +159,53 @@ eq(F.fundRowLine({ category: "Exchange Traded Funds (ETFs) - Debt ETF", name: "U
   for (const g of F.FUND_GOALS) {
     const list = F.goalFunds(fams, g);
     eq(list.length > 0 && g.kinds.every(k => count[k] > 0), true, `goal ${g.id} has funds of each kind`);
-    eq(F.riskRange(list) !== "", true, `goal ${g.id} has a risk label`);
   }
   if (process.argv.includes("--words")) {
     const w = {};
     for (const f of fams.all) { const k = F.fundKindWord(f.versions[0].inst); w[k] = (w[k] || 0) + 1; }
     console.log(w);
   }
+}
+// What Saathi says a real account would pay: fund trades are in none of the numbers.
+{
+  const src = readFileSync(new URL("../js/coach/agent.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const part = src.slice(src.indexOf("const REAL_COSTS = {"), src.indexOf("// ---- What other students traded"));
+  const day = 86400000, now = Date.now(), trade = (symbol, side, qty, rupees, ago) => ({ symbol, side, qty, pricePaise: rupees * 100, ts: now - ago * day });
+  const ask = (transactions) => new Function("getState", "getInstrument", "inTodaysShares", `${part}\nreturn execEstimateChargesAndTax({});`)(
+    () => ({ isAuthed: true, transactions }), (s) => ({ symbol: s, kind: s === "MF_LATE" ? "EQUITY" : s.startsWith("MF_") ? "MF" : "EQUITY" }), (t) => t);
+  const fund = [trade("MF_120197", "BUY", 100, 1000, 2), trade("MF_120197", "SELL", 100, 1050, 0)];
+  const a = await ask(fund);
+  eq([a.capital_gains_this_financial_year.booked_on_shares_held_up_to_1_year_inr, a.capital_gains_this_financial_year.estimated_tax_inr, a.charges.total_inr, a.mutual_fund_trades_left_out], [0, 0, 0, 2], "5,000 gained on a liquid fund: no tax on shares");
+  const b = await ask([...fund, trade("TCS", "BUY", 10, 3000, 2), trade("TCS", "SELL", 10, 3500, 0)]);
+  eq([b.capital_gains_this_financial_year.booked_on_shares_held_up_to_1_year_inr, b.capital_gains_this_financial_year.estimated_tax_inr, b.trades_counted], [5000, 1040, 2], "the same gain on a share still counts");
+  eq((await ask([trade("MF_LATE", "BUY", 1, 10, 1)])).mutual_fund_trades_left_out, 1, "a fund whose name is not loaded yet is a fund too");
+}
+
+// A page left open overnight asks for the new list, at most once an hour.
+{
+  const asked = [], realFetch = globalThis.fetch, hadWindow = globalThis.window;
+  let sha = "aaaaaaaa", made = "2026-12-28T02:40:00Z", nav = 11.2349, day = "2026-12-24", down = false;
+  globalThis.window ??= { dispatchEvent() {}, addEventListener() {} };
+  globalThis.fetch = async (url) => {
+    asked.push(url.replace("/js/data/", ""));
+    if (down) throw new Error("no net");
+    return { ok: true, json: async () => (/meta/.test(url) ? { sha8: sha, generated_at: made } : [{ symbol: "MF_1", name: "A liquid fund", amc: "A house", category: "Debt Scheme - Liquid Fund", nav, nav_date: day }]) };
+  };
+  const L = await import("../js/data/universeLoader.js");
+  const at = (s) => Date.parse(s), take = () => asked.splice(0).join(" ");
+  await L.ensureMfUniverseLoaded();
+  eq([take(), L.getInstrument("MF_1").price, L.getNewestNavDay()], ["mfFull.meta.json mfFull.aaaaaaaa.json", 1123.49, "2026-12-24"], "the list of the day");
+  eq([await L.refreshFundList(at("2026-12-28T18:00:00Z")), take()], [false, ""], "the same day: nothing is asked");
+  eq([await L.refreshFundList(at("2026-12-28T19:00:00Z")), take()], [false, "mfFull.meta.json"], "after midnight in India, no new list yet");
+  eq([await L.refreshFundList(at("2026-12-28T19:50:00Z")), take()], [false, ""], "not twice within an hour");
+  sha = "bbbbbbbb"; made = "2026-12-28T20:35:00Z"; nav = 11.2451; day = "2026-12-28";
+  down = true;
+  eq([await L.refreshFundList(at("2026-12-28T20:40:00Z")), take(), L.getInstrument("MF_1").price], [false, "mfFull.meta.json", 1123.49], "without a net the page keeps what it has");
+  down = false;
+  eq([await L.refreshFundList(at("2026-12-28T21:41:00Z")), take(), L.getInstrument("MF_1").price], [true, "mfFull.meta.json mfFull.bbbbbbbb.json", 1124.51], "the new NAV without a reload");
+  eq([await L.refreshFundList(at("2026-12-29T10:00:00Z")), take()], [false, ""], "then quiet until the next day");
+  globalThis.fetch = realFetch;
+  if (!hadWindow) delete globalThis.window;
 }
 console.log(bad ? `${bad} FAILED, ${ok} passed` : `funds: ${ok} checks passed`);
 process.exit(bad ? 1 : 0);

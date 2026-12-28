@@ -39,7 +39,7 @@ import { icon as lineIcon } from "../components/icons.js";
 // switches so coming back to Mutual Funds keeps the user's last view.
 // Everyone opens on "Top by size" (18 Oct 2026: the owner wanted A→Z gone for
 // everyone, not just for new users). The dropdown choice is sticky.
-let filter = { q: "", sector: "all", kind: "EQUITY", sort: "marketCap", mfBucket: "all", mfPlan: "Direct", mfSort: "name", fundGoal: null, fundKind: "all" };
+let filter = { q: "", sector: "all", kind: "EQUITY", sort: "marketCap", mfBucket: "all", mfPlan: "Direct", fundGoal: null, fundKind: "all" };
 // U8: A→Z put tickers that start with a digit (20MICRONS, 21STCENMGM,
 // 360ONE) at the very top, and new users mostly tapped those rows: they
 // became the most-traded stocks on the platform for no reason. Picking a sort
@@ -137,8 +137,6 @@ const KIND_ETF = "ETF";
 
 // The Mutual funds tab: one row per fund, A to Z. A fund has no size here and
 // no move of today, so there is nothing else to sort by.
-// The new look can also put the lowest or the highest risk label first; a fund
-// without a label goes last. Within one label it stays A to Z.
 const CATEGORY_HINT = {
   Equity: "Shares of companies", Index: "Copies a list such as the Nifty 50", Hybrid: "Shares and bonds together",
   Debt: "Loans to companies and the government", Commodity: "Follows the metal's price", Solution: "Made for one purpose",
@@ -151,22 +149,15 @@ function fundCategoryChoices() {
     value, label, ...(isUi2() ? { hint: CATEGORY_HINT[value], meta: n[value] ? n[value].toLocaleString("en-IN") : "" } : {}),
   }));
 }
-const FUND_SORTS = [["name", "Name, A to Z"], ["low", "Lowest risk label first"], ["high", "Highest risk label first"]];
-const RISK_NO = { low: 1, med: 2, high: 3 };
-function byRisk(funds, how) {
-  if (how === "name") return funds;
-  const no = (f) => { const r = RISK_NO[f.versions[0].inst.risk]; return !r ? 9 : how === "low" ? r : 4 - r; };
-  return funds.map((f, i) => [no(f), i, f]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
-}
 let _fundRows = { fams: null, key: "", list: [] };
 function fundRows(f) {
   const fams = getFundFamilies();
-  const key = [f.fundGoal, f.fundKind, f.mfBucket, f.mfPlan, f.mfSort].join("|");
+  const key = [f.fundGoal, f.fundKind, f.mfBucket, f.mfPlan].join("|");
   if (_fundRows.fams !== fams || _fundRows.key !== key) {
     const goal = fundGoal(f.fundGoal);
-    const funds = goal ? goalFunds(fams, goal, f.fundKind) : byRisk(sortByName(fams.all.filter(x =>
+    const funds = goal ? goalFunds(fams, goal, f.fundKind) : sortByName(fams.all.filter(x =>
       (f.mfBucket === "all" || fundCategory(x.versions[0].inst) === f.mfBucket)
-      && (f.mfPlan !== "Regular" || x.versions.some(v => v.plan === "Regular")))), f.mfSort);
+      && (f.mfPlan !== "Regular" || x.versions.some(v => v.plan === "Regular"))));
     _fundRows = { fams, key, list: funds.map(x => opensOn(x, f.mfPlan).inst) };
   }
   return _fundRows.list;
@@ -1302,7 +1293,6 @@ export function renderStocks(main) {
       counts: { stocks: equityCount, etfs: etfCount, funds: mfCount, watchlist: state.watchlist.length },
       sortLabel: sortOptions.find(o => o.value === filter.sort)?.label || "Top by size", sortOn: filter.sort !== "marketCap",
       sector: filter.sector, mfBucket: filter.mfBucket, mfWord: categoryWord(filter.mfBucket), mfPlan: filter.mfPlan,
-      mfSortLabel: FUND_SORTS.find(x => x[0] === filter.mfSort)?.[1], mfSortOn: filter.mfSort !== "name",
       cashChip: filter.kind === KIND_EQUITY && !filter.q ? cashChip2() : null,
       moodHtml: renderMoodHtml(marketMood),
       ai: aiSearch ? { query: aiSearchQuery, n: aiSearch.matches.length, why: aiSearch.rationale || "" } : null,
@@ -1510,10 +1500,6 @@ export function renderStocks(main) {
             ...canonicalCats.map(c => ({ value: c.name, label: c.name, meta: c.count.toLocaleString("en-IN") }))],
           // Picked on Explore: that sector's list opens, with Back to return.
           set: v => { filter.sector = v; if (explore) openList(); else reset(); },
-        }),
-        mfsort: () => ({
-          title: "Sort by", value: filter.mfSort, options: FUND_SORTS.map(([value, label]) => ({ value, label })),
-          set: v => { filter.mfSort = v; reset(); },
         }),
         mfcat: () => ({
           title: "Fund category", value: filter.mfBucket, searchPlaceholder: "Search categories",
@@ -2274,7 +2260,7 @@ function buildAiSearchCandidates(query) {
       pb: i.pb ?? null,
       divYield: i.divYield ?? null,
       beta: i.beta ?? null,
-      risk: i.risk || "",
+      risk: i.kind === KIND_MF ? "" : i.risk || "",   // for a fund we have no level
       dayPct: q2?.changePct != null ? q2.changePct * 100 : null,
     };
     // Only include marketCap when populated (curated rows). Tier-2 rows ship
@@ -2780,7 +2766,7 @@ function renderStockCardBody(inst, state, wlSet, opts = null) {
           </div>
         `}
       </div>
-      <span class="risk-pill ${inst.risk || "med"}">${(inst.risk || "MED").toUpperCase()}</span>
+      ${inst.kind === KIND_MF ? "" : `<span class="risk-pill ${inst.risk || "med"}" title="Our own risk guess">${(inst.risk || "MED").toUpperCase()}</span>`}
     </div>
     <div class="stock-sparkline"${closes && closes.length > 1 ? ` data-spark-fp="${closes.length}:${closes[closes.length - 1]}"` : ""}>${closes && closes.length > 1 ? sparkline(closes) : (searchSnapshotReady() ? "" : `<div class="skeleton" style="width: 100%; height: 40px;" aria-label="Loading sparkline"></div>`)}</div>
   `;

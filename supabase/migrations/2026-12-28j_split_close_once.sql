@@ -3,7 +3,7 @@
 -- On the day of a split the trigger quote_share_event divides the close before
 -- it in quote_cache, when that close still looks like the old share size. The
 -- server divides it too now (handlers/_prev_close.py). For a small bonus and a
--- bad day the trigger could not tell the two apart: 5 new shares for 6 old make
+-- bad day the trigger could not tell the two apart: 6 new shares for 5 old make
 -- a factor of 1.2; a close of 1,000.00 comes in as 833.33; the price falls 15%
 -- to 708.33; 833.33 / 708.33 is 1.18, near 1.2, so it was divided again to
 -- 694.44 and the day showed +2.0% instead of -15.0%.

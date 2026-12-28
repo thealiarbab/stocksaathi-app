@@ -15,7 +15,7 @@
 // pages can re-render with the proper sector / risk / industry tags.
 // =============================================================================
 
-import { fundFamilies, fundGrouper, fundGroupFor, fundRiskFor } from "./funds.js";
+import { fundBenchFor, fundFamilies, fundGrouper, fundGroupFor, fundRiskFor, newestNavDay } from "./funds.js";
 import { navToPaise } from "./valuation.js";
 import { FEATURED_SYMBOLS, FEATURED_MF_CODES, FEATURED_MFS, LEGACY_MF_ALIASES, ONBOARDING_PORTFOLIOS } from "./curated.js";
 
@@ -29,6 +29,7 @@ let _unlistedBySymbol = null;      // listed:false rows, lookup only
 let _mergedList = null;            // Object.values(_mergedBySymbol), built once (U13)
 let _sectorsCache = null;          // lazy: union of sectors
 let _loadPromise = null;           // de-dupes concurrent ensureUniverseLoaded calls
+let _newestNav = "";                // day of the newest NAV in the fund list
 let _mfLoadPromise = null;         // de-dupes concurrent ensureMfUniverseLoaded calls
 
 // ── Bootstrap stubs (until universeFull.json lands) ────────────────────────
@@ -113,17 +114,16 @@ export function getInstrument(symbol) {
 // Falls back to the legacy un-hashed URL if the meta fetch fails (during
 // the rolling deploy where the meta is updated before the hashed file
 // reaches the edge cache, or for older clients pre-Landing-G).
-async function _resolveImmutableUrl(name) {
+async function _readMeta(name) {
   try {
     const metaRes = await fetch(`/js/data/${name}.meta.json`, { cache: "default" });
-    if (!metaRes.ok) return `/js/data/${name}.json`;
+    if (!metaRes.ok) return null;
     const meta = await metaRes.json();
-    if (meta && typeof meta.sha8 === "string" && /^[0-9a-f]{8}$/.test(meta.sha8)) {
-      return `/js/data/${name}.${meta.sha8}.json`;
-    }
-  } catch (_) {}
-  return `/js/data/${name}.json`;
+    return meta && typeof meta.sha8 === "string" && /^[0-9a-f]{8}$/.test(meta.sha8) ? meta : null;
+  } catch (_) { return null; }
 }
+const _urlOf = (name, meta) => (meta ? `/js/data/${name}.${meta.sha8}.json` : `/js/data/${name}.json`);
+const _resolveImmutableUrl = async (name) => _urlOf(name, await _readMeta(name));
 
 // ── Lazy load Tier-2 + upgrade the bootstrap stubs ──────────────────────────
 export function ensureUniverseLoaded() {
@@ -200,61 +200,88 @@ export function ensureUniverseLoaded() {
 // are ~5.7 MB raw / ~600 KB brotli and only matter when the user clicks the
 // Mutual Funds tab. stocks.js calls this on tab activation.
 export function ensureMfUniverseLoaded() {
-  if (_mfLoadPromise) return _mfLoadPromise;
-  _mfLoadPromise = (async () => {
-    try {
-      const url = await _resolveImmutableUrl("mfFull");
-      const res = await fetch(url, { cache: "default" });
-      if (!res.ok) return false;
-      const rows = await res.json();
-      if (!Array.isArray(rows)) return false;
-      const byS = {};
-      for (const r of rows) {
-        if (!r || !r.symbol) continue;
-        // AMFI renamed its debt categories and added life cycle funds; the
-        // list builder filed both under "Other", where no filter finds them.
-        const moved = !r.category_bucket || r.category_bucket === "Other";
-        const group = moved ? fundGroupFor(r.category) : r.category_bucket;
-        byS[r.symbol] = {
-          // Card / detail components share the EQUITY shape; map AMFI fields
-          // onto the same property names (sector → category_bucket so the
-          // sector pill row doesn't drown in 47 distinct categories) so
-          // filterPipelines / getCloses don't need MF-specific branches.
-          kind: "MF",
-          // NAV-as-paise so synthMFQuote, getPriceAt, getHoldingsValue and the
-          // generateSeries stub-walk anchor all read the right base. Without
-          // this, every MF flowed through `Math.round(null * drift)` which JS
-          // coerces to 0 — visible to users as "₹0.00" in the price header,
-          // wrong portfolio valuations, and a chart anchored to a random
-          // synthetic walk (₹50–5000) instead of the real NAV (e.g. ₹1006
-          // for Money Market). Audited and root-caused 2026-04-25.
-          price: navToPaise(r.nav),
-          marketCap: null,
-          pe: null,
-          pb: null,
-          divYield: null,
-          beta: null,
-          logo: r.amc ? r.amc.split(/\s+/).slice(0, 2).map(w => w[0]).join("").slice(0, 3).toUpperCase() : "MF",
-          sector: group,   // Equity / Debt / Hybrid / Index / etc.
-          ...r,
-          category_bucket: group,
-          risk: moved ? fundRiskFor(r.category, group) : r.risk,
-        };
-      }
-      _mfBySymbol = byS;
-      _mergedBySymbol = null; _mergedList = null;       // invalidate so getAllInstruments rebuilds
-      _families = null;
-      warmFamilies();
-      try {
-        window.dispatchEvent(new CustomEvent("ss:mf-universe-loaded", { detail: { count: rows.length } }));
-      } catch (_) {}
-      return true;
-    } catch (_) {
-      return false;
-    }
-  })();
-  _mfLoadPromise.then((ok) => { if (!ok) _mfLoadPromise = null; });
+  if (_mfLoadPromise) { refreshFundList(); return _mfLoadPromise; }
+  _mfLoadPromise = _readMeta("mfFull").then(_loadFunds);
+  _mfLoadPromise.then((ok) => { if (ok) _watchFundDay(); else _mfLoadPromise = null; });
   return _mfLoadPromise;
+}
+
+// A page left open overnight has the list of the day before. The list is made
+// anew every night, so once its day is over the small meta file is asked, at
+// most once an hour, and the list only when the file names a new one. Until
+// then, and when it does not come, the page keeps the list it has.
+const _istDay = (ms) => new Date(ms + 19800000).toISOString().slice(0, 10);
+const FUND_ASK_MS = 3600000;
+let _mfSha = "", _mfDay = "", _mfAskedAt = 0, _mfWatched = false;
+export async function refreshFundList(now = Date.now()) {
+  if (!_mfBySymbol || _istDay(now) <= _mfDay || now - _mfAskedAt < FUND_ASK_MS) return false;
+  _mfAskedAt = now;
+  const meta = await _readMeta("mfFull");
+  return !!meta && meta.sha8 !== _mfSha && _loadFunds(meta);
+}
+function _watchFundDay() {
+  if (_mfWatched || typeof document === "undefined" || !document.addEventListener) return;
+  _mfWatched = true;
+  const look = () => { if (!document.hidden) refreshFundList(); };
+  document.addEventListener("visibilitychange", look);
+  setInterval(look, 600000);
+}
+
+async function _loadFunds(meta) {
+  try {
+    const res = await fetch(_urlOf("mfFull", meta), { cache: "default" });
+    if (!res.ok) return false;
+    const rows = await res.json();
+    if (!Array.isArray(rows)) return false;
+    const byS = {};
+    for (const r of rows) {
+      if (!r || !r.symbol) continue;
+      // AMFI renamed its debt categories and added life cycle funds; the
+      // list builder filed both under "Other", where no filter finds them.
+      const moved = !r.category_bucket || r.category_bucket === "Other";
+      const group = moved ? fundGroupFor(r.category) : r.category_bucket;
+      byS[r.symbol] = {
+        // Card / detail components share the EQUITY shape; map AMFI fields
+        // onto the same property names (sector → category_bucket so the
+        // sector pill row doesn't drown in 47 distinct categories) so
+        // filterPipelines / getCloses don't need MF-specific branches.
+        kind: "MF",
+        // NAV-as-paise so synthMFQuote, getPriceAt, getHoldingsValue and the
+        // generateSeries stub-walk anchor all read the right base. Without
+        // this, every MF flowed through `Math.round(null * drift)` which JS
+        // coerces to 0 — visible to users as "₹0.00" in the price header,
+        // wrong portfolio valuations, and a chart anchored to a random
+        // synthetic walk (₹50–5000) instead of the real NAV (e.g. ₹1006
+        // for Money Market). Audited and root-caused 2026-04-25.
+        price: navToPaise(r.nav),
+        marketCap: null,
+        pe: null,
+        pb: null,
+        divYield: null,
+        beta: null,
+        logo: r.amc ? r.amc.split(/\s+/).slice(0, 2).map(w => w[0]).join("").slice(0, 3).toUpperCase() : "MF",
+        sector: group,   // Equity / Debt / Hybrid / Index / etc.
+        ...r,
+        category_bucket: group,
+        risk: moved ? fundRiskFor(r.category, group) : r.risk,
+        bench: fundBenchFor(r.category),
+      };
+    }
+    _mfBySymbol = byS;
+    _newestNav = newestNavDay(rows);
+    _mfSha = meta?.sha8 || "";
+    const made = Date.parse(meta?.generated_at);
+    _mfDay = _istDay(Number.isNaN(made) ? Date.now() : made);
+    _mergedBySymbol = null; _mergedList = null;       // invalidate so getAllInstruments rebuilds
+    _families = null;
+    warmFamilies();
+    try {
+      window.dispatchEvent(new CustomEvent("ss:mf-universe-loaded", { detail: { count: rows.length } }));
+    } catch (_) {}
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 // ── Full merged view (Tier-2 + AMFI MFs + featured-fund stubs) ────────────
@@ -299,6 +326,7 @@ let _families = null;
 let _warming = 0;
 
 export function isMfUniverseLoaded() { return !!_mfBySymbol; }
+export function getNewestNavDay() { return _newestNav; }
 export function fundFamiliesReady() { return !!_families; }
 export function getFundFamilies() {
   if (_families) return _families;

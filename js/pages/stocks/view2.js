@@ -23,13 +23,10 @@ import { fundRowName, fundRowPlan, fundRowLine } from "../../data/funds.js";
 
 const count = (n) => Number(n).toLocaleString("en-IN");
 
-const RISK = { low: "low risk", med: "medium risk", high: "high risk" };
-
-// The quiet line under a name: ticker and sector; for a fund, its kind and
-// risk. Its plan stands under the price, with the day the price is of.
+// The quiet line under a name: ticker and sector; for a fund, its kind. Its plan stands under the price, with the day the price is of.
 function subLine(inst) {
   if (inst.kind === "MF") {
-    return [fundRowLine(inst), RISK[inst.risk]].filter(Boolean).join(", ") || inst.amc || inst.symbol;
+    return fundRowLine(inst) || inst.amc || inst.symbol;
   }
   return inst.sector && inst.sector !== "Unknown" ? `${inst.symbol}, ${inst.sector}` : inst.symbol;
 }
@@ -126,11 +123,10 @@ function tabs(c) {
 }
 
 function chips(c) {
-  // A fund has no size here, and no move of today: by name, or by its risk label.
+  // A fund has no size here, and no move of today: always by name.
   const out = c.kind === "MF" ? [] : [pick("sort", c.sortLabel, c.sortOn)];
   if (c.kind === "EQUITY") out.push(pick("sector", c.sector === "all" ? "All sectors" : c.sector, c.sector !== "all"));
   if (c.kind === "MF") {
-    out.push(pick("mfsort", c.mfSortLabel, c.mfSortOn));
     out.push(pick("mfcat", c.mfBucket === "all" ? "All categories" : c.mfWord, c.mfBucket !== "all"));
     out.push(pick("mfplan", `${c.mfPlan} plans`, c.mfPlan !== "Direct"));
   }

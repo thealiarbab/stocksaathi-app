@@ -30,6 +30,49 @@ export function fundHasEnded(inst, nowMs = Date.now()) {
   return false;
 }
 
+// ── Does it still take money? ───────────────────────────────────────────────
+// An ended or merged fund gets no NAV any more, so an order for it would never
+// fill. Counted from the newest NAV of the whole list and not from today: a
+// list that stops coming in closes no fund. The server has the same rule
+// (_fund_quiet_since).
+export const QUIET_DAYS = 10;
+/** The newest NAV day of the list. A day that has not come yet is a typing mistake. */
+export function newestNavDay(list, nowMs = Date.now()) {
+  const today = new Date(nowMs + 19800000).toISOString().slice(0, 10);
+  let day = "";
+  for (const r of list) if (r.nav_date > day && r.nav_date <= today) day = r.nav_date;
+  return day;
+}
+/** The day of its last NAV when the fund takes no new money, else "". */
+export function fundQuietSince(inst, newestDay) {
+  if (!inst?.nav_date || !newestDay) return "";
+  return Date.parse(newestDay) - Date.parse(inst.nav_date) > QUIET_DAYS * 86400000 ? inst.nav_date : "";
+}
+
+// ── Until when an order counts for the same day ─────────────────────────────
+// Minutes of the day in India, the same times as the server's
+// _mf_nav_from_date. From this minute on the order counts for the next day.
+export function fundCutoff(inst, side) {
+  const c = String(inst?.category || "").toLowerCase();
+  const overnight = c.includes("overnight");
+  if (side === "SELL") return overnight ? 19 * 60 : 15 * 60;
+  return overnight || c.includes("liquid") ? 13 * 60 + 30 : 15 * 60;
+}
+
+/** What the page says about the day an order placed now counts for. clock24: "13:30", else "1:30 PM". */
+export function fundOrderNote(inst, side, { minute, shut, clock24 = false }) {
+  const cut = fundCutoff(inst, side), h = Math.floor(cut / 60), m = String(cut % 60).padStart(2, "0");
+  const at = clock24 ? `${h}:${m} IST` : `${h > 12 ? h - 12 : h}:${m} ${h >= 12 ? "PM" : "AM"} IST`;
+  const by = clock24 ? "23:00 IST" : "11 PM IST";
+  // Real money for these two arrives in the morning and gets the price of the day before.
+  const daily = /liquid|overnight/i.test(inst?.category || ""), early = side === "BUY" && daily;
+  if (shut) return `Markets are shut today, so this order gets the next ${daily ? "NAV this fund publishes" : "business day's NAV"} (declared by ${by} per SEBI).`;
+  const real = early ? " A real liquid or overnight fund usually gives the NAV of the day before." : "";
+  return minute < cut
+    ? `Order before ${at} today gets today's NAV (declared by ${by} per SEBI).${real}`
+    : `After the ${at} cut-off, this order gets the next day's NAV.${real}`;
+}
+
 // ── Group and risk, from AMFI's category in words ───────────────────────────
 // Order matters: a gold ETF is a commodity before it is an index fund.
 export function fundGroupFor(category) {
@@ -46,6 +89,9 @@ export function fundGroupFor(category) {
   return "Other";
 }
 
+// Our own guess, never shown: SEBI's Riskometer is set by the fund house every
+// month and is often another level (an index fund of the Nifty 50: Very High).
+// The list still carries the field for the app.
 export function fundRiskFor(category, group) {
   const c = String(category || "").toLowerCase();
   if (/sectoral|thematic|small cap|micro cap/.test(c)) return "high";
@@ -53,6 +99,50 @@ export function fundRiskFor(category, group) {
   if (group === "Hybrid") return /aggressive hybrid|equity savings|multi asset/.test(c) ? "med" : /conservative|arbitrage/.test(c) ? "low" : "med";
   if (group === "Debt") return /credit risk|long duration|long term fund|gilt fund$/.test(c) && !/10 year/.test(c) ? "med" : "low";
   return "med";
+}
+
+// ── Benchmark ──────────────────────────────────────────────────────────────
+// AMFI's own list (amfiindia.com/otherdata/listofbenchmarkindices, read on 28
+// December 2026): two indices for each kind of fund, the fund house takes one.
+// The first line that fits counts, so "large & mid" stands before "mid". A kind
+// that is not on the list has no benchmark here: index funds, ETFs, one sector,
+// funds of funds, and the debt funds AMFI renamed in 2026.
+// The same table runs on the server (handlers/admin-sync-mf.py); the test
+// scripts/fixtures/amfi-list.txt holds both to the same answers.
+const BENCHMARKS = [
+  [/large (?:&|and) mid cap/, "NIFTY LargeMidcap 250", "BSE 250 LargeMidCap"],
+  [/multi cap fund/, "NIFTY 500 Multicap 50:25:25", "BSE 500"],
+  [/large cap fund/, "NIFTY 100", "BSE 100"],
+  [/mid cap fund/, "NIFTY Midcap 150", "BSE Midcap 150"],
+  [/small cap fund/, "NIFTY Smallcap 250", "BSE 250 SmallCap"],
+  [/flexi cap|elss|dividend yield|value fund|contra fund|focused fund/, "NIFTY 500", "BSE 500"],
+  [/conservative hybrid/, "NIFTY 50 Hybrid Composite Debt 15:85", "CRISIL Hybrid 85+15 Conservative"],
+  [/balanced hybrid|balanced advantage|dynamic asset/, "NIFTY 50 Hybrid Composite Debt 50:50", "CRISIL Hybrid 50+50 Moderate"],
+  [/aggressive hybrid/, "NIFTY 50 Hybrid Composite Debt 65:35", "CRISIL Hybrid 35+65 Aggressive"],
+  [/arbitrage/, "NIFTY 50 Arbitrage", "CRISIL Arbitrage"],
+  [/equity savings/, "NIFTY Equity Savings", "CRISIL Equity Savings"],
+  [/overnight fund/, "NIFTY 1D Rate", "CRISIL Liquid Overnight"],
+  [/liquid fund/, "NIFTY Liquid A-I", "CRISIL Liquid Debt A-I"],
+  [/money market fund/, "NIFTY Money Market A-I", "CRISIL Money Market A-I"],
+  [/ultra short (?:duration|term) fund/, "NIFTY Ultra Short Duration Debt A-I", "CRISIL Ultra Short Duration Debt A-I"],
+  [/low duration fund/, "NIFTY Low Duration Debt A-I", "CRISIL Low Duration Debt A-I"],
+  [/- short duration fund/, "NIFTY Short Duration Debt A-II", "CRISIL Short Duration Debt A-II"],
+  [/- medium duration fund/, "NIFTY Medium Duration Debt A-III", "CRISIL Medium Duration Debt A-III"],
+  [/medium to long duration fund/, "NIFTY Medium to Long Duration Debt A-III", "CRISIL Medium to Long Duration Debt A-III"],
+  [/- long duration fund/, "NIFTY Long Duration Debt A-III", "CRISIL Long Duration Debt A-III"],
+  [/dynamic bond/, "NIFTY Composite Debt A-III", "CRISIL Dynamic Bond A-III"],
+  [/corporate bond fund/, "NIFTY Corporate Bond A-II", "CRISIL Corporate Debt A-II"],
+  [/credit risk fund/, "NIFTY Credit Risk Bond B-II", "CRISIL Credit Risk Debt B-II"],
+  [/banking and psu/, "NIFTY Banking & PSU Debt A-II", "CRISIL Banking and PSU Debt A-II"],
+  [/10-year constant maturity gilt/, "NIFTY 10 yr Benchmark G-Sec", "CRISIL 10 Year Gilt"],
+  [/gilt fund/, "NIFTY All Duration G-Sec", "CRISIL Dynamic Gilt"],
+];
+/** "NIFTY 100 or BSE 100", or null when the index is not known. */
+export function fundBenchFor(category) {
+  const c = String(category || "").toLowerCase();
+  if (/index funds|etf|fund of funds|fof /.test(c)) return null;
+  const hit = BENCHMARKS.find(b => b[0].test(c));
+  return hit ? `${hit[1]} or ${hit[2]}` : null;
 }
 
 // ── A fund's name and its version ───────────────────────────────────────────
@@ -257,6 +347,7 @@ export const categoryWord = (id) => CATEGORY_WORD.get(id) || (id === "Other" || 
 
 /** What kind of fund it is, for the line under its name: "Flexi cap", "Ultra short term debt", "Sector or theme". */
 export function fundKindWord(inst) {
+  if (inst.scheme_kind === "Interval" || /interval fund/i.test(inst.name || "")) return "Interval fund";
   const kind = fundKind(inst);
   if (kind) return kindWord(kind);
   const c = String(inst.category || "");
@@ -265,7 +356,6 @@ export function fundKindWord(inst) {
   if (group === "Commodity") return /silver/i.test(c) ? "Silver ETF" : "Gold ETF";
   if (group === "Index") return /etf/i.test(c) ? "ETF" : /hybrid/i.test(c) ? "Index of shares and bonds" : "Index of bonds";
   if (/sectoral|thematic/i.test(c) && group === "Equity") return "Sector or theme";
-  if (group === "Solution" && /interval fund/i.test(inst.name || "")) return "Interval fund";
   if (!c.includes(" - ") || group === "Solution") return categoryWord(group);
   let w = c.slice(c.lastIndexOf(" - ") + 3).replace(/\s*(fund|scheme)$/i, "").trim().toLowerCase()
     .replace(/\bpsu\b/, "PSU").replace(/^floating interest rates?$/, "floating rate");
@@ -281,14 +371,6 @@ export const sortByName = (families) => families.slice().sort((a, b) => byName.c
 export function goalFunds(fams, goal, kind = "all") {
   const want = new Set(kind === "all" ? goal.kinds : [kind]);
   return sortByName(fams.all.filter(f => want.has(fundKind(f.versions[0].inst))));
-}
-
-/** "Low to high" from the risk labels of these funds. */
-export function riskRange(families) {
-  const order = ["low", "med", "high"], word = { low: "Low", med: "Medium", high: "High" };
-  const has = order.filter(r => families.some(f => f.versions[0].inst.risk === r));
-  if (!has.length) return "";
-  return has.length === 1 ? word[has[0]] : `${word[has[0]]} to ${word[has[has.length - 1]].toLowerCase()}`;
 }
 
 /**

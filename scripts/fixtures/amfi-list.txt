@@ -1,0 +1,122 @@
+Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date
+ 
+Open Ended Schemes(Debt Scheme - Liquid Fund)
+ 
+Bandhan Mutual Fund
+ 
+108694;INF194K01VP5;INF194K01VO8;BANDHAN LIQUID Fund;;;0;02-Oct-2008
+ 
+Bandhan Mutual Fund
+ 
+108692;INF194K01VZ4;INF194K01VY7;BANDHAN LIQUID Fund;Regular Plan;Daily IDCW;1001.4161;27-Dec-2026
+ 
+Open Ended Schemes(Equity Scheme - Large & Mid Cap Fund)
+ 
+Abakkus Mutual Fund
+ 
+154477;INF2JJD01193;-;Abakkus Large & Mid Cap Fund;Direct Plan;Growth;10.0820;24-Dec-2026
+ 
+Abakkus Mutual Fund
+ 
+154478;INF2JJD01201;-;Abakkus Large & Mid Cap Fund;Regular Plan;Growth;10.0230;24-Dec-2026
+ 
+Open Ended Schemes(Equity Scheme - Mid Cap Fund)
+ 
+Aditya Birla Sun Life Mutual Fund
+ 
+119620;INF209K01Q30;-;Aditya Birla Sun Life Midcap Fund;Direct Plan;GROWTH;938.73;24-Dec-2026
+ 
+Aditya Birla Sun Life Mutual Fund
+ 
+119619;INF209K01Q22;-;Aditya Birla Sun Life Midcap Fund;Direct Plan;IDCW;93.13;24-Dec-2026
+ 
+Open Ended Schemes(Equity Scheme - Multi Cap Fund)
+ 
+Aditya Birla Sun Life Mutual Fund
+ 
+148921;INF209KB1Y49;-;Aditya Birla Sun Life Multi-Cap Fund;Direct Plan;GROWTH;23.26;24-Dec-2026
+ 
+Aditya Birla Sun Life Mutual Fund
+ 
+148920;INF209KB1Y56;-;Aditya Birla Sun Life Multi-Cap Fund;Direct Plan;IDCW Payout;19.14;24-Dec-2026
+ 
+Open Ended Schemes(Equity Schemes - Large Cap Fund)
+ 
+Axis Mutual Fund
+ 
+120465;INF846K01DP8;-;Axis Large Cap Fund;Direct Plan;Growth Option;74.58;24-Dec-2026
+ 
+Axis Mutual Fund
+ 
+120466;INF846K01DN3;INF846K01DO1;Axis Large Cap Fund;Direct Plan;IDCW Option;27.02;24-Dec-2026
+ 
+Open Ended Schemes(Equity Schemes - Thematic Fund)
+ 
+360 ONE Mutual Fund
+ 
+149318;INF579M01AI2;-;360 ONE QUANT FUND;Direct Plan;GROWTH Option;19.5932;24-Dec-2026
+ 
+360 ONE Mutual Fund
+ 
+149319;INF579M01AJ0;INF579M01AK8;360 ONE QUANT FUND;Direct Plan;IDCW Option;19.5932;24-Dec-2026
+ 
+Open Ended Schemes(Hybrid Scheme - Conservative Hybrid Fund)
+ 
+Bandhan Mutual Fund
+ 
+112353;INF194K01RW9;-;BANDHAN CONSERVATIVE HYBRID FUND;Regular Plan;Growth;33.6440;24-Dec-2026
+ 
+Bandhan Mutual Fund
+ 
+112352;INF194K01RY5;INF194K01RX7;BANDHAN CONSERVATIVE HYBRID FUND;Regular Plan;IDCW;11.2315;24-Dec-2026
+ 
+Open Ended Schemes(Income/Debt Oriented Schemes - Ultra Short to Short Term Fund)
+ 
+Aditya Birla Sun Life Mutual Fund
+ 
+119523;INF209K01XU7;-;Aditya Birla Sun Life Ultra short to short term Fund;Direct Plan;GROWTH;793.5187;24-Dec-2026
+ 
+Aditya Birla Sun Life Mutual Fund
+ 
+119524;INF209K01XW3;-;Aditya Birla Sun Life Ultra short to short term Fund;Direct Plan;Daily IDCW;100.0000;24-Dec-2026
+ 
+Open Ended Schemes(Index Funds - Equity Funds)
+ 
+360 ONE Mutual Fund
+ 
+151165;INF579M01AN2;-;360 ONE ELSS Tax Saver Nifty 50 Index Fund;Direct Plan;GROWTH Option;14.3763;24-Dec-2026
+ 
+360 ONE Mutual Fund
+ 
+151166;INF579M01AO0;-;360 ONE ELSS Tax Saver Nifty 50 Index Fund;Direct Plan;IDCW Option;14.3763;24-Dec-2026
+ 
+Open Ended Schemes(Solution Oriented Schemes ** - Retirement Fund)
+ 
+Axis Mutual Fund
+ 
+147825;INF846K01S86;-;Axis Retirement Fund - Aggressive Plan;Direct Plan;Growth Option;21.14;24-Dec-2026
+ 
+Axis Mutual Fund
+ 
+147822;INF846K01S94;-;Axis Retirement Fund - Aggressive Plan;Direct Plan;IDCW Option;19.44;24-Dec-2026
+ 
+Interval Fund Schemes(Income)
+ 
+Nippon India Mutual Fund
+ 
+118804;INF204K01B81;-;Nippon India Interval Fund Annual Interval Fund Series-I;;;28.6530;22-Apr-2026
+ 
+Nippon India Mutual Fund
+ 
+105660;INF204K01ED4;INF204K01EE2;Nippon India Interval Fund Annual Interval Fund Series-I;;;13.3009;22-Apr-2026
+ 
+Close Ended Schemes(Income)
+ 
+Aditya Birla Sun Life Mutual Fund
+ 
+149017;INF209KB12A2;-;Aditya Birla Sun Life Fixed Term Plan - Series TI (1837 days);;;13.5721;09-Jul-2026
+ 
+Aditya Birla Sun Life Mutual Fund
+ 
+149018;INF209KB13A0;-;Aditya Birla Sun Life Fixed Term Plan - Series TI (1837 days);;;10.0000;09-Jul-2026
+ 

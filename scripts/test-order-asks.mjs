@@ -19,8 +19,10 @@ const STUBS = {
   "components/toast.js": `export const toast = (x) => { globalThis.__t.toasts.push(x.kind + ": " + x.message); };`,
   "components/tradeNote.js": `export const pickNote = () => null, showTradeNote = () => {};`,
   "data/marketData.js": `export const getFreshCachedQuote = () => ({ source: "live", pricePaise: 10000, ts: Date.now() }), getCachedQuotes = () => ({ TCS: { pricePaise: globalThis.__t.price || 10000 } });`,
+  "data/limitRange.js": `import { limitBounds, toStep } from "${pathToFileURL(join(JS, "data/limitRange.js")).href}?real"; export { limitBounds, toStep }; export const limitRange = () => globalThis.__t.range || null, loadLimitRange = async () => null;`,
+  "db/supabase.js": `export const sb = async () => null, sbSignedIn = async () => false;`,
   "data/splitDay.js": `export const orderStop = (s, sym, q, madeAt) => madeAt ? globalThis.__t.stopSent || "" : globalThis.__t.stop || "", splitToday = () => !!globalThis.__t.price;`,
-  "data/prices.js": `export const marketStatus = () => ({ open: globalThis.__t.open, nextOpenLabel: "Opens Mon 9:15 AM" });`,
+  "data/prices.js": `export const marketStatus = () => ({ open: globalThis.__t.open, nextOpenLabel: "Opens Mon 9:15 AM", nextOpenAt: new Date(Date.now() + (globalThis.__t.openIn ?? 600) * 60000) });`,
   "data/realCloses.js": `export const primeRealCloses = async () => {}, realBars = () => null;`,
   "data/universe.js": `export const getInstrument = () => null;`,
   "features/limitOrders.js": `export const listPendingOrders = async () => []; export const orderByKey = async (k) => { globalThis.__t.looked.push(k); return globalThis.__t.row; }; export const placeLimitOrder = (o) => new Promise((res, rej) => { globalThis.__t.sent.push(o); globalThis.__t.done = res; globalThis.__t.refuse = rej; });`,
@@ -37,6 +39,7 @@ const STUBS = {
 };
 const hook = `const STUBS = ${JSON.stringify(STUBS)};
   export async function load(url, ctx, next) {
+    if (url.endsWith("?real")) return next(url, { ...ctx, format: "module" });
     const m = /\\/js\\/(.+\\.js)/.exec(url);
     return m && STUBS[m[1]] ? { format: "module", source: STUBS[m[1]], shortCircuit: true } : next(url, m ? { ...ctx, format: "module" } : ctx);
   }`;
@@ -70,7 +73,7 @@ const box = () => modal.innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").
 const STOCK = { symbol: "TCS", name: "Tata Consultancy", kind: "STOCK", exchange: "NSE" }, ETF = { symbol: "NIFTYBEES", name: "Nifty BeES", kind: "ETF", exchange: "NSE" };
 const tap = async (o, inst = STOCK, holding = { qty: 10 }) => {
   T.done?.({}); await calm();
-  Object.assign(T, { sent: [], toasts: [], asked: [], open: true, answer: "ok", ends: [], focus: null, done: null, stop: "", stopSent: "", price: 0 }, o.t); modal.innerHTML = "";
+  Object.assign(T, { sent: [], toasts: [], asked: [], open: true, answer: "ok", ends: [], focus: null, done: null, stop: "", stopSent: "", price: 0, range: null }, o.t); modal.innerHTML = "";
   Object.assign(ui, { side: "BUY", qty: 2, orderType: "LIMIT", limitPrice: "95" }, o.ui);
   flow.reviewTrade(inst, inst.symbol, 10000, holding); await calm();
 };
@@ -122,12 +125,35 @@ for (const orderType of ["LIMIT", "MARKET"]) {
 await tap({ t: { price: 5000 }, ui: { limitPrice: "60" } });
 is("that morning the box has the price of now, not the one drawn before", box().includes("already above the market price (₹50.00)"), true);
 await press("#cancel-btn");
+// The exchange's band and price steps of the share (data/limitRange.js).
+const NO = "error: Limit must be within 5% of the last close (₹95.00 to ₹105.00).";
+const FIVE = { low: 9500, high: 10500, step: 1, pct: 5, of_close: true };
+for (const open of [true, false]) {
+  await tap({ t: { open, range: FIVE }, ui: { limitPrice: "88" } });
+  is(`a band of 5%, 88.00, market ${open ? "open" : "closed"}: refused, nothing sent`, [T.sent.length, box(), T.toasts], [0, "", [NO]]);
+}
+await tap({ ui: { limitPrice: "79" } }); is("nothing known: 20% as before", T.toasts, ["error: Limit must be within 20% of the last price (₹80.00 to ₹120.00)."]);
+const WHOLE = { low: 8000, high: 12000, step: 100, pct: 20, of_close: true };
+await tap({ t: { range: WHOLE }, ui: { limitPrice: "95.37" } });
+is("whole rupees: the box has the price that is sent, and says so", [box().includes("2 × ₹95.00"), box().includes("₹95.37 is rounded to ₹95.00, this share moves in steps of ₹1.00")], [true, true]);
+await press("#confirm-btn"); is("whole rupees: sent rounded", T.sent[0]?.limitPricePaise, 9500);
+await tap({ t: { range: WHOLE }, ui: { side: "SELL", limitPrice: "110.37" } }); await press("#confirm-btn");
+is("a sale goes up", T.sent[0]?.limitPricePaise, 11100);
+await tap({ ui: { limitPrice: "95.37" } }); await press("#confirm-btn"); T.done({ limit_price_paise: 9500 }); await calm(); await wait(20);
+is("the server rounded: he reads its price", T.toasts, ["success: BUY limit placed: 2 TCS @ ₹95.00. Fills automatically when market crosses."]);
 // The new look has two steps of its own: they get the plan and no box.
 await tap({ t: { answer: "cancel" }, ui: { side: "SELL", qty: 99 } });
 Object.assign(ui, { side: "BUY", limitPrice: "95" }); modal.innerHTML = ""; T.sent = [];
 const plan = await flow.checkForSteps(STOCK, "TCS", 10000, null, { qty: 3, short: false, say: () => {} });
 is("new look: a plan for its second step, nothing sent, no box", [plan?.path, plan?.limitPaise, T.sent.length, box()], ["limit", 9500, 0, ""]);
 ui.limitPrice = "105"; T.asked = [];
+// An order for the open gets the opening price. From 9:10 on that one is already being fixed.
+Object.assign(T, { open: false }); ui.orderType = "MARKET";
+for (const [openIn, words] of [[600, "the opening price"], [6, "the opening price"], [4, "the first price after the open"]]) {
+  T.openIn = openIn;
+  is(`${openIn} minutes before the open the step says`, (await flow.checkForSteps(STOCK, "TCS", 10000, null, { qty: 3, short: false, say: () => {} }))?.openPrice, words);
+}
+Object.assign(T, { open: true }); ui.orderType = "LIMIT";
 is("new look: past the market it still asks", [await flow.checkForSteps(STOCK, "TCS", 10000, null, { qty: 3, short: false, say: () => {} }), T.asked.length], [null, 1]);
 
 say(bad ? `test-order-asks: ${bad} of ${checks} failed` : `test-order-asks: ok (${checks} checks)`);

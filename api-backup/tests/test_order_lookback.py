@@ -408,8 +408,10 @@ class Matcher(unittest.TestCase):
         first = [("2026-12-24T08:30:00+00:00", ms(14, 0)), ("2026-12-24T08:30:00.5+00:00", ms(14, 0, 1)),
                  ("2026-12-24T08:30:00.123456+00:00", ms(14, 0, 1)), ("2026-12-24 14:00:00+05:30", ms(14, 0)),
                  ("2026-12-24T08:30:00Z", ms(14, 0)), ("2026-12-24 08:30:00+00", ms(14, 0)),
-                 ("2026-12-23T08:30:00+00:00", o), ("2026-12-24T03:29:59.9+00:00", ms(9, 16)), ("2026-12-24T03:29:58+00:00", o),
-                 ("2026-12-24T03:30:00+00:00", ms(9, 16)), ("2026-12-24T03:44:00+00:00", ms(9, 16)), (None, o), ("x", o)]
+                 # Until 09:10 the exchange collects orders for the opening price.
+                 ("2026-12-23T08:30:00+00:00", o), ("2026-12-24T03:39:59.9+00:00", ms(9, 16)), ("2026-12-24T03:39:58+00:00", o),
+                 ("2026-12-24T03:30:00+00:00", o), ("2026-12-24T03:40:00+00:00", ms(9, 16)),
+                 ("2026-12-24T03:44:00+00:00", ms(9, 16)), (None, o), ("x", o)]
         for created, want in first:
             self.assertEqual(mo.first_price_ms(created, o), want, created)
 
@@ -429,9 +431,10 @@ class Matcher(unittest.TestCase):
                 return True, rows
             asked.append(p["p_order_id"])
             return True, {"ok": True, "fill_price": 13.2}
-        old = (mo.market_state, mo._rpc, mo.equity_prices)
+        old = (mo.market_state, mo._rpc, mo.equity_prices, mo.ask_opening_prices)
         try:
             mo.market_state, mo._rpc = (lambda: ("open", "")), rpc
+            mo.ask_opening_prices = lambda syms, day, until: mo._OPENS.update({(s, day): (1330, 0) for s in syms})
             mo.equity_prices = lambda syms, ts: ts.update(G=traded) or {"G": 1320}
             r = mo.run_match()
             self.assertEqual((asked, r["filled"], r["no_price_symbols"]), (["yesterday", "before", "at_open"], 3, ["G"]))
@@ -439,7 +442,8 @@ class Matcher(unittest.TestCase):
             mo.equity_prices = lambda syms, ts: ts.update(G=0) or {"G": 1320}
             self.assertEqual((mo.run_match()["filled"], asked), (0, []))
         finally:
-            mo.market_state, mo._rpc, mo.equity_prices = old
+            mo.market_state, mo._rpc, mo.equity_prices, mo.ask_opening_prices = old
+            mo._OPENS.clear()
 
 
 if __name__ == "__main__":

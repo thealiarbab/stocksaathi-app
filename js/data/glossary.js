@@ -113,8 +113,8 @@ const G = {
     hi: "Is fund ke Growth option ka 12-character international ID, jisse banks, brokers aur depositories ise exact pehchaante hain.",
   },
   "scheme type": {
-    en: "Open-ended funds let you buy or sell units any business day. Close-ended funds take money only at launch and run for a fixed period.",
-    hi: "Open-ended fund mein kisi bhi business day units khareed-bech sakte ho. Close-ended fund sirf launch par paisa leta hai aur fixed time tak chalta hai.",
+    en: "Open-ended funds let you buy or sell units any business day. Close-ended funds take money only at launch and run for a fixed period. Interval funds open only on a few set days.",
+    hi: "Open-ended fund mein kisi bhi business day units khareed-bech sakte ho. Close-ended fund sirf launch par paisa leta hai aur fixed time tak chalta hai. Interval fund sirf kuch tay dinon par khulta hai.",
   },
   "risk-o-meter": {
     en: "SEBI's required risk label for every mutual fund, from Low to Very High, based on what the fund holds. Higher means bigger possible ups and downs.",

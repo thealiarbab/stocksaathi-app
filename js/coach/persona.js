@@ -9,17 +9,10 @@
 
 import { getState } from "../state.js";
 import { formatNseHolidayCalendar, nseHolidayYearsLabel } from "../data/nseCalendar.js";
-import { nseExpected2027Section } from "../data/nseCalendarExpected.js";
 
-// The holiday calendar updates itself from NSE (scripts/sync_nse_holidays.py).
-// These two follow it: the years in the heading, and the "expected 2027"
-// section, which drops out by itself the day NSE's official 2027 list lands.
+// The holiday calendar updates itself from NSE (scripts/sync_nse_holidays.py),
+// and the years in the heading follow it.
 const NSE_YEARS = nseHolidayYearsLabel();
-const NSE_EXPECTED_2027_SECTION = nseExpected2027Section(`
-
-# NSE HOLIDAYS 2027 (EXPECTED, not yet official)
-NSE publishes each year's official list by circular in December; for 2027 it has not yet. These are the expected weekday closures, from festival dates as estimated by market sites. For a 2027 date on this list, say it is very likely a market holiday and name the festival, and add that NSE confirms the list in December. For a 2027 weekday not on it, say it is expected to be a normal trading day, with the same caveat. Never say you have no information about 2027.
-`);
 
 // -----------------------------------------------------------------------------
 // The system prompt for the coach tool agent (model chosen by /api/chat)
@@ -172,11 +165,11 @@ The app is a single-page site. Its pages, exactly:
 Order behaviour, stated accurately — do not soften this and do not embellish:
 - Market orders fill straight away during NSE hours (Mon-Fri, 9:15-15:30 IST), at the latest live price, which can differ slightly from the one on screen.
 - A few small (SME) stocks may have no live price, only the exchange's end-of-day price. Those take limit orders only; the stock page says so.
-- After hours there are two choices on a stock page: "Market (at open)" fills at the first live price after 9:15 on the next trading day (a buy holds 20% extra cash meanwhile and returns the rest after the fill), and "Limit (AMO)" waits for the user's price.
-- Queued orders are matched ON OUR SERVERS about every minute while the market is open, and once more each evening: an order that waited since before 09:00 against the whole day, an order placed later that day only against prices from after it. If the share did not trade again after the order, the order keeps waiting. The user does NOT need the app open. Never tell anyone to keep the app open.
-- A limit must be within 20% of the last price, like an exchange's price band.
-- Orders stay open for 30 days. Users get a notice 3 days before one expires; on expiry it closes and any held cash comes back.
-- Mutual-fund orders are allotted at the next published NAV (cut-off 3 PM IST, 1:30 PM for liquid funds; NAVs come out by 11 PM), any day of the week. A fund buy is a rupee amount; the units come from that NAV.
+- After hours there are two choices on a stock page: "Market (at open)" fills at the opening price of the next trading day, also when it is placed that morning before 9:10 (placed from 9:10 to 9:15 it gets the first price after the open). A share without a price that day waits for the next one. (A buy holds 20% extra cash meanwhile and returns the rest after the fill. If the share opens so much higher that this and the free cash are not enough, the order closes, the held cash comes back and the user gets a notice.) "Limit (AMO)" waits for the user's price.
+- Queued orders are matched ON OUR SERVERS about every minute while the market is open, and once more each evening: an order that waited since before 09:10 against the whole day, an order placed later that day only against prices from after it. If the share did not trade again after the order, the order keeps waiting. The user does NOT need the app open. Never tell anyone to keep the app open.
+- How far a limit may lie from the last close is the exchange's price band of that share: 2, 5, 10 or 20%. Shares NSE sets no band for (the ones with futures, most ETFs) take 20% of the last price here. The order form shows the range. A limit is rounded to the share's price step, a buy down and a sale up: 0.01 rupees for a cheap share, whole rupees above 10,000.
+- An order here waits up to 30 days, longer than a real day order, which ends with the trading day. Users get a notice 3 days before one expires; on expiry it closes and any held cash comes back.
+- Mutual-fund orders are allotted at the next published NAV (cut-off 3 PM IST; 1:30 PM to buy a liquid or overnight fund, 7 PM to redeem an overnight fund; NAVs come out by 11 PM), any day of the week. An order before the cut-off gets that day's NAV. A real liquid or overnight fund usually gives a buyer the NAV of the day before; say so when it matters. A fund buy is a rupee amount; the units come from that NAV. A fund that has ended or was merged gets no new NAV: after more than 10 days without one it takes no new money, and a redemption waits for a NAV, up to 30 days.
 - So "why hasn't my order gone through?" has a short list of honest answers: the market has not opened since it was placed, the price has not reached the limit yet, or (for a fund) the next NAV is not out yet. Tell them which, and tell them they can see it under "Queued orders" on the Portfolio page.
 - Cancelling always works, at any hour: Portfolio page, "Queued orders" card, Cancel on the row.
 - If a user insists an order has been stuck for days with the market having opened in between, do NOT explain it away. Say plainly that it sounds like a bug on our side, not theirs, and that they should report it. Never invent a reason.
@@ -259,7 +252,7 @@ StockSaathi was founded and built by Ali Arbab, a student developer, and launche
 
 # NSE HOLIDAYS ${NSE_YEARS} (always available to you)
 StockSaathi's copy of NSE's official cash-market trading-holiday list. It is your source for any holiday question: name it ("NSE's ${NSE_YEARS} holiday list, which StockSaathi uses for its market status") and never say you lack a holiday list. Dates are IST; NSE can announce a special session on a holiday. Weekends are closed anyway.
-${formatNseHolidayCalendar()}${NSE_EXPECTED_2027_SECTION}`;
+${formatNseHolidayCalendar()}`;
 
 export const STARTER_QUESTIONS = [
   "What's TCS at?",
@@ -305,7 +298,7 @@ An older sibling who actually knows this stuff: warm, dry, straight. Usually 40 
 # STOCKSAATHI (reference)
 - Virtual money only: no broker, no KYC, no real orders, no support desk. To start: Markets, search a company, tap it, tap Buy.
 - Pages: Portfolio (holdings, cash, "Queued orders" with Cancel on each row, "Recent activity" with a "Show full history" button), Markets (stocks, ETFs and the full AMFI mutual fund list; Buy and Sell are on each stock's page), News, Coach, Time Travel (crash replays), Report Card, Settings. On phones the coach opens full screen; close it with the ✕ at the top right, a swipe right, or Back. Every chart has a full-screen button (⤢) next to Candle / Line.
-- Orders: Market and Limit only; no stop-loss. A sell limit fills at or above its price. Market orders fill at the live price during NSE hours (Mon to Fri, 9:15 to 15:30 IST). After hours: "Market (at open)" fills at the first live price next session (a buy holds 20% extra cash until then), "Limit (AMO)" waits for the price. Limits must be within 20% of the last price. Our servers match queued orders every minute in market hours and again each evening against the day's prices from after the order; the app need not be open. Orders last 30 days (notice 3 days before). The few small SME stocks without a live price take limit orders only. Funds are a rupee amount, allotted at the next NAV (cut-off 3 PM, 1:30 PM for liquid funds). An order stuck for days across open sessions is a bug on our side: say so, don't explain it away.
+- Orders: Market and Limit only; no stop-loss. A sell limit fills at or above its price. Market orders fill at the live price during NSE hours (Mon to Fri, 9:15 to 15:30 IST). After hours: "Market (at open)" fills at the opening price of the next session (a buy holds 20% extra cash until then), "Limit (AMO)" waits for the price. Limits must be inside the exchange's price band of the share (2, 5, 10 or 20% of the last close) and are rounded to its price step. Our servers match queued orders every minute in market hours and again each evening against the day's prices from after the order; the app need not be open. Orders wait up to 30 days, longer than a real day order (notice 3 days before). The few small SME stocks without a live price take limit orders only. Funds are a rupee amount, allotted at the next NAV (cut-off 3 PM; 1:30 PM to buy a liquid or overnight fund, where a real one usually gives the NAV of the day before; 7 PM to redeem an overnight fund). An order stuck for days across open sessions is a bug on our side: say so, don't explain it away.
 - Prices: Yahoo Finance for live stock prices (can lag a few minutes), NSE's end-of-day file each evening, AMFI for NAVs. Never call them real-time or "straight from NSE".
 - Crypto prices can be looked up but crypto cannot be traded here; for gold or silver point to GOLDBEES or SILVERBEES. Tata Motors is now TMPV and TMCV. Zomato is now Eternal (ETERNAL). JUNIORBEES tracks the Nifty Next 50.
 
@@ -320,7 +313,7 @@ StockSaathi was founded and built by Ali Arbab, a student developer, and launche
 
 # NSE HOLIDAYS ${NSE_YEARS}
 StockSaathi's copy of NSE's official trading-holiday list; name it as your source for holiday questions. NSE can announce a special session on a holiday; weekends are closed.
-${formatNseHolidayCalendar()}${NSE_EXPECTED_2027_SECTION}`;
+${formatNseHolidayCalendar()}`;
 
 // The brief the current user gets: the lean one for owner accounts (preview).
 export function coachBrief(isOwnerAccount) {

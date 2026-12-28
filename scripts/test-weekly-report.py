@@ -5,7 +5,9 @@ is closed for this script, so it cannot send a real email.
 """
 import importlib.util
 import json
+import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -125,6 +127,14 @@ check("the later runs send nothing when all have it", w.calls["send"], n)
 crons = [c["schedule"] for c in json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))["crons"]
          if c["path"] == "/api/weekly-report?send=1"]
 check("three runs on Sunday, ten minutes apart", crons, ["30 4 * * 0", "40 4 * * 0", "50 4 * * 0"])
+
+# Every email names the year it goes out in, by the clock in India.
+real_time = time.time
+for utc, year in ((1798741799, "2026"), (1798741800, "2027"), (1830277800, "2028")):    # the last second of 2026, then two New Years
+    time.time = lambda: utc
+    foot = re.search(r"© (\d+) StockSaathi", W.L.page("t", "p", ("a", "b", "c"), [], "r"))
+    time.time = real_time
+    check(f"the year in the foot of an email in {year}", foot and foot.group(1), year)
 
 print("weekly email: " + (f"{len(bad)} failed" if bad else "ok"))
 sys.exit(1 if bad else 0)
