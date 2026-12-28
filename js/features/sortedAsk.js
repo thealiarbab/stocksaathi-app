@@ -9,7 +9,7 @@
 // Pure. scripts/test-share-search.mjs runs it in Node.
 // =============================================================================
 
-import { figureLimits, norm, parseAmount, AMT } from "./figureWords.js";
+import { DEBT_NOTE, figureLimits, norm, parseAmount, AMT } from "./figureWords.js";
 
 // In this order: the first that fits wins, unless a later one has a word like
 // "highest" beside it and this one has none. key: as in figureWords.js.
@@ -38,6 +38,10 @@ const BY_AMOUNT = /^(?:highest|biggest|largest|greatest|lowest|smallest)$/;
 // Words that only fill the sentence between "lowest" and "debt".
 const NO_DEBT = 0.05;
 
+// What may stand beside "worth over 1 lakh crore". With any other word, an
+// industry say, the AI searches.
+const ONLY_SIZE = /^(?:stocks?|shares?|compan(?:y|ies)|firms?|businesse?s?|worth|size|valued?|at|of|the|a|with|that|which|are|is|all|show|me|list|big|bigger|large|indian|in|india)$/;
+
 const wordsOf = (s) => s.split(/[\s-]+/).filter(Boolean);
 
 /** The word that says which end comes first: up to three words before the
@@ -52,8 +56,9 @@ function besides(qn, at, len) {
  * What a question asks to be sorted, or null when it asks for something else
  * (then the AI searches):
  *   { metric, order: "asc" | "desc", kind: "STOCK" | "ETF" | "MF" | null,
- *     near, limits: [{ key, min, max, label }] }
+ *     near, limits: [{ key, min, max, label }], note }
  * near: sorted by the distance to the highest or lowest price of the year.
+ * note: a sentence to say with the list, or null.
  */
 export function sortedAsk(query) {
   const qn = norm(query);
@@ -62,7 +67,7 @@ export function sortedAsk(query) {
     /\betfs?\b|\bexchange[\s-]?traded[\s-]?funds?\b/.test(qn) ? "ETF" :
     /\b(?:stocks?|equit(?:y|ies)|shares?)\b/.test(qn.replace(/\b(?:earnings|per)[\s-]share\b|\breturn[\s-]?on[\s-]?equity\b|\bdebt[\s-]?to[\s-]?equity\b/g, " ")) ? "STOCK" :
     null;
-  const { rest, limits } = figureLimits(qn);
+  const { rest, limits, debtInRupees } = figureLimits(qn);
 
   // What is left over with a number is a price: "under 50", "price below 1 lakh".
   const price = { key: "p", min: null, max: null };
@@ -77,36 +82,45 @@ export function sortedAsk(query) {
   }
   const all = price.min != null || price.max != null ? [...limits, price] : limits;
 
+  // "At least 15" is a limit, not the least.
+  const plain = qn.replace(/\bat (?:least|most)\b/g, (w) => "_".repeat(w.length));
+
   // Which figure. One with a word beside it goes before one without.
   let hit = null;
   for (const [metric, key, re] of METRICS) {
     const mm = qn.match(re);
     if (!mm) continue;
-    const word = besides(qn, mm.index, mm[0].length) || (key === "p" || key === "cost" ? wordsOf(mm[0]).find((w) => UP.test(w) || DOWN.test(w)) : null);
+    const word = besides(plain, mm.index, mm[0].length) || (key === "p" || key === "cost" ? wordsOf(mm[0]).find((w) => UP.test(w) || DOWN.test(w)) : null);
     const limit = all.find((l) => l.key === key);
     // "Low" of "52 week low" says nothing about the P/E beside it.
     const said = { metric, key, word, limit, phrase: mm[0] };
     if (!hit || (!hit.word && !hit.limit && (word || limit) && key !== "p")) hit = said;
   }
   if (kind === "MF") hit = { metric: "nav", key: "p", word: hit?.word || null, limit: all.find((l) => l.key === "p") || null };
+  // "Stocks worth over 1 lakh crore" names no figure, and means the size.
+  const worth = limits.find((l) => l.key === "mc");
+  if (!hit && worth && wordsOf(rest).every((w) => ONLY_SIZE.test(w))) hit = { metric: "market_cap", key: "mc", word: null, limit: worth };
   if (!hit) return null;
+  // "Not in debt", "do not have any debt".
+  if (hit.key === "de" && !hit.word && !hit.limit && /\bnot\b(?: \w+){0,3} debts?\b/.test(qn)) hit.word = "no";
+  const inRupees = hit.key === "de" && !hit.limit ? debtInRupees : "";
 
   const isYear = hit.key === "hi" || hit.key === "lo";
   const near = isYear && !BY_AMOUNT.test(hit.word || "");
   let order;
-  if (near) order = "asc";
+  if (near || inRupees === "under") order = "asc";
   else if (hit.word && UP.test(hit.word)) order = "asc";
   else if (hit.word && !/^(?:top|best|good)$/.test(hit.word)) order = "desc";
   else if (hit.limit && hit.limit.max != null) order = "asc";
   else {
-    const other = wordsOf(qn).filter((w) => BY_AMOUNT.test(w) || /^(?:cheapest|bottom|least)$/.test(w));
+    const other = wordsOf(plain).filter((w) => BY_AMOUNT.test(w) || /^(?:cheapest|bottom|least)$/.test(w));
     order = other.some((w) => UP.test(w)) && !other.some((w) => DOWN.test(w)) ? "asc" : "desc";
   }
   // "Debt free", "no debt": hardly any, the same line as in the search box.
   if (hit.key === "de" && !hit.limit && /^(?:no|zero|free|without)$/.test(hit.word || "")) {
     all.push({ key: "de", min: null, max: NO_DEBT, label: "Almost no debt" });
   }
-  return { metric: hit.metric, order, kind, near, limits: all };
+  return { metric: hit.metric, order, kind, near, limits: all, note: inRupees ? DEBT_NOTE : null };
 }
 
 /** The address /api/screener is asked at. */

@@ -21,6 +21,8 @@ export function norm(s) {
     .replace(/(\d),(?=\d)/g, "$1")   // "1,000" is 1000: before the next line turns commas into spaces
     .replace(/[^a-z0-9.%<>\s-]/g, " ")
     .replace(/\s+/g, " ")
+    .replace(/\b(?:not|no) (?:less|lower) than\b|\bnot (?:under|below)\b/g, "at least")   // the other way round
+    .replace(/\b(?:not|no) (?:more|higher|greater) than\b|\bnot (?:over|above)\b/g, "at most")
     .replace(/\bp e\b(?= ratio| stocks?| shares?| under| below| above| over| less| more|$| <| >| \d)/g, "pe")
     .trim();
 }
@@ -45,6 +47,8 @@ export function inr(n) {
 export function croreWord(cr) {
   return cr >= 1e5 ? `₹${+(cr / 1e5).toFixed(2)} lakh crore` : `₹${cr.toLocaleString("en-IN", { maximumFractionDigits: 2 })} crore`;
 }
+
+export const DEBT_NOTE = "We only know a company's debt compared with its own money, not in rupees. Try \"low debt\" or \"debt under 0.5\".";
 
 // key: the column of the search snapshot. sane: above this the number is a price.
 const FIGURES = [
@@ -73,14 +77,15 @@ function label(f, min, max) {
 /**
  * Every figure with a limit in the words (already through norm()).
  * Returns { rest, limits: [{ key, min, max, label, phrase }], debtInRupees }.
+ * debtInRupees: "under" or "over" for "debt under 100 crore", else "".
  */
 export function figureLimits(qn) {
   let rest = ` ${qn} `;
   const limits = [];
   const take = (m) => { rest = rest.replace(m[0], " "); return m[0].trim(); };
-  let debtInRupees = false;
-  const owed = rest.match(new RegExp(String.raw`\b(?:debts?|loans?|borrowings?)${FILL}(?:${UNDER}|${OVER})\s*(?:rs\s*)?\d+(?:\.\d+)?\s*${UNIT}`));
-  if (owed) { take(owed); debtInRupees = true; }
+  let debtInRupees = "";
+  const owed = rest.match(new RegExp(String.raw`\b(?:debts?|loans?|borrowings?)${FILL}(?:(${UNDER})|${OVER})\s*(?:rs\s*)?\d+(?:\.\d+)?\s*${UNIT}`));
+  if (owed) { take(owed); debtInRupees = owed[1] ? "under" : "over"; }
   for (const f of FIGURES) {
     const said = String.raw`\b((?:${HIGH})|(?:${LOW}))?(?:${f.words})\b`;
     const shares = String.raw`(?:\s+(?:stocks?|shares?|companies|company))?`;

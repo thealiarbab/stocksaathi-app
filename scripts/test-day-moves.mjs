@@ -75,6 +75,15 @@ await loadDayMoves(); assert.equal(asked.length, n);
 clock += 121_000;
 await loadDayMoves(); assert.ok(asked.length > n);
 
+// ---- a page left open: on Tuesday at 11:00 Monday's prices are no prices of today
+clock = RealDate.parse("2026-12-29T11:00:00+05:30");
+{
+  const old = dayRule("2026-12-24");
+  assert.equal(old.word, "last session");
+  assert.equal(old.of("S0009", null, 0), old.quote("S0009").d);
+  assert.equal(old.of("S0009", -4, 0), old.quote("S0009").d);                          // one day for all
+  assert.equal(old.day, "2026-12-28");
+}
 // ---- closed: the last session; the next morning nothing of a new day yet
 clock = RealDate.parse("2026-12-28T17:00:00+05:30");
 assert.equal(dayRule("2026-12-24").word, "last session");

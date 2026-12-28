@@ -8,7 +8,8 @@
 // list ranks by the last session and says so.
 // =============================================================================
 
-import { marketStatus } from "./prices.js";
+import { lastCloseMs, marketStatus } from "./prices.js";
+import { serverNow } from "./serverTime.js";
 import { adjustPrevClose } from "./shareEvents.js";
 
 const MIN_KNOWN = 200;          // with fewer it would be a list of a few shares
@@ -16,6 +17,7 @@ const AGAIN_MS = 120_000;
 
 let _day = "", _moves = new Map(), _version = 0, _askedAt = 0, _asking = null;
 const _listeners = new Set();
+const istDay = (ms) => new Date(ms + 19_800_000).toISOString().slice(0, 10);
 
 /** d: { day: "2026-12-28", rows: [[symbol, price, close before], ...] } in paise. */
 export function takeDayMoves(d) {
@@ -49,19 +51,25 @@ export function dayMovesVersion() { return _version; }
  *   word     "today", or "last session"
  *   of(sym, live, last)  the move in percent, or null when it is not known.
  *            live: of the row's own quote; last: of last night's file.
- *   quote(sym)  { p, d } of today, when the list goes by today's prices
+ *   quote(sym)  { p, d } of that day, when the list goes by the server's prices
+ *   day      the day the list goes by
  */
 export function dayRule(asOf, isOpen = marketStatus().state === "open") {
   const num = (x) => (Number.isFinite(x) ? x : null);
   if (_moves.size >= MIN_KNOWN && (!asOf || _day > asOf)) {
+    // A page left open has the prices of the day it was opened. Until newer
+    // ones are here they are the last session, and no live move stands among them.
+    const now = +serverNow();
+    const theDay = _day >= istDay(isOpen ? now : lastCloseMs(now) || now);
     return {
-      word: isOpen ? "today" : "last session",
-      of: (sym, live) => num(live) ?? _moves.get(sym)?.d ?? null,
+      word: isOpen && theDay ? "today" : "last session",
+      of: (sym, live) => (theDay ? num(live) : null) ?? _moves.get(sym)?.d ?? null,
       quote: (sym) => _moves.get(sym) || null,
+      day: _day,
     };
   }
   // One day for all: a live move beside moves of the day before is no order.
-  return { word: "last session", of: (sym, live, last) => num(last) ?? (isOpen ? null : num(live)), quote: () => null };
+  return { word: "last session", of: (sym, live, last) => num(last) ?? (isOpen ? null : num(live)), quote: () => null, day: asOf };
 }
 /** "Top gainers today", "Top gainers, last session". */
 export const ofDay = (text, word) => (word === "today" ? `${text} today` : `${text}, ${word}`);

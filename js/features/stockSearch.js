@@ -20,7 +20,7 @@ import { getCanonicalCategory } from "../data/universe.js";
 import { dayRule, ofDay } from "../data/dayMoves.js";
 import { sizeOf } from "../data/companySize.js";
 import { isDefence } from "../data/defence.js";
-import { AMT, figureLimits, inr, norm, parseAmount } from "./figureWords.js";
+import { AMT, DEBT_NOTE, figureLimits, inr, norm, parseAmount } from "./figureWords.js";
 
 // ---------------------------------------------------------------------------
 // Snapshot: symbol -> { p, d, r2w, mc, pe, dy, roe, de, b, hi, lo }
@@ -216,7 +216,7 @@ function understand(qn) {
   // "P/E under 15", "dividend above 3%": the number belongs to the figure.
   const figures = figureLimits(qn);
   if (figures.limits.length || figures.debtInRupees) rest = ` ${figures.rest} `;
-  if (figures.debtInRupees) note = "We only know a company's debt compared with its own money, not in rupees. Try \"low debt\" or \"debt under 0.5\".";
+  if (figures.debtInRupees) note = DEBT_NOTE;
   f.limits = [];
   for (const l of figures.limits) {
     if (l.key === "eps" || l.key === "pb") {
@@ -235,11 +235,11 @@ function understand(qn) {
     const a = parseAmount(m[1]), b = parseAmount(m[2]);
     if (a && b) { f.pMin = Math.min(a, b); f.pMax = Math.max(a, b); chips.push({ id: "price", label: `Price ${inr(f.pMin)}–${inr(f.pMax)}`, phrase: m[0].trim() }); }
   }
-  if (f.pMax == null && (m = take(new RegExp(String.raw`(?:\b(?:under|below|less than|lower than|within|upto|up to|max|maximum|cheaper than|not more than|andar)\s*|<\s*)${AMT}`)))) {
+  if (f.pMax == null && (m = take(new RegExp(String.raw`(?:\b(?:under|below|less than|lower than|within|upto|up to|max|maximum|cheaper than|at most|andar)\s*|<\s*)${AMT}`)))) {
     const a = parseAmount(m[1]);
     if (a) { f.pMax = a; chips.push({ id: "price", label: `Price under ${inr(a)}`, phrase: m[0].trim() }); }
   }
-  if (f.pMin == null && (m = take(new RegExp(String.raw`(?:\b(?:above|over|more than|greater than|min|minimum|costlier than)\s*|>\s*)${AMT}`)))) {
+  if (f.pMin == null && (m = take(new RegExp(String.raw`(?:\b(?:above|over|more than|greater than|min|minimum|at least|costlier than)\s*|>\s*)${AMT}`)))) {
     const a = parseAmount(m[1]);
     if (a) { f.pMin = a; chips.push({ id: "pricemin", label: `Price over ${inr(a)}`, phrase: m[0].trim() }); }
   }
@@ -332,8 +332,8 @@ function understand(qn) {
     f.dyMin = 2; if (!sort) sort = { key: "dy", dir: -1, label: "Highest dividend first" };
     chips.push({ id: "div", label: "Dividend 2%+ a year", phrase: m[0].trim() });
   }
-  if (!limited("de") && (m = take(/\b(low|less|little|zero|no)[\s-]*(debt|loans?|borrowings?)\b|\bdebt[\s-]*free\b/))) {
-    f.deMax = /zero|no|free/.test(m[0]) ? 0.05 : 0.3;
+  if (!limited("de") && (m = take(/\b(low|less|little|zero|no|without|without any|not in)[\s-]*(debt|loans?|borrowings?)\b|\bdebt[\s-]*free\b/))) {
+    f.deMax = /zero|no|free|without/.test(m[0]) ? 0.05 : 0.3;
     chips.push({ id: "debt", label: f.deMax < 0.1 ? "Almost no debt" : "Low debt", phrase: m[0].trim() });
   }
   if (!limited("roe") && (m = take(/\b(high )?(roe|return on equity)\b|\b(profitable|quality|efficient|strong fundamentals|good fundamentals)\b/))) {

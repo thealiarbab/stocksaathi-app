@@ -62,6 +62,9 @@ const FIGURES = [
   ["debt under 0.5", ["Debt to equity under 0.5"], (s) => s.de <= 0.5], ["d/e < 1", ["Debt to equity under 1"], (s) => s.de <= 1],
   ["beta below 1", ["Beta under 1"], (s) => s.b <= 1],
   ["pe under 20 and roe above 15", ["P/E under 20", "Return on equity above 15%"], (s) => s.pe <= 20 && s.roe >= 15],
+  ["roe not less than 15", ["Return on equity above 15%"], (s) => s.roe >= 15], ["pe not more than 20", ["P/E under 20"], (s) => s.pe <= 20],
+  ["companies without debt", ["Almost no debt"], (s) => s.de <= 0.05], ["stocks not in debt", ["Almost no debt"], (s) => s.de <= 0.05],
+  ["shares at most 100", ["Price under ₹100"], (s) => s.p <= 100], ["shares at least 500", ["Price over ₹500"], (s) => s.p >= 500], ["price not less than 500", ["Price over ₹500"], (s) => s.p >= 500],
   ["market cap above 1 lakh crore", ["Company worth over ₹1 lakh crore"], (s) => s.mc >= 100000],
   ["companies under 500 crore", ["Company worth under ₹500 crore"], (s) => s.mc <= 500],
   ["pe under 20 price below 500", ["P/E under 20", "Price under ₹500"], (s) => s.pe <= 20 && s.p <= 500],
@@ -126,13 +129,18 @@ for (const [q, metric, order, limits = {}, near = false] of [
   ["near 52 week low", "fifty_two_week_low", "asc", {}, true], ["stocks at 52 week high", "fifty_two_week_high", "asc", {}, true],
   ["highest 52 week high", "fifty_two_week_high", "desc"], ["lowest 52w low", "fifty_two_week_low", "asc"],
   ["cheapest etf", "expense_ratio", "asc"], ["cheap etf", "expense_ratio", "asc"], ["biggest etf aum", "aum", "desc"], ["lowest tracking error", "tracking_error", "asc"],
+  ["stocks worth over 1 lakh crore", "market_cap", "desc", { mc: [100000, null] }], ["companies above 500 crore", "market_cap", "desc", { mc: [500, null] }],
+  ["roe at least 15", "roe", "desc", { roe: [15, null] }], ["roe not less than 15", "roe", "desc", { roe: [15, null] }], ["pe not more than 20", "pe_ratio", "asc", { pe: [null, 20] }], ["price not less than 500", "price", "desc", { p: [500, null] }],
+  ["stocks not in debt", "debt_to_equity", "asc", { de: [null, 0.05] }], ["companies that do not have any debt", "debt_to_equity", "asc", { de: [null, 0.05] }],
+  ["debt under 100 crore", "debt_to_equity", "asc"], ["debt over 5000 crore", "debt_to_equity", "desc"],
   ["highest nav mutual fund", "nav", "desc"], ["lowest nav mutual fund", "nav", "asc"],
 ]) check(`ask: ${q}`, () => {
   const a = sortedAsk(q);
   assert.ok(a, "not read as a sorted question");
   assert.deepEqual([a.metric, a.order, a.near, LIMITS(a)], [metric, order, near, limits]);
 });
-for (const q of ["companies that make phones", "companies that profit from rain", "bank stocks", "tata", "best stocks for beginners"]) check(`ask: ${q} is for the AI`, () => assert.equal(sortedAsk(q), null));
+for (const [q, said] of [["debt under 100 crore", true], ["debt under 0.5", false]]) check(`ask: ${q}, not in rupees`, () => assert.equal(/not in rupees/.test(sortedAsk(q).note || ""), said));
+for (const q of ["bank companies above 500 crore", "companies that make phones", "companies that profit from rain", "bank stocks", "tata", "best stocks for beginners"]) check(`ask: ${q} is for the AI`, () => assert.equal(sortedAsk(q), null));
 check("the kind", () => assert.deepEqual(["highest eps", "highest return on equity", "low pe stocks", "cheapest etf", "highest nav mutual fund"].map((q) => sortedAsk(q)?.kind), [null, null, "STOCK", "ETF", "MF"]));
 check("the address", () => assert.equal(screenerUrl(sortedAsk("pe under 20 stocks")), "/api/screener?metric=pe_ratio&order=asc&limit=12&kind=STOCK&max_pe=20"));
 

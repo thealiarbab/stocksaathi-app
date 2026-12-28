@@ -2143,6 +2143,7 @@ async function runAiSearch(query, render, showGoals) {
         if (!res.ok) throw new Error("http_" + res.status);
         d = await res.json();
       }
+      if (screen.note && d?.matches?.length) d.rationale = `${screen.note} ${d.rationale || ""}`.trim();
     } else {
       // Free-text query that needs LLM interpretation.
       const candidates = buildAiSearchCandidates(query);
@@ -2421,7 +2422,8 @@ function searchSummaryHtml(r, total) {
     `<button type="button" class="ss-pill ss-pill-x" data-ss-chip="${i}" title="${c.add ? "Include all sizes" : "Remove"}">${escapeHtml(c.label)} <span aria-hidden="true">×</span></button>`).join("");
   const sortShown = r.sortLabel && !r.chips.some(c => c.label === r.sortLabel);
   const usesClose = r.chips.some(c => /^(price|pricemin|div|debt|roe|pe|beta|worth|sort|floor)$/.test(c.id));
-  const asOf = r.byDay && dayRule(searchSnapshotAsOf()).word === "today" ? null : searchSnapshotAsOf();   // ranked by today's prices
+  const rule = r.byDay ? dayRule(searchSnapshotAsOf()) : null;
+  const asOf = !rule ? searchSnapshotAsOf() : rule.word === "today" ? null : rule.day;   // the day it is ranked by
   const asOfTxt = asOf ? new Date(asOf + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "";
   return `<div class="ss-summary" role="status">
       <span class="ss-count">${total.toLocaleString("en-IN")} ${total === 1 ? "result" : "results"}</span>
