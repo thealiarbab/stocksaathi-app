@@ -146,6 +146,7 @@ def share(browser, look):
     check("look %d: the share says what comes and when" % look, text_has(page, "the price is without a dividend of ₹8.50 a share. You held 7 before that day, so ₹59.50 comes into your cash on %s." % PAY["RELIANCE"], 20000), body(page)[:1200])
     shot(page, "div-share-%d" % look)
     if SHOTS and look == 2:
+        page.add_style_tag(content=".s2-dock { display: none !important }")
         page.locator(".s2-sec", has_text="Your position").first.screenshot(path=os.path.join(SHOTS, "div-position.png"))
     page.goto(BASE + "/stocks/HDFCBANK")
     check("look %d: ... and what came" % look, text_has(page, "Dividends received", 20000) and text_has(page, "₹120.00"), body(page)[:1200])

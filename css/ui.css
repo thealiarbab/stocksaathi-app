@@ -469,6 +469,7 @@ html[data-ui="2"] .s2-sec h2 {
 }
 html[data-ui="2"] .s2-wait { font-size: var(--fs-12); font-weight: 400; color: var(--dim); }
 html[data-ui="2"] .s2-sec .s2-chart-note { margin: 0 0 10px; }
+html[data-ui="2"] .s2-div { margin: 8px 0 0; font-size: var(--fs-13); line-height: 1.5; color: var(--muted); }
 /* Facts: the name over the number, two to a line, a hairline under each. */
 html[data-ui="2"] .s2 .fundamentals { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 html[data-ui="2"] .s2 .fundamentals .item { min-width: 0; min-height: 56px; padding: 8px 0; background: none; border-radius: 0; border-bottom: 1px solid var(--line); }

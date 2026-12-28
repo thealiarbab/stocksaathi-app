@@ -154,7 +154,7 @@ function chartBlock(c) {
 }
 
 /** The dividends of this share: what is on its way with its day, and the sum that came. */
-const dividendNotes = (c) => (c.dividends?.coming || []).map((d) => `<p class="s2-chart-note">${escapeHtml(comingWords(d))}</p>`).join("");
+const dividendNotes = (c) => (c.dividends?.coming || []).map((d) => `<p class="s2-div u-num">${escapeHtml(comingWords(d))}</p>`).join("");
 
 function positionBlock(c) {
   const h = c.holding, div = c.dividends;
