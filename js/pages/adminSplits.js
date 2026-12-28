@@ -15,7 +15,7 @@ const fields = ["symbol", "day", "before", "after"];
 
 export function renderSplitsCard(host, { adminGet, adminPost }) {
   host.innerHTML = `
-    <style>.spl { margin-bottom: var(--sp-3); } .spl .input { width: auto; }</style>
+    <style>.spl { margin-bottom: var(--sp-3); } .spl .input { width: auto; } .spl [data-list] { display: grid; gap: var(--sp-2); margin-top: var(--sp-2); }</style>
     <div class="card spl">
       <h3>Splits and bonuses entered by hand</h3>
       <p class="muted text-sm">For a share that trades only at BSE: symbol, day and ratio, best a day or more before. A bonus of 1 for 2 is "2 become 3". Charts and prices follow with the next daily run.</p>

@@ -474,11 +474,17 @@ export function renderStockDetail(main, params) {
   // A share with a new name: its page is under that name now. Whoever still
   // holds it under the old one stays here and is told why nothing trades.
   const next = inst?._stub || inst?.listed === false ? newName(symbol) : null;
-  if (next && !(Number(getState().holdings?.[symbol]?.qty) > 0)) {
-    go(`/stocks/${encodeURIComponent(next.symbol)}${location.search}`, { replace: true });
-    return;
+  if (next) {
+    const move = () => !(Number(getState().holdings?.[symbol]?.qty) > 0) && (go(`/stocks/${encodeURIComponent(next.symbol)}${location.search}`, { replace: true }), true);
+    let signedIn = false;
+    try { signedIn = !!localStorage.getItem("ss.sb.session.v1"); } catch {}
+    // Opened from a link, the holdings are not here yet: decided when they are.
+    if (signedIn && !getState().holdingsAt) {
+      const off = subscribe((s) => { if (s.holdingsAt) { off(); window.removeEventListener("ss:navigate", off); move(); } });
+      window.addEventListener("ss:navigate", off, { once: true });
+    } else if (move()) return;
+    _blockReason.set(symbol, renamedWords(symbol));
   }
-  if (next) _blockReason.set(symbol, renamedWords(symbol));
   // Throttled to one row per symbol per minute in track.js, so a
   // re-render or a quick back-and-forth does not inflate the count.
   track("stock_view", symbol, { sector: inst?.sector || null, kind: inst?.kind || null });
