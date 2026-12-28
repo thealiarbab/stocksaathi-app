@@ -81,5 +81,9 @@ is(codaText([row("Liquid", 900, 0.0009, { fund: true, moveOn: "2026-12-18" })], 
 is(codaText([row("TCS", 500, 0.012), row("INFY", 400, -0.02)], true), "Your biggest holding, <strong>TCS</strong>, is +1.20% today. Of what you hold: 1 up, 1 down.", "shares only: as before");
 is(codaText([row("TCS", 500, 0.012), row("INFY", 400, 0)], false), "Your top holding <strong>TCS</strong> +1.20% · portfolio today: 1 up, 1 flat.", "the old look: as before");
 
+is(["19T12:00", "21T09:00", "25T12:00", "18T09:15", "18T21:00"].map((s) => P.sessionIsToday(t(s))), [false, false, false, true, true], "is the session today's?");
+is(codaText([row("TCS", 500, 0.012), row("INFY", 400, -0.02)], true, false), "Your biggest holding, <strong>TCS</strong>, moved +1.20% in the last session. Of what you hold: 1 up, 1 down.", "on a Sunday no share moved today");
+is(codaText([row("TCS", 500, 0.012), row("INFY", 400, 0)], false, false), "Your top holding <strong>TCS</strong> +1.20% \u00b7 portfolio, last session: 1 up, 1 flat.", "the old look on a Sunday");
+
 console.log(bad ? `test-day-move: ${bad} of ${n} FAILED` : `test-day-move: ok (${n} checks)`);
 process.exit(bad ? 1 : 0);

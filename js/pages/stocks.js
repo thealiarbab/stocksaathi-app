@@ -8,7 +8,7 @@ import { get52wReal, request52w, on52wLoaded } from "../data/range52w.js";
 import { mountThemedSelect } from "../components/themedSelect.js";
 import { perShareNow, quotesNow } from "../data/splitDay.js";
 import { navToPaise } from "../data/valuation.js";
-import { moveOf } from "../data/portfolioDay.js";
+import { moveOf, sessionIsToday } from "../data/portfolioDay.js";
 import { codaText } from "./stocks/coda.js";
 import { getQuoteBatch, getDataSource, subscribeToQuotes, getCachedQuotes, getFreshCachedQuotes, getIntradaySparkline } from "../data/marketData.js";
 import { sparkline } from "../components/charts.js";
@@ -3255,7 +3255,7 @@ function _renderPersonalCoda() {
       const px = q?.pricePaise > 0 ? q.pricePaise : fund ? navToPaise(inst.nav) : null;
       if (px) rows.push({ label: _codaLabel(sym, inst), value: qty * px, ch: moveOf(q, fund), fund, moveOn: q?.changeOn || "" });
     }
-    return codaText(rows, isUi2());
+    return codaText(rows, isUi2(), sessionIsToday());
   } catch {
     return "";
   }

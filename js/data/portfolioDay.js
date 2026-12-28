@@ -101,6 +101,8 @@ export function sessionDay(now = +serverNow()) {
   const today = istDay(now), weekday = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(now + 19_800_000).getUTCDay()];
   return now >= Date.parse(`${today}T09:15:00+05:30`) && isNseTradingDay(today, weekday) ? today : istDay(lastNseCloseMs(now) ?? now);
 }
+/** False at the weekend, on a holiday and before 09:15: the prices are of an earlier day. */
+export const sessionIsToday = (now = +serverNow()) => sessionDay(now) === istDay(now);
 /** Shares sold since that day began of which nothing is left: their prices are asked for too. */
 export function soldOut(state, now = +serverNow()) {
   const from = dayStart(sessionDay(now));
