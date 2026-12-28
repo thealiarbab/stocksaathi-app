@@ -44,3 +44,13 @@ def test_what_the_owner_entered_reaches_the_site(tmp_path, monkeypatch):
     assert '  "ONLYBSE": [["2026-12-27", 10]],' in text and '["2026-12-27", 1.333333]' in text and "CALM" not in text and "TCS" in text
     assert s.write_file(events, gone) == []
     assert s.by_hand({"ok": True}) == ({}, set())         # the database before 2027-01-02h
+
+
+def test_one_event_under_two_days_stands_once(tmp_path, monkeypatch):
+    # The owner entered it for the 29th and it reached holdings; NSE says the 30th.
+    f = tmp_path / "shareEvents.js"
+    f.write_text("%s\nexport const SHARE_EVENTS = {\n  \"TWODAYS\": [[\"2026-12-29\", 10]],\n};\n%s\n" % (s.START, s.END), encoding="utf-8")
+    monkeypatch.setattr(s, "FILE", f)
+    s.write_file({("TWODAYS", dt.date(2026, 12, 30)): (s.Fraction(10), "NSE")})
+    s.write_file(*s.by_hand({"by_hand": [["TWODAYS", "2026-12-29", 10]], "taken_out": [["TWODAYS", "2026-12-30"]]}))
+    assert '"TWODAYS": [["2026-12-29", 10]],' in f.read_text(encoding="utf-8")

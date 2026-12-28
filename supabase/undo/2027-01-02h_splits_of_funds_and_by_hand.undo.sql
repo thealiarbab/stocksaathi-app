@@ -7,6 +7,8 @@ drop function if exists public._nav_in_todays_units();
 drop function if exists public.admin_share_event_by_hand(jsonb);
 do $mig$
 declare v_def text := replace(pg_get_functiondef('public.admin_apply_share_events(boolean)'::regprocedure), E'\r', '');
+  v_old1 constant text := replace($t$  if not p_dry then perform pg_advisory_xact_lock(hashtext('share_events')); end if;   -- one run at a time
+$t$, E'\r', '');
   v_old constant text := replace($t$    -- An ETF in the fund list: the NAVs of days before the event, in the new size.
     if left(r.symbol, 3) = 'MF_' then
       if to_regclass('public.mf_order_navs') is not null then
@@ -22,7 +24,7 @@ begin
   if (length(v_def) - length(replace(v_def, v_old, ''))) <> length(v_old) then
     raise exception 'STOP: the text of admin_apply_share_events is not the one expected. Nothing was changed.';
   end if;
-  execute replace(v_def, v_old, v_new);
+  execute replace(replace(v_def, v_old1, ''), v_old, v_new);
 end $mig$;
 
 -- p: [[symbol, ex_date, factor, subject], ...] from scripts/sync_share_events.py.

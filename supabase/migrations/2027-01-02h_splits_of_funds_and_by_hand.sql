@@ -9,7 +9,10 @@
 --    again when the list of NAVs brings the same old one.
 -- 2. A share that trades only at BSE: BSE refuses our server, so the owner enters
 --    symbol, ratio and day on his page (Tools, Markets). admin_share_event_by_hand()
---    takes it only when the closes of a day that has passed say the same.
+--    takes it only when the closes of a day that has passed say the same. When NSE
+--    names the same event later, for another day, it still counts once.
+-- 3. Two runs at the same time (the daily job and the owner's button) wait for each
+--    other, so no price and no NAV is divided twice.
 --
 -- After 2026-12-24b. Before the website: the website asks for the new function.
 -- Old pages see no change. Running it twice changes nothing.
@@ -40,6 +43,14 @@ revoke execute on function public._nav_in_todays_units() from public, anon, auth
 
 do $mig$
 declare v_def text := replace(pg_get_functiondef('public.admin_apply_share_events(boolean)'::regprocedure), E'\r', '');
+  v_old1 constant text := replace($t$begin
+  for r in
+    select e.symbol, e.ex_date, e.factor, u.user_id
+$t$, E'\r', ''); v_new1 constant text := replace($t$begin
+  if not p_dry then perform pg_advisory_xact_lock(hashtext('share_events')); end if;   -- one run at a time
+  for r in
+    select e.symbol, e.ex_date, e.factor, u.user_id
+$t$, E'\r', '');
   v_old constant text := replace($t$    update public.share_events e set orders_done_at = now() where e.symbol = r.symbol and e.ex_date = r.ex_date;
 $t$, E'\r', ''); v_new constant text := replace($t$    -- An ETF in the fund list: the NAVs of days before the event, in the new size.
     if left(r.symbol, 3) = 'MF_' then
@@ -52,10 +63,10 @@ $t$, E'\r', ''); v_new constant text := replace($t$    -- An ETF in the fund lis
 $t$, E'\r', '');
 begin
   if position('mf_order_navs' in v_def) > 0 then return; end if;   -- done already
-  if (length(v_def) - length(replace(v_def, v_old, ''))) <> length(v_old) then
+  if (length(v_def) - length(replace(v_def, v_old, ''))) <> length(v_old) or (length(v_def) - length(replace(v_def, v_old1, ''))) <> length(v_old1) then
     raise exception 'STOP: the text of admin_apply_share_events is not the one expected. Nothing was changed.';
   end if;
-  execute replace(v_def, v_old, v_new);
+  execute replace(replace(v_def, v_old1, v_new1), v_old, v_new);
 end $mig$;
 
 -- p: [[symbol, ex_date, factor, subject], ...] from scripts/sync_share_events.py.
@@ -64,11 +75,27 @@ create or replace function public.admin_ingest_share_events(p jsonb) returns jso
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_n int;
 begin
+  perform pg_advisory_xact_lock(hashtext('share_events'));
+  -- The owner had entered the same event for a day close by. As long as it has
+  -- reached nobody the exchange's day takes its place, afterwards his stays. The
+  -- other one goes out of the site's list too.
+  with own as (
+    select distinct e.symbol, e.ex_date as own_day, (x->>1)::date as nse_day,
+           e.orders_done_at is not null or exists (select 1 from public.holding_adjustments a where a.symbol = e.symbol and a.ex_date = e.ex_date) as used
+      from jsonb_array_elements(p) x join public.share_events e on e.by_hand and e.symbol = upper(trim(x->>0))
+       and e.ex_date <> (x->>1)::date and abs(e.ex_date - (x->>1)::date) <= 5
+  ), dropped as (
+    delete from public.share_events e using own where e.symbol = own.symbol and e.ex_date = own.own_day and e.by_hand and not own.used
+  )
+  insert into public.share_events_taken_out (symbol, ex_date)
+    select symbol, case when used then nse_day else own_day end from own on conflict do nothing;
   insert into public.share_events as e (symbol, ex_date, factor, subject)
     select upper(trim(x->>0)), (x->>1)::date, (x->>2)::numeric, left(x->>3, 300)
       from jsonb_array_elements(p) x
      where (x->>1)::date between current_date - 15 and current_date + 60
        and (x->>2)::numeric > 0 and (x->>2)::numeric <= 100 and (x->>2)::numeric <> 1
+       and not exists (select 1 from public.share_events h where h.by_hand and h.symbol = upper(trim(x->>0))
+                        and h.ex_date <> (x->>1)::date and abs(h.ex_date - (x->>1)::date) <= 5)
   on conflict (symbol, ex_date) do update set factor = excluded.factor, subject = excluded.subject
     where e.factor <> excluded.factor
       and not exists (select 1 from public.holding_adjustments a where a.symbol = e.symbol and a.ex_date = e.ex_date);
@@ -92,6 +119,7 @@ declare
   v_why text; v_was numeric; v_is numeric; v_done jsonb;
 begin
   if p is not null then
+    perform pg_advisory_xact_lock(hashtext('share_events'));
     begin
       v_day := (p->>'day')::date; v_before := (p->>'before')::numeric; v_after := (p->>'after')::numeric;
     exception when others then v_why := 'The day or the ratio cannot be read.';
