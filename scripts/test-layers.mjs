@@ -271,13 +271,24 @@ const tests = {
     const files = readdirSync(root + "js", { recursive: true }).map((f) => "js/" + String(f).replace(/\\/g, "/")).filter((f) => f.endsWith(".js") && !f.includes("/vendor/"));
     assert.ok(files.length > 150);
     const covers = /aria-modal(="true"|", "true")|className = [`"](modal|term-pop)-overlay|class="(modal|term-pop)-overlay|-veil"/;
-    const missing = [], pushes = [];
+    const missing = [], pushes = [], calls = {};
     for (const f of files) {
       const code = readFileSync(root + f, "utf8").replace(/^\s*\/\/.*$/gm, "");
+      const n = (code.match(/\b(openLayer|layerSwitch)\(/g) || []).length;
+      if (n && f !== "js/layers.js") calls[f] = n;
       if (covers.test(code) && !free.has(f) && !/from "(\.\.?\/)+layers\.js"/.test(code)) missing.push(f);
       if (/history\.pushState\(/.test(code)) pushes.push(f);
     }
     assert.deepEqual(missing, [], "call openLayer() in: " + missing.join(", "));
+    // Every box by its file, with how many a file has. A drawer or a card on a
+    // phone looks like nothing special in the code, so the rule above does not
+    // see one that lost its call. A new box is added here.
+    const boxes = Object.fromEntries(`achievements/ui components/askChoice components/bell components/coachPanel components/commandPalette
+      components/nav components/noticeModal components/pickSheet components/priceRefund components/tradeNote components/whatsNew
+      features/aiExplainer features/capitalReveal features/humanCheck features/marketStatusPopover features/pushAsk
+      pages/admin pages/adminDeck pages/chat:3 pages/reportCard pages/reportCardV4 pages/settings
+      pages/stock/fullChart pages/stock/orderFlow pages/stockDetail:3`.trim().split(/\s+/).map((x) => { const [f, n] = x.split(":"); return [`js/${f}.js`, Number(n || 1)]; }));
+    assert.deepEqual(calls, boxes, "a box lost its openLayer(), or a new one is not in this list");
     // Markets has two steps of its own (the full list, a fund goal). A sheet never adds one by itself.
     assert.deepEqual(pushes.sort(), ["js/layers.js", "js/navigation.js", "js/pages/stocks.js"]);
   },
