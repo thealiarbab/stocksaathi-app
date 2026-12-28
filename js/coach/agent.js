@@ -1085,6 +1085,7 @@ async function execGetProfitAndLoss() {
     booked_on_shares_held_over_1_year_inr: rs(longTerm),
     paper_profit_on_holdings_inr: pf.total_not_known_yet ? null : unreal.toFixed(2),
     ...(pf.total_not_known_yet ? { total_not_known_yet: pf.total_not_known_yet } : {}),
+    ...(pf.dividends_received_inr ? { dividends_received_inr: pf.dividends_received_inr } : {}),   // beside the two above; total_return_pct has all three
     total_return_pct: pf.return_pct,
     portfolio_value_inr: pf.total_value_inr == null ? null : Number(pf.total_value_inr).toFixed(2),
     cash_inr: Number(pf.cash_inr).toFixed(2),

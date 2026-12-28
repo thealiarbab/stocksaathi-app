@@ -77,5 +77,6 @@ has("the list under More", src("js/pages/more.js"), "Dividend from ");
 for (const f of ["js/pages/reportCard.js", "api/ai.js"]) has(`${f}: against the market the price alone counts`, src(f), "tradePlPaise");
 has("Saathi's facts", src("js/coach/dossier.js"), "Dividends received so far", "on the way");
 has("Saathi's lookup", src("js/coach/agent.js"), "dividends_received_inr", "dividends_on_the_way");
+has("... and the one of profit and loss, whose return has them in it", src("js/coach/agent.js").split("async function execGetProfitAndLoss")[1].split("\nasync function ")[0], "dividends_received_inr: pf.dividends_received_inr");
 for (const part of src("js/coach/persona.js").split("export const SYSTEM_PROMPT_LEAN").slice(0, 2)) has("Saathi knows how dividends work here", part, "30 days after the ex-date", "10%");
 console.log(`test-dividends: ok (${n} checks)`);
