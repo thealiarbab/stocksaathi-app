@@ -1523,7 +1523,7 @@ function renderActivity(state) {
     actWanted = [...new Set(recent.map(t => t.symbol))];
     return `
       <div class="flex-col gap-2">${recent.map(t => t.exDate ? dividendActRow(t) : actRow(t, plById)).join("")}</div>
-      ${all.length > 5 ? `<button class="btn btn-ghost btn-sm pf-act-toggle" data-act="toggle">Show full history (${all.length} trades) ▾</button>` : ""}`;
+      ${withDividends(all, state).length > 5 ? `<button class="btn btn-ghost btn-sm pf-act-toggle" data-act="toggle">Show full history (${all.length} trades) ▾</button>` : ""}`;
   }
 
   // Full history: filters, month groups, paged.

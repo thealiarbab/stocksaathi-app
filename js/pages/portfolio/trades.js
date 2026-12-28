@@ -285,7 +285,7 @@ function listHtml(all, stats) {
 function sidesHtml(all) {
   const scope = inScope(all), divs = getState().dividends || [], on = side();
   return [["all", "All"], ["buys", "Buys"], ["sells", "Sells"], ["notes", "Notes"], ...(divs.length ? [["divs", "Dividends"]] : [])].map(([key, label]) =>
-    `<button type="button" class="u-chip${on === key ? " on" : ""}" data-sidepick="${key}" aria-pressed="${on === key}">${label} ${key === "divs" ? inScope(divs).length : scope.filter(SIDES[key]).length}</button>`).join("");
+    `<button type="button" class="u-chip${on === key ? " on" : ""}" data-sidepick="${key}" aria-pressed="${on === key}">${label} ${key === "divs" ? inScope(divs).length : scope.filter(SIDES[key]).length + (key === "all" && (mem.sort === "new" || mem.sort === "old") ? inScope(divs).length : 0)}</button>`).join("");
 }
 
 function picksHtml() {
