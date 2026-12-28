@@ -125,6 +125,19 @@ export function withExactFundAverages(holdings, transactions) {
 }
 
 /**
+ * A fund's trade with the price its units really had. price_paise is that price in
+ * whole paise, what it came to is exact: 10,000.00 for 890.0835 units is 11.2349, not
+ * 11.23. Compared with today's NAV the rounded one is a gain of 4.36 nobody made.
+ * A share's trade comes back as it is.
+ */
+export function exactFundTrade(t) {
+  const px = Number(t?.pricePaise), own = Number(t?.valuePaise) / Number(t?.qty);
+  if (!String(t?.symbol).startsWith("MF_") || !(px > 0) || !(own > 0)) return t;
+  // A few units for a few rupees say less than the price does: never past its rounding.
+  return { ...t, pricePaise: Math.round(Math.min(Math.max(own, px - 0.5), px + 0.5) * 100) / 100 };
+}
+
+/**
  * The money put in: starting cash plus any cash that arrived outside a trade.
  * Cash now = put in − bought + sold − reserved for pending buys, so
  * put in = cash + reserved + bought − sold. Without a ledger it falls back to

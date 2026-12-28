@@ -17,7 +17,7 @@ import { getInstrument } from "../../data/universe.js";
 import { ensureUniverseLoaded, ensureMfUniverseLoaded } from "../../data/universeLoader.js";
 import { getCachedQuotes, getQuoteBatch, getHistory, getMfHistory, historyNow, subscribeToQuotes } from "../../data/marketData.js";
 import { primeRealCloses } from "../../data/realCloses.js";
-import { computeTradeStats } from "../../data/tradeStats.js";
+import { computeTradeStats, exactFundTrade } from "../../data/tradeStats.js";
 import { inTodaysShares } from "../../data/shareEvents.js";
 import { quoteNow } from "../../data/splitDay.js";
 import { fundRowName } from "../../data/funds.js";
@@ -78,7 +78,7 @@ export function takeQuotes(more) { quotes = { ...quotes, ...(more || {}) }; }
  *  down after a sale), -1 against, 0 about the same. null without a price. */
 export function after(t) {
   const now = quoteOf(t.symbol);
-  const own = inTodaysShares(t);
+  const own = inTodaysShares(exactFundTrade(t));
   if (now == null || !(own.pricePaise > 0)) return null;
   const buy = t.side === "BUY";
   const move = (now - own.pricePaise) / own.pricePaise;

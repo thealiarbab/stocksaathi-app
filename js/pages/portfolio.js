@@ -38,7 +38,7 @@ import { dailyPoints } from "../data/valueLine.js";
 import { stockChart, attachStockChartHover } from "../components/charts.js";
 import { attachChartZoom } from "../components/chartZoom.js";
 import { fetchDigest, cachedDigest } from "../features/portfolioDigest.js";
-import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
+import { computeTradeStats, exactFundTrade, returnSummary } from "../data/tradeStats.js";
 import { inTodaysShares } from "../data/shareEvents.js";
 import { pickPricePaise, valueHolding, navToPaise } from "../data/valuation.js";
 import { fitting, priceOnWay, quoteNow, PRICE_ON_ITS_WAY, onWayWords } from "../data/splitDay.js";
@@ -1359,7 +1359,7 @@ function afterLine(t, inst) {
   if (!q || !(t.pricePaise > 0)) return "";
   const now = q.pricePaise;
   // In today's shares: across a 1:10 split the price alone looks like a 90% fall.
-  const own = inTodaysShares(t);
+  const own = inTodaysShares(exactFundTrade(t));
   const pct = (now - own.pricePaise) / own.pricePaise;
   const diffPaise = Math.round((now - own.pricePaise) * Number(own.qty || 0));
   const ago = fmtAgo(Date.now() - t.ts);

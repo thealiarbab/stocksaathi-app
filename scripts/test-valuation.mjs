@@ -76,6 +76,12 @@ ok("the shared rule does not give the cost figure", total !== oldDrawer);
   ok("an average far from the trades: as sent", withExactFundAverages({ MF_1: { qty: 890.0835, avgCostPaise: 1200 } }, [buy]).MF_1.avgCostPaise === 1200);
   const sold = computeTradeStats([buy, { id: 2, ts: 2, symbol: "MF_1", side: "SELL", qty: 890.0835, pricePaise: 1125, valuePaise: 1000908 }]);
   ok("sold at 11.2451: 9.08 booked, not 17.80", sold.realisedPaise === 908, String(sold.realisedPaise));
+  const { exactFundTrade } = await import("../js/data/tradeStats.js");
+  ok("since you bought: from 11.2349, not from 11.23", exactFundTrade(buy).pricePaise === 1123.49, String(exactFundTrade(buy).pricePaise));
+  ok("a trade booked at the cut NAV keeps it", exactFundTrade({ ...buy, qty: 890.4719 }).pricePaise === 1123);
+  ok("a tiny amount never moves the price past its rounding", exactFundTrade({ ...buy, qty: 0.0009, valuePaise: 1 }).pricePaise === 1122.5);
+  const tcs = { ...buy, symbol: "TCS" };
+  ok("a share's trade is left alone", exactFundTrade(tcs) === tcs);
   const share = computeTradeStats([{ ...buy, symbol: "TCS", qty: 3, pricePaise: 100, valuePaise: 301 }]).openPositions.TCS;
   ok("a share's average stays in whole paise", share.avgCostPaise === 100, JSON.stringify(share));
 

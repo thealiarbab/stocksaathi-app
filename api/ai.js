@@ -67,7 +67,7 @@ import { withOps, opsSecretOk, opsCaught, opsDefer, opsForwardBrowser, opsSignup
 import { scoreReportCard, benchmarkPl } from "../js/coach/reportCardCore.js";
 import { tradesWithFlags } from "../js/coach/biasLedger.js";
 import { factText, unlockText, pillarName, overallSummary } from "../js/coach/reportCardCopy.js";
-import { computeTradeStats, returnSummary } from "../js/data/tradeStats.js";
+import { computeTradeStats, returnSummary, withExactFundAverages } from "../js/data/tradeStats.js";
 import { fromFor as niftyFrom } from "../js/data/indexCloses.js";
 import { PART_KEYS, partsOf, partPlating, stickyGrade, smoothedPl, weekStartIso, cardPlating, bestPart } from "../js/coach/reportCardWeek.js";
 import { cardSvg, ogSvg, artDefs } from "../js/coach/reportCardArt.js";
@@ -2662,10 +2662,12 @@ async function scoreCardFor(req, origin, { userId, profile, portfolio, holdings,
     else missing.push("fund prices");
   }
   let paper = 0;
+  // The average of a fund with the decimals its NAV has, as the student's own page counts.
+  const own = withExactFundAverages(Object.fromEntries(held.map((h) => [h.symbol, { qty: Number(h.qty), avgCostPaise: Number(h.avg_cost_paise) }])), tx);
   const positions = held.map((h) => {
     const inst = uni.get(h.symbol);
     const real = px[h.symbol];
-    if (real) paper += Math.round((real - Number(h.avg_cost_paise)) * Number(h.qty));
+    if (real) paper += Math.round((real - own[h.symbol].avgCostPaise) * Number(h.qty));
     return {
       symbol: h.symbol, name: inst?.name || h.symbol, kind: kindOf(h.symbol), sector: inst?.sector || null,
       valuePaise: Math.round(Number(h.qty) * (real || Number(h.avg_cost_paise) || 0)),
