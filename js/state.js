@@ -26,6 +26,7 @@ const DEFAULT_STATE = () => ({
   portfolio: { cashPaise: STARTING_CASH_PAISE, startingCashPaise: STARTING_CASH_PAISE },
   holdings: {},
   transactions: [],
+  dividends: [],          // data/dividends.js
   coachMessages: [],
   watchlist: [],
   badges: [],
@@ -224,6 +225,7 @@ export function getState() {
     holdings: us.holdings,
     holdingsAt: us.holdingsAt,      // when they were read from the server
     transactions: us.transactions,
+    dividends: us.dividends || [],
     coachMessages: us.coachMessages,
     watchlist: us.watchlist,
     badges: us.badges,
@@ -277,6 +279,7 @@ function applyFullPatch(full, prev) {
       holdings: full.holdings ?? _userState.holdings,
       holdingsAt: full.holdingsAt ?? _userState.holdingsAt,
       transactions: full.transactions ?? _userState.transactions,
+      dividends: full.dividends ?? _userState.dividends ?? [],
       coachMessages: full.coachMessages ?? _userState.coachMessages,
       watchlist: full.watchlist ?? _userState.watchlist,
       badges: full.badges ?? _userState.badges,
@@ -525,6 +528,7 @@ import { getPriceAt } from "./data/prices.js";
 // (Tier-2 rows leave inst.price=null; the real price arrives there).
 import { getCachedQuotes } from "./data/marketData.js";
 import { computeTradeStats, returnSummary } from "./data/tradeStats.js";
+import { paidPaise } from "./data/dividends.js";
 import { pickPricePaise, valueHoldings, accountValuePaise } from "./data/valuation.js";
 import { fitting, heldToday, priceOnWay } from "./data/splitDay.js";
 import { serverNow } from "./data/serverTime.js";
@@ -596,7 +600,7 @@ export function setReservedCashPaise(paise) {
   setState({ portfolio: { ...st.portfolio, reservedCashPaise: n } });
 }
 /**
- * Profit since the start (booked + on paper) and the return on the money put
+ * Profit since the start (booked + on paper + dividends) and the return on the money put
  * in. See returnSummary in data/tradeStats.js: cash that arrived outside a
  * trade is capital, not profit.
  */
@@ -607,6 +611,7 @@ export function getReturnSummary(state = getState()) {
     startingCashPaise: state.portfolio.startingCashPaise,
     stats: computeTradeStats(state.transactions || []),
     paperPaise: valueHoldings(state.holdings, _bestKnownPxPaise).paperPaise,
+    dividendPaise: paidPaise(state.dividends),
   });
 }
 export function getPortfolioReturnPct(state = getState()) {

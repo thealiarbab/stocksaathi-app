@@ -2467,14 +2467,14 @@ async function opAdminOverview(req, origin) {
       // Without these numbers the shares count at cost and there is no
       // percent: a wrong one is worse than none.
       const m = money.get(id);
-      const [cash, starting, held, worth, cost, bought, sold] = m || [Number(cashPaise || 0), 0, 0, Number(holdCostPaise || 0)];
+      const [cash, starting, held, worth, cost, bought, sold, dividends = 0] = m || [Number(cashPaise || 0), 0, 0, Number(holdCostPaise || 0)];
       const cashRupees = hasPort ? Math.round(cash / 100) : null;
       const heldRupees = Math.round(held / 100);
       const holdingsValueRupees = Math.round(worth / 100);
       const totalPortfolioRupees = (cashRupees || 0) + heldRupees + holdingsValueRupees;
       const startingRupees = hasPort ? Math.round(Number(startingCashPaise || 10000000) / 100) : 100000;
       // The return the student sees. Booked profit = sold - bought + the cost of what is left.
-      const pct = m ? returnSummary({ cashPaise: cash, reservedPaise: held, startingCashPaise: starting, paperPaise: worth - cost,
+      const pct = m ? returnSummary({ cashPaise: cash, reservedPaise: held, startingCashPaise: starting, paperPaise: worth - cost, dividendPaise: dividends,
         stats: { realisedPaise: sold - bought + cost, buyPaise: bought, sellPaise: sold } }).pct * 100 : null;
       const daysSinceLastTrade = lastTrade
         ? Math.floor((Date.now() - new Date(lastTrade).getTime()) / 86400000)
@@ -2711,7 +2711,11 @@ async function scoreCardFor(req, origin, { userId, profile, portfolio, holdings,
   const reserved = (limitOrders || []).filter((o) => o.status === "pending" && o.side === "BUY")
     .reduce((s, o) => s + (Number(o.reserved_cash) || 0), 0);
   const cash = Number(portfolio?.cash_paise) || 0;
-  const ret = returnSummary({ cashPaise: cash, reservedPaise: reserved, startingCashPaise: Number(portfolio?.starting_cash_paise) || 0, stats, paperPaise: paper });
+  const dr = await sbAdminFetch(`/rest/v1/dividend_payouts?select=value_paise&user_id=eq.${encodeURIComponent(userId)}&status=eq.paid&limit=1000`);
+  // 404: the table is not there yet, so nobody was paid.
+  if (!dr.ok && dr.status !== 404) missing.push("dividends");
+  const dividendPaise = dr.ok ? (await dr.json()).reduce((s, d) => s + (Number(d.value_paise) || 0), 0) : 0;
+  const ret = returnSummary({ cashPaise: cash, reservedPaise: reserved, startingCashPaise: Number(portfolio?.starting_cash_paise) || 0, stats, paperPaise: paper, dividendPaise });
 
   let activity = null, research = null, curve = null;
   const ar = await sbAdminFetch(`/rest/v1/rpc/_report_card_signals`, { method: "POST", body: JSON.stringify({ p_user: userId }) });
@@ -2732,7 +2736,7 @@ async function scoreCardFor(req, origin, { userId, profile, portfolio, holdings,
     if (hr.ok) {
       const closes = ((await hr.json())?.points || []).filter((p) => p?.d && p.d < today && Number(p.c) > 0).map((p) => [p.d, Number(p.c)]);
       const bench = benchmarkPl(trades, closes);
-      if (bench) market = { userPlPaise: ret.plPaise, ...bench };
+      if (bench) market = { userPlPaise: ret.tradePlPaise, ...bench };   // the Nifty's closes are without dividends too
     }
   }
 

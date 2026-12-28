@@ -682,6 +682,10 @@ async function execGetUserPortfolio() {
       total_not_known_yet: `The number of shares of ${onWay.join(", ")} has changed and the first new price is on its way. Say that the total comes with it. Do not give a total or a profit.` } : {}),
     holdings, holdings_count: holdings.length,
     trade_count: state.transactions.length,
+    ...((state.dividends || []).length ? {
+      dividends_received_inr: +(state.dividends.reduce((n, d) => n + (d.paid ? d.valuePaise : 0), 0) / 100).toFixed(2),   // in the cash and in return_pct
+      dividends_on_the_way: state.dividends.filter((d) => !d.paid).slice(0, 20).map((d) => ({ symbol: d.symbol, value_inr: d.valuePaise / 100, rupees_a_share: d.rupees, shares: d.qty, ex_date: d.exDate, comes_on: d.payOn })),
+    } : {}),
   };
   if (suspect.length || absurdTotal) {
     out.data_warning =

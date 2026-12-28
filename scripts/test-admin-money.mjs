@@ -49,21 +49,22 @@ for (const no of [{ ok: false, reason: "later_trade", message: "The student trad
 
 // Winners and losers. 1,00,000 to start with in every account.
 const L = 10000000, who = (id, cash, cost) => { const row = Array(28).fill(null); Object.assign(row, { 0: id, 1: id, 11: "2026-12-01T00:00:00Z", 13: cash, 14: L, 16: cost }); return row; };
-reply["rpc/admin_overview"] = { users: [who("waits", L / 2, 0), who("doubled", L - 1000000, 1000000), who("fell", L - 1000000, 1000000), who("gift", 3 * L, 0), who("nothing", null, 0)], counts: {} };
-//                               user, cash, start, held, worth, cost, bought, sold
+reply["rpc/admin_overview"] = { users: [who("waits", L / 2, 0), who("doubled", L - 1000000, 1000000), who("fell", L - 1000000, 1000000), who("gift", 3 * L, 0), who("nothing", null, 0), who("divided", L - 900000, 1000000)], counts: {} };
+//                               user, cash, start, held, worth, cost, bought, sold, dividends (from 2027-01-02i on)
 reply["rpc/admin_returns"] = [["waits", L / 2, L, L / 2, 0, 0, 0, 0], ["doubled", L - 1000000, L, 0, 2000000, 1000000, 1000000, 0], ["fell", L - 1000000, L, 0, 500000, 1000000, 1000000, 0],
-  ["gift", 3 * L, L, 0, 0, 0, 1000000, 1100000]];
+  ["gift", 3 * L, L, 0, 0, 0, 1000000, 1100000], ["divided", L - 900000, L, 0, 900000, 1000000, 1000000, 0, 100000]];
 r = await ask("admin-overview");
 const by = Object.fromEntries(r.body.users.map((u) => [u.id, u]));
 is("half of it held for an order is no loss", [by.waits.unrealizedPLPct, by.waits.totalPortfolioRupees], [0, 100000]);
 is("doubled shares are a win", [by.doubled.unrealizedPLPct, by.doubled.totalPortfolioRupees, by.doubled.holdingsValueRupees], [10, 110000, 20000]);
 is("money from outside is no win", by.gift.unrealizedPLPct, 0.33);
+is("a dividend that made good the fall of the price", [by.divided.unrealizedPLPct, by.divided.totalPortfolioRupees], [0, 100000]);
 is("an account without a portfolio", [by.nothing.unrealizedPLPct, by.nothing.cashRupees], [null, null]);
 is("the lists", [r.body.top.biggestLosers.map((x) => x.id), r.body.top.biggestGainers.map((x) => x.id)], [["fell"], ["doubled", "gift"]]);
-is("the sum of all", [r.body.aggregates.totalPortfolioRupees, r.body.aggregates.totalCashRupees + r.body.aggregates.totalHeldRupees + r.body.aggregates.totalHoldingsValueRupees], [100000 + 110000 + 95000 + 300000, 605000]);
+is("the sum of all", [r.body.aggregates.totalPortfolioRupees, r.body.aggregates.totalCashRupees + r.body.aggregates.totalHeldRupees + r.body.aggregates.totalHoldingsValueRupees], [100000 + 110000 + 95000 + 300000 + 100000, 705000]);
 reply["rpc/admin_returns"] = 404;
 r = await ask("admin-overview");
-is("the numbers are missing: no percent and no list, never a wrong one", [r.status, r.body.users.map((u) => u.unrealizedPLPct), r.body.top.biggestLosers, r.body.top.biggestGainers], [200, [null, null, null, null, null], [], []]);
+is("the numbers are missing: no percent and no list, never a wrong one", [r.status, r.body.users.map((u) => u.unrealizedPLPct), r.body.top.biggestLosers, r.body.top.biggestGainers], [200, [null, null, null, null, null, null], [], []]);
 is("the cash and the shares at cost are still there", [r.body.users[1].cashRupees, r.body.users[1].holdingsValueRupees], [90000, 10000]);
 say(bad ? `test-admin-money: ${bad} of ${n} failed` : `test-admin-money: ok (${n} checks)`);
 process.exit(bad ? 1 : 0);

@@ -69,7 +69,7 @@ globalThis.fetch = async (input, init = {}) => {
   if (table === "report_card_weeks") return u.searchParams.get("week_start") ? json(db.weeks.slice(-1)) : page([...db.weeks].reverse(), u);
   if (table === "report_card_shares") { const seen = json(db.share ? [{ ...db.share }] : []); db.afterLook?.(); return seen; }
   if (table === "transactions") return page([...db.transactions].reverse(), u);
-  const rows = { profiles: [db?.profile], portfolios: [db?.portfolio], holdings: db?.holdings, limit_orders: db?.orders, quote_cache: db?.prices, mf_master: db?.navs }[table];
+  const rows = { profiles: [db?.profile], portfolios: [db?.portfolio], holdings: db?.holdings, limit_orders: db?.orders, quote_cache: db?.prices, mf_master: db?.navs, dividend_payouts: db?.dividends }[table];
   return json(rows || []);
 };
 
@@ -128,8 +128,8 @@ async function pageMarks() {
   // The page has live prices; here they are the server's own, so that only the rules can differ.
   const px = Object.fromEntries([...db.prices.map((p) => [p.symbol, p.price_paise]), ...(db.navs || []).map((m) => [m.symbol, Math.round(m.nav * 10000) / 100])]);
   for (const p of input.portfolio.positions) p.valuePaise = Math.round(st.holdings[p.symbol].qty * px[p.symbol]);
-  const pl = input.stats.realisedPaise + db.holdings.reduce((s, h) => s + Math.round((px[h.symbol] - st.holdings[h.symbol].avgCostPaise) * h.qty), 0);
-  input.profit = { plPaise: pl, scorePlPaise: pl };
+  const divs = (db.dividends || []).reduce((s, d) => s + d.value_paise, 0), pl = input.stats.realisedPaise + db.holdings.reduce((s, h) => s + Math.round((px[h.symbol] - st.holdings[h.symbol].avgCostPaise) * h.qty), 0);
+  input.profit = { plPaise: pl + divs, scorePlPaise: pl + divs };
   if (input.market) input.market.userPlPaise = pl;
   return core.scoreReportCard(input);
 }
@@ -170,6 +170,14 @@ await check("a fund bought at 1.0049: no profit on the card that the page does n
   const buy = { ...T(5, "MF_1", "BUY", 8956114.7378, 100), value_paise: 900000000 };
   student({ transactions: [...SIX, buy], navs: [{ symbol: "MF_1", nav: 1.0049 }] });
   await sameMarks();
+});
+await check("dividends: in the profit, not in the comparison with the Nifty, and no card without them", async () => {
+  student(); const without = await sameMarks();
+  student({ dividends: [{ value_paise: 3000000 }, { value_paise: 1000000 }], portfolio: { cash_paise: 64000000, starting_cash_paise: 100000000 } });
+  const mine = await sameMarks();
+  assert.ok(mine.pillars.results.score > without.pillars.results.score); assert.equal(mine.pillars.market.score, without.pillars.market.score);
+  student(); fail.add("dividend_payouts");
+  await call("report-card-week"); assert.equal(saved.length, 0);
 });
 await check("2,300 trades: every one is counted", async () => {
   student({ transactions: Array.from({ length: 2300 }, (_, i) => T(300 - i * 0.12, ["RELIANCE", "TCS", "ITC"][i % 3], i % 6 < 3 ? "BUY" : "SELL", 5, 100000 + i * 20)) });

@@ -18,6 +18,7 @@ import { PRICE_ON_ITS_WAY, onWayWords } from "../../data/splitDay.js";
 import { newName } from "../../data/newNames.js";
 import { navDay } from "../../data/portfolioDay.js";
 import { pin, shortName } from "../stock/view2.js";
+import { sumPaise, rateWords, dayWords, sharesWords } from "../../data/dividends.js";
 
 const RM_MARK = `<svg viewBox="0 0 24 22" width="15" height="14" aria-hidden="true"><path d="M12 1 23 21H1Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="miter"/><path d="M12 8v6M12 16.6v1.6" stroke="currentColor" stroke-width="2.4"/></svg>`;
 
@@ -110,7 +111,28 @@ function splitBlock(c) {
     ${c.hasTrades ? `<div class="p2-split pl">
       ${tile("Booked by selling", formatPrice(c.bookedPaise, { sign: true }), deltaClass(c.bookedPaise), "#pf-activity", "p2_tile_booked", "Already in your cash")}
       ${tile("On paper, still holding", c.allPriced ? formatPrice(c.paperPaise, { sign: true }) : "…", c.allPriced ? deltaClass(c.paperPaise) : "", held, "p2_tile_paper", c.allPriced ? "Changes until you sell" : "Waiting for a price")}
+    </div>` : ""}
+    ${c.dividends?.paidPaise > 0 || c.dividends?.coming.length ? `<div class="p2-split pl">
+      ${tile("Dividends received", formatPrice(c.dividends.paidPaise), "", DIVIDENDS, "p2_tile_dividends", "Already in your cash")}
+      ${tile("Dividends on the way", formatPrice(sumPaise(c.dividends.coming)), "", DIVIDENDS, "p2_tile_dividends_way", c.dividends.coming.length ? `Next on ${dayWords(c.dividends.coming[0].payOn)}` : "None now")}
     </div>` : ""}`;
+}
+
+const DIVIDENDS = "/portfolio?view=trades&show=dividends";
+
+// From the ex-date the price is without the dividend: said here until the money is in.
+function dividendsBlock(c) {
+  const list = c.dividends?.coming || [];
+  if (!list.length) return "";
+  const n = list.length, d = list[0];
+  return `
+    <section class="p2-sec p2-queue" id="p2-dividends" aria-label="Dividends on the way">
+      <a class="u-row p2-queued" href="${DIVIDENDS}" data-track="p2_dividends">
+        <span class="u-ico">${icon("bank", { size: 20 })}</span>
+        <span class="who"><b>${formatPrice(sumPaise(list))} of ${n === 1 ? "dividend" : "dividends"} is on its way</b><span class="u-num">${n === 1 ? `${escapeHtml(d.name)}, ${rateWords(d.rupees)} a share. In` : `${n} dividends. The next one is in`} your cash on ${dayWords(d.payOn)}.</span></span>
+        <span class="chev">${icon("next", { size: 20 })}</span>
+      </a>
+    </section>`;
 }
 
 // One holding. The whole row is the link to the stock; "Trade" is drawn as a
@@ -223,7 +245,21 @@ function afterBlock(t) {
   return `<div class="p2-after ${tone}"><b>Since you ${t.side === "BUY" ? "bought" : "sold"}: ${move} ${escapeHtml(t.ago)}</b><span class="u-num">Now ${formatPrice(t.nowPaise)}.${say}</span></div>`;
 }
 
+function dividendRow(d) {
+  return `
+    <div class="p2-trade">
+      <div class="u-row">
+        <span class="who">
+          <b><i class="up">Dividend</i> <a href="/stocks/${encodeURIComponent(d.sym)}">${escapeHtml(shortName({ name: d.name }, d.sym))}</a></b>
+          <span class="u-num">${escapeHtml(d.when)}, ${rateWords(d.rupees)} a share on ${sharesWords(d.qty)}</span>
+        </span>
+        <span class="amt u-num"><b class="up">${formatPrice(d.valuePaise, { sign: true })}</b><span class="muted">in your cash</span></span>
+      </div>
+    </div>`;
+}
+
 function tradeRow(t) {
+  if (t.dividend) return dividendRow(t);
   const units = t.fund ? "units" : t.qty === 1 ? "share" : "shares";
   const sold = t.plPaise != null;
   const amount = sold ? formatPrice(t.plPaise, { sign: true }) : formatPrice(t.valuePaise);
@@ -279,6 +315,7 @@ export function portfolioView2(c) {
         ${totalBlock(c)}
         ${chartBlock(c)}
         ${ordersBlock(c)}
+        ${dividendsBlock(c)}
         ${holdingsBlock(c)}
         ${tradesBlock(c)}
       </div>

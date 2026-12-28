@@ -19,6 +19,7 @@ import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
 import { escapeHtml, escapeAttr } from "./html.js";
 import { valueHolding } from "../../data/valuation.js";
 import { PRICE_ON_ITS_WAY } from "../../data/splitDay.js";
+import { comingWords } from "../../data/dividends.js";
 import { logoSrc, logoShown } from "../../features/logos.js";
 import { fundRowLine, fundRowName } from "../../data/funds.js";
 
@@ -152,9 +153,18 @@ function chartBlock(c) {
     </div>`;
 }
 
+/** The dividends of this share: what is on its way with its day, and the sum that came. */
+const dividendNotes = (c) => (c.dividends?.coming || []).map((d) => `<p class="s2-chart-note">${escapeHtml(comingWords(d))}</p>`).join("");
+
 function positionBlock(c) {
-  const h = c.holding;
-  if (!h) return "";
+  const h = c.holding, div = c.dividends;
+  // Sold on or after the ex-date: the money still comes, or came.
+  if (!h) return !div ? "" : `
+    <section class="s2-sec" aria-label="Your dividends">
+      <h2>Your dividends</h2>
+      ${div.paidPaise > 0 ? `<div class="u-grid2">${cell("Dividends received", formatPrice(div.paidPaise))}</div>` : ""}
+      ${dividendNotes(c)}
+    </section>`;
   const { inst } = c;
   const fund = inst.kind === "MF";
   const v = valueHolding(h, c.priceLoading || c.onWay ? null : c.heldPrice);   // the same sum as the portfolio page
@@ -171,7 +181,9 @@ function positionBlock(c) {
         ${cell(fund ? "Average NAV" : "Average price", formatPrice(h.avgCostPaise))}
         ${cell("Worth now", worth == null ? wait : formatPrice(worth))}
         ${cell("Profit", pl == null ? wait : `${formatPrice(pl, { sign: true })} (${formatPct(plPct, { sign: true })})`, pl == null ? "" : deltaClass(pl))}
+        ${div?.paidPaise > 0 ? cell("Dividends received", formatPrice(div.paidPaise)) : ""}
       </div>
+      ${dividendNotes(c)}
     </section>`;
 }
 

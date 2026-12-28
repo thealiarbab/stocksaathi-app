@@ -12,6 +12,7 @@ import { getPriceAt, getTodayChange, marketStatus } from "../data/prices.js";
 import { endTurn, endCame, seenOf } from "../data/dayEnd.js";
 import { loadLimitRange } from "../data/limitRange.js";
 import { fitting, perShareNow, quoteNow } from "../data/splitDay.js";
+import { ofShare, comingWords } from "../data/dividends.js";
 import { newName, renamedWords } from "../data/newNames.js";
 import { rollDigits } from "../components/figures.js";
 import { mountValueChart } from "../components/valueChart.js";
@@ -992,7 +993,7 @@ function render(inst, symbol) {
   if (_gestureActive) return;
   const main = document.getElementById("main");
   const state = getState();
-  const holding = state.holdings[symbol];
+  const holding = state.holdings[symbol], dividends = ofShare(state.dividends, symbol);
 
   // Price-block loading state. Mutual funds don't have a live feed so we
   // never show a skeleton for them. Equities: show a skeleton until the
@@ -1270,7 +1271,7 @@ function render(inst, symbol) {
   const lineKept = onLine && historyLoading && _line?.symbol === symbol;
   const blocked = _blockReason.get(symbol) || "";
   const html = u2 ? stockView2({
-    inst, symbol, ui, ms, holding, onWay: !!holding && pricesOnWay(state).includes(symbol),
+    inst, symbol, ui, ms, holding, dividends, onWay: !!holding && pricesOnWay(state).includes(symbol),
     heldPrice: holding && liveQuote ? fitting(state, symbol, [liveQuote])[0]?.pricePaise ?? null : curPrice,   // in the size of the shares this page has
     isAuthed: !!state.isAuthed,
     cashPaise: state.portfolio?.cashPaise ?? 0,
@@ -1553,6 +1554,8 @@ function render(inst, symbol) {
           ` : (ui.side === "SELL" ? `
             <div class="info-msg" style="margin-bottom: var(--sp-3); font-size: var(--text-xs);">You don't hold this. Buy some first.</div>
           ` : "")}
+          ${(dividends?.coming || []).map((d) => `<p class="dim text-xs">${escapeHtml(comingWords(d))}</p>`).join("")}
+          ${dividends?.paidPaise > 0 ? `<p class="dim text-xs">Dividends received from this share: ${formatPrice(dividends.paidPaise)}</p>` : ""}
 
           <div id="qty-container" data-keep></div>
 

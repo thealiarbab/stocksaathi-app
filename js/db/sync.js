@@ -8,6 +8,7 @@
 import { sb, signInState, notDone, NO_ANSWER, isSupabaseEnabled } from "./supabase.js";
 import { serverNow } from "../data/serverTime.js";
 import { withExactFundAverages } from "../data/tradeStats.js";
+import { fromRow } from "../data/dividends.js";
 import { getState, setState, subscribe as subscribeState } from "../state.js";
 import { refreshCurrentUser, currentUser } from "../auth/accounts.js";
 import { go } from "../navigation.js";
@@ -176,7 +177,7 @@ async function loadOnce() {
     if (!uid) return;
 
     const readAt = +serverNow();      // before the reading: a split in between counts as not seen (data/splitDay.js)
-    const [pf, holdings, txns, wl, msgs, hist, held] = await Promise.all([
+    const [pf, holdings, txns, wl, msgs, hist, held, divs] = await Promise.all([
       client.from("portfolios").select("*").eq("user_id", uid).maybeSingle(),
       client.from("holdings").select("*").eq("user_id", uid),
       fetchAllTransactions(client, uid),
@@ -201,6 +202,9 @@ async function loadOnce() {
       client.from("limit_orders")
         .select("reserved_cash")
         .eq("user_id", uid).eq("status", "pending").eq("side", "BUY"),
+      client.from("dividend_payouts")
+        .select("id,symbol,ex_date,kind,nr,qty,rupees,value_paise,pay_on,status,paid_at")
+        .eq("user_id", uid).in("status", ["coming", "paid"]).order("ex_date", { ascending: false }).limit(1000),
     ]);
 
     // Every account has a portfolio row. None at all and nothing in the lists
@@ -265,6 +269,7 @@ async function loadOnce() {
       holdings: withExactFundAverages(nextHoldings, nextTxns),
       holdingsAt: holdings.error ? s.holdingsAt : readAt,
       transactions: nextTxns,
+      dividends: divs.error ? state.dividends : (divs.data || []).map(fromRow),
       watchlist: nextWatchlist,
       coachMessages: nextCoachMessages,
       portfolioHistory: nextPortfolioHistory,
