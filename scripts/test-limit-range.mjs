@@ -7,7 +7,7 @@ register("data:text/javascript," + encodeURIComponent(`export async function loa
   if (/\\/js\\/db\\/supabase\\.js$/.test(url)) return { format: "module", shortCircuit: true, source: "const t = globalThis.__t; export const sbSignedIn = async () => t.signedIn; export const sb = async () => ({ rpc: async (f, a) => { t.asked.push(f + ' ' + a.p_symbol); if (t.answer instanceof Error) throw t.answer; return { data: t.answer }; } });" };
   return next(url, /\\/js\\//.test(url) ? { ...ctx, format: "module" } : ctx);
 }`));
-const { limitRange, loadLimitRange, limitBounds, toStep } = await import(new URL("../js/data/limitRange.js", import.meta.url).href);
+const { limitRange, limitRangeOld, loadLimitRange, limitBounds, toStep } = await import(new URL("../js/data/limitRange.js", import.meta.url).href);
 let n = 0, bad = 0;
 const is = (name, got, want) => { n++; const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) { bad++; console.log(`FAIL ${name}\n     got  ${a}\n     want ${b}`); } };
 
@@ -17,7 +17,14 @@ T.answer = FIVE;
 const both = [loadLimitRange("A"), loadLimitRange("A")];
 is("asked once, the page goes on meanwhile", [limitRange("A"), (await Promise.all(both)).length, T.asked], [null, 2, ["limit_range A"]]);
 await loadLimitRange("A"); is("kept", [limitRange("A"), T.asked.length], [FIVE, 1]);
-const real = Date.now; Date.now = () => real() + 6 * 60_000; is("not for long", limitRange("A"), null); Date.now = real;
+// A sheet that stays open: after five minutes it is asked again, and until the answer the range must not
+// jump to 20% of the price. Without an answer it goes after half an hour.
+const real = Date.now, later = (min) => { Date.now = () => real() + min * 60_000; };
+is("fresh", limitRangeOld?.("A"), false);
+later(6); is("six minutes on: still said, and due again", [limitRange("A"), limitRangeOld?.("A")], [FIVE, true]);
+T.answer = new Error("offline"); is("asked again without an answer: what was known stays", [await loadLimitRange("A"), limitRangeOld?.("A"), T.asked.length], [FIVE, false, 2]);
+later(29); is("still", limitRange("A"), FIVE); later(31); is("not for ever", limitRange("A"), null);
+T.answer = { ...FIVE, high: 10900 }; is("the new one counts", [(await loadLimitRange("A")).high, limitRange("A").high], [10900, 10900]); Date.now = real; T.asked = [1];
 T.answer = new Error("offline"); is("no answer: null, no error", [await loadLimitRange("B"), limitRange("B")], [null, null]);
 await loadLimitRange("B"); is("and it is not asked again at once", T.asked.length, 2);
 T.answer = { low: 0 }; is("a broken answer", await loadLimitRange("C"), null);

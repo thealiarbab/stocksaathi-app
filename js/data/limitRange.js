@@ -13,25 +13,31 @@
 // =============================================================================
 import { sb, sbSignedIn } from "../db/supabase.js";
 
-const KEEP_MS = 5 * 60_000;
-const kept = new Map();      // symbol -> { at, range }
+const ASK_AGAIN_MS = 5 * 60_000, USE_MS = 30 * 60_000;
+const kept = new Map();      // symbol -> { at: last asked, got: when the range came, range }
 const asking = new Map();    // symbol -> promise
 
 /** What is known now, or null. */
 export function limitRange(symbol) {
   const k = kept.get(symbol);
-  return k && Date.now() - k.at < KEEP_MS ? k.range : null;
+  return k?.range && Date.now() - k.got < USE_MS ? k.range : null;
+}
+
+/** Is it time to ask (again)? What is known stays in use until the answer. */
+export function limitRangeOld(symbol) {
+  const k = kept.get(symbol);
+  return !k || Date.now() - k.at >= ASK_AGAIN_MS;
 }
 
 /** Asks for the numbers of one share. Resolves to them or null, never throws. */
 export function loadLimitRange(symbol) {
-  const k = kept.get(symbol);
-  if (k && Date.now() - k.at < KEEP_MS) return Promise.resolve(k.range);
+  if (!limitRangeOld(symbol)) return Promise.resolve(limitRange(symbol));
   if (!asking.has(symbol)) {
     asking.set(symbol, ask(symbol).catch(() => null).then((range) => {
-      kept.set(symbol, { at: Date.now(), range });      // no answer is kept too: one question, not one for each tap
+      const at = Date.now();      // no answer is noted too: one question, not one for each tap
+      kept.set(symbol, range ? { at, got: at, range } : { ...kept.get(symbol), at });
       asking.delete(symbol);
-      return range;
+      return limitRange(symbol);
     }));
   }
   return asking.get(symbol);

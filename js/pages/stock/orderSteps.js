@@ -19,7 +19,7 @@
 // waits for the next NAV. Max redeems all free units, not rupees turned back
 // into units, or a small rest would stay.
 import { pricesOnWay } from "../../state.js";
-import { limitRange, loadLimitRange } from "../../data/limitRange.js";
+import { limitRangeOld, loadLimitRange } from "../../data/limitRange.js";
 import { sharesBehind } from "../../data/splitDay.js";
 import { icon } from "../../components/icons.js";
 import { clock24 } from "../../components/figures.js";
@@ -248,12 +248,8 @@ export function mountOrderSteps(el, first) {
   }
 
   // The exchange's range for this share, once it is known.
-  let ranged = "";
   function rangeWords() {
-    if (!limitRange(c.symbol) && ranged !== c.symbol) {
-      ranged = c.symbol;
-      loadLimitRange(c.symbol).then((r) => { if (r && el.isConnected && st.step === 1) paintS1(); });
-    }
+    if (limitRangeOld(c.symbol)) loadLimitRange(c.symbol).then((r) => { if (r && el.isConnected && st.step === 1) paintS1(); });
     const words = limitRangeWords(c.symbol, c.curPrice);
     return words && ` ${words}`;
   }
