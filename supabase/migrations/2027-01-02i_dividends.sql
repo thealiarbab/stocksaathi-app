@@ -94,9 +94,11 @@ begin
       from (select upper(trim(x->>0)) as symbol, (x->>1)::date as ex_date, x->>2 as kind, (x->>3)::smallint as nr,
                    (x->>4)::numeric as rupees, left(x->>5, 300) as words
               from jsonb_array_elements(p->'rows') x) r
-      -- NSE still writes the old name of a share that was moved here since.
+      -- NSE still writes the old name of a share that was moved here since, or that
+      -- moves before its ex-date. Not when another company trades under that name now.
       left join lateral (select s.new_symbol from public.symbol_changes s
-                          where s.old_symbol = r.symbol and s.applied_at is not null and s.changed_on > r.ex_date
+                          where s.old_symbol = r.symbol and s.applied_at is not null and s.changed_on > r.ex_date - 90
+                            and not exists (select 1 from public.nse_eod_prices e where e.symbol = r.symbol and e.trade_date >= s.changed_on)
                           order by s.changed_on limit 1) c on true
      where r.ex_date between v_from and v_to
      order by 1, 2, 3, 4;
