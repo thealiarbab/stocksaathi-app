@@ -219,6 +219,7 @@ jobs:
       - name: The 1D value chart is worked out from real prices
         run: |
           node scripts/test-day-value.mjs
+          node scripts/test-day-move.mjs
           node scripts/test-value-line.mjs
           node scripts/test-day-end.mjs
       - name: A crash replay draws real days only

@@ -15,6 +15,7 @@ import { icon } from "../../components/icons.js";
 import { formatPrice, formatPct, deltaClass, formatQty } from "../../money.js";
 import { escapeHtml, escapeAttr } from "../stock/html.js";
 import { PRICE_ON_ITS_WAY, onWayWords } from "../../data/splitDay.js";
+import { navDay } from "../../data/portfolioDay.js";
 import { pin, shortName } from "../stock/view2.js";
 
 const RM_MARK = `<svg viewBox="0 0 24 22" width="15" height="14" aria-hidden="true"><path d="M12 1 23 21H1Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="miter"/><path d="M12 8v6M12 16.6v1.6" stroke="currentColor" stroke-width="2.4"/></svg>`;
@@ -54,7 +55,7 @@ function totalBlock(c) {
       <div class="big u-num${formatPrice(c.pfValue).length > 13 ? " long" : ""}" aria-label="${formatPrice(c.pfValue)}">${digits(formatPrice(c.pfValue))}</div>
       ${realityBadge(c)}
       <div class="chg u-num"><b class="${deltaClass(c.deltaPaise)}">${formatPrice(c.deltaPaise, { sign: true })} (${formatPct(c.returnPct, { sign: true })})</b> since you started</div>
-      ${c.dayPaise != null && c.holdings.length ? `<div class="day u-num">${c.marketOpen ? "Today" : "Last session"} <b class="${deltaClass(c.dayPaise)}">${formatPrice(c.dayPaise, { sign: true })}</b> on what you hold</div>` : ""}
+      ${c.dayPaise != null ? `<div class="day u-num">${c.marketOpen ? "Today" : "Last session"} <b class="${deltaClass(c.dayPaise)}">${formatPrice(c.dayPaise, { sign: true })}</b> ${escapeHtml(c.dayWords)}</div>` : ""}
       ${c.asideUnknown ? `<div class="day">Your waiting orders did not load. If you have any, the cash set aside for them is missing here.</div>` : ""}
       ${n ? `<div class="day">${n} holding${n === 1 ? " has" : "s have"} no live price yet and ${n === 1 ? "is" : "are"} counted at what you paid.</div>` : ""}
       ${c.outsidePaise > 100 ? `<div class="day">The return is on ${formatPrice(c.capitalPaise)} put in: your ${formatPrice(c.startingCashPaise)} start plus ${formatPrice(c.outsidePaise)} that came in outside trades. Money received is not profit.</div>` : ""}
@@ -122,7 +123,7 @@ function holdingRow(h, marketOpen) {
     ? `<b>${formatPrice(h.value)}</b><span class="${deltaClass(h.pl)}">${formatPrice(h.pl, { sign: true })} (${formatPct(h.plPct, { sign: true })})</span>`
     : `<b>${formatPrice(h.value)}</b><span class="dim">at what you paid</span>`;
   const move = Number.isFinite(h.dayChange)
-    ? `<i class="${deltaClass(h.dayChange)}">${formatPct(h.dayChange, { sign: true })} ${marketOpen ? "today" : "last session"}</i>`
+    ? `<i class="${deltaClass(h.dayChange)}">${formatPct(h.dayChange, { sign: true })} ${fund ? `on ${navDay(h.moveOn)}` : marketOpen ? "today" : "last session"}</i>`
     : "";
   const now = h.priceReady ? `<em${fund || marketOpen ? "" : ' class="opt"'}>${fund ? "NAV" : "Price"}</em><b>${formatPrice(h.curPx)}</b>${move}` : `<i>No live price yet</i>`;
   return `

@@ -14,7 +14,7 @@ import { getState, subscribe, setSettings, getPortfolioValue, pricesOnWay, accou
 import { PRICE_ON_ITS_WAY } from "../data/splitDay.js";
 import { marketStatus } from "../data/prices.js";
 import { getQuoteBatch, onQuotesUpdated } from "../data/marketData.js";
-import { heldNow, dayChangePaise } from "../data/portfolioDay.js";
+import { heldNow, dayMove, dayMoveWords, soldOut, loadFundMoves } from "../data/portfolioDay.js";
 import { ensureUniverseLoaded, ensureMfUniverseLoaded } from "../data/universeLoader.js";
 import { listPendingOrders, onOrdersChanged } from "../features/limitOrders.js";
 import { onInbox, unreadCount, loadInbox, inboxItems } from "../features/notifications.js";
@@ -121,9 +121,9 @@ export function renderMore(main) {
     const st = getState(), held = heldNow(st), total = getPortfolioValue(st), known = accountKnown(st);
     put("[data-pf-value]", !known ? "…" : pricesOnWay(st).length ? PRICE_ON_ITS_WAY : escapeHtml(formatPrice(total)));
     const ready = held.every((h) => h.priceReady), ms = marketStatus();
-    const day = ready && held.length ? dayChangePaise(held, st.transactions) : null;
-    put("[data-day]", !known ? "&nbsp;" : !held.length ? "Nothing bought yet. All of it is cash."
-      : day == null ? "&nbsp;" : `<b class="${deltaClass(day)}">${formatPrice(day, { sign: true })}</b> ${ms.open ? "today" : "last session"}`);
+    const day = ready ? dayMove(st, held) : null;
+    put("[data-day]", !known ? "&nbsp;" : day ? `<b class="${deltaClass(day.paise)}">${formatPrice(day.paise, { sign: true })}</b> ${ms.open ? "today" : "last session"}${day.sold || day.funds ? `, ${dayMoveWords(day)}` : ""}`
+      : held.length ? "&nbsp;" : st.transactions?.length ? "All of it is cash." : "Nothing bought yet. All of it is cash.");
     put("[data-month]", monthLine(st, known && ready ? total : 0));
     const [words, on] = marketWords();
     put("[data-hours]", `<i class="${on}"></i>${escapeHtml(words)}`);
@@ -173,7 +173,8 @@ export function renderMore(main) {
   });
 
   money(); lately(); grade(); board(); orders(); loadInbox();
-  const syms = Object.keys(state.holdings || {});
+  const syms = [...new Set([...Object.keys(state.holdings || {}), ...soldOut(state)])];
+  loadFundMoves(state, () => { if (!gone) money(); }).catch(() => {});
   if (syms.length) getQuoteBatch(syms).then(() => { if (!gone) money(); }).catch(() => {});
   const names = [...new Set((state.transactions || []).map((t) => t.symbol))];
   if (names.some((s) => !isFund(s))) ensureUniverseLoaded().then(() => { if (!gone) { money(); lately(); } }).catch(() => {});

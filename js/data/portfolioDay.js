@@ -1,12 +1,14 @@
 // The day of a portfolio, from real prices: the line of the last session and
 // today's move in rupees. Home (pages/portfolio.js) and Saathi's day card
 // (pages/chat/day2.js) read the same numbers from here.
-import { getInstrument } from "./universe.js";
+import { getInstrument, ensureMfUniverseLoaded } from "./universe.js";
 import { endTurn, endCame, endRange, seenOf } from "./dayEnd.js";
-import { getQuoteBatch, getHistory, getCachedQuotes } from "./marketData.js";
+import { getQuote, getQuoteBatch, getHistory, getMfHistory, getCachedQuotes } from "./marketData.js";
 import { marketStatus } from "./prices.js";
 import { dayValueLine } from "./dayValue.js";
-import { pickPricePaise, valueHolding } from "./valuation.js";
+import { navToPaise, pickPricePaise, valueHolding } from "./valuation.js";
+import { isNseTradingDay, lastNseCloseMs } from "./nseCalendar.js";
+import { serverNow } from "./serverTime.js";
 import { sharesSince } from "./shareEvents.js";
 import { barsNow, fitting, sharesBehindBy } from "./splitDay.js";
 
@@ -90,30 +92,90 @@ export function pfDayWindow(state, holdings, pfValue, allPriced) {
   return dayValueLine({ nowValuePaise: pfValue, items, trades });
 }
 
-// Today's move in rupees on what is held. null when any holding lacks a real
-// day change (a partial number would read as the whole day).
-export function dayChangePaise(holdings, transactions) {
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-  const boughtToday = {};
-  for (const t of transactions || []) {
-    if (t.side !== "BUY") continue;
-    if (new Date(t.ts).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) !== today) continue;
-    (boughtToday[t.symbol] ||= []).push(t);
-  }
-  let sum = 0;
-  for (const h of holdings) {
-    if (!h.priceReady || !Number.isFinite(h.dayChange)) return null;
-    const prev = h.curPx / (1 + h.dayChange);
-    let qty = h.h.qty;
-    for (const t of boughtToday[h.sym] || []) {
-      const q = Math.min(qty, Number(t.qty) || 0);
-      sum += q * (h.curPx - t.pricePaise);
-      qty -= q;
-    }
-    sum += qty * (h.curPx - prev);
-  }
-  return Math.round(sum);
+const istDay = (ms) => new Date(ms + 19_800_000).toISOString().slice(0, 10);
+const dayStart = (day) => Date.parse(`${day}T00:00:00+05:30`);
+
+/** The trading day whose prices the pages show: today from 09:15 on a trading
+ *  day, else the last one. On Saturday it is Friday, on Monday at 09:00 too. */
+export function sessionDay(now = +serverNow()) {
+  const today = istDay(now), weekday = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][new Date(now + 19_800_000).getUTCDay()];
+  return now >= Date.parse(`${today}T09:15:00+05:30`) && isNseTradingDay(today, weekday) ? today : istDay(lastNseCloseMs(now) ?? now);
 }
+/** Shares sold since that day began of which nothing is left: their prices are asked for too. */
+export function soldOut(state, now = +serverNow()) {
+  const from = dayStart(sessionDay(now));
+  return [...new Set((state.transactions || []).filter((t) => t.ts >= from && t.side === "SELL" && !pfIsFund(t.symbol) && !(Number(state.holdings?.[t.symbol]?.qty) > 0)).map((t) => t.symbol))];
+}
+
+/**
+ * The move of that day in rupees, as the evening note counts it
+ * (daily_recap_rows): what was held at the close before moves from that close,
+ * what was bought in the day from its own price, what was sold up to its own
+ * price. A fund counts only when its last NAV is of that very day; before that
+ * it has not moved yet, and `funds` says so.
+ * { paise, basePaise, sold, funds: "" | "in" | "out" }, or null when a share has
+ * no real move yet (a part of it would read as the whole day).
+ * holdings: heldNow(), or the same fields from the portfolio page.
+ */
+export function dayMove(state, holdings, now = +serverNow()) {
+  const day = sessionDay(now), from = dayStart(day), done = {};
+  for (const t of state.transactions || []) {
+    if (!(t.ts >= from) || !t.symbol) continue;
+    const d = (done[t.symbol] ||= { bought: 0, sold: 0, paid: 0, got: 0 });
+    // A trade from before a split in the size of the shares this page has.
+    const qty = (Number(t.qty) || 0) * sharesSince(t.symbol, t.ts) / sharesBehindBy(state, t.symbol);
+    const value = Number(t.valuePaise) > 0 ? Number(t.valuePaise) : qty * Number(t.pricePaise);
+    if (t.side === "SELL") { d.sold += qty; d.got += value; } else { d.bought += qty; d.paid += value; }
+  }
+  let sum = 0, base = 0, counted = 0, sold = false, fundsIn = false, fundsOut = false;
+  const add = (qty, px, prev, d) => {
+    let before = qty - (d?.bought || 0) + (d?.sold || 0);
+    if (Math.abs(before) < 1e-6) before = 0;
+    if (before && !(prev > 0)) return false;
+    sum += qty * px - before * (prev || 0) - (d?.paid || 0) + (d?.got || 0);
+    base += before * (prev || 0) + (d?.paid || 0);
+    counted++;
+    return true;
+  };
+  for (const h of holdings) {
+    const fund = h.fund ?? h.isMf ?? pfIsFund(h.sym), d = done[h.sym];
+    if (fund && !(h.priceReady && h.moveOn >= day)) { fundsOut = true; continue; }
+    if (!h.priceReady || !add(Number(h.h.qty), h.curPx, Number.isFinite(h.dayChange) && h.dayChange > -1 ? h.curPx / (1 + h.dayChange) : null, d)) return null;
+    if (fund) fundsIn = true; else if (d?.sold) sold = true;
+  }
+  for (const sym of soldOut(state, now)) {
+    const q = fitting(state, sym, [getCachedQuotes([sym])[sym], pfDay.quotes[sym]])
+      .find((x) => x && x.source !== "synthetic" && x.prevClosePaise > 0 && istDay(Number(x.ts) || Date.parse(x.ts)) >= day);
+    if (!q || !add(0, 0, q.prevClosePaise, done[sym])) return null;
+    sold = true;
+  }
+  if (!counted) return null;
+  return { paise: Math.round(sum), basePaise: Math.round(base), sold, funds: fundsOut ? "out" : fundsIn ? "in" : "" };
+}
+/** What the number covers, for behind it: "on what you hold and sold, without your funds". */
+export const dayMoveWords = (m) => `on what you hold${m.sold ? " and sold" : ""}${m.funds === "out" ? ", without your funds" : m.funds === "in" ? ", funds included" : ""}`;
+
+/** "24 Dec", the day of a NAV. */
+export const navDay = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** The NAV before the last one of each fund held, so that its move is known. Asked
+ *  once an hour at most. done(quotes) once they are in. */
+let fundsAsked = { key: "", ts: 0 };
+export async function loadFundMoves(state, done) {
+  const funds = Object.keys(state.holdings || {}).filter((s) => pfIsFund(s) && Number(state.holdings[s].qty) > 0).sort(), key = funds.join();
+  if (!funds.length || (fundsAsked.key === key && Date.now() - fundsAsked.ts < 3_600_000)) return;
+  fundsAsked = { key, ts: Date.now() };
+  const left = funds.slice(), one = async () => { for (let s; (s = left.shift());) await getMfHistory(s, "1M").catch(() => null); };
+  await Promise.all([ensureMfUniverseLoaded().catch(() => null), one(), one(), one()]);
+  // A fund's quote is worked out here on the page; the kept one is from before the history came.
+  const quotes = {};
+  for (const s of funds) { const q = await getQuote(s, { bustCache: true }).catch(() => null); if (q) quotes[s] = q; }
+  done?.(quotes);
+}
+
+/** The day's move a quote carries, or null. A fund's belongs to the day of its
+ *  NAV; without the NAV before it the quote says 0, and that is no fact. */
+export const moveOf = (quote, fund) => (Number.isFinite(quote?.changePct) && !(fund && !quote.changeOn) ? quote.changePct : null);
 
 /** What is held right now, each with its real price (null when there is none) and its move of the day. Largest first. */
 export function heldNow(state) {
@@ -121,12 +183,12 @@ export function heldNow(state) {
   const cache = getCachedQuotes(own.map(([sym]) => sym));
   return own.map(([sym, h]) => {
     const inst = getInstrument(sym), fund = pfIsFund(sym);
-    const nav = fund && !inst?._stub && inst?.nav > 0 ? Math.round(inst.nav * 100) : null;
+    const nav = fund && !inst?._stub ? navToPaise(inst?.nav) : null;
     const quote = fitting(state, sym, [cache[sym], pfDay.quotes[sym]]).find((q) => q && q.source !== "synthetic");
     const curPx = pickPricePaise([quote], nav);
     return {
       sym, inst, h, fund, curPx, priceReady: curPx != null, value: valueHolding(h, curPx).valuePaise,
-      dayChange: Number.isFinite(quote?.changePct) ? quote.changePct : null,
+      dayChange: moveOf(quote, fund), moveOn: quote?.changeOn || "",
     };
   }).sort((a, b) => b.value - a.value);
 }
