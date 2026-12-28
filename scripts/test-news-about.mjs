@@ -34,7 +34,9 @@ const check = (name, got, want) => {
   console.error(`FAIL  ${name}\n      got ${JSON.stringify(got)}, right ${JSON.stringify(want)}`);
 };
 
-// right | headline | summary. SpiceJet is off the exchange's list, so it has no page and is no answer.
+// right | headline | summary. The list of companies is the real one and changes every day: a company that is
+// off it has no page and is no answer (SpiceJet, 10 to 28 December 2026).
+const onList = new Set(JSON.parse(companies).filter((c) => c.listed !== false).map((c) => c.symbol));
 const STORIES = `
 BHARTIARTL | GSTAT allows ITC to Bharti Airtel for goods and services used at cell sites | Patna bench rules denial of credit unsustainable
 - | Fake ITC racket worth Rs 200 crore busted by GST officers |
@@ -72,9 +74,9 @@ CRISIL | Crisil shares jump 6% after Q3 profit beats estimates |
 - | Pharma mutual funds performance: SBI Healthcare, HDFC Pharma, Nippon India Pharma and more |
 BHARTIARTL ETERNAL SBIN | HDFC Mutual Fund: Eternal, SBI, Bharti Airtel among top 10 stock holdings in November |
 PRISMOYO | OYO share price zooms 18%, up 37% against issue price |
-EASEMYTRIP | Flight cancelled but no alert? Consumer forum orders SpiceJet, EaseMyTrip to pay over 50,000 |
+EASEMYTRIP SPICEJET | Flight cancelled but no alert? Consumer forum orders SpiceJet, EaseMyTrip to pay over 50,000 |
 - | Karnataka shares water with Tamil Nadu |
-`.trim().split("\n").map((l) => { const [right, headline, summary] = l.split(" | ").map((x) => x.replace(/\s*\|\s*$/, "").trim()); return { right: right === "-" ? [] : right.split(" "), headline, summary: summary || "" }; });
+`.trim().split("\n").map((l) => { const [right, headline, summary] = l.split(" | ").map((x) => x.replace(/\s*\|\s*$/, "").trim()); return { right: right === "-" ? [] : right.split(" ").filter((s) => onList.has(s)), headline, summary: summary || "" }; });
 
 if (!(await ensureUniverseLoaded())) throw new Error("the list of companies was not taken");
 const rows = getAllInstruments();
