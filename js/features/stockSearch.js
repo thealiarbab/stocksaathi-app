@@ -17,6 +17,8 @@
 // =============================================================================
 
 import { getCanonicalCategory } from "../data/universe.js";
+import { sizeOf } from "../data/companySize.js";
+import { isDefence } from "../data/defence.js";
 import { AMT, figureLimits, inr, norm, parseAmount } from "./figureWords.js";
 
 // ---------------------------------------------------------------------------
@@ -155,7 +157,7 @@ const SECTOR_WORDS = [
   [/\b(nbfcs?|lenders?|lending|finance companies)\b/, "NBFC"],
   [/\b(chemicals?|specialty chemicals?|fertili[sz]ers?|agro ?chemicals?|paints?)\b/, "Chemicals"],
   [/\b(infra|infrastructure|construction|epc|railways?|rail)\b/, "Infrastructure"],
-  [/\b(defen[cs]e|defence stocks)\b/, "Infrastructure"],
+  [/\b(defen[cs]e|military)\b/, "Defence"],
   [/\b(healthcare|hospitals?|diagnostics?)\b/, "Healthcare"],
   [/\b(retail|retailers?|e ?commerce|shopping)\b/, "Retail"],
   [/\b(aviation|airlines?)\b/, "Aviation"],
@@ -321,7 +323,7 @@ function understand(qn) {
   } else if ((m = take(/\bmid ?caps?\b/))) {
     f.cap = "mid"; chips.push({ id: "size", label: "Mid-sized companies", phrase: m[0].trim() });
   } else if ((m = take(/\bsmall ?caps?\b|\bsmall companies\b|\bmicro ?caps?\b/))) {
-    f.cap = "micro"; chips.push({ id: "size", label: "Small companies", phrase: m[0].trim() });
+    f.cap = "small"; chips.push({ id: "size", label: "Small companies", phrase: m[0].trim() });
   }
   if (!limited("dy") && (m = take(/\b(high )?(dividends?|dividend yield|yield|passive income|income|payouts?)\b/))) {
     f.dyMin = 2; if (!sort) sort = { key: "dy", dir: -1, label: "Highest dividend first" };
@@ -617,10 +619,10 @@ export function search(query, list, opts = {}) {
     // Funds have a unit value (NAV), not a share price: price words never mean them.
     if (it.kind === "MF" && !u.kind && (u.sharesOnly || f.pMax != null || f.pMin != null || u.sort)) return false;
     if (u.sharesOnly && it.kind === "ETF") return false;
-    if (sectorFilter && !sectorFilter.has(getCanonicalCategory(it))) return false;
+    if (sectorFilter && !sectorFilter.has(getCanonicalCategory(it)) && !(sectorFilter.has("Defence") && isDefence(it))) return false;
     if (likeOf && it.symbol === likeOf.symbol) return false;
     if (f.tierMin && tierOf(it) < f.tierMin) return false;
-    if (f.cap && (it.capBucket || it.cap_bucket) !== f.cap) return false;
+    if (f.cap && sizeOf(it) !== f.cap) return false;
     if (!_snap) return true;   // price-based filters wait for the snapshot
     const s = snapOf(it.symbol) || {};
     const p = priceOf(it);

@@ -21,6 +21,8 @@ import { dailyShape, loadSearchSnapshot, onSearchSnapshot, snapOf, search as sea
 import { mountSearchSuggest } from "../features/stockSearchUi.js";
 import { screenerUrl, sortedAsk } from "../features/sortedAsk.js";
 import { inr } from "../features/figureWords.js";
+import { hintsIn } from "../features/askHints.js";
+import { SIZE_WORD, sizeOf } from "../data/companySize.js";
 import { FUND_CATEGORIES, categoryWord, fundCategory, fundGoal, fundHasEnded, fundRowLine, fundRowName, fundRowPlan, goalFunds, isListedVersion, oncePerFund, opensOn, sortByName } from "../data/funds.js";
 import { fundsFoot, fundsWait, goalHtml, goalsHtml } from "./stocks/fundHead.js";
 import { icon as lineIcon } from "../components/icons.js";
@@ -210,29 +212,6 @@ let _debounceTimer = null;
 let _visibleSymbols = new Set();
 let _cardObserver = null;
 let _dehydrateObserver = null;
-
-// Keywords that let the Ask-Saathi prefilter narrow a 2k-candidate pool down
-// to ~150 without sending everything to the LLM. Maps lowercase tokens to
-// filter predicates applied against the full-universe row shape.
-const CAP_KEYWORDS = {
-  largecap: ["mega", "large"], "large cap": ["mega", "large"], "large-cap": ["mega", "large"],
-  "tier 1": ["mega", "large"], "tier1": ["mega", "large"], "top tier": ["mega", "large"],
-  midcap: ["mid"], "mid cap": ["mid"], "mid-cap": ["mid"],
-  "tier 2": ["mid"], "tier2": ["mid"], "second tier": ["mid"],
-  smallcap: ["small", "micro"], "small cap": ["small", "micro"], "small-cap": ["small", "micro"],
-  "low cap": ["small", "micro"], "low-cap": ["small", "micro"],
-  microcap: ["micro"], "micro cap": ["micro"], "micro-cap": ["micro"],
-  penny: ["micro"], "penny stock": ["micro"],
-  bluechip: ["mega"], "blue chip": ["mega"], "blue-chip": ["mega"],
-  nifty50: ["mega"], "nifty 50": ["mega"], "top 50": ["mega"], "top 100": ["mega", "large"],
-};
-const RISK_KEYWORDS = {
-  safe: "low", stable: "low", defensive: "low", steady: "low",
-  conservative: "low", boring: "low", "low risk": "low", "low-risk": "low",
-  risky: "high", volatile: "high", speculative: "high", aggressive: "high",
-  punt: "high", "high risk": "high", "high-risk": "high", momentum: "high",
-  moderate: "med", balanced: "med", "medium risk": "med",
-};
 
 // An account on a small starting amount (Reality Mode) gets one more chip in
 // the Popular row: the stocks its cash can buy one share of.
@@ -2223,61 +2202,10 @@ async function runAiSearch(query, render, showGoals) {
 // making every NSE symbol reachable.
 function buildAiSearchCandidates(query) {
   const full = getAllInstruments();
-  const byCap = new Map(full.map(i => [i.symbol, i.capBucket || "unknown"]));
   const q = query.toLowerCase();
 
-  // 1) Parse hints
-  const capHints = new Set();
-  for (const [kw, buckets] of Object.entries(CAP_KEYWORDS)) {
-    if (q.includes(kw)) buckets.forEach(b => capHints.add(b));
-  }
-  const riskHints = new Set();
-  for (const [kw, r] of Object.entries(RISK_KEYWORDS)) {
-    if (q.includes(kw)) riskHints.add(r);
-  }
-  const sectorHints = new Set();
-  for (const s of getAllSectors()) {
-    const sl = s.toLowerCase();
-    if (sl && sl !== "other" && q.includes(sl)) sectorHints.add(s);
-  }
-  // Broader keyword → sector aliases that NSE doesn't name directly.
-  // NOTE: each value MUST be a sector string that actually exists in the
-  // universe (curated.js + universeFull.json). Banking/Pharma/Insurance are
-  // curated-only — Tier-2 banks fall back to "Other" so the keyword still
-  // helps narrow the curated subset.
-  const SECTOR_ALIASES = {
-    bank: "Banking", banks: "Banking", banking: "Banking", psu: "Banking",
-    pharma: "Pharma", pharmaceutical: "Pharma", drug: "Pharma", medicine: "Pharma",
-    it: "IT Services", tech: "IT Services", software: "IT Services", saas: "IT Services",
-    auto: "Auto", car: "Auto", motor: "Auto", vehicle: "Auto", "ev": "Auto", "electric vehicle": "Auto",
-    fmcg: "FMCG", consumer: "Consumer", "consumer goods": "FMCG",
-    "consumer electronics": "Consumer Elec", appliance: "Consumer Elec", electronic: "Consumer Elec",
-    metal: "Metals", steel: "Metals", aluminium: "Metals", copper: "Metals", mining: "Metals",
-    oil: "Energy", gas: "Energy", energy: "Energy", petroleum: "Energy", refinery: "Energy",
-    power: "Power", electric: "Power", utility: "Power", utilities: "Power", renewable: "Power", solar: "Power",
-    realty: "Real Estate", "real estate": "Real Estate", property: "Real Estate", housing: "Real Estate",
-    cement: "Cement",
-    telecom: "Telecom", mobile: "Telecom", "5g": "Telecom",
-    insurance: "Insurance",
-    finance: "NBFC", nbfc: "NBFC", lending: "NBFC", financial: "NBFC", financier: "NBFC",
-    chemical: "Chemicals", specialty: "Chemicals",
-    fertilizer: "Chemicals", fertiliser: "Chemicals", agro: "Chemicals", agri: "Chemicals",
-    paint: "Chemicals", agrochemical: "Chemicals",
-    infrastructure: "Construction", infra: "Construction",
-    construction: "Construction", builder: "Construction", "epc": "Construction",
-    shipping: "Services", shipyard: "Services", port: "Services", logistics: "Services",
-    courier: "Services", warehouse: "Services", transport: "Services", "supply chain": "Services",
-    media: "Services", broadcaster: "Services", entertainment: "Services",
-    travel: "Services", hotel: "Services", hospitality: "Services", tourism: "Services",
-    airline: "Services", aviation: "Services",
-    retail: "Services", ecommerce: "Services", internet: "Services",
-    healthcare: "Healthcare", hospital: "Healthcare", diagnostic: "Healthcare", clinic: "Healthcare",
-    diversified: "Conglomerate", conglomerate: "Conglomerate",
-    etf: "ETF", "exchange traded": "ETF", "index fund": "ETF",
-  };
-  for (const [kw, sec] of Object.entries(SECTOR_ALIASES)) {
-    if (q.includes(kw)) sectorHints.add(sec);
-  }
+  // 1) An industry, a size or a risk in the words (js/features/askHints.js)
+  const fits = hintsIn(q, getAllSectors());
 
   // 1b) Parse numeric hints — "PE < 30", "P/E under 20", "yield > 2%", "yield over 3",
   //     "beta below 1". These are precise signals the LLM has to otherwise
@@ -2301,9 +2229,7 @@ function buildAiSearchCandidates(query) {
 
   // 2) Prefilter
   let pool = full.slice();   // sorted below; the list itself is shared by every page
-  if (sectorHints.size) pool = pool.filter(i => sectorHints.has(i.sector));
-  if (capHints.size) pool = pool.filter(i => capHints.has(byCap.get(i.symbol)));
-  if (riskHints.size) pool = pool.filter(i => riskHints.has(i.risk || "med"));
+  if (fits) pool = pool.filter(fits);
   // Numeric filters are tolerant: rows missing the field pass through (Tier-2
   // typically has null pe/pb/divYield) so we don't over-prune the universe.
   if (numHints.peMax != null)  pool = pool.filter(i => i.pe == null || i.pe <= numHints.peMax);
@@ -2744,10 +2670,8 @@ function renderStockCard(inst, state, wlSet) {
     if (inst.sector && inst.sector !== "Unknown") {
       rows.push(`<div class="ms-pop-row"><span class="ms-pop-key">Sector</span><span>${escapeHtml(inst.sector)}</span></div>`);
     }
-    if (inst.cap_bucket || inst.capBucket) {
-      const cap = inst.cap_bucket || inst.capBucket;
-      const capLabel = { mega: "Mega cap", large: "Large cap", mid: "Mid cap", small: "Small cap", micro: "Micro cap" }[cap] || cap;
-      rows.push(`<div class="ms-pop-row"><span class="ms-pop-key">Cap</span><span>${escapeHtml(capLabel)}</span></div>`);
+    if (sizeOf(inst)) {
+      rows.push(`<div class="ms-pop-row"><span class="ms-pop-key">Cap</span><span>${SIZE_WORD[sizeOf(inst)]}</span></div>`);
     }
     // Note: PE / Market Cap / Beta / DivYield no longer come from inst.* —
     // they are fetched on-demand from /api/fundamentals when the user opens
@@ -3260,9 +3184,7 @@ function escapeAttr(s) { return String(s ?? "").replace(/"/g, "&quot;").replace(
 function _isLowVolumeStock(inst, quote) {
   const vol = quote?.volume || 0;
   if (vol > 0 && vol < 50000) return true;
-  const cap = inst?.cap_bucket || inst?.capBucket || "";
-  if (cap === "micro" || cap === "small") return true;
-  return false;
+  return sizeOf(inst) === "small";
 }
 function _stalenessBadge(quote, inst, opts) {
   const o = opts || {};

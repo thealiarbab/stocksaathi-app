@@ -125,5 +125,25 @@ for (const q of ["companies that make phones", "companies that profit from rain"
 check("the kind", () => assert.deepEqual(["highest eps", "highest return on equity", "low pe stocks", "cheapest etf", "highest nav mutual fund"].map((q) => sortedAsk(q)?.kind), [null, null, "STOCK", "ETF", "MF"]));
 check("the address", () => assert.equal(screenerUrl(sortedAsk("pe under 20 stocks")), "/api/screener?metric=pe_ratio&order=asc&limit=12&kind=STOCK&max_pe=20"));
 
+// ---- Industries: an own list for defence, whole words only
+const { hintsIn } = await import("../js/features/askHints.js").catch(() => ({ hintsIn: () => () => false }));
+const sectors = [...new Set(all.map((i) => i.sector))];
+const allowed = (q) => { const fits = hintsIn(q, sectors); return fits && all.filter((i) => i.kind !== "MF" && fits(i)); };
+check("defence stocks", () => {
+  const r = find("defence stocks"), got = r.results.map((x) => x.symbol);
+  assert.deepEqual(r.chips.map((c) => c.label), ["Defence"]);
+  for (const s of ["HAL", "BEL", "BDL", "MAZDOCK", "GRSE", "COCHINSHIP"]) assert.ok(got.slice(0, 15).includes(s), `${s} is missing`);
+  for (const s of ["ADANIPORTS", "LT", "RVNL"]) assert.ok(!got.includes(s), `${s} makes no weapons`);
+  assert.ok(got.length > 15 && got.length < 45, String(got.length));
+});
+check("defence shares for the AI", () => { const got = allowed("which defence companies export the most").map((i) => i.symbol); assert.ok(got.includes("HAL") && !got.includes("ADANIPORTS")); });
+for (const q of ["companies that profit from rain", "is it good to have a credit card company", "companies that make toys", "unsafe products", "supportive management", "who exports the most"]) {
+  check(`no industry in: ${q}`, () => assert.equal(allowed(q)?.length ?? null, null));
+}
+for (const [q, sym, not] of [["it stocks", "TCS", "HDFCBANK"], ["indian it companies", "INFY", "RELIANCE"], ["hospitals with many beds", "APOLLOHOSP", "TCS"], ["banks for farmers", "SBIN", "TCS"],
+  ["electric vehicles", "MARUTI", "TCS"], ["airlines", "INDIGO", "TCS"], ["safe banks", "HDFCBANK", "TCS"]]) {
+  check(`industry in: ${q}`, () => { const got = allowed(q)?.map((i) => i.symbol) || []; assert.ok(got.includes(sym), `${sym} is missing`); assert.ok(!got.includes(not), `${not} is there`); });
+}
+
 console.log(failed ? `\n${failed} of ${n} failed.` : `All ${n} questions are read right.`);
 process.exit(failed ? 1 : 0);
