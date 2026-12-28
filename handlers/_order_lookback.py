@@ -42,7 +42,7 @@ import json
 from datetime import datetime
 from urllib.parse import quote as url_quote
 
-from _yahoo_price import yahoo_get
+from _yahoo_price import is_index, yahoo_get
 
 HOSTS = ("https://query1.finance.yahoo.com/v8/finance/chart",
          "https://query2.finance.yahoo.com/v8/finance/chart")
@@ -67,7 +67,7 @@ def parse_minutes(result):
     hour: (open, high, low) of what is surely a trade, or () for nothing."""
     meta = result.get("meta") or {}
     gran = meta.get("dataGranularity")
-    if gran == "1d":
+    if gran == "1d" or is_index(meta):
         return NO_MINUTES
     stamps = result.get("timestamp") or []
     if gran != "1m" or not stamps:

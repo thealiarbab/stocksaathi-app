@@ -158,6 +158,7 @@ class handler(BaseHTTPRequestHandler):
             ex.shutdown(wait=False, cancel_futures=True)
 
         apply_eod_prev(quotes)
+        quotes = {s: quotes.get(s) for s in syms}  # another company's price is taken out
         hits = sum(1 for v in quotes.values() if v)
         self._json(200, {"ok": True, "quotes": quotes, "hits": hits, "total": len(syms),
                          "failed": [s for s in syms if s in failed]})

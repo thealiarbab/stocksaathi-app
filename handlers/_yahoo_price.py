@@ -18,6 +18,14 @@ The fix is to believe the bars when they are newer than the meta price.
 _STALE_S = 3 * 24 * 3600
 
 
+def is_index(meta):
+    """Yahoo answers "NV20.NS" with the index NIFTY50 VALUE 20 (12,352.75) and
+    not with the fund of that name (Rs 14.52): bought and sold at index points
+    from 4 November to 24 December 2026. An index asked for by its own name
+    ("^NSEI") is meant and stays."""
+    return meta.get("instrumentType") == "INDEX" and not str(meta.get("symbol") or "").startswith("^")
+
+
 def pick_price(result):
     """Return (price, ts_seconds, prev_close_from_chart) or (None, None, None).
 
@@ -26,6 +34,8 @@ def pick_price(result):
     close wins when the meta price is older than that bar.
     """
     meta = result.get("meta") or {}
+    if is_index(meta):
+        return None, None, None
     stamps = result.get("timestamp") or []
     closes = ((result.get("indicators", {}).get("quote") or [{}])[0].get("close") or [])
 

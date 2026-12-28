@@ -28,6 +28,10 @@ import urllib.error
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, quote as url_quote
 
+import os as _os_yp, sys as _sys_yp
+_sys_yp.path.insert(0, _os_yp.path.dirname(_os_yp.path.abspath(__file__)))
+from _yahoo_price import is_index  # noqa: E402
+
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
       "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -78,13 +82,19 @@ def fetch_yahoo(symbol, range_, interval, period1=None, period2=None, events=Fal
     # BSE-only listings 404 on ".NS" — try NSE first, then ".BO". See the
     # same fallback in quote.py / quotes.py / live-quote.py.
     # An index ("^NSEI", "^BSESN") is its own ticker: no exchange suffix.
-    tickers = [symbol] if ("." in symbol or symbol.startswith("^")) else [f"{symbol}.NS", f"{symbol}.BO"]
+    # "-SM.NS" before ".BO": RAJPUTANA at BSE is another company than the small
+    # share RAJPUTANA at NSE. Asked only when Yahoo has no ".NS".
+    ns, sm, bo = f"{symbol}.NS", f"{symbol}-SM.NS", f"{symbol}.BO"
+    tickers = [symbol] if ("." in symbol or symbol.startswith("^")) else [ns, sm, bo]
+    not_ns = 0
     # "Yahoo answered: no such symbol / no candles" is not an outage. Count
     # the real failures (timeout, connection, 429, 5xx) apart so a symbol
     # Yahoo does not carry gets a 404, and only a real failure gets 502.
     failed = False
     t0 = time.monotonic()
     for ticker, base in ((t, b) for t in tickers for b in YAHOO_HOSTS):
+        if ticker == sm and not_ns < len(YAHOO_HOSTS):
+            continue
         left = YAHOO_DEADLINE_S - (time.monotonic() - t0)
         if left < 0.5:
             failed = True
@@ -106,6 +116,8 @@ def fetch_yahoo(symbol, range_, interval, period1=None, period2=None, events=Fal
         except urllib.error.HTTPError as e:
             if e.code != 404:
                 failed = True
+            elif ticker == ns:
+                not_ns += 1
             continue
         except Exception:
             failed = True
@@ -139,6 +151,13 @@ def fetch_yahoo(symbol, range_, interval, period1=None, period2=None, events=Fal
                 "c": int(round(c * 100)),
                 "v": int(v or 0),
             })
+        if is_index(meta):
+            # The index in place of the fund (_yahoo_price.py). The days before
+            # are the fund's own; today's bar and every minute are the index.
+            if interval in _INTRADAY:
+                continue
+            while len(ohlc) > 1 and not 1 / 3 < ohlc[-1]["c"] / max(1, ohlc[-2]["c"]) < 3:
+                ohlc.pop()
         if not ohlc:
             continue
         return {

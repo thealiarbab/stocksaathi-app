@@ -387,6 +387,7 @@ def fetch_yahoo_one(symbol):
             ts_ms = int(picked_ts) * 1000
             quote = {
                 "symbol": symbol,
+                "ticker": ticker,
                 "price": float(price),
                 "prev_close": float(prev),
                 "change_pct": ((float(price) - float(prev)) / float(prev)) if prev else 0.0,

@@ -170,7 +170,11 @@ class handler(BaseHTTPRequestHandler):
             code = 404 if data["error"] == "no_data" else 502
             self._json(code, {"ok": False, **data}, nocache=nocache)
             return
-        apply_eod_prev({symbol: data})
+        answer = {symbol: data}
+        apply_eod_prev(answer)
+        if symbol not in answer:  # another company's price
+            self._json(404, {"ok": False, "error": "no_data", "symbol": symbol}, nocache=nocache)
+            return
         self._json(200, {"ok": True, **data}, nocache=nocache)
 
     def do_OPTIONS(self):

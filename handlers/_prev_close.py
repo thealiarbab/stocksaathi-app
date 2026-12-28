@@ -119,12 +119,24 @@ def eod_prev_closes(quotes, timeout=2.5):
     return out
 
 
+def _another_company(symbol, quote, prev):
+    """NSE closed at `prev`, and this price came from ".BO", which is only asked
+    when Yahoo did not find the share at NSE. The same letters can be another
+    company there (RAJPUTANA: Rs 29.50 at BSE, Rs 210.80 at NSE)."""
+    return ("." not in symbol and str(quote.get("ticker") or "").endswith(".BO")
+            and not 0.75 < quote["price"] / prev < 1.33)
+
+
 def apply_eod_prev(quotes):
-    """Overwrite prev_close / change_pct in place on fetched quote dicts."""
+    """Overwrite prev_close / change_pct in place on fetched quote dicts. A price
+    of another company is taken out."""
     live = {s: q for s, q in quotes.items() if q and q.get("price")}
     prevs = eod_prev_closes(live)
     for s, prev in prevs.items():
         q = live[s]
+        if prev and _another_company(s, q, prev):
+            del quotes[s]
+            continue
         q["prev_close"] = prev
         q["change_pct"] = (q["price"] - prev) / prev if prev else 0.0
     return quotes
