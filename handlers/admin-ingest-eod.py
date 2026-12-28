@@ -39,6 +39,10 @@ admin_ingest_share_events() (migration 2026-12-24b).
 With "symbol_changes": [[old, new, day], ...] (same script): shares with a new
 name, moved by admin_ingest_symbol_changes() (migration 2026-12-28h).
 
+With "trade_rules": [[symbol, band in percent or null, step in paise or null],
+...] (scripts/sync_trade_rules.py): how far a limit may lie from the last close
+and in which steps, stored by admin_ingest_trade_rules() (migration 2026-12-31f).
+
 With "nse_holidays": [[YYYY-MM-DD, name], ...] (the whole calendar,
 scripts/sync_nse_holidays.py --push): public.nse_holidays is made equal to it
 for the years it covers. send_daily_recap() sends nothing on those days.
@@ -249,6 +253,12 @@ class handler(BaseHTTPRequestHandler):
             # Shares that got a new name (same script).
             try:
                 return self._respond(200, _post("rpc/admin_ingest_symbol_changes", {"p": data["symbol_changes"]}, timeout=55))
+            except Exception as e:
+                return self._respond(500, {"ok": False, "error": str(e)[:300]})
+        if data.get("trade_rules") is not None:
+            # Price bands and price steps of the exchange.
+            try:
+                return self._respond(200, _post("rpc/admin_ingest_trade_rules", {"p": data["trade_rules"]}, timeout=30))
             except Exception as e:
                 return self._respond(500, {"ok": False, "error": str(e)[:300]})
         if data.get("nse_holidays") is not None:

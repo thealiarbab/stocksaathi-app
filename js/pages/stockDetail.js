@@ -10,6 +10,7 @@ import { getQuote, getHistory, getMfHistory, historyNow, subscribeToQuotes, getF
 import { buildOrderBook, buildRecentTrades } from "../data/orderBook.js";
 import { getPriceAt, getTodayChange, marketStatus } from "../data/prices.js";
 import { endTurn, endCame, seenOf } from "../data/dayEnd.js";
+import { loadLimitRange } from "../data/limitRange.js";
 import { fitting, perShareNow, quoteNow } from "../data/splitDay.js";
 import { rollDigits } from "../components/figures.js";
 import { mountValueChart } from "../components/valueChart.js";
@@ -30,7 +31,7 @@ import { morphHtml } from "../components/morph.js";
 import { rmLookOn } from "../features/realityLook.js";
 import { headsUpInPanel, headsUpFor, panelOrder, noteHeadsUp, headsUpSlotHtml, paintHeadsUp, resetHeadsUp } from "./stock/headsUp.js";
 import { escapeHtml, escapeAttr } from "./stock/html.js";
-import { _tradeBusy, placeMfOrder, fundUnits, orderStart, toast, promptSignupToTrade, openWhen, openPriceWords, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw } from "./stock/orderFlow.js";
+import { _tradeBusy, placeMfOrder, fundUnits, orderStart, toast, promptSignupToTrade, openWhen, openPriceWords, limitRangeWords, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw } from "./stock/orderFlow.js";
 import { ui, qtySelectorHandle, setUi, setQtySelectorHandle } from "./stock/store.js";
 import { mountOrderSteps } from "./stock/orderSteps.js";
 import { isUi2 } from "../features/ui2.js";
@@ -1513,7 +1514,7 @@ function render(inst, symbol) {
                 value="${ui._limitDirty ? ui.limitPrice : ui.limitPrice || (curPrice > 0 ? (curPrice/100).toFixed(2) : "")}" inputmode="decimal" />
               <div class="dim text-xs" style="margin-top: 4px;">
                 ${!ms.open
-                  ? `Fills from the open once the price is ${ui.side === "BUY" ? "at or below" : "at or above"} this. Must be within 20% of the last price.`
+                  ? `Fills from the open once the price is ${ui.side === "BUY" ? "at or below" : "at or above"} this. <span id="limit-range">${limitRangeWords(symbol, curPrice)}</span>`
                   : ui.side === "BUY"
                     ? "Fires when market price drops to this level or lower."
                     : "Fires when market price rises to this level or higher."}
@@ -1904,6 +1905,11 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
 
   const limitInput = main.querySelector("#limit-price-input");
   if (limitInput) {
+    // The exchange's range for this share: only its own words change.
+    loadLimitRange(symbol).then((r) => {
+      const words = r && main.querySelector("#limit-range");
+      if (words) words.textContent = limitRangeWords(symbol, curPrice);
+    });
     on(limitInput, "input", (e) => {
       const v = parseFloat(e.target.value);
       // An emptied box is an empty price: the order check asks for one.

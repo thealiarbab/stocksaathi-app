@@ -196,6 +196,10 @@ jobs:
       - name: A limit order asks first
         run: node scripts/test-order-asks.mjs
 
+      # How far a limit may lie from the last close, and in which price steps.
+      - name: Range and steps of a limit order
+        run: node scripts/test-limit-range.mjs
+
       # Logging out or deleting the account leaves nothing about the student
       # in the browser; a new saved key must be listed as personal or device.
       - name: Logout clears the browser

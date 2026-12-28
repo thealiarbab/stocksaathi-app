@@ -19,6 +19,7 @@
 // waits for the next NAV. Max redeems all free units, not rupees turned back
 // into units, or a small rest would stay.
 import { pricesOnWay } from "../../state.js";
+import { limitRange, loadLimitRange } from "../../data/limitRange.js";
 import { sharesBehind } from "../../data/splitDay.js";
 import { icon } from "../../components/icons.js";
 import { clock24 } from "../../components/figures.js";
@@ -28,7 +29,7 @@ import { formatPrice, formatQty } from "../../money.js";
 import { getState, getPortfolioValue } from "../../state.js";
 import { headsUpFor, noteHeadsUp, headsUpPlaced } from "./headsUp.js";
 import { escapeHtml } from "./html.js";
-import { checkForSteps, checkFundForSteps, sendFromSteps, fundUnits, unitsWaiting, stepsCancelled, stepsError, promptSignupToTrade, toast } from "./orderFlow.js";
+import { checkForSteps, checkFundForSteps, sendFromSteps, limitRangeWords, roundedLine, fundUnits, unitsWaiting, stepsCancelled, stepsError, promptSignupToTrade, toast } from "./orderFlow.js";
 import { ui } from "./store.js";
 
 const KNOB = 54;          // px, the knob's width (css/ui.css .o2-knob)
@@ -239,11 +240,22 @@ export function mountOrderSteps(el, first) {
       limitBox.querySelector("small").textContent = c.curPrice > 0 ? `Now ${formatPrice(c.curPrice)}` : "";
       if (st.price == null && document.activeElement !== limitInput) limitInput.value = ui.limitPrice ? inr(Number(ui.limitPrice).toFixed(2)) : "";
       limitBox.querySelector("p").textContent = !open()
-        ? `Fills from the open once the price is ${b ? "at or below" : "at or above"} this. It must be within 20% of the last price.`
-        : b ? "Buys when the price is at or below this." : "Sells when the price is at or above this.";
+        ? `Fills from the open once the price is ${b ? "at or below" : "at or above"} this.${rangeWords()}`
+        : `${b ? "Buys when the price is at or below this." : "Sells when the price is at or above this."}${rangeWords()}`;
     }
     $(".o2-ask").textContent = fund() ? (b ? "How much?" : "How much to redeem?") : b ? "How many shares?" : "How many to sell?";
     paintQty();
+  }
+
+  // The exchange's range for this share, once it is known.
+  let ranged = "";
+  function rangeWords() {
+    if (!limitRange(c.symbol) && ranged !== c.symbol) {
+      ranged = c.symbol;
+      loadLimitRange(c.symbol).then((r) => { if (r && el.isConnected && st.step === 1) paintS1(); });
+    }
+    const words = limitRangeWords(c.symbol, c.curPrice);
+    return words && ` ${words}`;
   }
 
   // Commas while the digits after the point stay as they were typed.
@@ -443,7 +455,7 @@ export function mountOrderSteps(el, first) {
         : `Fills from the open, ${clock24(p.when)}, once the price gets to yours. Virtual money.`;
     }
     drawBill(rows);
-    $(".o2-fine").textContent = fine;
+    $(".o2-fine").textContent = [roundedLine(p), fine].filter(Boolean).join(" ");
   }
 
   // Saathi's line: the heads-up when one fits this order, else what the order

@@ -137,6 +137,14 @@ on a schedule. The user does **not** need the app open.
   buy that costs more than its 20% headroom and the free cash is closed at the
   first try (`cancel_reason = 'opened_too_high'`). A share that only BSE has gets
   its evening check when BSE's file comes in (`ingest_bse`).
+- **Price band and steps** (`2026-12-31f`): NSE's band of each share (2, 5, 10,
+  20, 40%, from `sec_list.csv`) counts from the last close; the step comes from
+  the close of the last trading day of the month before (0.01 under 250, 0.05 to
+  1,000, 0.10 to 5,000, 0.50 to 10,000, 1.00 to 20,000, then 5.00; ETFs 0.01, SME
+  0.05 at most). A buy limit is rounded down, a sale up. NSE sets no band for
+  shares with futures: they keep 20% of the last price, against typing slips.
+  Shares that only BSE has are not in the list. Rows older than 10 days are not
+  used. Never wait for `limit_range` in front of an order.
 - **Expiry:** orders are valid 30 days (`expires_at`). pg_cron `order-expiry`
   (`admin_expire_orders`, 02:00 IST) warns 3 days ahead and then cancels with a
   refund; both steps write a `user_notices` row. A SELL for shares no longer
