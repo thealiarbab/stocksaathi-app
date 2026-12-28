@@ -16,7 +16,9 @@ prices from before that trading day, and returns every stock where a same-day
 Yahoo price disagrees with the exchange close by more than 15%.
 
 With "exchange": "BSE" (bse-eod.yml) the rows are BSE closes for our
-BSE-only stocks and go to bse_eod_prices only (see ingest_bse).
+BSE-only stocks and go to bse_eod_prices only (see ingest_bse). Waiting orders
+of those shares then get their evening check (admin_eod_sweep), as the NSE
+ones do inside apply_nse_eod.
 
 After every import, admin_refresh_instrument_status() marks rights
 entitlements that have stopped trading as expired (migration 2026-10-19b).
@@ -123,7 +125,17 @@ def ingest_bse(trade_date, rows):
     for i in range(0, len(records), CHUNK):
         _post("bse_eod_prices?on_conflict=symbol,trade_date", records[i:i + CHUNK],
               prefer="resolution=merge-duplicates,return=minimal")
-    return {"ok": True, "exchange": "BSE", "stored": len(records), "status": refresh_status()}
+    return {"ok": True, "exchange": "BSE", "stored": len(records), "eod_sweep": evening_check(trade_date),
+            "status": refresh_status()}
+
+
+def evening_check(trade_date):
+    """Waiting orders against the day's own prices. Never fails an import: the
+    next one looks again, and an order that is filled is not looked at twice."""
+    try:
+        return _post("rpc/admin_eod_sweep", {"p_trade_date": trade_date}, timeout=30)
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:200]}
 
 
 def set_holidays(rows):

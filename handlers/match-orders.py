@@ -187,6 +187,40 @@ def _load_live_quote():
     return mod
 
 
+# (symbol, day) -> (opening price in paise or 0, when it was asked for). A saved
+# price (quote_cache) carries no opening price, only one fresh from the source.
+_OPENS = {}
+_ASK_OPEN_AGAIN_S = 50
+
+
+def _keep_open(sym, q):
+    if _IST is None or not q.get("ts_ms"):
+        return
+    if len(_OPENS) > 5000:
+        _OPENS.clear()
+    day = datetime.fromtimestamp(q["ts_ms"] / 1000, tz=_IST).date()
+    _OPENS[(sym, day)] = (int(round(float(q.get("day_open") or 0) * 100)), time.time())
+
+
+def opening_price(sym, day):
+    """The opening price of that day in paise, 0 when it is not known (yet)."""
+    return _OPENS.get((sym, day), (0, 0))[0]
+
+
+def ask_opening_prices(symbols, day, until):
+    """Asks the source where it is not known, up to the time `until`."""
+    ask = [s for s in symbols if not opening_price(s, day)
+           and time.time() - _OPENS.get((s, day), (0, 0))[1] > _ASK_OPEN_AGAIN_S]
+    for i in range(0, len(ask), MAX_SYMBOLS_PER_BATCH):
+        if time.time() > until:
+            break    # the rest next minute
+        try:
+            for sym, q in (_load_live_quote().fetch_yahoo_batch(ask[i:i + MAX_SYMBOLS_PER_BATCH]) or {}).items():
+                _keep_open(sym, q)
+        except Exception:
+            continue
+
+
 def equity_prices(symbols, ts_out=None):
     """{symbol: price_paise} for equity/ETF symbols. Best effort.
 
@@ -238,6 +272,7 @@ def equity_prices(symbols, ts_out=None):
             try:
                 out[sym] = int(round(float(q["price"]) * 100))
                 ts_out[sym] = int(q.get("ts_ms") or 0)
+                _keep_open(sym, q)
                 if not lq.size_unsure(q):
                     rows.append(lq._to_cache_row(q))
             except Exception:
@@ -336,9 +371,10 @@ def mf_prices(symbols, dates_out=None):
 def first_price_ms(created_at, open_ms):
     """The earliest price time (ms) an order may fill on. A real order meets
     only prices from after it: in a share that trades every few hours the last
-    price can be from long before the order. Orders from before 09:00 take
-    today's prices from the open on, those from 09:00 on not the opening
-    price, which was fixed before 09:15 (same rule as _order_lookback.py).
+    price can be from long before the order. Orders from before 09:10 take
+    today's prices from the open on: until then the exchange still collects
+    orders for the opening price. Those from 09:10 on do not get it, it is
+    fixed before 09:15 (same rule as _order_lookback.py).
     Price times are whole seconds, so the order's second is rounded up."""
     m = re.match(r"(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d(?::?\d\d)?)$", str(created_at or ""))
     if not m:
@@ -347,9 +383,18 @@ def first_price_ms(created_at, open_ms):
     placed = int(datetime.fromisoformat(f"{m[1]}T{m[2]}{zone}").timestamp() * 1000)
     if (m[3] or "").strip(".0"):
         placed += 1000
-    if placed < open_ms - 15 * 60_000:
+    if placed < open_ms - 5 * 60_000:
         return open_ms
     return max(placed, open_ms + 60_000)
+
+
+def _reached(side, limit, px):
+    return px <= limit if side == "BUY" else px >= limit
+
+
+def _not_in_database(msg):
+    """admin_fill_order_at_open (2026-12-31e) is not there yet, or taken out."""
+    return "admin_fill_order_at_open" in msg and ("PGRST202" in msg or "42501" in msg)
 
 
 def run_match(force=False, dry=False, backfill=False):
@@ -391,6 +436,20 @@ def run_match(force=False, dry=False, backfill=False):
         _now = datetime.now(tz=_IST)
         open_ms = int(_now.replace(hour=9, minute=15, second=0, microsecond=0).timestamp() * 1000)
 
+    # Orders that waited since before the open get the opening price of the
+    # day, not the price of the minute this runs in. A limit order is only a
+    # reason to ask for it when it would fill now.
+    def since_before_open(o):
+        return (_IST is not None and not backfill and (o.get("order_type") or "LIMIT") != "MF" and not o["symbol"].startswith("MF_")
+                and px_ts.get(o["symbol"], 0) >= open_ms and first_price_ms(o.get("created_at"), open_ms) == open_ms)
+
+    waited = {o["id"] for o in orders if prices.get(o["symbol"]) and since_before_open(o)}
+    if waited:
+        ask_opening_prices(sorted({
+            o["symbol"] for o in orders if o["id"] in waited and (
+                o.get("order_type") == "AMO_MARKET"
+                or _reached(o["side"], int(o["limit_price_paise"]), prices[o["symbol"]]))}), _now.date(), started + 25)
+
     filled, skipped, no_price, errors, closed = [], 0, [], [], []
     for o in orders:
         px = prices.get(o["symbol"])
@@ -405,13 +464,24 @@ def run_match(force=False, dry=False, backfill=False):
         limit = int(o["limit_price_paise"])
         side = o["side"]
         otype = o.get("order_type") or "LIMIT"
+        at_open = 0
+        if o["id"] in waited:
+            opened = opening_price(o["symbol"], _now.date())
+            if opened and (otype == "AMO_MARKET" or _reached(side, limit, opened)):
+                at_open = px = opened
+            elif otype == "AMO_MARKET":
+                # No opening price yet: it waits. In the evening it gets the
+                # exchange's own (admin_eod_sweep).
+                no_price.append(o["symbol"])
+                continue
         if otype in ("AMO_MARKET", "MF"):
-            # No price condition: an order at the open takes the first live
-            # price, a fund order the next published NAV. The fill core
-            # checks freshness / NAV date and says "wait" otherwise.
+            # No price condition: an order for the open takes the opening
+            # price (placed from 09:10 on: the first price after it), a fund
+            # order the next published NAV. The fill core checks freshness /
+            # NAV date and says "wait" otherwise.
             matches = True
         else:
-            matches = (px <= limit) if side == "BUY" else (px >= limit)
+            matches = _reached(side, limit, px)
         if backfill:
             # Make good at the price the user was promised when they placed
             # the order, not at whatever the market has drifted to since.
@@ -437,18 +507,22 @@ def run_match(force=False, dry=False, backfill=False):
             filled.append({"order_id": o["id"], "symbol": o["symbol"],
                            "side": side, "at_paise": px, "dry": True})
             continue
-        ok2, res = _rpc("admin_fill_limit_order", {
-            "p_order_id": o["id"],
-            "p_market_paise": px,
-            "p_enforce_limit": not backfill,
-        })
+        ok2, res = _rpc("admin_fill_order_at_open", {
+            "p_order_id": o["id"], "p_open_paise": at_open}) if at_open else (False, None)
+        if not at_open or (not ok2 and _not_in_database(str(res))):
+            ok2, res = _rpc("admin_fill_limit_order", {
+                "p_order_id": o["id"],
+                "p_market_paise": px,
+                "p_enforce_limit": not backfill,
+            })
         if ok2 and isinstance(res, dict) and res.get("ok"):
             filled.append({"order_id": o["id"], "symbol": o["symbol"],
                            "side": side,
                            "fill_price": res.get("fill_price")})
         elif ok2 and isinstance(res, dict) and res.get("reason"):
             # Closed by the fill core itself (a queued SELL for shares the
-            # user no longer holds); the user got a notice.
+            # user no longer holds, a buy that opened far above its held cash);
+            # the user got a notice.
             closed.append({"order_id": o["id"], "symbol": o["symbol"], "reason": res.get("reason")})
         else:
             msg = str(res)

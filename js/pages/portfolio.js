@@ -925,7 +925,7 @@ export function renderPortfolio(main) {
                         ? `${formatPrice(Number(o.reserved_cash || 0))} · allotted at the ${o.nav_from_date ? `${fmtDay(`${o.nav_from_date}T12:00:00+05:30`)} NAV or later` : "next NAV"}`
                         : `${o.qty} units · paid out at the ${o.nav_from_date ? `${fmtDay(`${o.nav_from_date}T12:00:00+05:30`)} NAV or later` : "next NAV"}`)
                     : otype === "AMO_MARKET"
-                      ? `${o.qty} at the first live price (last ${formatPrice(Number(o.limit_price_paise))})${o.side === "BUY" ? ` · ${formatPrice(Number(o.reserved_cash || 0))} held` : ""}`
+                      ? `${o.qty} at the opening price (last ${formatPrice(Number(o.limit_price_paise))})${o.side === "BUY" ? ` · ${formatPrice(Number(o.reserved_cash || 0))} held` : ""}`
                       : `${o.qty} × ${formatPrice(Number(o.limit_price_paise))}${o.side === "BUY" ? ` · ${formatPrice(Number(o.reserved_cash || 0))} reserved` : ""}`;
                   const validTill = o.expires_at ? ` · valid till ${fmtDay(o.expires_at)}` : "";
                   return `
@@ -1554,7 +1554,7 @@ function orderWords(o) {
     what: type === "MF"
       ? (buy ? `${formatPrice(reserve)}, allotted at ${nav}` : `${o.qty} units, paid out at ${nav}`)
       : type === "AMO_MARKET"
-        ? `${o.qty} at the first price after the open`
+        ? `${o.qty} at the opening price`
         : `${o.qty} at ${formatPrice(Number(o.limit_price_paise))}`,
     aside: reserve > 0 ? formatPrice(reserve) : "",
   };

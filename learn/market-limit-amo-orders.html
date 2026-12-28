@@ -323,7 +323,7 @@
           <tr><th scope="row">You set</th><td>Quantity only</td><td>Quantity and a price</td><td>Quantity (and a price, if it's a limit AMO)</td></tr>
           <tr><th scope="row">When it trades</th><td>Straight away, in market hours</td><td>Only if the price reaches your limit</td><td>When trading next opens</td></tr>
           <tr><th scope="row">Price risk</th><td>You may pay a little more, or get a little less, than the last price you saw</td><td>None above your limit, but it may never fill</td><td>The opening price can differ a lot from the last close</td></tr>
-          <tr><th scope="row">On StockSaathi</th><td>Fills at the current market price when you confirm</td><td>Fills at your price or better; valid for 30 days</td><td>Fills at the first market price after the open; valid for 30 days</td></tr>
+          <tr><th scope="row">On StockSaathi</th><td>Fills at the current market price when you confirm</td><td>Fills at your price or better; valid for 30 days</td><td>Fills at the opening price of the day; valid for 30 days</td></tr>
         </tbody>
       </table>
       <figcaption>Source: NSE investor material on order types and BSE's equity master circular for sessions;
@@ -376,7 +376,7 @@
       money.
     </p>
     <p>
-      A limit order fills at your price or better. A market AMO fills at the first market price after the open, and
+      A limit order fills at your price or better. A market AMO fills at the opening price of the day, and
       a buy AMO holds some extra cash in reserve so a higher opening price can still be paid for. Prices can be delayed,
       so StockSaathi is a practice tool, not a live trading feed.
     </p>

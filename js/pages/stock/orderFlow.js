@@ -244,6 +244,14 @@ function openWhen(ms) {
   return (ms?.nextOpenLabel || "").replace(/^Opens\s+/i, "") || "the next open";
 }
 
+// Which price an order for the open gets, for use inside a sentence. From 9:10
+// the opening price is already being fixed, so an order placed then gets the
+// next one (first_price_ms in handlers/match-orders.py).
+function openPriceWords(ms) {
+  const wait = ms?.nextOpenAt ? ms.nextOpenAt - serverNow() : Infinity;
+  return wait <= 5 * 60_000 ? "the first price after the open" : "the opening price";
+}
+
 const noPriceMsg = (symbol) => `There is no price for ${symbol} right now. Try again in a moment.`;
 
 // The widest NSE price band. place_limit_order refuses limits outside it.
@@ -411,14 +419,13 @@ async function checkOrder(inst, symbol, curPrice, holding, {
 
   // ---- After-hours AMO path --------------------------------------------
   // Mirror Groww: when NSE is closed, we never call apply_trade — we queue
-  // the order as a limit at the last-shown price, and the existing
-  // limit-order matcher fills it at the first tick after market open
-  // (which is mathematically the same as an AMO fill at the opening price).
+  // the order, and the matcher fills it after the open at the opening price
+  // of the day (admin_fill_order_at_open), not at the price of that minute.
   // This also sidesteps the apply_trade RPC hang that happens out-of-hours.
   const ms = marketStatus();
   if (!ms.open) {
-    // Market tab = fill at the first live price after the open; Limit tab =
-    // an AMO at the user's price.
+    // Market tab = fill at the opening price; Limit tab = an AMO at the
+    // user's price.
     const atOpen = ui.orderType !== "LIMIT";
     // An empty limit box asks for a price. It never takes the one on screen.
     const limitRupees = atOpen ? curPrice / 100 : parseFloat(ui.limitPrice);
@@ -441,7 +448,7 @@ async function checkOrder(inst, symbol, curPrice, holding, {
         : "Not enough cash to reserve for this AMO.", duration: 6000 });
       return null;
     }
-    return { path: "amo", madeAt, side, qty, atOpen, limitPaise, limitRupees, holdPaise, pricePaise: curPrice, when: openWhen(ms) };
+    return { path: "amo", madeAt, side, qty, atOpen, limitPaise, limitRupees, holdPaise, pricePaise: curPrice, when: openWhen(ms), openPrice: openPriceWords(ms) };
   }
 
   // ---- Limit order path — DB RPC reserves cash and records order --------
@@ -846,4 +853,4 @@ async function executeTrade(inst, side, qty, pricePaise, o = {}) {
   }
 }
 
-export { _tradeBusy, placeMfOrder, fundUnits, unitsWaiting, checkFundForSteps, orderStart, toast, promptSignupToTrade, openWhen, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw, checkForSteps, sendFromSteps, stepsCancelled, stepsError };
+export { _tradeBusy, placeMfOrder, fundUnits, unitsWaiting, checkFundForSteps, orderStart, toast, promptSignupToTrade, openWhen, openPriceWords, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw, checkForSteps, sendFromSteps, stepsCancelled, stepsError };

@@ -17,6 +17,7 @@ import json
 import socket
 import time
 import urllib.error
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote as url_quote
 
 from _yahoo_price import pick_price, yahoo_get
@@ -121,6 +122,20 @@ def ask(symbol, query, parse, get=None, try_s=None, learn=None):
     return None, None, None, failed
 
 
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _day_open(result, ts):
+    """The opening price of the day this price is from, or None. Compared with
+    NSE's own files of 24 and 28 December 2026: the same for 82 of 82."""
+    day = datetime.fromtimestamp(ts, tz=_IST).date()
+    bars = ((result.get("indicators") or {}).get("quote") or [None])[0] or {}
+    for t, o, h, l in zip(result.get("timestamp") or [], *(bars.get(k) or [] for k in ("open", "high", "low"))):
+        if t and datetime.fromtimestamp(t, tz=_IST).date() == day:
+            return float(o) if o and h and l and l - 0.005 <= o <= h + 0.005 else None
+    return None
+
+
 def _quote_of(result, ticker):
     """A price out of a daily chart, or None. Only rupees, never an index."""
     meta = result.get("meta") or {}
@@ -152,6 +167,7 @@ def _quote_of(result, ticker):
         "change_pct": (price - prev) / prev if prev else 0.0,
         "day_high": float(meta.get("regularMarketDayHigh") or price),
         "day_low": float(meta.get("regularMarketDayLow") or price),
+        "day_open": _day_open(result, picked_ts),
         "volume": int(meta.get("regularMarketVolume") or 0),
         "ts_ms": int(picked_ts) * 1000,
         "currency": "INR",

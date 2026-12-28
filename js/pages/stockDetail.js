@@ -30,7 +30,7 @@ import { morphHtml } from "../components/morph.js";
 import { rmLookOn } from "../features/realityLook.js";
 import { headsUpInPanel, headsUpFor, panelOrder, noteHeadsUp, headsUpSlotHtml, paintHeadsUp, resetHeadsUp } from "./stock/headsUp.js";
 import { escapeHtml, escapeAttr } from "./stock/html.js";
-import { _tradeBusy, placeMfOrder, fundUnits, orderStart, toast, promptSignupToTrade, openWhen, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw } from "./stock/orderFlow.js";
+import { _tradeBusy, placeMfOrder, fundUnits, orderStart, toast, promptSignupToTrade, openWhen, openPriceWords, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw } from "./stock/orderFlow.js";
 import { ui, qtySelectorHandle, setUi, setQtySelectorHandle } from "./stock/store.js";
 import { mountOrderSteps } from "./stock/orderSteps.js";
 import { isUi2 } from "../features/ui2.js";
@@ -1219,8 +1219,8 @@ function render(inst, symbol) {
   // 21 hours of every day, with NaN limit price.
   // ===================================================================
   if (!ms.open && inst.kind !== "MF") {
-    // After hours both tabs work: Market = fill at the first live price
-    // after the open (AMO_MARKET), Limit = an AMO at the user's price.
+    // After hours both tabs work: Market = fill at the opening price
+    // (AMO_MARKET), Limit = an AMO at the user's price.
     // Only pre-fill from a real live quote. Pre-fix: when liveQuote was
     // null at first render (typical for the first 1–10 s on cold load),
     // curPrice fell back to getPriceAt() → prices.js synthetic walk:
@@ -1489,7 +1489,7 @@ function render(inst, symbol) {
               <div style="font-weight: 600; color: var(--text-strong); margin-bottom: 2px;">${lineIcon("clock", { size: 16 })} Market closed: after-market order</div>
               <div class="dim">${ui.orderType === "LIMIT"
                 ? `Your order queues now and fills from the open (<strong style="color: var(--text-strong);">${escapeHtml(openWhen(ms))}</strong>) once the price reaches your limit.`
-                : `Your order queues now and fills at the first live price after the open (<strong style="color: var(--text-strong);">${escapeHtml(openWhen(ms))}</strong>). ${ui.side === "BUY" ? "20% extra is held in case it opens higher; the rest comes back after the fill." : ""}`}</div>
+                : `Your order queues now and fills at ${openPriceWords(ms)} (<strong style="color: var(--text-strong);">${escapeHtml(openWhen(ms))}</strong>). ${ui.side === "BUY" ? "20% extra is held in case it opens higher; the rest comes back after the fill." : ""}`}</div>
             </div>
           ` : ""}
 

@@ -20,7 +20,7 @@ const STUBS = {
   "components/tradeNote.js": `export const pickNote = () => null, showTradeNote = () => {};`,
   "data/marketData.js": `export const getFreshCachedQuote = () => ({ source: "live", pricePaise: 10000, ts: Date.now() }), getCachedQuotes = () => ({ TCS: { pricePaise: globalThis.__t.price || 10000 } });`,
   "data/splitDay.js": `export const orderStop = (s, sym, q, madeAt) => madeAt ? globalThis.__t.stopSent || "" : globalThis.__t.stop || "", splitToday = () => !!globalThis.__t.price;`,
-  "data/prices.js": `export const marketStatus = () => ({ open: globalThis.__t.open, nextOpenLabel: "Opens Mon 9:15 AM" });`,
+  "data/prices.js": `export const marketStatus = () => ({ open: globalThis.__t.open, nextOpenLabel: "Opens Mon 9:15 AM", nextOpenAt: new Date(Date.now() + (globalThis.__t.openIn ?? 600) * 60000) });`,
   "data/realCloses.js": `export const primeRealCloses = async () => {}, realBars = () => null;`,
   "data/universe.js": `export const getInstrument = () => null;`,
   "features/limitOrders.js": `export const listPendingOrders = async () => []; export const placeLimitOrder = (o) => new Promise((res, rej) => { globalThis.__t.sent.push(o); globalThis.__t.done = res; globalThis.__t.refuse = rej; });`,
@@ -122,6 +122,13 @@ Object.assign(ui, { side: "BUY", limitPrice: "95" }); modal.innerHTML = ""; T.se
 const plan = await flow.checkForSteps(STOCK, "TCS", 10000, null, { qty: 3, short: false, say: () => {} });
 is("new look: a plan for its second step, nothing sent, no box", [plan?.path, plan?.limitPaise, T.sent.length, box()], ["limit", 9500, 0, ""]);
 ui.limitPrice = "105"; T.asked = [];
+// An order for the open gets the opening price. From 9:10 on that one is already being fixed.
+Object.assign(T, { open: false }); ui.orderType = "MARKET";
+for (const [openIn, words] of [[600, "the opening price"], [6, "the opening price"], [4, "the first price after the open"]]) {
+  T.openIn = openIn;
+  is(`${openIn} minutes before the open the step says`, (await flow.checkForSteps(STOCK, "TCS", 10000, null, { qty: 3, short: false, say: () => {} }))?.openPrice, words);
+}
+Object.assign(T, { open: true }); ui.orderType = "LIMIT";
 is("new look: past the market it still asks", [await flow.checkForSteps(STOCK, "TCS", 10000, null, { qty: 3, short: false, say: () => {} }), T.asked.length], [null, 1]);
 
 say(bad ? `test-order-asks: ${bad} of ${checks} failed` : `test-order-asks: ok (${checks} checks)`);

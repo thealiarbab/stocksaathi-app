@@ -439,7 +439,7 @@ export function mountOrderSteps(el, first) {
       if (b && p.atOpen) rows.push(row("Set aside until it fills", formatPrice(p.holdPaise), "20% extra, the price can open higher"));
       else rows.push(row(b ? "Cost" : "You get about", formatPrice(p.qty * p.limitPaise)));
       fine = p.atOpen
-        ? `Waits for the open, ${clock24(p.when)}, and fills at the first price.${b ? " What is not used comes back." : ""} Virtual money.`
+        ? `Waits for the open, ${clock24(p.when)}, and fills at ${p.openPrice}.${b ? " What is not used comes back." : ""} Virtual money.`
         : `Fills from the open, ${clock24(p.when)}, once the price gets to yours. Virtual money.`;
     }
     drawBill(rows);
