@@ -78,6 +78,10 @@ on:
     # front end reads the committed JSON, not the table -- that never covered
     # this.
     - cron: "30 2 * * *"
+    # GitHub starts these about 7 hours late, so the run above lands in the
+    # afternoon. This one lands around 09:00 IST: a share with a new name has
+    # its full name on the day of the change.
+    - cron: "30 20 * * 0-4"
   workflow_dispatch: {}
 
 concurrency:

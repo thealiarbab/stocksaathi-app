@@ -5,9 +5,14 @@
 -- the old one: 11 names, 18 holdings, 3 waiting orders that could never fill.
 --
 -- scripts/sync_share_events.py posts NSE's own list of changes every day.
--- A change is applied only when the exchange's prices prove it: the new name's
+-- NSE announces a change days ahead, so it is on file before its day. On that
+-- morning, before the market opens (cron symbol-changes, 08:50), it is applied
+-- when the old name traded on the last trading day and the new name never did:
+-- 22 of 24 changes since October 2026 went exactly like that.
+-- Anything else waits for the exchange's prices to prove it: the new name's
 -- "previous close" on its first day is the old name's last close, and the old
--- name has not traded since. Everything moved is written down first.
+-- name has not traded since. The morning's changes are held against that in
+-- the evening. Everything moved is written down first.
 -- The share count, the average cost and cash are not touched.
 begin;
 
@@ -38,7 +43,8 @@ create or replace function public.admin_apply_symbol_changes(p_dry boolean defau
 returns table (old_symbol text, new_symbol text, status text, holdings int, trades int, orders int, watched int)
 language plpgsql security definer set search_path = public, pg_temp as $$
 #variable_conflict use_column
-declare r record; v_last record; v_first record; v_user uuid;
+declare r record; v_last record; v_first record; v_user uuid; v_morning boolean;
+        v_today date := (now() at time zone 'Asia/Kolkata')::date;
 begin
   for r in select c.* from public.symbol_changes c where c.applied_at is null
               and c.changed_on <= (now() at time zone 'Asia/Kolkata')::date order by c.changed_on, c.old_symbol loop
@@ -53,8 +59,14 @@ begin
      where e.symbol = r.old_symbol order by e.trade_date desc limit 1;
     select e.trade_date, e.prev_close_paise into v_first from public.nse_eod_prices e
      where e.symbol = r.new_symbol and e.trade_date >= r.changed_on order by e.trade_date limit 1;
+    -- The day itself: the new name has no prices yet.
+    v_morning := r.source = 'nse' and r.changed_on > v_today - 4
+      and not exists (select 1 from public.nse_eod_prices e where e.symbol = r.new_symbol)
+      and r.changed_on - v_last.trade_date <= 10
+      and v_last.trade_date = (select max(e.trade_date) from public.nse_eod_prices e where e.trade_date < r.changed_on)
+      and not exists (select 1 from public.nse_eod_prices e where e.trade_date >= r.changed_on);
     -- 'isin': put in by hand, both names have the same ISIN.
-    if r.source <> 'isin' and (v_last.trade_date is null or v_first.trade_date is null or v_last.trade_date >= v_first.trade_date
+    if r.source <> 'isin' and v_morning is not true and (v_last.trade_date is null or v_first.trade_date is null or v_last.trade_date >= v_first.trade_date
        or v_first.trade_date - v_last.trade_date > 10 or v_last.close_paise is distinct from v_first.prev_close_paise) then
       status := 'not proven by prices'; return next; continue;
     end if;
@@ -89,6 +101,11 @@ begin
     update public.limit_orders l set symbol = r.new_symbol where l.symbol = r.old_symbol;
     update public.watchlist w set symbol = r.new_symbol where w.symbol = r.old_symbol
        and not exists (select 1 from public.watchlist z where z.user_id = w.user_id and z.symbol = r.new_symbol);
+    -- The last price goes along, so the share keeps its value until the first trade.
+    insert into public.quote_cache (symbol, price_paise, prev_close_paise, day_high_paise, day_low_paise, volume, change_pct, ts_ms, source, updated_at, cached_at_ms)
+      select r.new_symbol, q.price_paise, q.prev_close_paise, q.day_high_paise, q.day_low_paise, q.volume, q.change_pct, q.ts_ms, q.source, q.updated_at, q.cached_at_ms
+        from public.quote_cache q where q.symbol = r.old_symbol
+      on conflict do nothing;
     update public.symbol_changes c set applied_at = now()
      where c.old_symbol = r.old_symbol and c.new_symbol = r.new_symbol and c.changed_on = r.changed_on;
     status := 'applied'; return next;
@@ -98,7 +115,7 @@ end $$;
 -- p: [[old, new, day], ...] from scripts/sync_share_events.py.
 create or replace function public.admin_ingest_symbol_changes(p jsonb) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
-declare v_done text; v_left text;
+declare v_done text; v_left text; v_wrong text;
 begin
   insert into public.symbol_changes (old_symbol, new_symbol, changed_on)
     select upper(trim(x->>0)), upper(trim(x->>1)), (x->>2)::date from jsonb_array_elements(p) x
@@ -111,7 +128,16 @@ begin
   if v_left is not null then
     perform public._ops_notify('symbol-change-open', interval '7 days', 'A held share has a new name and was not moved', v_left);
   end if;
-  return jsonb_build_object('ok', true, 'moved', v_done, 'open', v_left);
+  -- Moved in the morning: does the first day under the new name agree?
+  select string_agg(c.old_symbol || ' > ' || c.new_symbol, ', ') into v_wrong
+    from public.symbol_changes c
+    cross join lateral (select e.close_paise from public.nse_eod_prices e where e.symbol = c.old_symbol order by e.trade_date desc limit 1) o
+    cross join lateral (select e.prev_close_paise from public.nse_eod_prices e where e.symbol = c.new_symbol and e.trade_date >= c.changed_on order by e.trade_date limit 1) n
+   where c.source = 'nse' and c.applied_at > now() - interval '7 days' and o.close_paise is distinct from n.prev_close_paise;
+  if v_wrong is not null then
+    perform public._ops_notify('symbol-change-doubt', interval '7 days', 'A share was moved to a new name, but the prices do not follow on', v_wrong);
+  end if;
+  return jsonb_build_object('ok', true, 'moved', v_done, 'open', v_left, 'doubt', v_wrong);
 end $$;
 
 revoke execute on function public.admin_apply_symbol_changes(boolean), public.admin_ingest_symbol_changes(jsonb) from public, anon, authenticated;
@@ -129,5 +155,8 @@ insert into public.symbol_changes (old_symbol, new_symbol, changed_on, source) v
   -- Renamed before our closing prices begin. ISIN of both: INE0OWX01025.
   ('KEL',        'VISDEM',     '2026-08-06', 'isin')
 on conflict do nothing;
+
+-- 08:50 in India, before the market opens. The list is on file by then.
+select cron.schedule('symbol-changes', '20 3 * * 1-5', $$select public.admin_ingest_symbol_changes('[]'::jsonb)$$);
 commit;
 -- Then: select * from admin_apply_symbol_changes();  look at it, then (false).
