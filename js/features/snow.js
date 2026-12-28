@@ -86,6 +86,9 @@ const LAYER_CSS = `
 #xmas-switch[hidden],#xmas-switch:not(.off) .x{display:none}
 #xmas-switch:hover{color:var(--text)}
 #xmas-switch:focus-visible{outline:2px solid var(--brand);outline-offset:-6px;border-radius:10px}
+.cc-head #xmas-switch{position:static;flex:none;width:44px;height:44px;margin:-4px -6px}
+html[data-ui="2"] .cc-head #xmas-switch{margin:-4px 0}
+@media not all and (min-width:900px){html[data-ui="2"] .cc-head #xmas-switch{order:1}}
 @media (min-width:901px){.event-marquee{white-space:normal;height:auto;min-height:32px;text-align:center;padding:0 12px}.event-marquee-track{padding-left:0;animation:none}.event-marquee-again{display:none}}
 @media print{#xmas-snow,#xmas-bar,#xmas-dock,#xmas-switch,xmas-shops{display:none!important}}`;
 
@@ -269,8 +272,19 @@ function boxOver() {
     return false;
   });
 }
+// Saathi's page scrolls its own list: there the button stands in the bar above that list, beside
+// Share, and never over it. The page draws the bar anew at times; the button goes back in at once.
+function intoBar() {
+  const head = document.querySelector("#main .cc-head");
+  if (head && sw.parentNode !== head) {
+    head.insertBefore(sw, head.querySelector("#cc-share")?.nextSibling || null);
+    sw.removeAttribute("style"); spot = null;
+  } else if (!head && sw.parentNode !== document.body) { sw.hidden = true; document.body.append(sw); }
+  if (head) sw.hidden = false;
+  return !!head;
+}
 function placeSwitch() {
-  if (!sw) return;
+  if (!sw || intoBar()) return;
   const main = document.getElementById("main");
   const mode = pageMode();
   if (sw.hidden && performance.now() - stir < 600) return;      // the page is still being built: wait until its places are known
@@ -384,7 +398,7 @@ function startSnow() {
     mode = pageMode();
     const path = location.pathname, at = top, w = W, nc = Math.ceil(W / 8), nr = Math.ceil(H / 8), grid = new Uint8Array(nc * nr);
     if (path !== cellsPath) { lamps = []; wire = null; dirty = true; }
-    const text = [], found = [], pads = [], solid = [], lines = [], knobs = [], moves = [], R0 = top, R1 = top + H, range = document.createRange();
+    const text = [], found = [], pads = [], solid = [], lines = [], knobs = [], over = [], moves = [], stood = new Map(), panes = [], hid = (q) => !!q[4] && (q[3] <= q[4][0] || q[1] >= q[4][1]), R0 = top, R1 = top + H, range = document.createRange();
     let shop = null, bar0 = 0, spent = 0;
     const began = scanAt;
     const mark = (x0, y0, x1, y1, v = 1) => {                 // 1: words, 2: a box to buy or sell in
@@ -392,7 +406,7 @@ function startSnow() {
       for (let r = clamp(Math.floor((y0 - at - 4) / 8), 0, nr), e = clamp(Math.ceil((y1 - at + 4) / 8), 0, nr); r < e; r++) for (let i = r * nc + a; i < r * nc + z; i++) if (grid[i] < v) grid[i] = v;
     };
     const stack = [];
-    const push = (el, inside) => { for (let k = el.lastElementChild; k; k = k.previousElementSibling) stack.push([k, inside]); };
+    const push = (el, inside, box) => { for (let k = el.lastElementChild; k; k = k.previousElementSibling) stack.push([k, inside, box]); };
     if (mode !== "none" && main) stack.push(...[main, ...document.querySelectorAll("body > footer, #event-marquee-root")].map((el) => [el, 0]));
     const slice = () => {
       walk = 0;
@@ -400,9 +414,9 @@ function startSnow() {
       const t0 = performance.now(), sy = scrollY;
       while (stack.length) {
         if (performance.now() - t0 > 10) { spent += performance.now() - t0; walk = setTimeout(safe(() => { if (snow === s) slice(); }), 0); return; }
-        let [el, inside] = stack.pop();
-        const r = el.getBoundingClientRect(), y0 = r.top + sy, y1 = r.bottom + sy;
-        if (r.width === 0 && r.height === 0) { if (el.firstElementChild && getComputedStyle(el).display !== "none") push(el, inside); continue; }
+        let [el, inside, box] = stack.pop();          // box: from where to where the list around it shows
+        const r = el.getBoundingClientRect(), y0 = r.top + sy, y1 = r.bottom + sy, gone = (a, z) => !!box && (z < box[0] || a > box[1]);
+        if (r.width === 0 && r.height === 0) { if (el.firstElementChild && getComputedStyle(el).display !== "none") push(el, inside, box); continue; }
         if (y1 < R0 - TALL || y0 > R1 || r.right < 0 || r.left > W) continue;
         const tag = el.localName;
         if (tag === "xmas-shops") {
@@ -418,10 +432,10 @@ function startSnow() {
           continue;
         }
         if (el.matches(ORDER)) { moves.push([el, y0, true]); text.push([r.left, y0, r.right, y1]); mark(r.left - 6, y0 - 6, r.right + 6, y1 + 6, 2); continue; }
-        if (el.matches("a,button,input,select,[role=button]") && r.height > 14) knobs.push([r.left, y0, r.right, y1]);
+        if (el.matches("a,button,input,select,[role=button]") && r.height > 14 && !gone(y0, y1)) knobs.push([r.left, y0, r.right, y1]);
         if (tag === "table") mark(r.left, y0, r.right, y1);
         if (/^(svg|canvas|img|video|iframe|input|textarea|select)$/.test(tag)) {
-          text.push([r.left, y0, r.right, y1]); mark(r.left, y0, r.right, y1);
+          text.push([r.left, y0, r.right, y1, box]); mark(r.left, y0, r.right, y1);
           if (!/^(input|textarea|select)$/.test(tag)) continue;
         }
         if (tag === "hr" && !inside && r.width >= 120) { lines.push([el, r.left, y0, r.width, 0]); continue; }
@@ -436,7 +450,8 @@ function startSnow() {
           if (st.position === "fixed" || st.position === "sticky" || st.visibility === "hidden" || +st.opacity < .3) inside = 2;
           else if ((rad >= 4 || knob) && (!/^(transparent|rgba\(.*, 0\))$/.test(st.backgroundColor) || (parseFloat(st.borderTopWidth) > 0 && (!knob || !/, 0\)$|^transparent$/.test(st.borderTopColor))) || st.boxShadow !== "none" || st.backgroundImage !== "none")) {
             inside = 1;
-            if (knob && r.height <= 48 && r.width <= 260) solid.push([r.left, y0, r.right, y1]);
+            if (knob && r.height <= 48 && r.width <= 260) solid.push([r.left, y0, r.right, y1, box]);
+            if (knob && st.position === "absolute") over.push([el, rad]);
             if (was || r.width <= r.height * 1.25) { if (knob && !TRADE.test(el.textContent) && (!was || !el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) pads.push([el, r.left, y0, r.width, Math.min(rad, r.height / 2), r.height < 32 ? 3 : 4, r.height]); }
             if (!was && (r.width > r.height * 1.25 || r.height >= 64)) found.push([el, r.left, y0, r.width, Math.min(rad, r.height / 2), r.height < 40 ? 4 : r.height < 56 ? 5 : r.width < 100 ? 8 : 15, r.height]);
           } else if (!was && r.width >= 120) {                       // the line between two rows: a little snow lies on it too
@@ -452,9 +467,10 @@ function startSnow() {
         for (let k = el.firstChild; k; k = k.nextSibling) {
           if (k.nodeType !== 3 || !/\S/.test(k.data)) continue;
           range.selectNodeContents(k);
-          for (const q of range.getClientRects()) { text.push([q.left, q.top + sy, q.right, q.bottom + sy]); mark(q.left, q.top + sy, q.right, q.bottom + sy); }
+          for (const q of range.getClientRects()) { text.push([q.left, q.top + sy, q.right, q.bottom + sy, box]); mark(q.left, q.top + sy, q.right, q.bottom + sy); }
         }
-        push(el, inside);
+        if (scrolls(el)) { box = [Math.max(y0, box ? box[0] : y0), Math.min(y1, box ? box[1] : y1)]; stood.set(el, el.scrollTop); panes.push([r.left, box[0], r.right, box[1]]); }
+        push(el, inside, box);
       }
       let full = 0;
       for (let i = 0; i < grid.length; i++) full += grid[i] ? 1 : 0;
@@ -462,17 +478,20 @@ function startSnow() {
       cells = grid; cols = nc; rows = nr; cellsTop = at; cellsPath = path; scene = shop; head = bar0; moving = moves; readAt = began;
       cost = spent + performance.now() - t0;
       before = edges.concat(limbo).filter((e) => !e.el.isConnected && t0 - (e.lost = e.lost || t0) < 1500); limbo = [];
-      const taken = text.concat(solid);
-      edges = []; words = taken;
+      floats = over; lists0 = stood;
+      // Next to a list the list itself is what the snow keeps free of, whatever scrolls in it: so it does not grow and shrink with every line that passes.
+      const taken = text.concat(solid), own = (q) => !q[4], text1 = text.filter(own), taken1 = taken.filter(own).concat(panes), found1 = found.filter((q) => !pane(q[0]));
+      edges = []; words = taken.filter((q) => !hid(q));
       if (mode === "full") {
         const boxes = found.slice(0, 60), first = boxes.length;
         for (const q of pads) if (boxes.length < first + 44 && q[2] > R0) boxes.push(q);
         for (const [i, [el, x, y, w, rad, most, h]] of boxes.entries()) {
-          const shut = text.some((q) => q[1] > y - 2 && q[1] < y + (i >= first ? 4 : h < 64 ? 5 : 9) && q[0] < x + w && q[2] > x);
+          const list = pane(el), shut = (list ? text : text1).some((q) => q[1] > y - 2 && q[1] < y + (i >= first ? 4 : h < 64 ? 5 : 9) && q[0] < x + w && q[2] > x);
           if (cutOff(el, y, h)) continue;
           const p = slides(el);                        // half out of its list: no snow beside the list
           if (p) { const q = p.getBoundingClientRect(); if (x < q.left - 2 || x + w > q.right + 2) continue; }
-          const e = rooms(el, x, y, w, most, taken, found, R0, h);
+          const e = rooms(el, x, y, w, most, list ? taken : taken1, list ? found : found1, R0, h);
+          e.pane = list;
           // No room for snow: the box is still there, and a ball that comes down on it does not fall through.
           if (shut || e.max < 2) { e.cap.fill(0); e.max = 0; e.wide = e.thick = false; e.bare = true; }
           e.pad = i >= first || h < 40;
@@ -481,8 +500,10 @@ function startSnow() {
         const rows = [];
         for (const [el, x, y, w, off, dx = 0, dw = 0] of lines) {
           if (rows.length > 24) break;
-          if (rows.some((q) => Math.abs(q[1] - y) < 12 && q[0] < x + w && q[0] + q[2] > x) || found.some((q) => Math.abs(q[2] - y) < 14 && q[1] < x + w && q[1] + q[3] > x) || text.some((q) => q[1] > y - 2 && q[1] < y + 6 && q[0] < x + w && q[2] > x)) continue;
-          const e = rooms(el, x, y, w, 6, taken, found, R0);        // a whole row can be pressed: only its words count
+          const list = pane(el);
+          if (rows.some((q) => Math.abs(q[1] - y) < 12 && q[0] < x + w && q[0] + q[2] > x) || (list ? found : found1).some((q) => Math.abs(q[2] - y) < 14 && q[1] < x + w && q[1] + q[3] > x) || (list ? text : text1).some((q) => q[1] > y - 2 && q[1] < y + 6 && q[0] < x + w && q[2] > x)) continue;
+          const e = rooms(el, x, y, w, 6, list ? taken : taken1, list ? found : found1, R0);        // a whole row can be pressed: only its words count
+          e.pane = list;
           if (e.max >= 2) { rows.push([x, y, w]); const q = edge(el, x, y, w, 0, e, false, off, true); q.dx = dx; q.dw = dw; edges.push(q); }
         }
         for (const e of before) if (!edges.some((q) => q === e || (Math.abs(q.y - e.y) < 40 && Math.min(q.x + q.w, e.x + e.w) - Math.max(q.x, e.x) > e.w * .5))) limbo.push(e);
@@ -491,11 +512,12 @@ function startSnow() {
         if (sc) { sc.open = TALL; for (const q of text) if (q[3] < sc.y - 60 && q[3] > sc.y - TALL && q[0] < sc.x + sc.w && q[2] > sc.x) sc.open = Math.min(sc.open, sc.y - q[3] - 3); }
       } else limbo = [];
       before = [];
-      hangLights(main, text.concat(knobs), found);
+      hangLights(main, text.filter((q) => !hid(q)).concat(knobs), found1);      // what a list hides takes no lamp away
       scanFixed(); ledges = edges.concat(limbo, fixed);
       fill();
+      if (stood.size) follow();                     // the list went on while it was read
       dirty = true;
-      if (still || !s.raf) draw();
+      if (still || !s.raf) draw(); else if (stood.size) ground();
       s.play?.check();
     };
     slice();
@@ -527,6 +549,17 @@ function startSnow() {
     lists.set(el, list);
     return list;
   }
+  // A list that scrolls up and down by itself (Saathi's chat): its snow is seen only where the list is, and behind the buttons that float over it.
+  const scrolls = (el) => el.clientHeight > 160 && el.scrollHeight > el.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(el).overflowY);
+  let floats = [], lists0 = new Map();            // those buttons; and where each list stood when the page was read
+  function pane(el) { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (scrolls(p)) return p; return null; }
+  function paneShape(p, ox, oy) {
+    const q = p.getBoundingClientRect(), shape = new Path2D();
+    shape.rect(q.left + ox, q.top + scrollY + oy, q.width, q.height);
+    for (const [el, rad] of floats) { const z = el.getBoundingClientRect(); if (z.width && !p.contains(el) && z.bottom > q.top && z.top < q.bottom) round(shape, z.left + ox, z.top + scrollY + oy, z.width, z.height, Math.min(rad, z.width / 2, z.height / 2)); }
+    return shape;
+  }
+  function round(p, x, y, w, h, r) { p.moveTo(x + r, y); p.arcTo(x + w, y, x + w, y + h, r); p.arcTo(x + w, y + h, x, y + h, r); p.arcTo(x, y + h, x, y, r); p.arcTo(x, y, x + w, y, r); p.closePath(); }
   // Is the upper edge of a box cut off by something around it, or all but that edge?
   const cutters = new WeakMap();
   function cutOff(el, y, h) {
@@ -540,7 +573,7 @@ function startSnow() {
   }
   // Snow on one box: a height every 4 px, the shape it grows into, and what a rolled ball leaves behind.
   // wide: it can be rolled. thick: a card, not a button or a line. off: px from the top of the element to this ledge.
-  function edge(el, x, y, w, rad, { cap, lim, words = lim, max, wide, thick, pad = false, bare = false }, scene, off = 0, row = false) {
+  function edge(el, x, y, w, rad, { cap, lim, words = lim, max, wide, thick, pad = false, bare = false, pane: within = null }, scene, off = 0, row = false) {
     const known2 = row && off ? knownRows : known;
     let e = known2.get(el);
     if (!e && before.length) {                      // the page drew this box anew: the same ledge, with its snow and all that stands on it
@@ -564,7 +597,7 @@ function startSnow() {
     }
     if (e.max !== max || e.w !== w || e.rad !== rad || e.x !== x || e.y !== y) e.path = null;
     if (!fresh && s.play && (Math.abs(e.x - x) > .01 || Math.abs(e.y - y) > .01 || Math.abs(e.w - w) > .5)) s.play.moved(e, x - e.x, y - e.y, w / e.w);
-    e.gone = false; e.el = el; e.x = x; e.y = y; e.w = w; e.rad = rad; e.max = max; e.cap = cap; e.lim = lim; e.words = words; e.wide = wide; e.thick = thick; e.pad = pad; e.bare = bare; e.row = row; e.scene = !!scene; e.off = scene ? SCENE_H - 2 : off; e.slides = !!slides(el);
+    e.gone = false; e.el = el; e.x = x; e.y = y; e.w = w; e.rad = rad; e.max = max; e.cap = cap; e.lim = lim; e.words = words; e.wide = wide; e.thick = thick; e.pad = pad; e.bare = bare; e.row = row; e.scene = !!scene; e.off = scene ? SCENE_H - 2 : off; e.slides = !!slides(el); e.pane = within;
     // Words that have just come above the box: the snow makes room at once.
     for (let i = 0, g = w / (k - 1); i < k; i++) if (e.h[i] > words[i]) { e.owed += (e.h[i] - words[i]) * g; e.h[i] = words[i]; e.path = null; if (e.hot) e.hot.stale = true; }
     // Pressed into a ball snow takes less room, deep snow more so.
@@ -693,7 +726,7 @@ function startSnow() {
       if (h.x !== x || h.y !== y) h.el.style.transform = `translate(${x}px,${y}px)`;
       h.x = x; h.y = y; h.stale = false;
       h.g.setTransform(sc, 0, 0, sc, 0, 0); h.g.clearRect(0, 0, w, k);
-      outline(e, -x, -y); e.at = NaN; paintEdge(h.g, e);
+      outline(e, -x, -y); e.at = NaN; paintEdge(h.g, e, -x, -y);
     }
   }
   // The outline: round ends that hug the corner of the box, a soft top, and a
@@ -726,7 +759,10 @@ function startSnow() {
     p.closePath(); under.closePath();
     e.path = p; e.under = under; e.line = line;
   }
-  function paintEdge(g, e) {
+  function paintEdge(g, e, ox = 0, oy = 0) {
+    if (e.pane) { g.save(); g.clip(paneShape(e.pane, ox, oy), "evenodd"); paintSnow(g, e); g.restore(); } else paintSnow(g, e);
+  }
+  function paintSnow(g, e) {
     g.fillStyle = dark ? "#A9B9DC" : "#A9BDE4"; g.fill(e.under);
     g.fillStyle = dark ? "#EEF3FF" : "#E4ECFB"; g.fill(e.path);
     if (e.thick) { g.fillStyle = grain(g); g.fill(e.path); }
@@ -851,7 +887,8 @@ function startSnow() {
     }
   }
   function moveFlakes(dt) {
-    const lo = scrollY - 40, hi = scrollY + VH + 40, wind = 5 * Math.sin(t / 19) + 3 * Math.sin(t / 7.3) + 34 * Math.max(0, Math.sin(t / 9)) ** 8, still = Math.exp(-dt * 1.9);
+    const lo = scrollY - 40, hi = scrollY + VH + 40, wind = 5 * Math.sin(t / 19) + 3 * Math.sin(t / 7.3) + 34 * Math.max(0, Math.sin(t / 9)) ** 8, still = Math.exp(-dt * 1.9), slips = [];
+    for (const [p, was] of lists0) if (Math.abs(p.scrollTop - was) > 1) { const q = p.getBoundingClientRect(); slips.push([q.left, q.top + scrollY, q.right, q.bottom + scrollY, p.scrollTop - was]); }
     for (const f of flakes) {
       const y0 = f.y;
       f.u *= still; f.n *= still;
@@ -870,7 +907,9 @@ function startSnow() {
           }
         }
       }
-      const row = Math.floor((f.y - cellsTop) / 8), cell = (newsAt > readAt && cost > 12) || cellsPath !== location.pathname || row < 0 || row >= rows || cells[row * cols + clamp(Math.floor(f.x / 8), 0, cols - 1)];
+      let slid = 0;
+      for (const q of slips) if (f.x > q[0] && f.x < q[2] && f.y > q[1] && f.y < q[3]) slid = q[4];
+      const row = Math.floor((f.y + slid - cellsTop) / 8), cell = (newsAt > readAt && cost > 12) || cellsPath !== location.pathname || row < 0 || row >= rows || cells[row * cols + clamp(Math.floor(f.x / 8), 0, cols - 1)];
       const see = !cell ? 1 : cell === 1 ? .34 : 0;           // in front of words it passes faintly, over an order box or a page not read yet not at all
       f.a += (see - f.a) * (see < f.a ? (dt && dt < .05 ? dt * 12 : 1) : Math.min(1, dt * 3));
       for (const q of live) if (f.x > q[0] && f.x < q[2] && f.y > q[1] && f.y < q[3]) f.a = 0;
@@ -962,7 +1001,7 @@ function startSnow() {
     for (const e of edges) {
       if (e.hot || e.y - top > H + 20 || e.y - top < -20 || (only && (Math.abs(e.y - only.y) > REACH + 20 || e.x > only.x + only.w + 14 || e.x + e.w < only.x - 14))) continue;
       if (!e.path || e.at !== top) { outline(e, 0, -top); e.at = top; }
-      if (!e.bare) paintEdge(c, e);
+      if (!e.bare) paintEdge(c, e, 0, -top);
     }
     if (only) c.restore(); else dirty = false;
   }
@@ -1110,7 +1149,7 @@ function startSnow() {
   const field = (el) => el && (el.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=range]), textarea, select") || el.isContentEditable);
   const active = () => { lastInput = performance.now(); if (!s.raf) wake(); };
   on(window, "scroll", () => { active(); sail(); if (moving.length && clearLive()) draw(); if (!s.raf) { place(); if (dirty) draw(); } });
-  on(document, "scroll", (e) => { if (e.target !== document) soonScan(120); }, { capture: true });        // a list that scrolls inside the page
+  on(document, "scroll", (e) => { if (e.target === document) return; if (!blocked && !document.hidden) { if (follow()) draw(); else ground(); } soonScan(120); }, { capture: true });        // a list that scrolls inside the page
   on(window, "resize", () => { clearTimeout(s.late); s.late = setTimeout(safe(() => { if (snow === s) size(); }), 120); });
   on(document, "pointerdown", (e) => { active(); pt = 0; brush(e.clientX, e.clientY, performance.now()); setTimeout(safe(() => { if (snow === s) look(); }), 60); });
   on(document, "pointermove", (e) => { active(); if (e.pointerType === "mouse") brush(e.clientX, e.clientY, performance.now()); });
@@ -1457,6 +1496,7 @@ function startPlay(s) {
   function inHand(o, dt) {
     const h = o.hold, x0 = o.x, y0 = o.y;
     if (!h.moved) return;
+    o.past = null;
     const ax = clamp((h.x - h.px) * 1111 - h.vx * 66, -9000, 9000), ay = clamp((h.y + scrollY - h.py) * 1111 - h.vy * 66, -9000, 9000);
     h.vx += ax * dt; h.vy += ay * dt; h.px += h.vx * dt; h.py += h.vy * dt;
     if (h.L > 1) {
@@ -1698,7 +1738,7 @@ function startPlay(s) {
     const r = o.r, x0 = o.tx, x1 = o.x, b0 = o.tb, b1 = o.y + r, lo = Math.min(x0, x1) - r - 1, hi = Math.max(x0, x1) + r + 1;
     let hit = null, first = 2;
     for (const e of w.edges()) {
-      if (e.x > hi || e.x + e.w < lo || b1 < e.y - 90 || Math.min(o.tc, b0 - r) > e.y + 16) continue;
+      if (e === o.past || e.x > hi || e.x + e.w < lo || b1 < e.y - 90 || Math.min(o.tc, b0 - r) > e.y + 16) continue;
       const c = ball && !o.up ? round0(e) : 0, xl = e.x + c - 1, xr = e.x + e.w - c + 1, inside = e.el === card && o.inside;      // inside: let go in the picture, it falls back into it
       const y = e.y - w.at(e, clamp(x1, e.x, e.x + e.w)) * .85;
       if (b0 <= y + 3 && b1 >= y) {
@@ -1727,7 +1767,7 @@ function startPlay(s) {
   }
   function land(o, e, y, inside) {
     const sp = Math.max(0, o.vy);
-    o.y = y - o.r; o.off = null; if (e.el !== card) o.inside = !!e.scene;
+    o.y = y - o.r; o.off = o.past = null; if (e.el !== card) o.inside = !!e.scene;
     if (isBall(o)) {
       const deep = w.at(e, o.x), m = o.man, vb = strong(o, deep), hard = Math.hypot(sp, o.vx * .45);
       if (o.up && m && sp > 760) loosen(o.up, true);                    // he falls apart; what is left bursts or lies
@@ -1976,13 +2016,26 @@ function startPlay(s) {
   function moved(e, dx, dy, k) {
     for (const o of all) {
       if (root0(o).g !== e) {
-        if (dy < 0 && !o.g && !o.on && !o.hold && !o.leap && o.x > e.x + dx && o.x < e.x + dx + e.w * (k || 1)) { const y = e.y - w.at(e, o.x), b = Math.max(o.tb, o.y + o.r); if (o.tb <= y + 1 && b > y + dy) { o.y = y + dy - o.r - 1; mark(o); } }
+        if (dy < 0 && !o.g && o.past !== e && !o.on && !o.hold && !o.leap && o.x > e.x + dx && o.x < e.x + dx + e.w * (k || 1)) { const y = e.y - w.at(e, o.x), b = Math.max(o.tb, o.y + o.r); if (o.tb <= y + 1 && b > y + dy) { o.y = y + dy - o.r - 1; mark(o); } }
         continue;
       }
       o.x = k && k !== 1 ? e.x + dx + (o.x - e.x) * k : o.x + dx; o.y += dy; if (o.goal !== null) o.goal += dx;
       mark(o);
     }
+    if (e.pane && dy) edgeOfList(e, e.y + dy);
     if (!raf) paint();
+  }
+  // Its box slides out of the list: what lies on it is pushed off by the bar above, or comes down on what is below.
+  function edgeOfList(e, y) {
+    const q = e.pane.getBoundingClientRect();
+    for (const o of all) {
+      if (o.g !== e || o.hold) continue;
+      const st = stackOf(o), up = q.top + scrollY - Math.min(...st.map((p) => p.y - p.r));
+      if (up <= 0 && y <= q.bottom + scrollY) continue;
+      if (up > 0) for (const p of st) p.y += up;
+      drop4(o);
+      o.past = e;                                   // and does not come down on that box again
+    }
   }
 
   // ---- drawing and the clock ------------------------------------------------------
@@ -2598,8 +2651,8 @@ function start() {
   placeCard();
   let later = 0;
   const recheck = () => { if (!later) later = setTimeout(safe(() => { later = 0; if (theme) placeSwitch(); }), 700); };
-  addEventListener("scroll", safe(() => { if (sw && scrollY > 40) sw.hidden = true; else if (sw?.hidden) recheck(); }), { passive: true, signal: theme.signal });
-  const watch = new MutationObserver(safe(() => { placeCard(); snow?.changed(); stir = performance.now(); if (sw && !sw.hidden) placeSwitch(); else recheck(); }));
+  addEventListener("scroll", safe(() => { if (sw?.parentNode === document.body && scrollY > 40) sw.hidden = true; else if (sw?.hidden) recheck(); }), { passive: true, signal: theme.signal });
+  const watch = new MutationObserver(safe(() => { placeCard(); snow?.changed(); stir = performance.now(); if (sw && (!sw.hidden || sw.parentNode !== document.body || document.querySelector("#main .cc-head"))) placeSwitch(); else recheck(); }));
   watch.observe(document.getElementById("main") || document.body, { childList: true, subtree: true });
   theme.signal.addEventListener("abort", () => watch.disconnect());
   buildSwitch();
@@ -2611,7 +2664,7 @@ function start() {
     snow?.second();
     snow?.play?.second();
   });
-  addEventListener("ss:navigate", safe(() => setTimeout(safe(() => { placeCard(); stir = performance.now(); if (sw) sw.hidden = true; snow?.changed(); }), 0)), { signal: theme.signal });
+  addEventListener("ss:navigate", safe(() => setTimeout(safe(() => { placeCard(); stir = performance.now(); if (sw && !intoBar()) sw.hidden = true; snow?.changed(); }), 0)), { signal: theme.signal });
   addEventListener("storage", safe((e) => {          // switched in another tab
     if (e.key !== KEY) return;
     saved = read(localStorage, KEY) || {};

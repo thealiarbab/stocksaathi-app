@@ -35,7 +35,7 @@ const CRYPTO_IDS = {
 // Stock aliases — map friendly names to NSE tickers in our universe
 // -----------------------------------------------------------------------------
 const STOCK_ALIASES_BASE = {
-  reliance: "RELIANCE", ril: "RELIANCE", jio: "RELIANCE",
+  reliance: "RELIANCE", ril: "RELIANCE", jio: "JPL", "jio platforms": "JPL", "reliance jio": "JPL",
   tcs: "TCS", "tata consultancy": "TCS",
   infosys: "INFY", infy: "INFY",
   hdfc: "HDFCBANK", "hdfc bank": "HDFCBANK", hdfcbank: "HDFCBANK",
@@ -223,14 +223,14 @@ export async function answerPriceQuery(text) {
     const inst = getInstrument(det.symbol);
     if (!q || !inst) return null;
     const price = (q.pricePaise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
-    const chPct = q.changePct * 100;
-    const chStr = fmtPct(chPct);
+    // Without the close of the day before there is no move to tell.
+    const chStr = Number.isFinite(q.changePct) ? `, ${fmtPct(q.changePct * 100)} today` : "";
     const live = q.source === "yahoo" || q.source === "finnhub";
     const peNum = Number(inst.pe);
     const peStr = Number.isFinite(peNum) && peNum > 0 ? ` P/E is ${peNum.toLocaleString("en-IN", { maximumFractionDigits: peNum >= 100 ? 0 : 1 })}.` : "";
     const tail = live ? "Live from Yahoo Finance." : "Cached price (live feed not reachable).";
     return [
-      `**${inst.name}** (${det.symbol}) — ₹${price}, ${chStr} today. Sector: ${inst.sector}.${peStr}`,
+      `**${inst.name}** (${det.symbol}) — ₹${price}${chStr}. Sector: ${inst.sector}.${peStr}`,
       tail,
       `I won't tell you whether to buy or sell. If you want to pressure-test the case — earnings trajectory, valuation vs sector, drawdown tolerance, portfolio fit — I'll go as deep as you want.`,
     ].join("\n\n");
@@ -260,7 +260,7 @@ export async function buildPriceContext(text) {
     if (!q || !inst) return null;
     return {
       kind: "stock",
-      summary: `${inst.name} (${det.symbol}): ₹${(q.pricePaise/100).toFixed(2)}, ${(q.changePct*100).toFixed(2)}% today, sector ${inst.sector}, P/E ${inst.pe || "n/a"}, source ${q.source}`,
+      summary: `${inst.name} (${det.symbol}): ₹${(q.pricePaise/100).toFixed(2)}, ${Number.isFinite(q.changePct) ? `${(q.changePct*100).toFixed(2)}% today` : "today's move not known"}, sector ${inst.sector}, P/E ${inst.pe || "n/a"}, source ${q.source}`,
     };
   }
   return null;

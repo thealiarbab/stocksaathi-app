@@ -15,11 +15,11 @@ import { getState, subscribe } from "../../state.js";
 import { tradesRead, loadAllFromDb } from "../../db/sync.js";
 import { getInstrument } from "../../data/universe.js";
 import { ensureUniverseLoaded, ensureMfUniverseLoaded } from "../../data/universeLoader.js";
-import { getCachedQuotes, getQuoteBatch, getHistory, getMfHistory, subscribeToQuotes } from "../../data/marketData.js";
+import { getCachedQuotes, getQuoteBatch, getHistory, getMfHistory, historyNow, subscribeToQuotes } from "../../data/marketData.js";
 import { primeRealCloses } from "../../data/realCloses.js";
-import { computeTradeStats } from "../../data/tradeStats.js";
+import { computeTradeStats, exactFundTrade } from "../../data/tradeStats.js";
 import { inTodaysShares } from "../../data/shareEvents.js";
-import { sizeFits } from "../../data/splitDay.js";
+import { quoteNow } from "../../data/splitDay.js";
 import { fundRowName } from "../../data/funds.js";
 import { formatPrice, formatPct, formatQty, deltaClass } from "../../money.js";
 import { biasCopy } from "../../coach/biasCopy.js";
@@ -67,9 +67,9 @@ export const amountWords = (qty, sym) => {
 // ---- Prices ------------------------------------------------------------------
 let quotes = {};
 export function quoteOf(sym) {
-  const q = quotes[sym];
-  // A trade is counted in today's shares, so a price from before a split does not fit it.
-  return q && q.source !== "synthetic" && q.pricePaise > 0 && sizeFits(sym, null, undefined, q) ? q.pricePaise : null;
+  const q = quoteNow(sym, quotes[sym]);
+  // A trade is counted in today's shares, and so is the price.
+  return q && q.source !== "synthetic" && q.pricePaise > 0 ? q.pricePaise : null;
 }
 export function takeQuotes(more) { quotes = { ...quotes, ...(more || {}) }; }
 
@@ -78,7 +78,7 @@ export function takeQuotes(more) { quotes = { ...quotes, ...(more || {}) }; }
  *  down after a sale), -1 against, 0 about the same. null without a price. */
 export function after(t) {
   const now = quoteOf(t.symbol);
-  const own = inTodaysShares(t);
+  const own = inTodaysShares(exactFundTrade(t));
   if (now == null || !(own.pricePaise > 0)) return null;
   const buy = t.side === "BUY";
   const move = (now - own.pricePaise) / own.pricePaise;
@@ -103,7 +103,7 @@ const series = new Map();   // "sym|near" -> bars, or null when there are none
 const waiting = new Map();
 export const isNear = (t) => !isFund(t.symbol) && daysSince(t.ts) < 4;
 const seriesKey = (sym, near) => `${sym}|${near ? "near" : "year"}`;
-export const seriesOf = (sym, near) => series.get(seriesKey(sym, near));
+export const seriesOf = (sym, near) => { const bars = series.get(seriesKey(sym, near)); return bars ? historyNow(sym, { ohlc: bars }).ohlc : bars; };
 
 /** Real prices only. Resolves to [{t, c}] oldest first, or null. */
 /** A share whose prices did not load is asked again when the list is opened again. */

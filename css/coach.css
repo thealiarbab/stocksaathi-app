@@ -776,8 +776,6 @@ body.chat-app { overflow: hidden; }
 .cc-slash.is-step .is-share { grid-template-columns: minmax(0, 1fr) auto; }
 .cc-slash.is-step .is-share em { grid-column: 2; }
 .cc-slash p { margin: 0; padding: 6px 10px 2px; color: var(--text-muted); font-size: var(--text-xs); }
-/* While somebody types on a phone, the snow's switch does not sit on the edge of the box. */
-@media (pointer: coarse) { body.chat-app:has(#chat-input:focus) #xmas-switch { display: none; } }
 .cc-slash button { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: baseline; text-align: left; font: inherit; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--text); cursor: pointer; }
 .cc-slash button[aria-selected="true"], .cc-slash button:hover { background: var(--brand-soft); }
 .cc-slash b { color: var(--brand); font-family: var(--font-mono); font-size: var(--text-sm); }

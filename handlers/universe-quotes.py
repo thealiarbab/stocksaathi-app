@@ -22,6 +22,10 @@ import urllib.error
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 
+import os as _os_yp, sys as _sys_yp
+_sys_yp.path.insert(0, _os_yp.path.dirname(_os_yp.path.abspath(__file__)))
+from _prev_close import settle  # noqa: E402
+
 try:
     from zoneinfo import ZoneInfo
     _IST = ZoneInfo("Asia/Kolkata")
@@ -158,16 +162,14 @@ class handler(BaseHTTPRequestHandler):
         now_ms = int(time.time() * 1000)
         stale_cutoff = now_ms - _stale_threshold_ms()
 
-        quotes = {}
+        quotes = {s: _quote_from_cache_row(rows[s], stale_cutoff) if rows.get(s) else None for s in syms}
+        settle(quotes)   # the morning of a split: the number every other place shows
         hits = 0
         stale_count = 0
-        for s in syms:
-            row = rows.get(s)
-            if row is None:
-                quotes[s] = None
+        for q in quotes.values():
+            if q is None:
                 continue
-            q = _quote_from_cache_row(row, stale_cutoff)
-            quotes[s] = q
+            q.setdefault("stale", False)
             hits += 1
             if q["stale"]:
                 stale_count += 1

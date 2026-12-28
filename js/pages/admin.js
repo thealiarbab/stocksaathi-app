@@ -814,7 +814,7 @@ function paintUserModal() {
   const histValues = hist.map(h => (h.total_value_paise || 0) / 100);
   const histSvg = histValues.length > 1
     ? `<div id="admin-user-hist"></div>`
-    : `<div class="muted text-sm" style="padding: var(--sp-3); border: 1px dashed var(--border); border-radius: var(--r); text-align:center;">No history yet. Run a backfill from Audit → system.</div>`;
+    : `<div class="muted text-sm" style="padding: var(--sp-3); border: 1px dashed var(--border); border-radius: var(--r); text-align:center;">No history yet.</div>`;
 
   const totalHoldValue = (holdings || []).reduce((a, h) => a + (Number(h.qty) || 0) * (Number(h.avg_cost_paise) || 0), 0) / 100;
   const cashRupees = (portfolio?.cash_paise || 0) / 100;
@@ -2055,14 +2055,6 @@ function renderSystem(body, main) {
         <button class="btn btn-ghost btn-sm" id="sys-clear-token">Clear local token (force re-auth)</button>
       </div>
       <div class="card">
-        <div class="card-head"><h3>Portfolio history backfill</h3></div>
-        <p class="muted text-sm" style="line-height: 1.6;">Reseed portfolio_history for every user from their transactions + current holdings. Run once on first deploy; daily snapshot fires automatically from transaction triggers + Vercel cron.</p>
-        <div class="flex gap-2">
-          <button class="btn btn-ghost btn-sm" id="sys-backfill-today">Today only</button>
-          <button class="btn btn-primary btn-sm" id="sys-backfill-full">Full backfill</button>
-        </div>
-      </div>
-      <div class="card">
         <div class="card-head"><h3>Live tail health</h3></div>
         <div class="admin-kv"><span>Connected</span><span>${state.tailConnected ? "✓ yes" : "✗ no"}</span></div>
         <div class="admin-kv"><span>Buffered events</span><span class="tabular">${state.activity.length}</span></div>
@@ -2074,16 +2066,6 @@ function renderSystem(body, main) {
     state.overview = null;
     toast({ kind: "success", message: "Token cleared." });
     renderTokenForm(main);
-  });
-  const doBackfill = async (todayOnly) => {
-    const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
-    try { const r = await adminPost("/api/ai?op=admin-backfill-history", { todayOnly, reason }); toast({ kind: "success", message: `Backfill complete: ${r.result?.rows_inserted || 0} rows for ${r.result?.users || 0} users.` }); }
-    catch (e) { toast({ kind: "error", message: e.message }); }
-  };
-  body.querySelector("#sys-backfill-today").addEventListener("click", () => doBackfill(true));
-  body.querySelector("#sys-backfill-full").addEventListener("click", async () => {
-    if (!confirm("Full backfill will delete + re-insert every source='backfill' row. Continue?")) return;
-    doBackfill(false);
   });
 }
 

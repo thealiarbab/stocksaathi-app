@@ -67,7 +67,7 @@ import { withOps, opsSecretOk, opsCaught, opsDefer, opsForwardBrowser, opsSignup
 import { scoreReportCard, benchmarkPl } from "../js/coach/reportCardCore.js";
 import { tradesWithFlags } from "../js/coach/biasLedger.js";
 import { factText, unlockText, pillarName, overallSummary } from "../js/coach/reportCardCopy.js";
-import { computeTradeStats, returnSummary } from "../js/data/tradeStats.js";
+import { computeTradeStats, returnSummary, withExactFundAverages } from "../js/data/tradeStats.js";
 import { fromFor as niftyFrom } from "../js/data/indexCloses.js";
 import { PART_KEYS, partsOf, partPlating, stickyGrade, smoothedPl, weekStartIso, cardPlating, bestPart } from "../js/coach/reportCardWeek.js";
 import { cardSvg, ogSvg, artDefs } from "../js/coach/reportCardArt.js";
@@ -1843,6 +1843,7 @@ async function route(req) {
       case "admin-signup-count":  return await opAdminSignupCount(req, origin);
       case "admin-web-analytics": return await opAdminWebAnalytics(req, origin);
       case "search-snapshot":     return await opSearchSnapshot(req, origin);
+      case "day-moves":           return await opDayMoves(req, origin);
       case "ev":                  if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opEv(req, origin);
       case "admin-behaviour":     return await opAdminBehaviour(req, origin, url);
       case "admin-journey":       return await opAdminJourney(req, origin, url);
@@ -1870,7 +1871,6 @@ async function route(req) {
       case "admin-trade-delete":  return await opAdminTradeDelete(req, origin);
       case "admin-coach-delete":  return await opAdminCoachDelete(req, origin);
       case "admin-cache-invalidate": return await opAdminCacheInvalidate(req, origin);
-      case "admin-backfill-history": return await opAdminBackfillHistory(req, origin);
       case "admin-db-tables":     return await opAdminDbTables(req, origin);
       case "admin-db-browse":     return await opAdminDbBrowse(req, origin, url);
       case "admin-db-row-patch":  return await opAdminDbRowPatch(req, origin);
@@ -2659,14 +2659,16 @@ async function scoreCardFor(req, origin, { userId, profile, portfolio, holdings,
   }
   if (mfs.length) {
     const r = await sbAdminFetch(`/rest/v1/mf_master?select=symbol,nav&symbol=in.(${mfs.map(encodeURIComponent).join(",")})`);
-    if (r.ok) { for (const m of await r.json()) if (Number(m.nav) > 0) px[m.symbol] = Math.round(Number(m.nav) * 100); }
+    if (r.ok) { for (const m of await r.json()) if (Number(m.nav) > 0) px[m.symbol] = Math.round(Number(m.nav) * 10000) / 100; }
     else missing.push("fund prices");
   }
   let paper = 0;
+  // The average of a fund with the decimals its NAV has, as the student's own page counts.
+  const own = withExactFundAverages(Object.fromEntries(held.map((h) => [h.symbol, { qty: Number(h.qty), avgCostPaise: Number(h.avg_cost_paise) }])), tx);
   const positions = held.map((h) => {
     const inst = uni.get(h.symbol);
     const real = px[h.symbol];
-    if (real) paper += Math.round((real - Number(h.avg_cost_paise)) * Number(h.qty));
+    if (real) paper += Math.round((real - own[h.symbol].avgCostPaise) * Number(h.qty));
     return {
       symbol: h.symbol, name: inst?.name || h.symbol, kind: kindOf(h.symbol), sector: inst?.sector || null,
       valuePaise: Math.round(Number(h.qty) * (real || Number(h.avg_cost_paise) || 0)),
@@ -3594,28 +3596,6 @@ async function opAdminCacheInvalidate(req, origin) {
   return j(200, { ok: true }, origin);
 }
 
-async function opAdminBackfillHistory(req, origin) {
-  const gate = checkAdmin(req);
-  if (!gate.ok) return j(401, { error: gate.reason }, origin);
-  const parsed = await parseWriteBody(req);
-  if (parsed.err) return j(400, { error: parsed.err }, origin);
-  const { body, reason } = parsed;
-  const todayOnly = !!body?.todayOnly;
-
-  const result = await auditWrap(req, {
-    action: "backfill_history", targetKind: "system", targetId: todayOnly ? "today" : "full", reason,
-  }, async () => {
-    const r = await sbAdminFetch(`/rest/v1/rpc/admin_portfolio_backfill`, {
-      method: "POST",
-      body: JSON.stringify({ p_today_only: todayOnly }),
-    });
-    const rpcBody = r.ok ? await r.json() : await r.text();
-    return { beforeState: { mode: todayOnly ? "today" : "full" }, afterState: rpcBody, ok: r.ok };
-  });
-  if (!result.ok) return j(502, { error: "backfill_failed", detail: result.afterState }, origin);
-  return j(200, { ok: true, result: result.afterState }, origin);
-}
-
 // =============================================================================
 // SUPABASE GOD MODE — SQL editor, table browser, RPC runner, schema, stats
 // Everything you'd normally do in Supabase Studio, via service-role key.
@@ -4482,6 +4462,27 @@ async function opSearchSnapshot(req, origin) {
   // Postgres prints JSON with a space after every comma; re-serialising
   // drops ~10% before compression.
   return new Response(JSON.stringify(await res.json()), { status: 200, headers: h });
+}
+
+// "Top gainers today": the price and the close before it of every share that
+// has a price of today in quote_cache, in paise. Only what the price poll and
+// the warmer keep anyway: it asks no price source. One read a minute for all.
+async function opDayMoves(req, origin) {
+  const day = istDayKey();
+  const since = Date.parse(`${day}T09:15:00+05:30`);
+  const rows = [];
+  for (let from = 0; from < 10_000; from += 1000) {
+    const res = await sbAdminFetch(`/rest/v1/quote_cache?select=symbol,price_paise,prev_close_paise&price_paise=gt.0&prev_close_paise=gt.0`
+      + `&ts_ms=gte.${since}&order=symbol&limit=1000&offset=${from}`);
+    if (!res.ok) return j(502, { error: "query_failed" }, origin);
+    const page = await res.json();
+    for (const r of page) rows.push([r.symbol, r.price_paise, r.prev_close_paise]);
+    if (page.length < 1000) break;
+  }
+  const h = cors(origin, false);
+  h.set("Cache-Control", "public, max-age=60");
+  h.set("CDN-Cache-Control", "public, s-maxage=60, stale-while-revalidate=60");
+  return new Response(JSON.stringify({ day, rows }), { status: 200, headers: h });
 }
 
 async function opAdminBehaviour(req, origin, url) {

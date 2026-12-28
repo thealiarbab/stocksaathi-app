@@ -38,11 +38,11 @@ import { dailyPoints } from "../data/valueLine.js";
 import { stockChart, attachStockChartHover } from "../components/charts.js";
 import { attachChartZoom } from "../components/chartZoom.js";
 import { fetchDigest, cachedDigest } from "../features/portfolioDigest.js";
-import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
+import { computeTradeStats, exactFundTrade, returnSummary } from "../data/tradeStats.js";
 import { inTodaysShares } from "../data/shareEvents.js";
-import { pickPricePaise, valueHolding } from "../data/valuation.js";
-import { fitting, priceOnWay, PRICE_ON_ITS_WAY, onWayWords } from "../data/splitDay.js";
-import { pfDay, loadPfDay, pfDayWindow, dayChangePaise } from "../data/portfolioDay.js";
+import { pickPricePaise, valueHolding, navToPaise } from "../data/valuation.js";
+import { fitting, priceOnWay, quoteNow, PRICE_ON_ITS_WAY, onWayWords } from "../data/splitDay.js";
+import { pfDay, loadPfDay, pfDayWindow, dayMove, dayMoveWords, moveOf, navDay, soldOut, loadFundMoves } from "../data/portfolioDay.js";
 import { askChoice } from "../components/askChoice.js";
 import { toast } from "../components/toast.js";
 import { openPickSheet } from "../components/pickSheet.js";
@@ -374,8 +374,9 @@ export function renderPortfolio(main) {
   refreshData();
 
   // Poll live quotes for user's holdings every 15s
-  // (asked every time, so a stock bought while the page is open is included)
-  pollUnsub = subscribeToQuotes(() => Object.keys(getState().holdings || {}), (q) => {
+  // (asked every time, so a stock bought while the page is open is included).
+  // Shares sold completely today still count in the day's move.
+  pollUnsub = subscribeToQuotes(() => daySyms(getState()), (q) => {
     if (cancelled) return;
     quoteCache = { ...quoteCache, ...q };
     render();
@@ -471,12 +472,19 @@ export function renderPortfolio(main) {
     }, 150);
   }
 
+  function daySyms(state) { return [...new Set([...Object.keys(state.holdings || {}), ...soldOut(state)])]; }
+
   async function refreshData() {
     const state = getState();
     const syms = Object.keys(state.holdings);
-    if (syms.length) {
+    if (daySyms(state).length) {
+      loadFundMoves(state, (q) => {
+        if (cancelled) return;
+        quoteCache = { ...quoteCache, ...q };
+        render();
+      }).catch(() => {});
       try {
-        const q = await getQuoteBatch(syms);
+        const q = await getQuoteBatch(daySyms(state));
         if (cancelled) return;
         quoteCache = q;
         render();
@@ -531,7 +539,7 @@ export function renderPortfolio(main) {
     if (Object.keys(state.holdings).some((sym) => priceOnWay(state, sym, [getCachedQuotes([sym])[sym], quoteCache[sym]]))) return;
     const holdings = Object.entries(state.holdings).map(([sym, h]) => {
       const inst = getInstrument(sym);
-      const quote = quoteCache[sym];
+      const quote = fitting(state, sym, [quoteCache[sym]])[0];
       // Hotfix57a: same priceReady gate as the holdings table — don't
       // poison the AI digest with null/0/−100% P&L for bare-stub MFs
       // before AMFI loads. Skip pending MFs from the digest entirely;
@@ -541,9 +549,8 @@ export function renderPortfolio(main) {
       // order as the hero total (pickPricePaise), so the digest's total is
       // the page's.
       const isMf = sym.startsWith("MF_") || inst?.kind === "MF";
-      const navPaise = isMf && inst && !inst._stub && typeof inst.nav === "number" && inst.nav > 0
-        ? Math.round(inst.nav * 100) : null;
-      let curPx = pickPricePaise([getCachedQuotes([sym])[sym], quote], navPaise);
+      const navPaise = isMf && inst && !inst._stub ? navToPaise(inst.nav) : null;
+      let curPx = pickPricePaise(fitting(state, sym, [getCachedQuotes([sym])[sym], quote]), navPaise);
       // No real price yet: keep the holding at its cost (0% P/L, no day move)
       // instead of dropping it. Dropping it changed the holdings list between
       // visits, so the saved digest stopped fitting and a new one was paid for.
@@ -635,8 +642,7 @@ export function renderPortfolio(main) {
         // AMFI universe has loaded (the bare-stub path leaves nav undefined).
         // Never the seeded walk: it used to stand in here as "a believable
         // price line" and went straight into the total and the P&L.
-        const navPaise = isMf && !isBareStub && typeof inst.nav === "number" && inst.nav > 0
-          ? Math.round(inst.nav * 100) : null;
+        const navPaise = isMf && !isBareStub ? navToPaise(inst.nav) : null;
         const known = [getCachedQuotes([sym])[sym], quote];
         const curPx = pickPricePaise(fitting(state, sym, known), navPaise);
         const onWay = priceOnWay(state, sym, known);
@@ -654,11 +660,11 @@ export function renderPortfolio(main) {
         // the app-wide one still has both. An older day's move is not "today".
         const cachedQuote = getCachedQuotes([sym])[sym];
         const kept = cachedQuote && cachedQuote.source !== "synthetic" && (!marketStatus().open || istDay(cachedQuote.ts) === istDay(Date.now())) ? cachedQuote : null;
-        const move = quote ?? kept;
-        const dayChange = !onWay && Number.isFinite(move?.changePct) ? move.changePct : null;
+        const move = fitting(state, sym, [isMf ? kept ?? quote : quote ?? kept])[0];
+        const dayChange = onWay ? null : moveOf(move, isMf);
 
         return {
-          sym, inst, h, curPx, value, pl, plPct, dayChange, atCost, onWay,
+          sym, inst, h, curPx, value, pl, plPct, dayChange, moveOn: move?.changeOn || "", atCost, onWay,
           source: quote?.source,
           priceReady, isMf, isBareStub,
         };
@@ -712,10 +718,9 @@ export function renderPortfolio(main) {
     const unpriced = holdings.filter((h) => h.atCost).length;
     // Shares that split this morning and have no new price yet: no total.
     const onWay = holdings.filter((h) => h.onWay).map((h) => h.sym);
-    // The day's move on what is held, from real quotes only: shares held
-    // before today move from yesterday's close; shares bought today move
-    // from their buy price. Unknown (null) until every holding has a quote.
-    const dayPaise = dayChangePaise(holdings, state.transactions);
+    // The move of the last session's day, sales of that day included, from
+    // real quotes only. Unknown (null) until every share has one.
+    const day = dayMove(state, holdings), dayPaise = day ? day.paise : null, dayWords = day ? dayMoveWords(day) : "";
 
     const src = getDataSource();
     // Hotfix66a: state.portfolioHistory is populated by sync.js with
@@ -775,7 +780,7 @@ export function renderPortfolio(main) {
     const html = waiting2 ? portfolioWait2(accountLate) : u2 ? portfolioView2({
       rm: { look: rmLookOn(state), owner: rmOwnerSwitch(state), enter: rmEnterPending(state), account: !!state.portfolio.realityMode },
       startingCashPaise: state.portfolio.startingCashPaise,
-      cash, asidePaise: reserved, holdValue, pfValue, deltaPaise, returnPct, unpriced, dayPaise, onWay,
+      cash, asidePaise: reserved, holdValue, pfValue, deltaPaise, returnPct, unpriced, dayPaise, dayWords, onWay,
       marketOpen: msNow.open,
       outsidePaise: ret.outsidePaise, capitalPaise: ret.capitalPaise,
       hasTrades: state.transactions.length > 0, bookedPaise, paperPaise, allPriced,
@@ -814,7 +819,7 @@ export function renderPortfolio(main) {
           ${onWay.length ? `<div class="pf-day">${escapeHtml(onWayWords(onWay))}</div>` : `<div class="pf-delta tabular ${deltaClass(deltaPaise)}">
             ${formatRupees(deltaPaise, { sign: true })} (${formatPct(returnPct, { sign: true })}) since start${unpriced ? `<span class="pf-unpriced" title="No live price yet for ${unpriced} holding${unpriced === 1 ? "" : "s"}: counted at what you paid until one arrives."> · ${unpriced} without a price yet</span>` : ""}
           </div>`}
-          ${dayPaise != null && holdings.length ? `<div class="pf-day tabular">${marketStatus().open ? "Today" : "Last session"} <strong class="${deltaClass(dayPaise)}">${formatRupees(dayPaise, { sign: true })}</strong> on what you hold</div>` : ""}
+          ${dayPaise != null ? `<div class="pf-day tabular">${marketStatus().open ? "Today" : "Last session"} <strong class="${deltaClass(dayPaise)}">${formatRupees(dayPaise, { sign: true })}</strong> ${dayWords}</div>` : ""}
           ${ordersUnavailable && !ordersKnown && !reserved ? `<div class="pf-capital dim text-xs">Your waiting orders did not load. If you have any, the cash set aside for them is missing here.</div>` : ""}
           ${ret.outsidePaise > 100 ? `<div class="pf-capital dim text-xs">Return is on ${formatRupees(ret.capitalPaise, { compact: true })} put in: your ${formatRupees(state.portfolio.startingCashPaise, { compact: true })} start plus ${formatRupees(ret.outsidePaise, { compact: true })} that came in outside trades. Money received is not profit.</div>` : ""}
           ${state.transactions.length ? `
@@ -981,7 +986,7 @@ export function renderPortfolio(main) {
         ],
       };
       if (waiting2) setNavSub(navHours(msNow));
-      else setNavSub(navHours(msNow), { total: onWay.length ? PRICE_ON_ITS_WAY : formatPrice(pfValue), move: dayPaise != null && holdings.length ? formatPrice(dayPaise, { sign: true }) : "", cls: deltaClass(dayPaise || 0) });
+      else setNavSub(navHours(msNow), { total: onWay.length ? PRICE_ON_ITS_WAY : formatPrice(pfValue), move: dayPaise != null ? formatPrice(dayPaise, { sign: true }) : "", cls: deltaClass(dayPaise || 0) });
       setTimeout(() => { if (!cancelled) syncPfLine(pfLine2); }, 0);
     }
     // Same page as the last draw (a price tick with no change, a state
@@ -1258,8 +1263,9 @@ function renderHoldingsTable(holdings) {
             const ltpCell = h.priceReady
               ? formatRupees(h.curPx)
               : `<span class="dim">—</span>`;
-            const todayCell = h.priceReady
-              ? `<span class="${deltaClass(h.dayChange)}">${formatPct(h.dayChange, { sign: true })}</span>`
+            // A fund's move belongs to the day of its NAV, not to today.
+            const todayCell = h.priceReady && h.dayChange != null
+              ? `<span class="${deltaClass(h.dayChange)}">${formatPct(h.dayChange, { sign: true })}</span>${h.isMf ? `<div class="dim text-xs">${navDay(h.moveOn)}</div>` : ""}`
               : `<span class="dim">—</span>`;
             const valueCell = h.priceReady
               ? formatRupees(h.value, { compact: true })
@@ -1315,7 +1321,7 @@ const actAsked = new Set();
 let actWanted = [];
 
 function actQuote(sym) {
-  const q = quoteCache[sym] || actQuotes[sym];
+  const q = quoteNow(sym, quoteCache[sym] || actQuotes[sym]);
   return q && q.source !== "synthetic" && q.pricePaise > 0 ? q : null;
 }
 
@@ -1353,7 +1359,7 @@ function afterLine(t, inst) {
   if (!q || !(t.pricePaise > 0)) return "";
   const now = q.pricePaise;
   // In today's shares: across a 1:10 split the price alone looks like a 90% fall.
-  const own = inTodaysShares(t);
+  const own = inTodaysShares(exactFundTrade(t));
   const pct = (now - own.pricePaise) / own.pricePaise;
   const diffPaise = Math.round((now - own.pricePaise) * Number(own.qty || 0));
   const ago = fmtAgo(Date.now() - t.ts);

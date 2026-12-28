@@ -19,23 +19,25 @@ cache, and only 1 of 128 currently-held symbols had a quote fresher than
 
 FLOW
 ----
-  1. Read every distinct symbol held by anyone (service role, one request).
-  2. Price them through the same chain /api/live-quote uses:
+  1. Read every distinct symbol held by anyone, page by page: the database
+     gives at most 1,000 rows a call.
+  2. Take the prices quote_cache got after today's close. Most are there: the
+     warm-up at 15:45 has just asked for them.
+  3. Price the rest, the most held first, in groups of 400, through the same
+     chain /api/live-quote uses:
         Dhan REST -> Yahoo v8/chart
      Reuses that module's functions rather than duplicating the fallback
      logic, so there is one place where pricing behaviour is defined.
-  3. Warm quote_cache with whatever came back (free side benefit).
+     What came back is saved in quote_cache too. No new group starts once a
+     third of the function's time is gone.
   4. Hand the symbol -> paise map to admin_portfolio_snapshot_mtm(jsonb),
-     which writes one daily_snapshot per trading user. Symbols we could not
-     price fall back to cost basis inside the RPC.
+     which writes one daily_snapshot per trading user. A symbol without a
+     price here gets its last saved quote (7 days), else the last close of NSE
+     or BSE, and only then what was paid. Mutual funds (MF_* symbols) have no
+     quote anywhere: the RPC takes their NAV from mf_master.
 
-Mutual funds (MF_* symbols) have no quote coverage — getQuoteBatch has never
-had any, which is the same gap that made the old client-side matcher destroy
-every MF order. They are skipped here and fall back to cost basis rather than
-being dropped from the portfolio value.
-
-IDEMPOTENT: the RPC skips any user who already has a daily_snapshot today, so
-re-running (or two schedulers overlapping) cannot double-write.
+IDEMPOTENT: the RPC writes one daily_snapshot per user and day; a second run
+refreshes the values of that row.
 
 Auth: Authorization: Bearer <ADMIN_TOKEN>   (manual trigger)
    OR Authorization: Bearer <CRON_SECRET>   (scheduled callers)
@@ -49,21 +51,28 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 
 _DIR = pathlib.Path(__file__).resolve().parent
 if str(_DIR) not in sys.path:
     sys.path.insert(0, str(_DIR))
+from _budget import Budget  # noqa: E402
 
 SUPA_URL    = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
 SUPA_SRV    = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "").strip()
 CRON_SECRET = os.environ.get("CRON_SECRET", "").strip()
 
-# Yahoo is fetched with a 40-way thread pool and an 8s as_completed timeout
-# inside live-quote. Keep the symbol count bounded so a pathological universe
-# cannot push the function past Vercel's 60s maxDuration.
-MAX_SYMBOLS = 400
+# One group is one call of live-quote's fetch: 40 threads, 8 s at most.
+GROUP = 400
+# PostgREST gives at most this many rows a call, whatever `limit` says.
+PAGE = 1000
+# A group takes up to 15 s with its saving, the RPC up to 25 s, of 60 s in all.
+LAST_START_S = 20
+
+IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def _supa_headers(extra=None):
@@ -114,28 +123,52 @@ def _live_quote_module():
     return mod
 
 
-def _held_symbols():
-    """Every distinct symbol held by any user. PostgREST has no DISTINCT, so
-    we pull the column and dedupe here — it is a few hundred short strings."""
-    url = f"{SUPA_URL}/rest/v1/holdings?select=symbol&qty=gt.0"
-    req = urllib.request.Request(url, headers=_supa_headers())
+def _get(path):
+    req = urllib.request.Request(f"{SUPA_URL}/rest/v1/{path}", headers=_supa_headers())
     with urllib.request.urlopen(req, timeout=15) as r:
-        rows = json.loads(r.read().decode("utf-8"))
-    seen = []
-    seen_set = set()
-    for row in rows:
-        s = (row.get("symbol") or "").strip()
-        if s and s not in seen_set:
-            seen_set.add(s)
-            seen.append(s)
-    return seen
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _held_symbols():
+    """Every distinct symbol held by any user, the most held first. PostgREST
+    has no DISTINCT, so we pull the column and count here."""
+    holders = Counter()
+    after = ""
+    while True:
+        rows = _get("holdings?select=id,symbol&qty=gt.0&order=id.asc"
+                    f"&limit={PAGE}{after}")
+        for row in rows:
+            s = (row.get("symbol") or "").strip()
+            if s:
+                holders[s] += 1
+        if len(rows) < PAGE:
+            return [s for s, _ in sorted(holders.items(), key=lambda x: (-x[1], x[0]))]
+        # By id, not by row number: a trade in between moves the row numbers.
+        after = f"&id=gt.{rows[-1]['id']}"
+
+
+def _closing_prices(symbols, now=None):
+    """symbol -> paise, from quotes saved after today's close (15:40 IST, when
+    the closing auction is over). Empty before that and at the weekend."""
+    now = now or datetime.now(IST)
+    close = now.replace(hour=15, minute=40, second=0, microsecond=0)
+    if now <= close or now.weekday() > 4:
+        return {}
+    lq = _live_quote_module()
+    ttl_ms = int((now - close).total_seconds() * 1000)
+    out = {}
+    for i in range(0, len(symbols), 200):        # the names stand in the address
+        for sym, row in lq.read_cache(symbols[i:i + 200], ttl_ms).items():
+            if (row.get("price_paise") or 0) > 0 and row.get("source") != "nse_eod":
+                out[sym] = int(row["price_paise"])
+    return out
 
 
 def _price_symbols(symbols):
     """symbol -> price in PAISE, via the same chain /api/live-quote uses.
 
     Symbols that cannot be priced are simply absent from the returned map;
-    the RPC falls back to cost basis for those.
+    the RPC looks for a saved price for those.
     """
     lq = _live_quote_module()
     quotes = {}
@@ -155,6 +188,12 @@ def _price_symbols(symbols):
         except Exception as e:
             print(f"[snapshot] yahoo leg failed: {e}")
 
+    # A share that has not traded since its split: the close, divided.
+    try:
+        lq.settle(quotes)
+    except Exception as e:
+        print(f"[snapshot] split prices not settled: {e}")
+
     prices = {}
     cache_rows = []
     for sym, q in quotes.items():
@@ -166,7 +205,8 @@ def _price_symbols(symbols):
             continue
         prices[sym] = paise
         try:
-            cache_rows.append(lq._to_cache_row(q))
+            if not lq.size_unsure(q):
+                cache_rows.append(lq._to_cache_row(q))
         except Exception:
             pass
 
@@ -194,22 +234,33 @@ def run_snapshot():
     if not SUPA_URL or not SUPA_SRV:
         return {"ok": False, "error": "supabase_not_configured"}
 
+    budget = Budget(t0)
     symbols = _held_symbols()
-    # MF_* have no quote coverage anywhere in the stack. Excluded from the
-    # price fetch so we do not burn 8s of Yahoo timeouts on certain misses;
-    # the RPC values them at cost basis instead of dropping them.
-    quotable = [s for s in symbols if not s.startswith("MF_")][:MAX_SYMBOLS]
-    mf_count = len(symbols) - len([s for s in symbols if not s.startswith("MF_")])
+    # MF_* have no quote coverage anywhere in the stack: the RPC takes the NAV.
+    quotable = [s for s in symbols if not s.startswith("MF_")]
 
-    prices, stats = _price_symbols(quotable)
+    prices = _closing_prices(quotable)
+    from_cache = len(prices)
+    left = [s for s in quotable if s not in prices]
+    asked = 0
+    while asked < len(left) and budget.elapsed() < LAST_START_S:
+        group = left[asked:asked + GROUP]
+        prices.update(_price_symbols(group)[0])
+        asked += len(group)
     rpc = _call_rpc(prices)
 
+    unpriced = [s for s in quotable if s not in prices]
     return {
         "ok": True,
         "symbols_held": len(symbols),
         "symbols_quotable": len(quotable),
-        "symbols_mf_cost_basis": mf_count,
-        "symbols_priced": stats["priced"],
+        "symbols_mf_nav": len(symbols) - len(quotable),
+        "symbols_from_cache": from_cache,
+        "symbols_asked": asked,
+        "symbols_not_asked": len(left) - asked,
+        "symbols_priced": len(prices),
+        # These took an older saved price in the RPC. The first ones, to look at.
+        "unpriced": unpriced[:60],
         "rpc": rpc,
         "elapsed_ms": int((time.time() - t0) * 1000),
     }

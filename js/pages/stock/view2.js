@@ -157,7 +157,7 @@ function positionBlock(c) {
   if (!h) return "";
   const { inst } = c;
   const fund = inst.kind === "MF";
-  const v = valueHolding(h, c.priceLoading || c.onWay ? null : c.curPrice);   // the same sum as the portfolio page
+  const v = valueHolding(h, c.priceLoading || c.onWay ? null : c.heldPrice);   // the same sum as the portfolio page
   const wait = c.onWay ? PRICE_ON_ITS_WAY : "…";
   const worth = v.priced ? v.valuePaise : null;
   const cost = Math.round(h.qty * h.avgCostPaise);

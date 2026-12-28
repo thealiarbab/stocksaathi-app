@@ -79,12 +79,14 @@ export const SHARE_EVENTS = {
 // </events>
 
 const DAY = 86400000;
+/** From two minutes before the open of its day an event counts (splitDay.js). */
+export const TURN_MS = 2 * 60000;
 const istDay = (ms) => new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10);
 
 // The part of the event still missing: the whole-number divisor of the factor
 // (or the factor itself) that explains the step. null when none does, so a
 // real fall, or a history that is already right, is left alone.
-function missingPart(step, factor) {
+export function missingPart(step, factor) {
   const parts = [factor];
   for (let d = 2; d < factor; d++) if (Number.isInteger(factor) && factor % d === 0) parts.push(d);
   let best = null;
@@ -122,12 +124,12 @@ export function adjustBars(symbol, bars, events = SHARE_EVENTS) {
 }
 
 /** How many shares one share of a moment (ms) has become since. An event counts
- *  from the market open of its day. */
+ *  from two minutes before the market open of its day, as the prices do. */
 export function sharesSince(symbol, ts, now = Date.now(), events = SHARE_EVENTS) {
   let f = 1;
   for (const [day, factor] of events[symbol] || []) {
     const ex = Date.parse(day + "T09:15:00+05:30");
-    if (ts < ex && ex <= now) f *= factor;
+    if (ts < ex && ex - TURN_MS <= now) f *= factor;
   }
   return f;
 }

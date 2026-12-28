@@ -41,7 +41,8 @@ import os as _os_yp, sys as _sys_yp
 _sys_yp.path.insert(0, _os_yp.path.dirname(_os_yp.path.abspath(__file__)))
 from _price_source import yahoo_quote  # noqa: E402
 from _yahoo_price import yahoo_get  # noqa: E402
-from _prev_close import apply_eod_prev  # noqa: E402
+from _prev_close import apply_eod_prev, settle, size_unsure  # noqa: E402
+import _share_events  # noqa: E402
 import _supa_http  # noqa: E402
 
 try:
@@ -152,41 +153,52 @@ def read_cache(symbols, ttl_ms=None):
 # --------------------------------------------------------------------------
 # The morning of a split or bonus. At 09:14 IST the database divides the saved
 # price (job share-events). Until the first trade the source still sends the
-# last close, for the old share, and saving it would undo the division. So from
-# 09:13 a price from before the event is not saved: the divided one stays. This
-# holds until a trade comes, or two weeks, when the source has it right.
+# last close, for the old share or already divided. _prev_close.settle() puts
+# NSE's own close, divided, in its place. From 09:13 write_cache() saves no
+# price from before the event: saved before the job runs, it would be divided
+# a second time. keep_settled() saves the settled one once the job is through.
 # --------------------------------------------------------------------------
-_JS_DATA = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "js", "data"),
-            os.path.join(os.getcwd(), "js", "data"), "/var/task/js/data"]
-_events = None   # {symbol: [ex-date, ...]}
-
-
-def split_days():
-    """The events in js/data/shareEvents.js, the list the pages use too."""
-    global _events
-    if _events is None:
-        _events = {}
-        for d in _JS_DATA:
-            try:
-                with open(os.path.join(d, "shareEvents.js"), encoding="utf-8") as f:
-                    text = f.read()
-            except OSError:
-                continue
-            for sym, rows in re.findall(r'^\s*"([^"]+)":\s*(\[\[.*\]\]),?\s*$', text, re.M):
-                _events[sym] = [row[0] for row in json.loads(rows)]
-            break
-        if not _events:
-            print("[live-quote] no list of share splits: old prices are saved on a split morning")
-    return _events
-
 
 def _from_before_a_split(row, now_ms):
-    for day in split_days().get(row["symbol"], ()):
-        opens = datetime.strptime(day + " 09:15 +0530", "%Y-%m-%d %H:%M %z").timestamp() * 1000
-        if (opens - 2 * 60_000 <= now_ms < opens + LAST_KNOWN_MAX_AGE_MS
-                and (row.get("ts_ms") or 0) < opens):
+    for day, _ in _share_events.near(row["symbol"], now_ms):
+        if _share_events.turns(day) <= now_ms and (row.get("ts_ms") or 0) < _share_events.opens(day):
             return True
     return False
+
+
+_kept = set()   # what this instance has saved: (symbol, size day, paise, after the close)
+
+
+def keep_settled(quotes):
+    """Orders and daily notes price from quote_cache: give them the number the
+    page shows. Only once the database has changed the shares, and never over
+    a price from a trade of the day: both writes leave a newer row alone."""
+    if not (SUPA_URL and SUPA_SRV):
+        return
+    for s, q in quotes.items():
+        if not q or not q.get("split_done"):
+            continue
+        now_ms = int(time.time() * 1000)
+        row = _to_cache_row(q)
+        # Once more after the close: the daily note takes only what was saved since.
+        closed = now_ms >= _share_events.at(_share_events.day_of(now_ms), 15 * 60 + 30)
+        key = (s, q["size_day"], row["price_paise"], closed)
+        if key in _kept:
+            continue
+        days = [d for d, _ in _share_events.near(s, now_ms) if _share_events.turns(d) <= now_ms]
+        if not days or row["ts_ms"] >= _share_events.opens(days[-1]):
+            continue
+        body = json.dumps(row).encode("utf-8")
+        try:
+            new, _ = _supa_http.request("POST", "/rest/v1/quote_cache", body=body, timeout=2, headers={
+                **_supa_headers(), "Prefer": "resolution=ignore-duplicates,return=minimal"})
+            old, _ = _supa_http.request(
+                "PATCH", f"/rest/v1/quote_cache?symbol=eq.{url_quote(s, safe='')}&ts_ms=lt.{_share_events.opens(days[-1])}",
+                body=body, timeout=2, headers={**_supa_headers(), "Prefer": "return=minimal"})
+            if new < 300 and old < 300:
+                _kept.add(key)
+        except Exception as e:
+            print(f"[live-quote] settled price of {s} not saved: {str(e)[:120]}")
 
 
 # Per-instance memory of quote rows (same shape as quote_cache rows), keyed
@@ -405,6 +417,15 @@ def _quote_from_cache_row(row):
     }
 
 
+def _older_than_known(symbol, q):
+    """On the day of a split the source can fall back to the close before it
+    after it has sent a trade. The trade stays."""
+    now_ms = int(time.time() * 1000)
+    days = [d for d, _ in _share_events.near(symbol, now_ms) if _share_events.turns(d) <= now_ms]
+    known = (_MEM.get(symbol) or {}).get("ts_ms") or 0
+    return bool(days) and (q.get("ts_ms") or 0) < _share_events.opens(days[-1]) <= known
+
+
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         q = parse_qs(urlparse(self.path).query)
@@ -472,11 +493,12 @@ class handler(BaseHTTPRequestHandler):
         # 3. Write fresh rows back to cache. They were compared with the
         # exchange's own closes where they were fetched (_prev_close.py).
         if fresh:
-            rows = [_to_cache_row(q) for q in fresh.values()]
-            for r in rows:
-                _MEM[r["symbol"]] = r
+            for s in [s for s, q in fresh.items() if _older_than_known(s, q)]:
+                del fresh[s]
+            for q in fresh.values():
+                _MEM[q["symbol"]] = _to_cache_row(q)
             # Still written: trades and order fills price from quote_cache.
-            write_cache(rows)
+            write_cache([_MEM[q["symbol"]] for q in fresh.values() if not size_unsure(q)])
 
         # 3b. Last known REAL price for anything still missing. A symbol with
         # no live feed (Yahoo has no listing for many new NSE SME stocks) used
@@ -505,8 +527,21 @@ class handler(BaseHTTPRequestHandler):
                 quotes[s] = _quote_from_cache_row(last_known[s])
             else:
                 quotes[s] = None
+        # A row from before 09:13 and a share no source answered for, too.
+        settle(quotes)
+        keep_settled(quotes)
 
         hits = sum(1 for v in quotes.values() if v)
+        # No copy from before the open may hide the first prices of the day.
+        now_ms = int(time.time() * 1000)
+        to_open_ms = _share_events.opens(_share_events.day_of(now_ms)) - now_ms
+        if to_open_ms > 0 and is_market_open_ist(now_ms + to_open_ms):
+            ttl_ms = min(ttl_ms, max(1000, to_open_ms))
+        # Nor may one live past the morning's change of size.
+        change_s = _share_events.next_change_s(syms, now_ms)
+        if change_s is not None:
+            waits = any(q and q.get("split_done") is False for q in quotes.values())
+            ttl_ms = min(ttl_ms, 5000 if waits else change_s * 1000)
         latency_ms = int((time.time() - t0) * 1000)
         self._json(200, {
             "ok": True,

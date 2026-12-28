@@ -14,7 +14,7 @@ import os as _os_yp, sys as _sys_yp
 _sys_yp.path.insert(0, _os_yp.path.dirname(_os_yp.path.abspath(__file__)))
 from _price_source import DEADLINE_S as YAHOO_DEADLINE_S, yahoo_quote  # noqa: E402
 from _yahoo_price import yahoo_get  # noqa: E402
-from _prev_close import apply_eod_prev  # noqa: E402
+from _prev_close import apply_eod_prev, settle  # noqa: E402
 
 
 _SYMBOL_RE = re.compile(r"^[A-Z0-9.\-\^=_&]{1,24}$")
@@ -50,12 +50,16 @@ class handler(BaseHTTPRequestHandler):
             return
         data = fetch_one(symbol)
         if data.get("error"):
+            # The morning of a split: NSE's close is known without the source.
+            data = settle({symbol: None})[symbol] or data
+        if data.get("error"):
             code = 404 if data["error"] == "no_data" else 502
             self._json(code, {"ok": False, **data}, nocache=nocache)
             return
         answer = {symbol: data}
         apply_eod_prev(answer)
-        if symbol not in answer:  # another company's price
+        data = answer.get(symbol)
+        if not data:  # another company's price
             self._json(404, {"ok": False, "error": "no_data", "symbol": symbol}, nocache=nocache)
             return
         self._json(200, {"ok": True, **data}, nocache=nocache)

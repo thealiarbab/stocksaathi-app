@@ -478,7 +478,7 @@ function makeLocalTxn({ symbol, side, qty, pricePaise, valuePaise, biasFlags, id
 function applyLocalTradeEffect(txn) {
   setState(state => {
     const { symbol, side, qty, pricePaise, valuePaise } = txn;
-    const cur = state.holdings[symbol];
+    const cur = heldToday(state, symbol), updatedAt = +serverNow();
     let nextHoldings;
     if (side === "BUY") {
       const newQty = (cur?.qty || 0) + qty;
@@ -494,6 +494,7 @@ function applyLocalTradeEffect(txn) {
           qty: newQty,
           avgCostPaise,
           firstBoughtAt: cur?.firstBoughtAt || Date.now(),
+          updatedAt,
         },
       };
     } else {
@@ -504,7 +505,7 @@ function applyLocalTradeEffect(txn) {
       } else {
         // Keep avgCostPaise on partial sells — cost basis per
         // share is unchanged by selling any amount.
-        nextHoldings = { ...state.holdings, [symbol]: { ...cur, qty: remainingQty } };
+        nextHoldings = { ...state.holdings, [symbol]: { ...cur, qty: remainingQty, updatedAt } };
       }
     }
     const cashDelta = side === "BUY" ? -valuePaise : +valuePaise;
@@ -525,7 +526,8 @@ import { getPriceAt } from "./data/prices.js";
 import { getCachedQuotes } from "./data/marketData.js";
 import { computeTradeStats, returnSummary } from "./data/tradeStats.js";
 import { pickPricePaise, valueHoldings, accountValuePaise } from "./data/valuation.js";
-import { fitting, priceOnWay } from "./data/splitDay.js";
+import { fitting, heldToday, priceOnWay } from "./data/splitDay.js";
+import { serverNow } from "./data/serverTime.js";
 
 // A fund's published NAV (from the fund list), else null. Never the chart walk:
 // getPriceAt returns null for a fund whose NAV has not loaded.
@@ -542,11 +544,11 @@ function _navPaise(sym) {
 // drawer, the coach and the report card cannot drift from the page again.
 // Never the seeded walk, so anything that JUDGES a user (coach bias
 // detectors, report card) can't be fed an invented number (D3).
-// On the morning of a split a price in the old share size is none (splitDay.js).
+// On the morning of a split it is in the size of the shares this page has (splitDay.js).
 export function getRealPricePaise(sym) {
   return pickPricePaise(fitting(getState(), sym, [getCachedQuotes([sym])[sym]]), _navPaise(sym));
 }
-/** Held shares that split and have no price in the new size yet. While there is
+/** Held shares that split and have no close known in either size. While there is
  *  one, a total would be wrong: the pages say "Price on its way" instead. */
 export function pricesOnWay(state = getState()) {
   return Object.keys(state.holdings || {}).filter((sym) => priceOnWay(state, sym, [getCachedQuotes([sym])[sym]]));

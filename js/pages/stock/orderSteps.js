@@ -19,6 +19,7 @@
 // waits for the next NAV. Max redeems all free units, not rupees turned back
 // into units, or a small rest would stay.
 import { pricesOnWay } from "../../state.js";
+import { sharesBehind } from "../../data/splitDay.js";
 import { icon } from "../../components/icons.js";
 import { clock24 } from "../../components/figures.js";
 import { fundRowName } from "../../data/funds.js";
@@ -460,12 +461,12 @@ export function mountOrderSteps(el, first) {
     if (!text) {
       const name = shortName(c.inst, c.symbol);
       if (p.side === "BUY") {
-        const total = pricesOnWay().length ? 0 : getPortfolioValue();
+        const total = pricesOnWay().length || sharesBehind(getState()).length ? 0 : getPortfolioValue();
         const after = (held() + p.qty) * price;
         if (total > 0) text = `After this, ${name} is ${Math.min(100, (after / total) * 100).toFixed(1)}% of your money.`;
       } else if (c.holding) {
         const pl = Math.round(p.qty * (price - c.holding.avgCostPaise));
-        const known = !pricesOnWay().includes(c.symbol);      // the average is of the new shares, the price still of the old one
+        const known = !pricesOnWay().includes(c.symbol) && !sharesBehind(getState()).includes(c.symbol);      // price and average of one share size
         const left = +(held() - p.qty).toFixed(4);
         if (p.path === "mf") text = `${left > 0 ? `You keep ${formatQty(left, "MF")} units.` : `This redeems all your ${name}.`} ${pl >= 0 ? "Profit" : "Loss"} on these: ${formatPrice(Math.abs(pl))}.`;
         else text = `${left > 0 ? `You keep ${formatQty(left, c.inst.kind)} ${plural(left, "share", "shares")}.` : `This sells all your ${name}.`}${known ? ` ${pl >= 0 ? "Profit" : "Loss"} on these: ${formatPrice(Math.abs(pl))}.` : ""}`;

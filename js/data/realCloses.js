@@ -16,7 +16,7 @@
 // Prices are PAISE, oldest first, same as /api/history.
 // =============================================================================
 
-import { getHistory } from "./marketData.js";
+import { getHistory, historyNow } from "./marketData.js";
 import { lastNseCloseMs } from "./nseCalendar.js";
 
 const TTL_MS = 30 * 60 * 1000;
@@ -25,7 +25,7 @@ const _real = new Map();   // symbol -> { ts, ohlc }
 /** What is held for a symbol, or null once a newer trading day has closed. */
 function held(symbol) {
   const hit = _real.get(symbol);
-  return hit && hit.ts >= (lastNseCloseMs() ?? 0) ? hit : null;
+  return hit && hit.ts >= (lastNseCloseMs() ?? 0) ? historyNow(symbol, hit) : null;
 }
 
 // Mutual funds (MF_<code>) and crash-replay ids (COVID_2020) are not tickers;

@@ -212,6 +212,9 @@ jobs:
       # browser read the same rules.
       - name: No stock tips in News
         run: node scripts/test-news-tips.mjs && python3 scripts/test-news-tips.py
+      # "P/E under 15", "debt free", "jio": the search box and Ask Saathi.
+      - name: The search reads a student's words right
+        run: node scripts/test-share-search.mjs && node scripts/test-company-sizes.mjs && node scripts/test-day-moves.mjs
       - name: Share splits never draw as a crash
         run: node scripts/test-share-events.mjs
       - name: On the morning of a split no old price meets the new number of shares
@@ -219,6 +222,7 @@ jobs:
       - name: The 1D value chart is worked out from real prices
         run: |
           node scripts/test-day-value.mjs
+          node scripts/test-day-move.mjs
           node scripts/test-value-line.mjs
           node scripts/test-day-end.mjs
       - name: A crash replay draws real days only
