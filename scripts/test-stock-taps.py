@@ -2835,6 +2835,10 @@ def order_troubles(browser):
         if path == "limit":
             page.locator('[data-o2-type="LIMIT"]').tap()
         page.locator(".o2-next").tap()
+        # On the real clock: while the market is open, a limit at the price of now is asked about first.
+        page.wait_for_function("document.querySelector('#o2').dataset.step === '2' || document.querySelector('#choice-ok')", timeout=12000)
+        if page.locator("#choice-ok").count():
+            page.locator("#choice-ok").tap()
         page.wait_for_function("document.querySelector('#o2').dataset.step === '2'", timeout=12000)
         page.wait_for_timeout(600)
         ctx.set_offline(True)
