@@ -43,6 +43,10 @@ With "trade_rules": [[symbol, band in percent or null, step in paise or null],
 ...] (scripts/sync_trade_rules.py): how far a limit may lie from the last close
 and in which steps, stored by admin_ingest_trade_rules() (migration 2026-12-31f).
 
+With "dividends": {"from", "to", "rows": [[symbol, ex_date, kind, number, rupees
+or null, words], ...]} (scripts/sync_dividends.py): every dividend NSE names
+between the two days, stored by admin_ingest_dividends() (migration 2027-01-02i).
+
 With "nse_holidays": [[YYYY-MM-DD, name], ...] (the whole calendar,
 scripts/sync_nse_holidays.py --push): public.nse_holidays is made equal to it
 for the years it covers. send_daily_recap() sends nothing on those days.
@@ -247,6 +251,12 @@ class handler(BaseHTTPRequestHandler):
             # them and applies the ones whose day has come.
             try:
                 return self._respond(200, _post("rpc/admin_ingest_share_events", {"p": data["share_events"]}, timeout=55))
+            except Exception as e:
+                return self._respond(500, {"ok": False, "error": str(e)[:300]})
+        if data.get("dividends") is not None:
+            # NSE's list of dividends. The database pays them by itself (cron job dividends).
+            try:
+                return self._respond(200, _post("rpc/admin_ingest_dividends", {"p": data["dividends"]}, timeout=30))
             except Exception as e:
                 return self._respond(500, {"ok": False, "error": str(e)[:300]})
         if data.get("symbol_changes") is not None:

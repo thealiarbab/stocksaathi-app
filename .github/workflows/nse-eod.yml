@@ -180,6 +180,19 @@ jobs:
           fi
           exit $code
 
+  # Dividends -> public.share_dividends. The database pays the holders 30 days
+  # after the ex-date (cron job dividends). Three runs a day: a run that cannot
+  # read all of NSE's list sends nothing, the next one makes it good.
+  dividends:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read NSE's list of dividends
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: python3 scripts/sync_dividends.py
+
   # Price band and price steps of each share -> public.trade_rules.
   #
   # WHY: a limit order could lie 20% from the last price for every share. NSE
