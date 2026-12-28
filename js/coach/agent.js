@@ -1233,14 +1233,13 @@ async function execEstimateChargesAndTax(args = {}) {
   for (const t of tx) {
     const inst = getInstrument(t.symbol);
     const value = (t.qty * t.pricePaise) / 100;
-    const isFund = inst?.kind === "MF";
-    if (isFund) funds++;
-    else {
-      const c = tradeCosts(t.side, value);
-      for (const k of Object.keys(sum)) sum[k] += c[k];
-      if (t.side === "SELL") sellDays.add(`${t.symbol}|${istDay(t.ts)}`);
-      turnover += value; counted++;
-    }
+    // Funds are left out of all of it: no charges of an exchange, and the tax
+    // on a debt, gold or liquid fund has other rules than the one on shares.
+    if (inst?.kind === "MF" || t.symbol.startsWith("MF_")) { funds++; continue; }
+    const c = tradeCosts(t.side, value);
+    for (const k of Object.keys(sum)) sum[k] += c[k];
+    if (t.side === "SELL") sellDays.add(`${t.symbol}|${istDay(t.ts)}`);
+    turnover += value; counted++;
     // Booked gains, first in first out, for sells in this financial year.
     const book = lots[t.symbol] || (lots[t.symbol] = []);
     const n = inTodaysShares(t);   // a split between buy and sale is no loss
@@ -1270,6 +1269,7 @@ async function execEstimateChargesAndTax(args = {}) {
       total_inr: r2(charges), as_pct_of_value_traded: turnover > 0 ? +((charges / turnover) * 100).toFixed(3) : null,
     },
     mutual_fund_trades_left_out: funds || undefined,
+    mutual_funds_note: funds ? "Neither the charges nor the gains and the tax below count mutual funds. Funds have their own tax rules, which depend on the kind of fund. Say so." : undefined,
     capital_gains_this_financial_year: {
       financial_year: `1 Apr ${fyStartYear} to 31 Mar ${fyStartYear + 1}`,
       booked_on_shares_held_up_to_1_year_inr: r2(shortGain),

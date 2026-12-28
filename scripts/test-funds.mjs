@@ -164,5 +164,20 @@ eq(F.fundRowLine({ category: "Exchange Traded Funds (ETFs) - Debt ETF", name: "U
     console.log(w);
   }
 }
+// What Saathi says a real account would pay: fund trades are in none of the numbers.
+{
+  const src = readFileSync(new URL("../js/coach/agent.js", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  const part = src.slice(src.indexOf("const REAL_COSTS = {"), src.indexOf("// ---- What other students traded"));
+  const day = 86400000, now = Date.now(), trade = (symbol, side, qty, rupees, ago) => ({ symbol, side, qty, pricePaise: rupees * 100, ts: now - ago * day });
+  const ask = (transactions) => new Function("getState", "getInstrument", "inTodaysShares", `${part}\nreturn execEstimateChargesAndTax({});`)(
+    () => ({ isAuthed: true, transactions }), (s) => ({ symbol: s, kind: s === "MF_LATE" ? "EQUITY" : s.startsWith("MF_") ? "MF" : "EQUITY" }), (t) => t);
+  const fund = [trade("MF_120197", "BUY", 100, 1000, 2), trade("MF_120197", "SELL", 100, 1050, 0)];
+  const a = await ask(fund);
+  eq([a.capital_gains_this_financial_year.booked_on_shares_held_up_to_1_year_inr, a.capital_gains_this_financial_year.estimated_tax_inr, a.charges.total_inr, a.mutual_fund_trades_left_out], [0, 0, 0, 2], "5,000 gained on a liquid fund: no tax on shares");
+  const b = await ask([...fund, trade("TCS", "BUY", 10, 3000, 2), trade("TCS", "SELL", 10, 3500, 0)]);
+  eq([b.capital_gains_this_financial_year.booked_on_shares_held_up_to_1_year_inr, b.capital_gains_this_financial_year.estimated_tax_inr, b.trades_counted], [5000, 1040, 2], "the same gain on a share still counts");
+  eq((await ask([trade("MF_LATE", "BUY", 1, 10, 1)])).mutual_fund_trades_left_out, 1, "a fund whose name is not loaded yet is a fund too");
+}
+
 console.log(bad ? `${bad} FAILED, ${ok} passed` : `funds: ${ok} checks passed`);
 process.exit(bad ? 1 : 0);
