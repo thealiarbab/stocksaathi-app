@@ -1,0 +1,46 @@
+name: fund-history
+
+# Saves past NAVs of the funds students hold or open, so a fund page has a chart
+# when mfapi.in is slow. The work is in handlers/admin-warm-funds.py: 4 funds a
+# call. With nothing to do this is one short call.
+
+on:
+  schedule:
+    - cron: "20 1-23/4 * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: fund-history
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  save:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Save funds without a recent copy
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          [ -n "$CRON_SECRET" ] || { echo "::error::CRON_SECRET not set"; exit 1; }
+          end=$(( SECONDS + 2400 )); total=0; empty=0; bad=0
+          while [ $SECONDS -lt $end ]; do
+            code=$(curl -sS -o /tmp/r.json -w '%{http_code}' --max-time 70 \
+              -H "Authorization: Bearer $CRON_SECRET" \
+              https://stocksaathi.co.in/api/admin-warm-funds) || code=000
+            echo "HTTP $code $(head -c 200 /tmp/r.json)"
+            if [ "$code" != "200" ]; then
+              bad=$(( bad + 1 )); [ $bad -ge 4 ] && { echo "::error::the call failed 4 times"; exit 1; }
+              sleep 15; continue
+            fi
+            saved=$(jq -r .saved /tmp/r.json); left=$(jq -r .left /tmp/r.json)
+            total=$(( total + saved ))
+            [ "$left" = "0" ] && break
+            # mfapi.in answers nothing: stop, the next run tries again.
+            if [ "$saved" = "0" ]; then empty=$(( empty + 1 )); else empty=0; fi
+            [ $empty -ge 6 ] && break
+            sleep 2
+          done
+          echo "saved=$total left=${left:-unknown}"

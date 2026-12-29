@@ -43,7 +43,7 @@ With the new look on (`docs/agents/design.md`), `render()` hands its numbers to 
 
 ## A fund's past prices
 
-`/api/mf-history` asks mfapi.in, which has slow hours. Each good answer is kept in `public.mf_nav_history` (server only) and served with `stale: true` when mfapi.in takes over 2 s. A stale copy that ends before the NAV's own day shows no day move: it could be several days' move under one day's name. A fund with no prices says so (`fundNote` in `stockDetail.js`). Test: `fund_chart_missing` in `scripts/test-stock-taps.py`.
+`/api/mf-history` asks mfapi.in, which has slow hours. Each good answer is kept in `public.mf_nav_history` (server only) and served with `stale: true` when mfapi.in takes over 2 s. `fund-history.yml` calls `/api/admin-warm-funds` every 4 hours to save funds that students hold or opened in the last 100 days, because mfapi.in can need 17 to 31 s for a fund nobody asked for lately. Never fetch mfapi.in through pg_net: one slow answer holds back sign-up mails and order matching. A stale copy that ends before the NAV's own day shows no day move: it could be several days' move under one day's name. A fund with no prices says so (`fundNote` in `stockDetail.js`). Test: `fund_chart_missing` in `scripts/test-stock-taps.py`.
 
 ## Feedback rules
 

@@ -80,6 +80,7 @@ ROUTES = {
     "admin-snapshot-portfolios": "admin-snapshot-portfolios",
     "admin-warm-quotes": "admin-warm-quotes",
     "admin-ingest-eod": "admin-ingest-eod",
+    "admin-warm-funds": "admin-warm-funds",
     "match-orders": "match-orders",
     "fill-email": "fill-email",
     "weekly-report": "weekly-report",
