@@ -28,7 +28,7 @@ PUBLIC = {
 LOCKED = {
     "admin-signup-stats", "admin-sync-instruments", "admin-sync-fundamentals",
     "admin-sync-mf", "admin-refresh-fundamentals", "admin-snapshot-portfolios",
-    "admin-warm-quotes", "admin-ingest-eod", "match-orders", "fill-email",
+    "admin-warm-quotes", "admin-warm-funds", "admin-ingest-eod", "match-orders", "fill-email",
     "weekly-report", "email-status",
 }
 

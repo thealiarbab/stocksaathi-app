@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-28T14:38:42.820Z",
+  "generated_at": "2026-12-29T09:54:12.014Z",
   "source": "https://portal.amfiindia.com/spages/NAVAll.txt",
   "row_count": 14314,
   "distinct_amcs": 55,
@@ -17,7 +17,7 @@
     "Direct": 4357,
     "Regular": 9957
   },
-  "sha8": "6494d810",
-  "raw_bytes": 5926247,
-  "brotli_bytes": 243849
+  "sha8": "4ede6029",
+  "raw_bytes": 5926282,
+  "brotli_bytes": 243744
 }
