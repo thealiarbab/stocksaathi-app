@@ -8,19 +8,74 @@ create or replace function public.on_transaction_insert_snapshot()
  security definer
  set search_path to 'public'
 as $function$
-declare
+DECLARE
+  c_cap CONSTANT numeric := 9000000000000000000;
+  hv_num numeric;
   hv bigint;
   cv bigint;
-begin
-  select coalesce(sum(qty * avg_cost_paise), 0)::bigint into hv
-    from public.holdings where user_id = new.user_id;
-  select cash_paise into cv from public.portfolios where user_id = new.user_id;
-  cv := coalesce(cv, 0) + public._reserved_buy_cash(new.user_id);
-  insert into public.portfolio_history
+BEGIN
+  /*
+   * Record the post-trade portfolio at market value:
+   * - supplied/current mutual-fund NAV in mf_master (NAV is rupees, stored prices are paise)
+   * - recent quote_cache price for equity/ETF (ts_ms is source-quote time)
+   * - latest NSE/BSE EOD close when no recent quote is available
+   * - average cost only as the final explicit fallback
+   */
+  SELECT COALESCE(SUM(
+           h.qty * COALESCE(
+             CASE
+               WHEN left(h.symbol, 3) = 'MF_' THEN (
+                 SELECT round(m.nav * 100)::numeric
+                   FROM public.mf_master m
+                  WHERE m.symbol = h.symbol AND m.nav > 0
+                  LIMIT 1
+               )
+             END,
+             CASE
+               WHEN q.price_paise > 0
+                AND q.ts_ms >= (extract(epoch FROM (now() - interval '7 days')) * 1000)::bigint
+                 THEN q.price_paise::numeric
+             END,
+             (
+               SELECT n.close_paise::numeric
+                 FROM public.nse_eod_prices n
+                WHERE n.symbol = h.symbol AND n.close_paise > 0
+                ORDER BY n.trade_date DESC
+                LIMIT 1
+             ),
+             (
+               SELECT b.close_paise::numeric
+                 FROM public.bse_eod_prices b
+                WHERE b.symbol = h.symbol AND b.close_paise > 0
+                ORDER BY b.trade_date DESC
+                LIMIT 1
+             ),
+             h.avg_cost_paise::numeric
+           )
+         ), 0)
+    INTO hv_num
+    FROM public.holdings h
+    LEFT JOIN public.quote_cache q ON q.symbol = h.symbol
+   WHERE h.user_id = NEW.user_id;
+
+  hv_num := LEAST(GREATEST(hv_num, 0), c_cap);
+  hv := round(hv_num)::bigint;
+
+  SELECT cash_paise
+    INTO cv
+    FROM public.portfolios
+   WHERE user_id = NEW.user_id;
+  cv := COALESCE(cv, 0) + public._reserved_buy_cash(NEW.user_id);
+
+  INSERT INTO public.portfolio_history
     (user_id, ts, total_value_paise, cash_paise, holdings_value_paise, source)
-    values (new.user_id, new.created_at, hv + cv, cv, hv, 'trade');
-  return new;
-end;
+  VALUES
+    (NEW.user_id, NEW.created_at,
+     LEAST(hv::numeric + cv::numeric, c_cap)::bigint,
+     cv, hv, 'trade');
+
+  RETURN NEW;
+END;
 $function$;
 revoke all on function public.on_transaction_insert_snapshot() from public, anon, authenticated;
 

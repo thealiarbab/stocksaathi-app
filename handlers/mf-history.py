@@ -131,6 +131,14 @@ def _start_get(req, limit_s):
     return wait
 
 
+def mfapi_request(amfi_code):
+    return urllib.request.Request(f"https://api.mfapi.in/mf/{amfi_code}", headers={
+        "User-Agent": UA,
+        "Accept": "application/json",
+        "Accept-Language": "en-US,en;q=0.9",
+    })
+
+
 def _supa_headers():
     key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     return {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
@@ -153,10 +161,11 @@ _saved_day = {}   # amfi_code -> newest NAV date this instance has saved
 
 
 def save_answer(amfi_code, raw, timeout=1.5):
-    """Keeps a good answer for the next slow hour. Never fails the request."""
+    """Keeps a good answer for the next slow hour; True when it was written now.
+    Never fails the request."""
     day = raw["data"][0].get("date", "")
     if _saved_day.get(amfi_code) == day:
-        return
+        return False
     row = {"amfi_code": amfi_code, "body": raw, "saved_at": datetime.now(timezone.utc).isoformat()}
     try:
         status, _ = _supa_http.request(
@@ -164,8 +173,10 @@ def save_answer(amfi_code, raw, timeout=1.5):
             headers={**_supa_headers(), "Prefer": "resolution=merge-duplicates,return=minimal"})
         if status < 300:
             _saved_day[amfi_code] = day
+            return True
     except Exception:
         pass
+    return False
 
 
 def fetch_mf_history(amfi_code):
@@ -177,14 +188,8 @@ def fetch_mf_history(amfi_code):
     mfapi.in response: { meta: {...}, data: [{date: "DD-MM-YYYY", nav: "123.45"}, ...] }
     Data is newest-first.
     """
-    url = f"https://api.mfapi.in/mf/{amfi_code}"
-    req = urllib.request.Request(url, headers={
-        "User-Agent": UA,
-        "Accept": "application/json",
-        "Accept-Language": "en-US,en;q=0.9",
-    })
     t0 = time.monotonic()
-    wait = _start_get(req, MFAPI_DEADLINE_S)
+    wait = _start_get(mfapi_request(amfi_code), MFAPI_DEADLINE_S)
     live = _parse_answer(wait(min(SAVED_AFTER_S, MFAPI_DEADLINE_S)))
     if live is None:
         saved = read_saved(amfi_code)
