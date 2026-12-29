@@ -1059,7 +1059,7 @@ def price_steps(browser):
             if rpc == "limit_range":
                 json_route(route, {"low": 125400, "high": 138600, "step": 100, "pct": 5, "of_close": True})
                 return True
-            if rpc == "place_limit_order":
+            if rpc in PLACE:
                 sent.append(route.request.post_data_json)
                 json_route(route, REFUSAL, 400)
                 return True
