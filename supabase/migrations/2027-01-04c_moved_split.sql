@@ -95,8 +95,12 @@ begin
       from jsonb_array_elements(v_rows) x
      where upper(trim(x->>0)) = g.symbol and (x->>1)::date <> g.ex_date and (x->>1)::date between v_today - 15 and v_today + 60
        and (x->>2)::numeric > 0 and (x->>2)::numeric <= 100 and (x->>2)::numeric <> 1
-       and not exists (select 1 from public.share_events o where o.symbol = g.symbol and o.ex_date = (x->>1)::date
-                        and (o.by_hand or o.orders_done_at is not null or abs(o.factor - (x->>2)::numeric) > 0.000001))
+       -- Not one that stands on file as an event of its own: the owner's near that day, one
+       -- that has been given out, or one with another ratio (a bonus some weeks after a split).
+       and not exists (select 1 from public.share_events o where o.symbol = g.symbol
+                        and ((o.by_hand and abs(o.ex_date - (x->>1)::date) <= 5)
+                          or (o.ex_date = (x->>1)::date and (o.orders_done_at is not null or abs(o.factor - (x->>2)::numeric) > 0.000001
+                                                              or abs(ln(o.factor / g.factor)) > 0.01))))
      order by abs(ln((x->>2)::numeric / g.factor)), abs((x->>1)::date - g.ex_date) limit 1;
     -- The fund of an ETF is found by its ISIN, and that changes with the split: after
     -- the day its absence says nothing.
