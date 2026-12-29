@@ -16,6 +16,7 @@ import { dayInfo } from "../edge/ops-watch/src/calendar.js";
 // Page files ask the browser a few things when they load.
 const none = { matches: false, addEventListener() {}, getItem: () => null, setItem() {}, removeItem() {} };
 Object.assign(globalThis, { matchMedia: () => none, screen: { width: 1280, height: 800 }, localStorage: none, sessionStorage: none, location: new URL("http://127.0.0.1/"), addEventListener() {}, dispatchEvent() {}, window: globalThis, document: { ...none, documentElement: none, querySelector: () => null, cookie: "" } });
+globalThis.navigator ||= { userAgent: "" };   // Node 20 has none, js/features/telemetry.js reads it
 const { marketStatus } = await import("../js/data/prices.js");
 const { sessionDay } = await import("../js/data/portfolioDay.js");
 const { latestSession } = await import("../js/data/companyNews.js");
