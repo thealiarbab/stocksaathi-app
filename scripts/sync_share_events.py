@@ -225,9 +225,10 @@ def num(f):
 
 
 def to_send(events, seen, a, b):
-    """The events, and the days the list covers when it came whole."""
+    """The events, and the days the list covers when it came whole. The first day of the
+    window does not count: it is not known whether NSE's list has its edge in it."""
     rows = [[s, d.isoformat(), num(f), why[:300]] for (s, d), (f, why) in events.items()]
-    return {"rows": rows, "from": a.isoformat(), "to": b.isoformat(), "unclear": seen["unclear"]} if seen["whole"] else rows
+    return {"rows": rows, "from": (a + dt.timedelta(days=1)).isoformat(), "to": b.isoformat(), "unclear": seen["unclear"]} if seen["whole"] else rows
 
 
 def read_file():

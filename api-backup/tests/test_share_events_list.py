@@ -89,7 +89,8 @@ def test_a_split_that_is_moved_stands_for_the_new_day_only(tmp_path, monkeypatch
     assert '"MOVES": [["2027-01-15", 2]],' in f.read_text(encoding="utf-8")
     today = dt.datetime.now(s.IST).date()
     assert sent[0]["rows"] == [["MOVES", "2027-01-15", 2, "Bonus 1:1"]] and sent[0]["unclear"] == [["ODD", "2027-01-05"]]
-    assert (sent[0]["from"], sent[0]["to"]) == ((today - dt.timedelta(days=s.BACK)).isoformat(), (today + dt.timedelta(days=s.AHEAD)).isoformat())
+    # Not the first day of the window: should NSE leave out its edge, a split that did take place would go.
+    assert (sent[0]["from"], sent[0]["to"]) == ((today - dt.timedelta(days=s.BACK - 1)).isoformat(), (today + dt.timedelta(days=s.AHEAD)).isoformat())
 
 
 def test_a_list_that_came_in_part_takes_nothing_out(tmp_path, monkeypatch):
