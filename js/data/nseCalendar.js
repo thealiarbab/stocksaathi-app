@@ -5,6 +5,8 @@
 // blocks Vercel, not runners). When NSE publishes next year's list it lands
 // here by itself; nobody has to remember each December.
 // Source: https://www.nseindia.com/api/holiday-master?type=trading (segment CM).
+// 2027 came from NSE's circular NSE/CMTR/78111 of 22 December 2026, through the
+// same script (--from), because that address still gave 2026 only.
 //
 // Never add an estimated date here: handlers/match-orders.py reads every
 // `"YYYY-MM-DD":` line in this file as a real holiday, and the market badge
@@ -32,9 +34,28 @@ export const NSE_HOLIDAYS = Object.freeze({
   "2026-11-10": "Diwali-Balipratipada",
   "2026-11-24": "Prakash Gurpurb Sri Guru Nanak Dev",
   "2026-12-25": "Christmas",
+  "2027-01-26": "Republic Day",
+  "2027-03-06": "Mahashivratri",
+  "2027-03-10": "Id-Ul-Fitr (Ramadan Eid)",
+  "2027-03-22": "Holi",
+  "2027-03-26": "Good Friday",
+  "2027-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
+  "2027-04-15": "Shri Ram Navami",
+  "2027-04-19": "Shri Mahavir Jayanti",
+  "2027-05-01": "Maharashtra Day",
+  "2027-05-17": "Bakri Id",
+  "2027-06-16": "Muharram",
+  "2027-08-15": "Independence Day",
+  "2027-09-04": "Ganesh Chaturthi",
+  "2027-10-02": "Mahatma Gandhi Jayanti",
+  "2027-10-09": "Dussehra",
+  "2027-10-29": "Diwali Laxmi Pujan",
+  "2027-10-30": "Diwali-Balipratipada",
+  "2027-11-14": "Prakash Gurpurb Sri Guru Nanak Dev",
+  "2027-12-25": "Christmas",
 });
 // Years NSE has published. A date in any other year is not known either way.
-export const NSE_HOLIDAY_YEARS = Object.freeze([2026]);
+export const NSE_HOLIDAY_YEARS = Object.freeze([2026, 2027]);
 // END NSE HOLIDAYS
 
 export function nseHolidayName(ymd) {

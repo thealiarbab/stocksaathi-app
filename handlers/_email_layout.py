@@ -10,6 +10,7 @@ templates change, change this too.
 Build a body from the block helpers and pass it to page().
 """
 import html
+import time
 
 SITE = "https://stocksaathi.co.in"
 FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
@@ -143,7 +144,7 @@ def page(title, preheader, hero, blocks, reason):
           <span style="color:#D1D5DB;">•</span>
           <a href="{SITE}/terms" target="_blank" style="color:#00875A; font-size:12px; font-weight:600; text-decoration:none; margin:0 8px;">Terms</a>
         </div>
-        <div style="margin-top:16px; font-size:11px; color:#9CA3AF;">© 2026 StockSaathi</div>
+        <div style="margin-top:16px; font-size:11px; color:#9CA3AF;">© {time.gmtime(time.time() + 19800).tm_year} StockSaathi</div>
       </td></tr>
     </table>
     <table role="presentation" class="container" width="560" cellpadding="0" cellspacing="0" border="0" style="width:560px; max-width:560px;">

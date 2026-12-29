@@ -15,12 +15,13 @@ import { onBackdropClick } from "../../components/backdrop.js";
 import { toast as showToast } from "../../components/toast.js";
 import { pickNote, showTradeNote } from "../../components/tradeNote.js";
 import { getCachedQuotes, getFreshCachedQuote } from "../../data/marketData.js";
+import { limitBounds, limitRange, toStep } from "../../data/limitRange.js";
 import { orderStop, splitToday } from "../../data/splitDay.js";
 import { serverNow } from "../../data/serverTime.js";
 import { marketStatus } from "../../data/prices.js";
 import { primeRealCloses, realBars } from "../../data/realCloses.js";
 import { getInstrument } from "../../data/universe.js";
-import { placeLimitOrder, listPendingOrders } from "../../features/limitOrders.js";
+import { placeLimitOrder, listPendingOrders, orderByKey } from "../../features/limitOrders.js";
 import { logEvent } from "../../features/telemetry.js";
 import { track } from "../../features/track.js";
 import { isUi2 } from "../../features/ui2.js";
@@ -58,14 +59,17 @@ async function withRequestTimeout(promiseFactory, { timeoutMs, timeoutMessage })
 // A placeLimitOrder that timed out may still have landed: the RPC can commit
 // after the browser gave up on it. Look before telling the user it failed,
 // so they neither re-place a duplicate nor think a real order vanished.
-async function orderLandedAfterTimeout(symbol, side, qty) {
+// By its key; only without one (an older server) by what it looks like.
+async function orderLandedAfterTimeout(symbol, side, qty, key) {
   try {
+    const row = key ? await orderByKey(key) : null;
+    if (row != null) return row && row.status !== "cancelled" ? row : null;
     const list = await listPendingOrders();
     const since = Date.now() - 2 * 60_000;
-    return Array.isArray(list) && list.some(o =>
+    return (Array.isArray(list) && list.find(o =>
       o.symbol === symbol && o.side === side && Math.abs(Number(o.qty) - qty) < 1e-6
-      && new Date(o.created_at).getTime() >= since);
-  } catch { return false; }
+      && new Date(o.created_at).getTime() >= since)) || null;
+  } catch { return null; }
 }
 // Cash and holdings changed on the server: read them again. Waits at most 3 s,
 // so a slow connection does not hold the student on the page; the read goes on
@@ -79,18 +83,18 @@ const ORDER_TIMEOUT_MS = 30_000;
 const ORDER_TIMEOUT_MSG = "The server didn't answer in time, so we couldn't confirm this order. Check pending orders on your Portfolio before placing it again.";
 
 // Fund buys and redemptions are orders at any hour: units are allotted at
-// the NAV for the day the order counts for (cut-off 15:00 IST, 13:30 for
-// liquid funds), like at a real AMC. They used to go through the share
+// the NAV for the day the order counts for (cut-offs: fundCutoff in
+// ../../data/funds.js), like at a real AMC. They used to go through the share
 // path, where apply_trade has no fund price, so they only ever worked
 // after hours, and then as a price limit on the NAV.
-async function placeMfOrder(inst, side, units, navPaise, amountPaise) {
+async function placeMfOrder(inst, side, units, navPaise, amountPaise, { sellAll = false } = {}) {
   if (_tradeInFlight) { orderEnd("ignored_in_flight"); return; }
   _tradeInFlight = true;
   const btn = document.getElementById(side === "BUY" ? "mf-invest-btn" : "mf-redeem-btn");
   const label = btn?.textContent;
   if (btn) { btn.disabled = true; btn.textContent = "Placing…"; }
   try {
-    await sendMfOrder(inst, side, units, navPaise, amountPaise, (message) => toast({ kind: "success", message, duration: 7000 }));
+    await sendMfOrder(inst, side, units, navPaise, amountPaise, sellAll, (message) => toast({ kind: "success", message, duration: 7000 }));
   } catch (e) {
     console.error("[mf-order]", e);
     toast({ kind: "error", message: e?.message || "Couldn't place the fund order.", duration: 6000 });
@@ -102,13 +106,16 @@ async function placeMfOrder(inst, side, units, navPaise, amountPaise) {
 
 // The call itself, for the old box and for the order steps. tell(message)
 // says it went in, each look in its own way. Throws when it did not.
-async function sendMfOrder(inst, side, units, navPaise, amountPaise, tell) {
+// A buy goes by amountPaise and "everything" by sellAll; the units are what an
+// older server is sent.
+async function sendMfOrder(inst, side, units, navPaise, amountPaise, sellAll, tell) {
   const from = location.pathname;
   const res = await withRequestTimeout(
-    () => placeLimitOrder({ symbol: inst.symbol, side, qty: units, limitPricePaise: navPaise, orderType: "MF" }),
+    () => placeLimitOrder({ symbol: inst.symbol, side, qty: units, limitPricePaise: navPaise, orderType: "MF", amountPaise: side === "BUY" ? amountPaise : null, sellAll }),
     { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
   ).catch(async (e) => {
-    if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(inst.symbol, side, units)) return { recovered: true };
+    const row = e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG ? await orderLandedAfterTimeout(inst.symbol, side, units, e.key) : null;
+    if (row) return { recovered: true, qty: row.qty, nav_from_date: row.nav_from_date };
     throw e;
   });
   const navDay = res?.nav_from_date
@@ -117,7 +124,7 @@ async function sendMfOrder(inst, side, units, navPaise, amountPaise, tell) {
   headsUpPlaced(inst.symbol, side);
   await tell(side === "BUY"
     ? `Order placed: ${formatPrice(amountPaise)} into ${inst.name}. Units are allotted at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`
-    : `Redemption placed: ${formatQty(units, "MF")} units. Paid out at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`);
+    : `Redemption placed: ${formatQty(Number(res?.qty) || units, "MF")} units. Paid out at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`);
   await reloadAfterOrder();
   if (location.pathname === from) go("/portfolio");       // not if the student went on reading elsewhere
   offerPushLater({ symbol: inst.symbol, path: "mf" });
@@ -247,16 +254,36 @@ function openWhen(ms) {
   return (ms?.nextOpenLabel || "").replace(/^Opens\s+/i, "") || "the next open";
 }
 
+// Which price an order for the open gets, for use inside a sentence. From 9:10
+// the opening price is already being fixed, so an order placed then gets the
+// next one (first_price_ms in handlers/match-orders.py).
+function openPriceWords(ms) {
+  const wait = ms?.nextOpenAt ? ms.nextOpenAt - serverNow() : Infinity;
+  return wait <= 5 * 60_000 ? "the first price after the open" : "the opening price";
+}
+
 const noPriceMsg = (symbol) => `There is no price for ${symbol} right now. Try again in a moment.`;
 
-// The widest NSE price band. place_limit_order refuses limits outside it.
-const LIMIT_BAND = 0.2;
-function limitBandError(limitPaise, refPaise) {
-  if (!(refPaise > 0)) return null;
-  const lo = Math.round(refPaise * (1 - LIMIT_BAND));
-  const hi = Math.round(refPaise * (1 + LIMIT_BAND));
-  if (limitPaise >= lo && limitPaise <= hi) return null;
-  return `Limit must be within 20% of the last price (${formatPrice(lo)} – ${formatPrice(hi)}).`;
+// The typed limit in the exchange's price steps, and an error when it lies
+// outside the exchange's band for this share. place_limit_order does the same.
+function fitLimit(symbol, side, typedPaise, refPaise) {
+  const b = limitBounds(limitRange(symbol), refPaise);
+  if (!b) return { limitPaise: typedPaise };
+  const limitPaise = toStep(side, typedPaise, b.step);
+  const error = limitPaise >= b.low && limitPaise <= b.high ? null
+    : `Limit must be within ${b.pct}% of the ${b.of} (${formatPrice(b.low)} to ${formatPrice(b.high)}).`;
+  return { limitPaise, error, rounded: limitPaise !== typedPaise ? { typedPaise, step: b.step } : null };
+}
+
+// The range in words, for beside the price box.
+function limitRangeWords(symbol, lastPaise) {
+  const b = limitBounds(limitRange(symbol), lastPaise);
+  return b ? `It must be between ${formatPrice(b.low)} and ${formatPrice(b.high)}.` : "";
+}
+
+// Said where the order is shown before it is sent.
+function roundedLine(plan) {
+  return plan.rounded ? `${formatPrice(plan.rounded.typedPaise)} is rounded to ${formatPrice(plan.limitPaise)}, this share moves in steps of ${formatPrice(plan.rounded.step)}.` : "";
 }
 
 // Shares already promised to queued SELL orders. null = couldn't load them;
@@ -414,14 +441,13 @@ async function checkOrder(inst, symbol, curPrice, holding, {
 
   // ---- After-hours AMO path --------------------------------------------
   // Mirror Groww: when NSE is closed, we never call apply_trade — we queue
-  // the order as a limit at the last-shown price, and the existing
-  // limit-order matcher fills it at the first tick after market open
-  // (which is mathematically the same as an AMO fill at the opening price).
+  // the order, and the matcher fills it after the open at the opening price
+  // of the day (admin_fill_order_at_open), not at the price of that minute.
   // This also sidesteps the apply_trade RPC hang that happens out-of-hours.
   const ms = marketStatus();
   if (!ms.open) {
-    // Market tab = fill at the first live price after the open; Limit tab =
-    // an AMO at the user's price.
+    // Market tab = fill at the opening price; Limit tab = an AMO at the
+    // user's price.
     const atOpen = ui.orderType !== "LIMIT";
     // An empty limit box asks for a price. It never takes the one on screen.
     const limitRupees = atOpen ? curPrice / 100 : parseFloat(ui.limitPrice);
@@ -430,13 +456,14 @@ async function checkOrder(inst, symbol, curPrice, holding, {
       return null;
     }
     if (atOpen && !(curPrice > 0)) { say({ kind: "error", message: noPriceMsg(symbol) }); return null; }
-    const limitPaise = Math.round(limitRupees * 100);
+    let limitPaise = Math.round(limitRupees * 100);
     if (!Number.isFinite(limitPaise) || limitPaise <= 0) {
       say({ kind: "error", message: "Couldn't read the AMO price. Edit the limit price field and try again." });
       return null;
     }
-    const amoBand = inst.kind === "MF" || atOpen ? null : limitBandError(limitPaise, curPrice);
-    if (amoBand) { say({ kind: "error", message: amoBand, duration: 6000 }); return null; }
+    const fit = inst.kind === "MF" || atOpen ? null : fitLimit(symbol, side, limitPaise, curPrice);
+    if (fit?.error) { say({ kind: "error", message: fit.error, duration: 6000 }); return null; }
+    if (fit) limitPaise = fit.limitPaise;
     const holdPaise = Math.round(qty * limitPaise * (atOpen ? 1.2 : 1));
     if (side === "BUY" && holdPaise > (getState().portfolio?.cashPaise || 0)) {
       say({ kind: "error", message: atOpen
@@ -444,7 +471,7 @@ async function checkOrder(inst, symbol, curPrice, holding, {
         : "Not enough cash to reserve for this AMO.", duration: 6000 });
       return null;
     }
-    return { path: "amo", madeAt, side, qty, atOpen, limitPaise, limitRupees, holdPaise, pricePaise: curPrice, when: openWhen(ms) };
+    return { path: "amo", madeAt, side, qty, atOpen, limitPaise, rounded: fit?.rounded, holdPaise, pricePaise: curPrice, when: openWhen(ms), openPrice: openPriceWords(ms) };
   }
 
   // ---- Limit order path — DB RPC reserves cash and records order --------
@@ -454,9 +481,10 @@ async function checkOrder(inst, symbol, curPrice, holding, {
       say({ kind: "error", message: "Enter a valid limit price." });
       return null;
     }
-    const limitPaise = Math.round(limitRupees * 100);
-    const band = inst.kind === "MF" ? null : limitBandError(limitPaise, curPrice);
-    if (band) { say({ kind: "error", message: band, duration: 6000 }); return null; }
+    let limitPaise = Math.round(limitRupees * 100);
+    const fit = inst.kind === "MF" ? null : fitLimit(symbol, side, limitPaise, curPrice);
+    if (fit?.error) { say({ kind: "error", message: fit.error, duration: 6000 }); return null; }
+    if (fit) limitPaise = fit.limitPaise;
     console.info("[limit] click fired", { symbol, side, qty, limitRupees, limitPaise, curPrice });
     // Basic UX sanity: BUY limit above current price or SELL limit below
     // current price would fire immediately — still valid, but warn once.
@@ -483,7 +511,7 @@ async function checkOrder(inst, symbol, curPrice, holding, {
         return null;
       }
     }
-    return { path: "limit", madeAt, side, qty, limitPaise, limitRupees, pricePaise: curPrice, firesNow: wouldFireNow };
+    return { path: "limit", madeAt, side, qty, limitPaise, rounded: fit?.rounded, pricePaise: curPrice, firesNow: wouldFireNow };
   }
 
   // ---- Market order path — existing flow --------------------------------
@@ -526,7 +554,8 @@ async function sendOrder(inst, symbol, plan, o = {}) {
   if (plan.path === "market") return executeTrade(inst, side, qty, plan.pricePaise, o);
 
   if (plan.path === "amo") {
-    const { atOpen, limitPaise } = plan;
+    const { atOpen } = plan;
+    let { limitPaise } = plan;
     const from = location.pathname;
     // The button says what is happening while the order is sent. reviewTrade
     // clears it when this returns, whichever way it ends.
@@ -542,10 +571,11 @@ async function sendOrder(inst, symbol, plan, o = {}) {
         () => placeLimitOrder({ symbol, side, qty, limitPricePaise: limitPaise, orderType: atOpen ? "AMO_MARKET" : "LIMIT" }),
         { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
       ).catch(async (e) => {
-        if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(symbol, side, qty)) return { recovered: true };
+        if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(symbol, side, qty, e.key)) return { recovered: true };
         throw e;
       });
       console.log("[AMO] placed", res);
+      if (!atOpen && res?.limit_price_paise > 0) limitPaise = Number(res.limit_price_paise);   // as it was booked
       headsUpPlaced(symbol, side);
       const message = atOpen
         ? `Queued: ${side} ${formatQty(qty, inst.kind)} ${symbol} at the open (${plan.when}).`
@@ -581,16 +611,17 @@ async function sendOrder(inst, symbol, plan, o = {}) {
   // catch runs — button permanently stuck at "Processing…".
   // The 25-s race guarantees one of three toasts: success, explicit
   // error, or timeout-error.
-  const { limitPaise } = plan;
+  let { limitPaise } = plan;
   if (!o.quiet) setTradeBusy("Placing your limit order…");
   try {
-    await withRequestTimeout(
+    const res = await withRequestTimeout(
       () => placeLimitOrder({ symbol, side, qty, limitPricePaise: limitPaise }),
       { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
     ).catch(async (e) => {
-      if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(symbol, side, qty)) return { recovered: true };
+      if ((e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG) && await orderLandedAfterTimeout(symbol, side, qty, e.key)) return { recovered: true };
       throw e;
     });
+    if (res?.limit_price_paise > 0) limitPaise = Number(res.limit_price_paise);   // as it was booked
     headsUpPlaced(symbol, side);
     const message = `${side} limit placed: ${formatQty(qty, inst.kind)} ${symbol} @ ${formatPrice(limitPaise)}. Fills automatically when market crosses.`;
     if (o.quiet) o.onBooked?.(message, { pricePaise: limitPaise });
@@ -635,7 +666,7 @@ async function sendFromSteps(inst, symbol, plan, { onBooked, onFailed } = {}) {
   try {
     if (plan.path === "mf") {
       try {
-        await sendMfOrder(inst, plan.side, plan.qty, plan.navPaise, plan.amountPaise, (message) => { release(); return onBooked?.(message, {}); });
+        await sendMfOrder(inst, plan.side, plan.qty, plan.navPaise, plan.amountPaise, plan.sellAll, (message) => { release(); return onBooked?.(message, {}); });
       } catch (e) {
         console.error("[mf-order]", e);
         const message = e?.message || "Couldn't place the fund order.";
@@ -713,7 +744,7 @@ function showConfirm(inst, symbol, plan) {
             </div>
           </div>
           ${hu ? headsUpSlotHtml(hu, "trade-nudge-slot") : ""}
-          <p class="text-xs dim" style="text-align: center;">${limit ? limitLine(plan) : `Virtual money. Executes at the live price when you confirm (about ${formatPrice(curPrice)}). Coach reflection follows.`}</p>
+          <p class="text-xs dim" style="text-align: center;">${limit ? [roundedLine(plan), limitLine(plan)].filter(Boolean).join(" ") : `Virtual money. Executes at the live price when you confirm (about ${formatPrice(curPrice)}). Coach reflection follows.`}</p>
         </div>
         <div class="modal-foot">
           <button class="btn btn-outline" id="cancel-btn">Cancel</button>
@@ -849,4 +880,4 @@ async function executeTrade(inst, side, qty, pricePaise, o = {}) {
   }
 }
 
-export { _tradeBusy, placeMfOrder, fundUnits, unitsWaiting, checkFundForSteps, orderStart, toast, promptSignupToTrade, openWhen, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw, checkForSteps, sendFromSteps, stepsCancelled, stepsError };
+export { _tradeBusy, placeMfOrder, fundUnits, unitsWaiting, checkFundForSteps, orderStart, toast, promptSignupToTrade, openWhen, openPriceWords, limitRangeWords, roundedLine, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw, checkForSteps, sendFromSteps, stepsCancelled, stepsError };

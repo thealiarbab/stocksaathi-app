@@ -21,6 +21,7 @@ WHAT COUNTS
  * The minute opened at the limit or better: that opening price. Else the limit.
  * The minute 09:15 never counts: it can start with the opening price, which was
    already fixed in the session before the open, so before an order from 09:10.
+   Orders from before 09:10 are not asked for here, they take part in it.
  * A minute without shares traded that only repeats the last price is no trade.
  * A bar that cannot be true (a price of 0, an opening price outside the bar's
    own high and low) is left out.
@@ -29,6 +30,8 @@ WHAT COUNTS
    are asked. Only when both have nothing but whole days, "no minute prices" is
    saved. Every other gap is asked again next minute. Without an answer the
    evening check leaves the order waiting.
+ * A share that only BSE has is asked as "SYMBOL.BO". The evening check goes by
+   BSE's own list for it.
  * Yahoo writes NSE's closing price into the last bar. For shares without the
    closing auction that is the AVERAGE of 15:00 to 15:30, not a trade (TECHERA,
    24 Dec 2026: last trade 111.50, bar low and close 109.00). An order from
@@ -42,6 +45,7 @@ import json
 from datetime import datetime
 from urllib.parse import quote as url_quote
 
+from _prev_close import only_at_bse
 from _yahoo_price import is_index, yahoo_get
 
 HOSTS = ("https://query1.finance.yahoo.com/v8/finance/chart",
@@ -142,14 +146,15 @@ def _minute_of_day(ts):
 
 
 def fetch_minutes(symbol, day):
-    """Same answers as parse_minutes. `day` is a date. Only NSE: the evening
-    check goes by NSE's list. An empty answer or a 404 can be a hiccup: the
-    other name and address are tried, then the next minute asks again."""
+    """Same answers as parse_minutes. `day` is a date. An empty answer or a 404
+    can be a hiccup: the other name and address are tried, then the next minute
+    asks again."""
     if "." in symbol:
         return NO_MINUTES
     p1 = int(datetime(day.year, day.month, day.day, 9, 0, tzinfo=_ist()).timestamp())
     whole_days = 0
-    for ticker in (symbol + ".NS", symbol + "-SM.NS"):
+    names = (symbol + ".BO",) if only_at_bse(symbol) else (symbol + ".NS", symbol + "-SM.NS")
+    for ticker in names:
         for base in HOSTS:
             url = (f"{base}/{url_quote(ticker, safe='.')}?interval=1m"
                    f"&period1={p1}&period2={p1 + 8 * 3600}")
@@ -164,7 +169,7 @@ def fetch_minutes(symbol, day):
                 break
             if minutes is not None:
                 return minutes
-    return NO_MINUTES if whole_days == 2 else None
+    return NO_MINUTES if whole_days == len(names) else None
 
 
 def answers(orders, minutes):

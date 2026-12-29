@@ -72,7 +72,8 @@ def _auth_ok(authz_header):
 # ── AMFI parsing helpers — keep in sync with scripts/build-mf-universe.mjs ─
 
 _DATA_LINE_RE = re.compile(r"^\d{4,7};")
-_CAT_HEADER_RE = re.compile(r"^(Open|Close|Interval) Ended Schemes\((.+)\)\s*$")
+# "Open Ended Schemes(...)", "Close Ended Schemes(...)", "Interval Fund Schemes(...)"
+_CAT_HEADER_RE = re.compile(r"^(Open|Close|Interval)\b[^(;]*Schemes\s*\((.+)\)\s*$")
 _AMC_HEADER_RE = re.compile(r"mutual fund$|amc$", re.IGNORECASE)
 
 
@@ -124,38 +125,47 @@ def risk_for(category, bucket):
     return "med"
 
 
-def bench_for(category, bucket):
+# AMFI's own list of benchmarks: the same table as BENCHMARKS in
+# js/data/funds.js, where its source stands. The first line that fits counts.
+_BENCHMARKS = [
+    (r"large (?:&|and) mid cap", "NIFTY LargeMidcap 250", "BSE 250 LargeMidCap"),
+    (r"multi cap fund", "NIFTY 500 Multicap 50:25:25", "BSE 500"),
+    (r"large cap fund", "NIFTY 100", "BSE 100"),
+    (r"mid cap fund", "NIFTY Midcap 150", "BSE Midcap 150"),
+    (r"small cap fund", "NIFTY Smallcap 250", "BSE 250 SmallCap"),
+    (r"flexi cap|elss|dividend yield|value fund|contra fund|focused fund", "NIFTY 500", "BSE 500"),
+    (r"conservative hybrid", "NIFTY 50 Hybrid Composite Debt 15:85", "CRISIL Hybrid 85+15 Conservative"),
+    (r"balanced hybrid|balanced advantage|dynamic asset", "NIFTY 50 Hybrid Composite Debt 50:50", "CRISIL Hybrid 50+50 Moderate"),
+    (r"aggressive hybrid", "NIFTY 50 Hybrid Composite Debt 65:35", "CRISIL Hybrid 35+65 Aggressive"),
+    (r"arbitrage", "NIFTY 50 Arbitrage", "CRISIL Arbitrage"),
+    (r"equity savings", "NIFTY Equity Savings", "CRISIL Equity Savings"),
+    (r"overnight fund", "NIFTY 1D Rate", "CRISIL Liquid Overnight"),
+    (r"liquid fund", "NIFTY Liquid A-I", "CRISIL Liquid Debt A-I"),
+    (r"money market fund", "NIFTY Money Market A-I", "CRISIL Money Market A-I"),
+    (r"ultra short (?:duration|term) fund", "NIFTY Ultra Short Duration Debt A-I", "CRISIL Ultra Short Duration Debt A-I"),
+    (r"low duration fund", "NIFTY Low Duration Debt A-I", "CRISIL Low Duration Debt A-I"),
+    (r"- short duration fund", "NIFTY Short Duration Debt A-II", "CRISIL Short Duration Debt A-II"),
+    (r"- medium duration fund", "NIFTY Medium Duration Debt A-III", "CRISIL Medium Duration Debt A-III"),
+    (r"medium to long duration fund", "NIFTY Medium to Long Duration Debt A-III", "CRISIL Medium to Long Duration Debt A-III"),
+    (r"- long duration fund", "NIFTY Long Duration Debt A-III", "CRISIL Long Duration Debt A-III"),
+    (r"dynamic bond", "NIFTY Composite Debt A-III", "CRISIL Dynamic Bond A-III"),
+    (r"corporate bond fund", "NIFTY Corporate Bond A-II", "CRISIL Corporate Debt A-II"),
+    (r"credit risk fund", "NIFTY Credit Risk Bond B-II", "CRISIL Credit Risk Debt B-II"),
+    (r"banking and psu", "NIFTY Banking & PSU Debt A-II", "CRISIL Banking and PSU Debt A-II"),
+    (r"10-year constant maturity gilt", "NIFTY 10 yr Benchmark G-Sec", "CRISIL 10 Year Gilt"),
+    (r"gilt fund", "NIFTY All Duration G-Sec", "CRISIL Dynamic Gilt"),
+]
+
+
+def bench_for(category):
+    """"NIFTY 100 or BSE 100", or None when the index is not known."""
     c = (category or "").lower()
-    if re.search(r"large cap fund", c):           return "NIFTY 100"
-    if re.search(r"mid cap fund", c):             return "NIFTY Midcap 150"
-    if re.search(r"small cap fund", c):           return "NIFTY Smallcap 250"
-    if re.search(r"large & mid|large and mid", c):return "NIFTY LargeMidcap 250"
-    if re.search(r"multi cap|flexi cap", c):      return "NIFTY 500"
-    if re.search(r"elss", c):                     return "NIFTY 500"
-    if re.search(r"focused fund|value fund|contra", c): return "NIFTY 500"
-    if re.search(r"dividend yield", c):           return "NIFTY Dividend Opportunities 50"
-    if re.search(r"index fund|etf", c):           return "Linked Index"
-    if re.search(r"sectoral|thematic", c):        return "Sectoral Index"
-    if re.search(r"aggressive hybrid", c):        return "CRISIL Hybrid 35+65"
-    if re.search(r"conservative hybrid|equity savings", c): return "CRISIL Hybrid 75+25"
-    if re.search(r"balanced advantage|dynamic asset", c):   return "CRISIL Hybrid 50+50"
-    if re.search(r"arbitrage", c):                return "NIFTY 50 Arbitrage"
-    if re.search(r"multi asset", c):              return "Multi-Asset Index"
-    if re.search(r"liquid fund", c):              return "CRISIL Liquid Fund Index"
-    if re.search(r"overnight", c):                return "CRISIL Overnight Index"
-    if re.search(r"gilt fund", c):                return "CRISIL Gilt Index"
-    if re.search(r"credit risk", c):              return "CRISIL Credit Risk Index"
-    if re.search(r"corporate bond", c):           return "CRISIL Corporate Bond Index"
-    if re.search(r"banking and psu|banking & psu", c): return "CRISIL Banking & PSU Index"
-    if re.search(r"short duration|low duration|ultra short|money market", c): return "CRISIL Short-Term Index"
-    if re.search(r"medium duration|medium to long|long duration|dynamic bond", c): return "CRISIL Medium-Long Index"
-    if re.search(r"floater", c):                  return "CRISIL Floater Index"
-    if re.search(r"gold", c):                     return "Domestic Gold"
-    if re.search(r"silver", c):                   return "Domestic Silver"
-    if re.search(r"retirement|children", c):      return "Lifecycle Index"
-    if re.search(r"overseas|international|nasdaq|s&p 500|us tech", c): return "International Index"
-    if re.search(r"fund of fund|fof", c):         return "Underlying Fund"
-    return "AMFI Category Index"
+    if re.search(r"index funds|etf|fund of funds|fof ", c):
+        return None
+    for pattern, nse, other in _BENCHMARKS:
+        if re.search(pattern, c):
+            return f"{nse} or {other}"
+    return None
 
 
 def parse_plan_option(name):
@@ -265,7 +275,7 @@ def parse_amfi(text):
                 "nav": nav,
                 "nav_date": parse_amfi_date(date_str),
                 "risk": risk_for(cur_cat or "", bucket),
-                "bench": bench_for(cur_cat or "", bucket),
+                "bench": bench_for(cur_cat),
                 "is_active": True,
                 "cached_at_ms": int(time.time() * 1000),
             })

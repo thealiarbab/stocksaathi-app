@@ -1,26 +1,39 @@
 // =============================================================================
 // RESET PASSWORD — Step 2 of 2. Set the new password.
 // This is where the "reset password" email lands. Current emails link here
-// with ?token_hash=&type=recovery, exchanged by verifyEmailLink. Older emails
-// came through Supabase's /verify with hash tokens; Supabase-js
-// detectSessionInUrl sets a PASSWORD_RECOVERY session for those. We then call auth.updateUser({ password })
+// with ?token_hash=&type=recovery, exchanged by verifyEmailLink. Emails sent by
+// Supabase itself go through its /verify and come back with the session in the
+// fragment (takeResetReturn). We then call auth.updateUser({ password })
 // to persist the new password and redirect to /portfolio.
+// The form comes with such a link only. Somebody who is signed in and knows the
+// password changes it in Settings.
 // =============================================================================
 
 import { setNewPassword, validatePassword, readEmailLinkParams, verifyEmailLink } from "../auth/accounts.js";
 import { switchUser } from "../state.js";
 import { navigate } from "../router.js";
+import { takeResetReturn } from "../navigation.js";
 import { wirePasswordToggle } from "./login.js";
 import { icon as lineIcon } from "../components/icons.js";
 
-const RECOVERY_WAIT_MS = 5000;
+// A link works once. The browser's entry for this page remembers that it was
+// good, so a phone that loads the page again before the password is typed still
+// shows the form. A new visit to the address has no such note.
+const LINK_LASTS_MS = 60 * 60 * 1000;
+function noteLink(userId) {
+  history.replaceState({ ...history.state, resetLink: userId ? { userId, at: Date.now() } : null }, "", location.href);
+}
+function notedLink(userId) {
+  const n = history.state?.resetLink;
+  return !!n && n.userId === userId && Date.now() - n.at < LINK_LASTS_MS;
+}
 
 export function renderResetPassword(main) {
   main.innerHTML = `
     <div class="auth-wrap">
       <div class="auth-card">
         <h1>Set a new password</h1>
-        <p class="sub">Choose something only you'll remember.</p>
+        <p class="sub" id="rp-sub">Choose something only you'll remember.</p>
 
         <form class="auth-form" id="rp-form" autocomplete="off">
           <div class="field">
@@ -43,10 +56,11 @@ export function renderResetPassword(main) {
         </form>
 
         <div id="rp-expired" style="display:none;">
-          <div class="error-msg" style="margin-bottom: var(--sp-3);">
+          <div class="error-msg" id="rp-dead" style="margin-bottom: var(--sp-3);">
             This reset link has expired or is invalid. They're single-use and last 60 minutes.
           </div>
-          <a href="/reset-password-request" class="btn btn-primary btn-block">Request a new link</a>
+          <a href="/reset-password-request" class="btn btn-primary btn-block" id="rp-mail">Request a new link</a>
+          <p class="auth-switch" id="rp-known" hidden>Know your password? <a href="/settings">Change it in Settings</a></p>
         </div>
 
         <div id="rp-offline" hidden>
@@ -68,23 +82,20 @@ export function renderResetPassword(main) {
   const errBox = main.querySelector("#rp-error");
   const btn = main.querySelector("#rp-btn");
 
-  // Wait up to 5s for Supabase-js to parse the URL hash and establish the
-  // recovery session via onAuthStateChange. If no PASSWORD_RECOVERY event
-  // fires, show the expired-link state.
-  let gotRecovery = false;
-  let authUnsub = null;
   // Links from our reset email: /reset-password?token_hash=…&type=recovery.
   // Read and cleared from the address bar before anything else runs.
   const emailLink = readEmailLinkParams();
+  const cameBack = takeResetReturn();
   const checkLink = async () => {
     const { sb } = await import("../db/supabase.js");
     const client = await sb();
     if (!client) { showOffline(); return; }
 
     if (emailLink) {
+      if (emailLink.type !== "recovery") { showExpired(); return; }
       try {
-        await verifyEmailLink(emailLink);
-        gotRecovery = true;
+        const { user } = await verifyEmailLink(emailLink);
+        noteLink(user?.id);
         showForm();
       } catch (err) {
         if (err?.code === "no_answer") showOffline();
@@ -93,22 +104,14 @@ export function renderResetPassword(main) {
       return;
     }
 
-    // Maybe Supabase already set it before we subscribed:
+    // supabase-js has read the fragment by the time this answers. The link was
+    // good when the session here is the one the fragment brought.
     const { data } = await client.auth.getSession();
-    if (data?.session?.access_token) {
-      showForm();
-      return;
-    }
-
-    const sub = client.auth.onAuthStateChange((event, session) => {
-      if (event === "PASSWORD_RECOVERY" || (event === "SIGNED_IN" && session?.user)) {
-        gotRecovery = true;
-        showForm();
-      }
-    });
-    authUnsub = () => sub?.data?.subscription?.unsubscribe?.();
-
-    setTimeout(() => { if (!gotRecovery) showExpired(); }, RECOVERY_WAIT_MS);
+    const userId = data?.session?.user?.id;
+    if (userId && cameBack?.token && cameBack.token === data.session.access_token) noteLink(userId);
+    if (userId && notedLink(userId)) showForm();
+    else if (cameBack) showExpired();
+    else showNoLink(!!userId);
   };
   const startCheck = () => checkLink().catch(showOffline);   // the script itself did not load
 
@@ -117,7 +120,7 @@ export function renderResetPassword(main) {
   // the card growing from one line to the full form.
   let formShown = false;
   function showForm() {
-    if (formShown) return;                     // SIGNED_IN and PASSWORD_RECOVERY can both fire
+    if (formShown) return;
     formShown = true;
     form.style.display = "";
     expired.style.display = "none";
@@ -135,6 +138,14 @@ export function renderResetPassword(main) {
     if (formShown) return;
     form.style.display = "none";
     expired.style.display = "";
+  }
+  // Opened without a link from our email.
+  function showNoLink(signedIn) {
+    main.querySelector("#rp-sub").textContent = "To set a new password, open the link in our reset email.";
+    main.querySelector("#rp-dead").hidden = true;
+    main.querySelector("#rp-mail").textContent = "Email me a link";
+    main.querySelector("#rp-known").hidden = !signedIn;
+    showExpired();
   }
   const offline = main.querySelector("#rp-offline");
   function showOffline() {
@@ -163,7 +174,7 @@ export function renderResetPassword(main) {
     btn.textContent = "Saving…";
     try {
       await setNewPassword(pw);
-      authUnsub?.();
+      noteLink(null);
       const { refreshCurrentUser } = await import("../auth/accounts.js");
       await refreshCurrentUser();
       const { bootSync, loadAllFromDb } = await import("../db/sync.js");

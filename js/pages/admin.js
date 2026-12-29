@@ -670,7 +670,7 @@ function renderUsersRowsHtml(list) {
       <td class="tabular">${u.biasFlagCount}</td>
       <td class="tabular">${u.cashRupees != null ? formatRupees(u.cashRupees * 100, { compact: true }) : "—"}</td>
       <td class="tabular">${u.totalPortfolioRupees ? formatRupees(u.totalPortfolioRupees * 100, { compact: true }) : "—"}</td>
-      <td class="tabular ${u.unrealizedPLPct >= 0 ? "positive" : "negative"}">${u.unrealizedPLPct >= 0 ? "+" : ""}${u.unrealizedPLPct.toFixed(1)}%</td>
+      <td class="tabular ${u.unrealizedPLPct == null ? "" : u.unrealizedPLPct >= 0 ? "positive" : "negative"}">${u.unrealizedPLPct == null ? "—" : `${u.unrealizedPLPct >= 0 ? "+" : ""}${u.unrealizedPLPct.toFixed(1)}%`}</td>
       <td class="tabular">${u.totalTradedValueRupees ? formatRupees(u.totalTradedValueRupees * 100, { compact: true }) : "—"}</td>
       <td class="tabular">${u.daysSinceLastTrade != null ? u.daysSinceLastTrade + "d" : "—"}</td>
       <td class="dim text-xs" title="${escapeAttr(u.lastTradeAt ? formatDatePrecise(u.lastTradeAt) : "No trades")}">${u.lastTradeAt ? formatDateShort(u.lastTradeAt) : "—"}</td>

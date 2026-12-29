@@ -45,6 +45,14 @@ With the new look on (`docs/agents/design.md`), `render()` hands its numbers to 
 
 `/api/mf-history` asks mfapi.in, which has slow hours. Each good answer is kept in `public.mf_nav_history` (server only) and served with `stale: true` when mfapi.in takes over 2 s. `fund-history.yml` calls `/api/admin-warm-funds` every 4 hours to save funds that students hold or opened in the last 100 days, because mfapi.in can need 17 to 31 s for a fund nobody asked for lately. Never fetch mfapi.in through pg_net: one slow answer holds back sign-up mails and order matching. A stale copy that ends before the NAV's own day shows no day move: it could be several days' move under one day's name. A fund with no prices says so (`fundNote` in `stockDetail.js`). Test: `fund_chart_missing` in `scripts/test-stock-taps.py`.
 
+## A fund's rules
+
+- **Cut-off** (`fundCutoff` in `js/data/funds.js`, `_mf_nav_from_date` in the database, held together by `api-backup/tests/test_fund_orders.py`): buying 13:30 IST for liquid and overnight funds, 15:00 for all others; redeeming 15:00, overnight funds 19:00. An order gets the first NAV on or after its day, also when it is filled later.
+- **No new NAV for more than 10 days** (`fundQuietSince`, `_fund_quiet_since`): no new money; a holder can redeem.
+- **Benchmark:** AMFI's own list by category (`fundBenchFor`, the same table in `handlers/admin-sync-mf.py`), or no row. **Risk:** no level is shown for a fund, only the fund house names it. For shares and ETFs it is "Our own risk guess".
+- **The list in an open page:** `refreshFundList` in `universeLoader.js` asks for a new one once its day is over, at most once an hour.
+- Test: `fund_rules` in `scripts/test-stock-taps.py`.
+
 ## Feedback rules
 
 - A tap is answered in the control that was tapped, within the same frame. No "Processing…" toast: it fired on every tap, vanished after 1.5 s while the button still looked idle, and people tapped the toast.

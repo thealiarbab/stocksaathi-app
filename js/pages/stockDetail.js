@@ -3,13 +3,14 @@
 // for buy/sell. Panic-sell intervention before SELL executes.
 // =============================================================================
 
-import { getInstrument, canonicalSymbol, ensureMfUniverseLoaded, ensureUniverseLoaded, isMfUniverseLoaded, fundFamiliesReady, getFundFamilies } from "../data/universe.js";
-import { categoryWord, fundCategory, versionChoices, versionIn, versionLabel } from "../data/funds.js";
+import { getInstrument, canonicalSymbol, ensureMfUniverseLoaded, ensureUniverseLoaded, isMfUniverseLoaded, getNewestNavDay, fundFamiliesReady, getFundFamilies } from "../data/universe.js";
+import { categoryWord, fundCategory, fundOrderNote, fundQuietSince, versionChoices, versionIn, versionLabel } from "../data/funds.js";
 import { track } from "../features/track.js";
 import { getQuote, getHistory, getMfHistory, historyNow, subscribeToQuotes, getFundamentals, getFreshCachedQuote } from "../data/marketData.js";
 import { buildOrderBook, buildRecentTrades } from "../data/orderBook.js";
 import { getPriceAt, getTodayChange, marketStatus } from "../data/prices.js";
 import { endTurn, endCame, seenOf } from "../data/dayEnd.js";
+import { loadLimitRange } from "../data/limitRange.js";
 import { fitting, perShareNow, quoteNow } from "../data/splitDay.js";
 import { rollDigits } from "../components/figures.js";
 import { mountValueChart } from "../components/valueChart.js";
@@ -30,7 +31,7 @@ import { morphHtml } from "../components/morph.js";
 import { rmLookOn } from "../features/realityLook.js";
 import { headsUpInPanel, headsUpFor, panelOrder, noteHeadsUp, headsUpSlotHtml, paintHeadsUp, resetHeadsUp } from "./stock/headsUp.js";
 import { escapeHtml, escapeAttr } from "./stock/html.js";
-import { _tradeBusy, placeMfOrder, fundUnits, orderStart, toast, promptSignupToTrade, openWhen, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw } from "./stock/orderFlow.js";
+import { _tradeBusy, placeMfOrder, fundUnits, orderStart, toast, promptSignupToTrade, openWhen, openPriceWords, limitRangeWords, freshTradeQuote, reviewTrade, tradeBtnLabel, clearTradeBusy, setOrderRedraw } from "./stock/orderFlow.js";
 import { ui, qtySelectorHandle, setUi, setQtySelectorHandle } from "./stock/store.js";
 import { mountOrderSteps } from "./stock/orderSteps.js";
 import { isUi2 } from "../features/ui2.js";
@@ -583,6 +584,13 @@ export function renderStockDetail(main, params) {
   // the title back to 'MF_100037'.
   let activeInst = inst;
   render(activeInst, symbol);
+  // The fund list came in anew: a page left open overnight shows the new NAV.
+  const onFunds = () => {
+    if (myToken.cancelled || !symbol.startsWith("MF_") || !activeInst.nav) return;
+    activeInst = getInstrument(symbol) || activeInst;
+    if (!_gestureActive) render(activeInst, symbol);
+  };
+  window.addEventListener("ss:mf-universe-loaded", onFunds);
   // Guard: any render() call during an in-flight zoom/pan gesture replaces
   // main.innerHTML and wipes the SVG mid-gesture. Defer until the next
   // tick lands after the gesture ends. render() is idempotent so skipping
@@ -607,6 +615,7 @@ export function renderStockDetail(main, params) {
     myToken.cancelled = true;
     unsub?.();
     pollUnsub?.();
+    window.removeEventListener("ss:mf-universe-loaded", onFunds);
     if (_historyPoll) { clearInterval(_historyPoll); _historyPoll = null; }
     if (_historyAbortCtrl) { try { _historyAbortCtrl.abort(); } catch {} _historyAbortCtrl = null; }
     if (_zoomDetach) { _zoomDetach(); _zoomDetach = null; }
@@ -1219,8 +1228,8 @@ function render(inst, symbol) {
   // 21 hours of every day, with NaN limit price.
   // ===================================================================
   if (!ms.open && inst.kind !== "MF") {
-    // After hours both tabs work: Market = fill at the first live price
-    // after the open (AMO_MARKET), Limit = an AMO at the user's price.
+    // After hours both tabs work: Market = fill at the opening price
+    // (AMO_MARKET), Limit = an AMO at the user's price.
     // Only pre-fill from a real live quote. Pre-fix: when liveQuote was
     // null at first render (typical for the first 1–10 s on cold load),
     // curPrice fell back to getPriceAt() → prices.js synthetic walk:
@@ -1281,8 +1290,9 @@ function render(inst, symbol) {
     },
     orderBookHtml: inst.kind !== "MF" && curPrice > 0 ? orderBook2(symbol, curPrice) : "",
     blockReason: blocked,
-    // A wound-up fund nobody holds keeps the old box: it only says so.
-    mfBoxHtml: inst.kind === "MF" && !blocked && !holding && isTerminatedFund(inst).terminated ? renderMfInvestBox(inst, symbol, curPrice, holding, huHtml) : "",
+    // A fund that takes no new money, and is not held, keeps the old box: it only says so.
+    fundShut: inst.kind === "MF" ? fundShut(inst)?.why || "" : "",
+    mfBoxHtml: inst.kind === "MF" && !blocked && !holding && fundShut(inst) ? renderMfInvestBox(inst, symbol, curPrice, holding, huHtml) : "",
     rights: isRightsEntitlement(inst),
     fundVersion: fundVersionOf(inst),
     huHtml, tradeBusy: _tradeBusy, tradeLabel: tradeBtnLabel(),
@@ -1489,7 +1499,7 @@ function render(inst, symbol) {
               <div style="font-weight: 600; color: var(--text-strong); margin-bottom: 2px;">${lineIcon("clock", { size: 16 })} Market closed: after-market order</div>
               <div class="dim">${ui.orderType === "LIMIT"
                 ? `Your order queues now and fills from the open (<strong style="color: var(--text-strong);">${escapeHtml(openWhen(ms))}</strong>) once the price reaches your limit.`
-                : `Your order queues now and fills at the first live price after the open (<strong style="color: var(--text-strong);">${escapeHtml(openWhen(ms))}</strong>). ${ui.side === "BUY" ? "20% extra is held in case it opens higher; the rest comes back after the fill." : ""}`}</div>
+                : `Your order queues now and fills at ${openPriceWords(ms)} (<strong style="color: var(--text-strong);">${escapeHtml(openWhen(ms))}</strong>). ${ui.side === "BUY" ? "20% extra is held in case it opens higher; the rest comes back after the fill." : ""}`}</div>
             </div>
           ` : ""}
 
@@ -1513,7 +1523,7 @@ function render(inst, symbol) {
                 value="${ui._limitDirty ? ui.limitPrice : ui.limitPrice || (curPrice > 0 ? (curPrice/100).toFixed(2) : "")}" inputmode="decimal" />
               <div class="dim text-xs" style="margin-top: 4px;">
                 ${!ms.open
-                  ? `Fills from the open once the price is ${ui.side === "BUY" ? "at or below" : "at or above"} this. Must be within 20% of the last price.`
+                  ? `Fills from the open once the price is ${ui.side === "BUY" ? "at or below" : "at or above"} this. <span id="limit-range">${limitRangeWords(symbol, curPrice)}</span>`
                   : ui.side === "BUY"
                     ? "Fires when market price drops to this level or lower."
                     : "Fires when market price rises to this level or higher."}
@@ -1904,6 +1914,11 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
 
   const limitInput = main.querySelector("#limit-price-input");
   if (limitInput) {
+    // The exchange's range for this share: only its own words change.
+    loadLimitRange(symbol).then((r) => {
+      const words = r && main.querySelector("#limit-range");
+      if (words) words.textContent = limitRangeWords(symbol, curPrice);
+    });
     on(limitInput, "input", (e) => {
       const v = parseFloat(e.target.value);
       // An emptied box is an empty price: the order check asks for one.
@@ -2025,14 +2040,18 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
         toast({ kind: "error", message: "NAV not available right now. Try again in a moment." });
         return;
       }
-      const units = +(amount / navRupees).toFixed(4);
+      // The box is filled with everything held, in whole rupees. That amount
+      // means every unit: the rounding used to leave a crumb in the list.
+      const maxRupees = holding ? Math.floor(holding.qty * curPrice / 100) : 0;
+      const sellAll = !!holding && amount >= maxRupees && amount < maxRupees + 1;
+      const units = sellAll ? holding.qty : +(amount / navRupees).toFixed(4);
       if (!holding || holding.qty < units - 1e-9) {
         toast({ kind: "error", message: `You only hold ${(holding?.qty || 0).toFixed(4)} units.` });
         return;
       }
       ui.side = "SELL";
       ui.qty = units;
-      await placeMfOrder(inst, "SELL", units, curPrice, Math.round(units * curPrice));
+      await placeMfOrder(inst, "SELL", units, curPrice, Math.round(units * curPrice), { sellAll });
     } catch (e) {
       console.error("[mf-redeem]", e);
       toast({ kind: "error", message: e?.message || "Redeem failed. Check console." });
@@ -2151,6 +2170,9 @@ function fmtNavDay(d) {
   return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 }
 
+// Our guess for a share or an ETF. Nobody publishes it, and the row says so.
+const RISK_WORD = { low: "Low", med: "Medium", high: "High" };
+
 function fundRow(l, v, html = false, key = "") {
   return `<div class="item"${key ? ` data-k="${key}"` : ""}><div class="l">${l}</div><div class="v">${html ? v : escapeHtml(v)}</div></div>`;
 }
@@ -2197,7 +2219,7 @@ function renderFundamentals(inst, live, hi52, lo52) {
   // ── MF branch: a totally different shape than equity fundamentals ──
   // MFs don't have PE/PB/Beta/Dividend Yield in the equity sense — they
   // have NAV, AUM, expense ratio, fund manager, benchmark, plan/option,
-  // risk-o-meter level. Build script ships category_bucket, nav,
+  // Riskometer level. Build script ships category_bucket, nav,
   // nav_date, plan_type, scheme_kind, amfi_code, amc, bench, isin_growth.
   // We'll show those today; a follow-up PR can add AUM + expense ratio
   // once mfdata.in is wired up.
@@ -2207,15 +2229,15 @@ function renderFundamentals(inst, live, hi52, lo52) {
     return [
       fundRow(termHtml("Current NAV"), navStr),
       fundRow(termHtml("NAV date"), navDate),
-      fundRow(termHtml("Category"), escapeHtml(inst.category || categoryWord(fundCategory(inst)) || "—")),
-      fundRow(termHtml("Plan type"), escapeHtml(inst.plan_type || "—")),
-      fundRow(termHtml("Option"), escapeHtml(versionLabel(versionIn(inst)).replace(/^(Direct|Regular) plan, /, ""))),
-      fundRow(termHtml("AMC"), escapeHtml(inst.amc || "—")),
-      fundRow(termHtml("Benchmark"), escapeHtml(inst.bench || "—")),
-      fundRow(termHtml("AMFI code"), escapeHtml(inst.amfi_code || (inst.symbol || "").replace(/^MF_/, ""))),
-      inst.isin_growth ? fundRow(termHtml("ISIN (Growth)"), escapeHtml(inst.isin_growth)) : "",
-      fundRow(termHtml("Scheme type"), escapeHtml(inst.scheme_kind ? inst.scheme_kind + " Ended" : "—")),
-      fundRow(termHtml("Risk-O-Meter"), `<span class="risk-pill ${inst.risk || "med"}">${(inst.risk || "med").toUpperCase()}</span>`, true),
+      fundRow(termHtml("Category"), inst.category || categoryWord(fundCategory(inst)) || "—"),
+      fundRow(termHtml("Plan type"), inst.plan_type || "—"),
+      fundRow(termHtml("Option"), versionLabel(versionIn(inst)).replace(/^(Direct|Regular) plan, /, "")),
+      fundRow(termHtml("AMC"), inst.amc || "—"),
+      inst.bench ? fundRow(termHtml("Benchmark"), inst.bench) : "",
+      fundRow(termHtml("AMFI code"), inst.amfi_code || (inst.symbol || "").replace(/^MF_/, "")),
+      inst.isin_growth ? fundRow(termHtml("ISIN (Growth)"), inst.isin_growth) : "",
+      fundRow(termHtml("Scheme type"), inst.scheme_kind === "Interval" ? "Interval fund" : inst.scheme_kind ? inst.scheme_kind + " Ended" : "—"),
+      // No risk row: SEBI's Riskometer is set by the fund house every month, and we do not have it.
     ].filter(Boolean).join("");
   }
 
@@ -2235,7 +2257,7 @@ function renderFundamentals(inst, live, hi52, lo52) {
       fundRow(termHtml("52-week low", "52W Low"), lo, false, "w52"),
       fma ? fundRow(termHtml("50-day moving average", "50-day avg"), fma) : "",
       tma ? fundRow(termHtml("200-day moving average", "200-day avg"), tma) : "",
-      fundRow(termHtml("Risk tier"), `<span class="risk-pill ${inst.risk || "med"}">${(inst.risk || "med").toUpperCase()}</span>`, true),
+      fundRow(termHtml("Risk tier", "Our own risk guess"), RISK_WORD[inst.risk] || RISK_WORD.med),
     ].filter(Boolean).join("");
   }
 
@@ -2256,7 +2278,7 @@ function renderFundamentals(inst, live, hi52, lo52) {
     fundRow(termHtml("EPS", "EPS (TTM)"), eps),
     fma ? fundRow(termHtml("50-day moving average", "50-day avg"), fma) : "",
     tma ? fundRow(termHtml("200-day moving average", "200-day avg"), tma) : "",
-    fundRow(termHtml("Risk tier"), `<span class="risk-pill ${inst.risk || "med"}">${(inst.risk || "med").toUpperCase()}</span>`, true),
+    fundRow(termHtml("Risk tier", "Our own risk guess"), RISK_WORD[inst.risk] || RISK_WORD.med),
   ].filter(Boolean).join("");
 }
 
@@ -2277,12 +2299,13 @@ function versionHint(v) {
 //
 // Indian MF mechanics that drive this UI:
 //   - Buy in RUPEES (not units). User says "invest ₹5,000".
-//   - Cutoff: 3:00 PM IST; 1:30 PM for liquid, overnight and money market
-//     funds (the server's _mf_nav_from_date). Pre-cutoff order = today's NAV
-//     (declared ~9 PM IST). Post-cutoff = tomorrow's NAV.
+//   - Cutoff: 3:00 PM IST; 1:30 PM to buy a liquid or overnight fund, 7 PM to
+//     redeem an overnight one (fundCutoff in js/data/funds.js, the server's
+//     _mf_nav_from_date). Pre-cutoff order = today's NAV (declared ~9 PM IST).
+//     Post-cutoff = tomorrow's NAV.
 //   - Settlement: T+1 (liquid) to T+3 (equity). No intraday exit.
 //   - SIP: monthly auto-debit ₹100/₹500 min, fixed deduction date.
-//   - Redemption: ₹ amount or units. Same cutoff. Exit load 1% within
+//   - Redemption: ₹ amount or units. Exit load 1% within
 //     1 year for most equity funds.
 //   - No bid/ask, no Market/Limit, no order book, no AMO.
 //
@@ -2312,6 +2335,19 @@ function isTerminatedFund(inst) {
     }
   }
   return { terminated: false, navDate, ageDays: null };
+}
+
+// Does this fund take no new money? Then why, and what a redemption waits for.
+function fundShut(inst) {
+  const wound = isTerminatedFund(inst).terminated;
+  const since = wound ? inst.nav_date : fundQuietSince(inst, getNewestNavDay());
+  if (!wound && !since) return null;
+  const day = since ? fmtNavDate(since) : "";
+  return {
+    wound,
+    why: wound ? "This fund is wound up. Nobody can invest in it any more." : `This fund has had no new NAV since ${day}, so it takes no new money.`,
+    redeem: `No new NAV${day ? ` since ${day}` : ""}. A redemption waits until the fund has one, for up to 30 days.`,
+  };
 }
 
 // Hotfix50a: MF chart render with try-catch fallback. Hotfix49a removed
@@ -2438,21 +2474,14 @@ function _synthMfDayOverDayOhlc(rawOhlc) {
 // What an order for this fund goes by today: which day's NAV it gets, and the
 // amounts it starts from. Both looks read it from here.
 function fundOrderRules(inst, holding) {
-  // The group ("Debt") does not say it, the full category ("Debt Scheme -
-  // Liquid Fund") does. The server reads the full one.
-  const isLiquidLike = /liquid|overnight|money market/i.test(`${inst.category_bucket || ""} ${inst.category || ""}`);
-  // Same cut-offs as the server's _mf_nav_from_date.
-  const cutoffLabel = isLiquidLike ? "1:30 PM IST" : "3:00 PM IST";
   // Compute current IST hour:minute to pick same-day vs next-day NAV msg.
-  let beforeCutoff = false;
+  let minute = 24 * 60;
   try {
     const fmt = new Intl.DateTimeFormat("en-IN", {
       timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false,
     });
     const parts = fmt.formatToParts(new Date()).reduce((a, p) => (a[p.type] = p.value, a), {});
-    const totalMin = parseInt(parts.hour, 10) * 60 + parseInt(parts.minute, 10);
-    const cutoffMin = isLiquidLike ? (13 * 60 + 30) : (15 * 60);
-    beforeCutoff = totalMin < cutoffMin;
+    minute = (parseInt(parts.hour, 10) % 24) * 60 + parseInt(parts.minute, 10);
   } catch (_) {}
   // Hotfix51e: corrected NAV declaration timing. SEBI mandates AMCs
   // publish daily NAVs by 11 PM IST on every business day. In practice
@@ -2476,22 +2505,18 @@ function fundOrderRules(inst, holding) {
   // more than it may have left.
   const minMore = smallStart ? Math.max(1, Math.min(100, cashRupeesNow)) : 100;
   const amtStep = smallStart ? 1 : 100;
-  return { cutoffLabel, beforeCutoff, nonBusinessDay, smallStart, defaultAmount, minInitial, minMore, amtStep };
+  const note = (side, clock24) => fundOrderNote(inst, side, { minute, shut: nonBusinessDay, clock24 });
+  return { note, smallStart, defaultAmount, minInitial, minMore, amtStep };
 }
 
 // The same for the new look's order steps, in its words and 24-hour times.
 function fundStepRules(inst, holding) {
-  const r = fundOrderRules(inst, holding);
-  const cut = /^1:30/.test(r.cutoffLabel) ? "13:30" : "15:00";
+  const r = fundOrderRules(inst, holding), shut = fundShut(inst);
   return {
-    note: r.nonBusinessDay
-      ? "Markets are shut today, so this order gets the next business day's NAV (declared by 23:00 IST per SEBI)."
-      : r.beforeCutoff
-        ? `Order before ${cut} IST today gets today's NAV (declared by 23:00 IST per SEBI).`
-        : `After the ${cut} IST cut-off, this order gets the next day's NAV.`,
+    note: { BUY: shut?.why || r.note("BUY", true), SELL: shut?.redeem || r.note("SELL", true) },
     navDay: inst.nav_date ? fmtNavDay(inst.nav_date) : "", version: fundVersionOf(inst),
     start: r.defaultAmount, minFirst: r.minInitial, minMore: r.minMore, small: r.smallStart,
-    closed: isTerminatedFund(inst).terminated,
+    closed: !!shut, why: shut?.why || "",
   };
 }
 
@@ -2522,13 +2547,20 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
       </div>
     `;
   }
+  const shut = fundShut(inst);
+  if (shut && !holding) {
+    return `
+      <div class="trade-head">
+        <h3>No new money</h3>
+        <p class="dim text-sm">${escapeHtml(shut.why)} A fund stops like this when it has ended or was merged into another one.</p>
+      </div>
+      <button class="btn btn-block" disabled>Not open</button>
+    `;
+  }
+  if (shut) ui.side = "SELL";   // held: only a redemption is left
   const cat = (inst.category_bucket || inst.category || "").toLowerCase();
-  const { cutoffLabel, beforeCutoff, nonBusinessDay, smallStart, defaultAmount, minInitial, minMore, amtStep } = fundOrderRules(inst, holding);
-  const navNote = nonBusinessDay
-    ? `Markets are shut today, so this order gets the <strong>next business day's NAV</strong> (declared by 11 PM IST per SEBI).`
-    : beforeCutoff
-      ? `Order before <strong>${cutoffLabel}</strong> today gets <strong>today's NAV</strong> (declared by 11 PM IST per SEBI).`
-      : `After the <strong>${cutoffLabel}</strong> cut-off, this order gets the <strong>next day's NAV</strong>.`;
+  const { note, smallStart, defaultAmount, minInitial, minMore, amtStep } = fundOrderRules(inst, holding);
+  const navNote = escapeHtml(shut ? shut.redeem : note(ui.side === "SELL" && holding ? "SELL" : "BUY"));
 
   // Holding card (only when user holds the fund).
   const holdingHtml = holding ? (() => {
@@ -2569,7 +2601,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
     ${holdingHtml}
 
     <div class="lb-tabs" style="margin-bottom: var(--sp-3); width: 100%;">
-      <button class="lb-tab ${ui.side === "BUY" ? "active" : ""}" data-side="BUY" style="flex:1;">${holding ? "Invest more" : "Invest"}</button>
+      ${shut ? "" : `<button class="lb-tab ${ui.side === "BUY" ? "active" : ""}" data-side="BUY" style="flex:1;">${holding ? "Invest more" : "Invest"}</button>`}
       ${holding ? `<button class="lb-tab ${ui.side === "SELL" ? "active" : ""}" data-side="SELL" style="flex:1;">Redeem</button>` : ""}
     </div>
 

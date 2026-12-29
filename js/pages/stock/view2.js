@@ -96,7 +96,7 @@ function priceBlock(c) {
   let chg = "";
   if (inst.kind === "MF") {
     if (c.mfChange != null) chg = `<div class="chg ${deltaClass(c.mfChange)} u-num">${formatPrice(c.mfDelta, { sign: true })} (${formatPct(c.mfChange, { sign: true })}) ${c.navMoveDay ? `on ${escapeHtml(c.navMoveDay)}` : "since the previous NAV"}</div>`;
-    chg += `<div class="s2-fresh"><span>NAV for ${escapeHtml(c.navDate)}. Funds are priced once a day, after it ends.</span></div>`;
+    chg += `<div class="s2-fresh"><span>${escapeHtml(c.fundShut || `NAV for ${c.navDate}. Funds are priced once a day, after it ends.`)}</span></div>`;
   } else {
     // Closed: the change is the last session's, and the order sheet says when it opens.
     const shut = !c.ms.open && !!c.quote?.ts;
@@ -257,10 +257,10 @@ function dock(c) {
       </div>`;
   }
   if (inst.kind === "MF") {
-    if (c.chart.terminated && !holding) return "";
+    if (c.fundShut && !holding) return "";
     return `<div class="s2-dock">
         ${holding ? `<button type="button" class="u-pb sell" data-open-side="SELL" data-track="s2_dock_redeem">Redeem</button>` : ""}
-        ${c.chart.terminated ? "" : `<button type="button" class="u-pb buy" data-open-side="BUY" data-track="s2_dock_invest">${holding ? "Invest more" : "Invest"}</button>`}
+        ${c.fundShut ? "" : `<button type="button" class="u-pb buy" data-open-side="BUY" data-track="s2_dock_invest">${holding ? "Invest more" : "Invest"}</button>`}
       </div>`;
   }
   return `<div class="s2-dock${ui.sellWhy && !holding ? " col" : ""}">

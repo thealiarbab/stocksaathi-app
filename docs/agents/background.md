@@ -117,15 +117,34 @@ on a schedule. The user does **not** need the app open.
 - The client loop in `js/features/limitOrders.js` is a **latency optimisation
   only**. If it never ran again every order would still execute.
 - **Order types** (`limit_orders.order_type`, 2026-10-14): `LIMIT` (price or
-  better), `AMO_MARKET` (after hours: first live price after the open; BUY holds
+  better), `AMO_MARKET` (after hours: the opening price of the day; BUY holds
   20% headroom), `MF` (fund: allots at the NAV for `nav_from_date` or later,
-  cut-off 15:00 IST / 13:30 liquid; BUY is a rupee amount). Live fills need a
+  the cut-offs are in the section on funds in `stock-page.md`; BUY is a rupee amount). Live fills need a
   live quote (`_quote_not_live_reason`): never an `nse_eod` row, never a quote
   from before today's open. `apply_nse_eod` then runs `admin_eod_sweep`, filling
   waiting LIMIT orders at the opening price or the limit, whichever is better for
-  the student; orders placed from 09:00 on only on minute prices after the order
+  the student; orders placed from 09:10 on only on minute prices after the order
   (`limit_order_touches`, `2026-12-25d`), without such prices they wait for the
   next session.
+- **Orders at the open** (`2026-12-31e`): an order from before 09:10 IST takes the
+  opening price of the day, not the price of the minute the matcher runs in.
+  The opening price is `indicators.quote[0].open` of Yahoo's daily bar (the same
+  as NSE's own for 82 of 82 checked shares), sent to `admin_fill_order_at_open`,
+  which refuses one that is more than twice or less than half the live price. The
+  saved quotes (`quote_cache`) have no opening price, so the matcher asks the
+  source for the shares it needs. No opening price: `AMO_MARKET` waits, and
+  `admin_eod_sweep` books it in the evening at the exchange's opening price. A
+  buy that costs more than its 20% headroom and the free cash is closed at the
+  first try (`cancel_reason = 'opened_too_high'`). A share that only BSE has gets
+  its evening check when BSE's file comes in (`ingest_bse`).
+- **Price band and steps** (`2026-12-31f`): NSE's band of each share (2, 5, 10,
+  20, 40%, from `sec_list.csv`) counts from the last close; the step comes from
+  the close of the last trading day of the month before (0.01 under 250, 0.05 to
+  1,000, 0.10 to 5,000, 0.50 to 10,000, 1.00 to 20,000, then 5.00; ETFs 0.01, SME
+  0.05 at most). A buy limit is rounded down, a sale up. NSE sets no band for
+  shares with futures: they keep 20% of the last price, against typing slips.
+  Shares that only BSE has are not in the list. Rows older than 10 days are not
+  used. Never wait for `limit_range` in front of an order.
 - **Expiry:** orders are valid 30 days (`expires_at`). pg_cron `order-expiry`
   (`admin_expire_orders`, 02:00 IST) warns 3 days ahead and then cancels with a
   refund; both steps write a `user_notices` row. A SELL for shares no longer

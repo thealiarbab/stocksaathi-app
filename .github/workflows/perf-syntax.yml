@@ -111,6 +111,11 @@ jobs:
       - name: Before-trade heads-up line
         run: node scripts/test-headsup.mjs
 
+      # A waiting order that gets no answer is asked again with the same key,
+      # never placed twice (js/features/orderCall.js), in both looks.
+      - name: Order key, no double order
+        run: node scripts/test-order-key.mjs
+
       # Portfolio digest reuse: 15-minute minimum, trading-session day.
       - name: Portfolio digest reuse rules
         run: node scripts/test-digest-reuse.mjs
@@ -195,6 +200,14 @@ jobs:
       # The old look says "Reviewed on a confirmation step": limit orders too.
       - name: A limit order asks first
         run: node scripts/test-order-asks.mjs
+
+      # Cancel an order, reverse a trade, the list of winners and losers.
+      - name: Money on the admin page
+        run: node scripts/test-admin-money.mjs
+
+      # How far a limit may lie from the last close, and in which price steps.
+      - name: Range and steps of a limit order
+        run: node scripts/test-limit-range.mjs
 
       # Logging out or deleting the account leaves nothing about the student
       # in the browser; a new saved key must be listed as personal or device.

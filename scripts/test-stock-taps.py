@@ -150,12 +150,20 @@ def quantity_box(browser):
     ctx.close()
 
 
+# The call the page makes, and the one it falls back to when the server lacks it.
+PLACE = ("place_limit_order_v2", "place_limit_order")
+
+
+def placed(log):
+    return sum(log["rpc"].count(n) for n in PLACE)
+
+
 def order_button(browser):
     print("\n-- order button (market closed: the order is queued for the open)")
     held, log = [], {}
 
     def on_rpc(name, route):
-        if name == "place_limit_order":
+        if name in PLACE:
             held.append(route)          # answer later: a slow order
             return True
         return False
@@ -185,9 +193,13 @@ def order_button(browser):
     page.wait_for_timeout(13500)
     s = page.evaluate("() => { const b = document.querySelector('#place-trade-btn'); return b && { disabled: b.disabled, busy: b.hasAttribute('data-busy'), text: b.textContent.trim() }; }")
     check("still busy after a redraw mid-order", bool(s) and s["disabled"] and s["busy"] and "Queuing" in s["text"], s)
-    check("three taps sent one order", log["rpc"].count("place_limit_order") == 1 and len(held) == 1, log["rpc"].count("place_limit_order"))
+    # After 11 s without an answer the page asks again, with the same key: still
+    # one order (js/features/orderCall.js).
+    keys = [json.loads(r.request.post_data or "{}").get("p_idempotency_key") for r in held]
+    check("three taps sent one order", 1 <= len(held) <= 2 and len(set(keys)) == 1 and bool(keys[0]), [len(held), len(set(keys))])
     # The server says no: the button must come back, ready for another try.
-    json_route(held[0], {"code": "P0001", "message": "Test refusal", "details": None, "hint": None}, 400)
+    for r in held:
+        json_route(r, {"code": "P0001", "message": "Test refusal", "details": None, "hint": None}, 400)
     page.wait_for_timeout(1500)
     s = page.evaluate("""() => { const b = document.querySelector('#place-trade-btn');
       return b && { disabled: b.disabled, busy: b.hasAttribute('data-busy'), text: b.textContent.trim(),
@@ -696,7 +708,8 @@ def new_look_markets(browser):
     page.wait_for_selector(".m2-row.fund", timeout=30000)
     page.wait_for_timeout(1500)
     s = page.evaluate(MK2)
-    check("Mutual funds lists funds, with category and plan chips", s["tab"].startswith("Mutual funds") and s["funds"] >= 10 and len(s["chips"]) == 3, s)
+    check("Mutual funds lists funds, with category and plan chips", s["tab"].startswith("Mutual funds") and s["funds"] >= 10 and len(s["chips"]) == 2, s)
+    check("no risk level of a fund: the fund house names it, we do not have it", not page.evaluate("() => /(low|medium|high) risk|risk label/i.test(document.querySelector('main').innerText)"))
     goals = page.evaluate("() => [...document.querySelectorAll('[data-fund-goal]')].filter((g) => g.getBoundingClientRect().top < innerHeight - 60).length")
     check("the goals stand first, above the funds", goals >= 4 and s["onFirstScreen"] == 0, goals)
     page.locator('[data-fund-goal="grow"]').tap()
@@ -878,7 +891,7 @@ def order_paths(browser):
     held, log = [], {}
 
     def on_rpc(name, route):
-        if name in ("apply_trade", "place_limit_order"):
+        if name == "apply_trade" or name in PLACE:
             held.append((name, route))
             return True
         return False
@@ -922,7 +935,7 @@ def order_paths(browser):
     shown = float(page.input_value("#limit-price-input") or page.get_attribute("#limit-price-input", "placeholder"))
     page.fill("#limit-price-input", "%.2f" % (shown * 0.97))
     page.wait_for_timeout(400)
-    before = log["rpc"].count("place_limit_order")
+    before = placed(log)
     btn = page.locator("#place-trade-btn")
     btn.scroll_into_view_if_needed()
     btn.tap()
@@ -931,7 +944,7 @@ def order_paths(browser):
         box = page.evaluate("() => document.querySelector('#confirm-overlay').innerText.replace(/\\s+/g, ' ')")
     except Exception:
         box = ""
-    check("limit order: the Confirm box opens and nothing is sent yet", "Confirm your limit buy" in box and log["rpc"].count("place_limit_order") == before, box[:160] or page.evaluate(TOASTS))
+    check("limit order: the Confirm box opens and nothing is sent yet", "Confirm your limit buy" in box and placed(log) == before, box[:160] or page.evaluate(TOASTS))
     if box:
         page.locator("#confirm-btn").tap()
     page.wait_for_timeout(600)
@@ -940,7 +953,7 @@ def order_paths(browser):
     page.wait_for_timeout(1500)
     s = page.evaluate("() => { const b = document.querySelector('#place-trade-btn'); return { busy: b.hasAttribute('data-busy'), text: b.textContent.trim() }; }")
     check("limit order: the button is busy while it is sent", s["busy"] and "limit" in s["text"].lower(), s)
-    check("limit order: three taps sent one order", log["rpc"].count("place_limit_order") - before == 1, log["rpc"].count("place_limit_order") - before)
+    check("limit order: three taps sent one order", placed(log) - before == 1, placed(log) - before)
     refuse_all()
     page.wait_for_timeout(1500)
     t = page.evaluate(TOASTS)
@@ -973,7 +986,7 @@ def order_paths(browser):
         for _ in range(2):
             page.evaluate("() => document.querySelector('#mf-invest-btn')?.click()")
         page.wait_for_timeout(2000)
-        check("fund order: three taps sent one order", log2["rpc"].count("place_limit_order") == 1, [log2["rpc"].count("place_limit_order"), page.evaluate(TOASTS)])
+        check("fund order: three taps sent one order", placed(log2) == 1, [placed(log2), page.evaluate(TOASTS)])
         refuse_all()
         page.wait_for_timeout(1500)
         t = page.evaluate(TOASTS)
@@ -997,7 +1010,7 @@ def order_paths(browser):
     page.wait_for_timeout(1200)
     body = page.evaluate("() => document.body.innerText")
     check("signed out: asked to sign up, with the ₹1,00,000 line", "Sign up to place orders" in body and "₹1,00,000" in body)
-    check("signed out: no order was sent", not any(n in log3["rpc"] for n in ("apply_trade", "place_limit_order")), log3["rpc"])
+    check("signed out: no order was sent", not any(n in log3["rpc"] for n in ("apply_trade", *PLACE)), log3["rpc"])
     check("signed out: no script errors", not page.errors, page.errors)
     ctx.close()
 
@@ -1034,12 +1047,73 @@ FINISH2 = r"""() => {
 }"""
 
 
+def price_steps(browser):
+    """The exchange's price band and price steps (js/data/limitRange.js): the
+    range stands beside the price box, the rounded price on the last step, in
+    both looks, and the range never redraws the page."""
+    print("\n-- how far a limit may lie, and its price steps")
+    for name, new, hour, w, h in (("new look, open", True, 11, 360, 740), ("new look, closed", True, 20, 390, 844), ("old look, closed", False, 20, 360, 740)):
+        sent = []
+
+        def on_rpc(rpc, route):
+            if rpc == "limit_range":
+                json_route(route, {"low": 125400, "high": 138600, "step": 100, "pct": 5, "of_close": True})
+                return True
+            if rpc in PLACE:
+                sent.append(route.request.post_data_json)
+                json_route(route, REFUSAL, 400)
+                return True
+            return False
+
+        ctx = new_context(browser, BASE, w, h, on_rpc=on_rpc)
+        if new:
+            ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+        page, errors = ctx.new_page(), []
+        page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        page.clock.install(time=last_weekday_at(hour, 0))
+        page.goto(URL, wait_until="domcontentloaded")
+        want = "It must be between \u20b91,254.00 and \u20b91,386.00."
+        if new:
+            page.wait_for_selector('.s2 [data-open-side="BUY"]', timeout=25000)
+            page.wait_for_timeout(1500)
+            page.locator('[data-open-side="BUY"]').tap()
+            page.wait_for_timeout(600)
+            page.locator('[data-o2-type="LIMIT"]').tap()
+            page.wait_for_timeout(600)
+            for k in "1300.37":
+                page.locator('[data-o2-key="%s"]' % k).tap()
+            says = page.locator(".o2-limit p").inner_text()
+            check("%s: the range stands under the price" % name, want in says, says)
+            n = page.locator(".o2-next").bounding_box()
+            check("%s: Next is on the screen" % name, n["y"] + n["height"] <= h, n)
+            if os.environ.get("TAPS_SHOTS"):
+                page.screenshot(path=os.path.join(os.environ["TAPS_SHOTS"], name.replace(", ", "-").replace(" ", "-") + "-1.png"))
+            page.locator(".o2-next").tap()
+            page.wait_for_timeout(900)
+            bill = page.locator(".o2-s2").inner_text()
+            check("%s: the last step has the rounded price and says so" % name, "\u20b91,300.37 is rounded to \u20b91,300.00, this share moves in steps of \u20b91.00." in bill, bill[:400])
+            if os.environ.get("TAPS_SHOTS"):
+                page.screenshot(path=os.path.join(os.environ["TAPS_SHOTS"], name.replace(", ", "-").replace(" ", "-") + "-2.png"))
+        else:
+            page.wait_for_selector('[data-otype="LIMIT"]', timeout=25000)
+            page.wait_for_timeout(1500)
+            page.locator('[data-otype="LIMIT"]').tap()
+            page.wait_for_function("() => (document.querySelector('#limit-range')?.textContent || '').includes('1,254.00')", timeout=8000)
+            check("%s: the range stands under the price" % name, page.locator("#limit-range").inner_text() == want, page.locator("#limit-range").inner_text())
+            page.fill("#limit-price-input", "1300.37")
+            page.locator("#place-trade-btn").tap()
+            page.wait_for_timeout(1500)
+            check("%s: the rounded price is sent" % name, [x.get("p_limit_price_paise") for x in sent] == [130000], sent)
+        check("%s: no script errors" % name, not errors, errors[:2])
+        ctx.close()
+
+
 def new_look(browser):
     print("\n-- new look: stock page, Sell / Buy bar, order sheet")
     held, log = [], {}
 
     def on_rpc(name, route):
-        if name in ("apply_trade", "place_limit_order"):
+        if name == "apply_trade" or name in PLACE:
             held.append(route)
             return True
         return False
@@ -1241,7 +1315,7 @@ def new_look_fund(browser):
     seen, refuse = [], {"on": False}
 
     def on_rpc(name, route):
-        if name != "place_limit_order":
+        if name not in PLACE:
             return False
         seen.append(route.request.post_data_json)
         if refuse["on"]:
@@ -1305,7 +1379,8 @@ def new_look_fund(browser):
     page.locator(".o2-knob").click(force=True)
     page.wait_for_timeout(5500)
     sent = seen[-1] if seen else {}
-    check("fund: one slide sends one order, in units at the last NAV", len(seen) == 2 and sent.get("p_order_type") == "MF" and abs(sent.get("p_qty", 0) - want) < 1e-9 and sent.get("p_limit_price_paise") == nav, [len(seen), sent])
+    check("fund: one slide sends one order, the typed amount to the paisa", len(seen) == 2 and sent.get("p_order_type") == "MF" and sent.get("p_amount_paise") == 100000 and sent.get("p_sell_all") is False and abs(sent.get("p_qty", 0) - want) < 1e-9 and sent.get("p_limit_price_paise") == nav, [len(seen), sent])
+    check("fund: a second try after a refusal is another order, with its own key", len({s.get("p_idempotency_key") for s in seen}) == 2, seen)
     check("fund: Home afterwards", page.evaluate("() => location.pathname") == "/portfolio", page.evaluate("() => location.pathname"))
     check("fund: no script errors", not page.errors, page.errors)
     ctx.close()
@@ -1325,9 +1400,104 @@ def new_look_fund(browser):
     check("redeem: the check", "You are redeeming" in text(page, ".o2-bill") and "You get about" in text(page, ".o2-bill") and "You keep 3.5 units" in text(page, ".o2-said"), [text(page, ".o2-bill"), text(page, ".o2-said")])
     slide(page)
     page.wait_for_timeout(2500)
-    check("redeem: Max sends all free units", len(seen) == 1 and seen[0].get("p_qty") == 30.2914 and seen[0].get("p_side") == "SELL", seen)
+    check("redeem: Max sends all free units", len(seen) == 1 and seen[0].get("p_sell_all") is True and seen[0].get("p_amount_paise") is None and seen[0].get("p_qty") == 30.2914 and seen[0].get("p_side") == "SELL", seen)
     check("redeem: no script errors", not page.errors, page.errors)
     ctx.close()
+
+
+def fund_rules(browser):
+    """What a fund's page says, both looks: until when an order counts, a fund
+    that gets no NAV any more, the benchmark, no risk level, a new NAV without a reload."""
+    print("\n-- a fund's page: its rules")
+    rows = json.loads((ROOT / "js/data/mfFull.json").read_text(encoding="utf-8"))
+    newest = max(r["nav_date"] for r in rows if r["nav_date"])
+    ago = lambda n: (datetime.date.fromisoformat(newest) - datetime.timedelta(days=n)).isoformat()
+    pick = lambda fits: next(r for r in rows if r["plan_type"] == "Direct" and r["option_type"] == "Growth" and fits(r))
+    live = lambda r: r["nav_date"] >= ago(5)
+    liquid = pick(lambda r: live(r) and "Liquid Fund" in r["category"])
+    money = pick(lambda r: live(r) and "Money Market Fund" in r["category"])
+    night = pick(lambda r: live(r) and "Overnight Fund" in r["category"])
+    both = pick(lambda r: live(r) and "Large & Mid Cap" in r["category"])
+    index = pick(lambda r: live(r) and r["category_bucket"] == "Index")
+    quiet = pick(lambda r: ago(300) < r["nav_date"] < ago(20) and r["nav"] > 1)
+    q = datetime.date.fromisoformat(quiet["nav_date"])
+    two = datetime.datetime.fromisoformat("2026-12-29T14:00:00+05:30")
+
+    for look2 in (False, True):
+        name = "new look" if look2 else "old look"
+
+        def open_fund(row, held=0, sell=False):
+            ctx = new_context(browser, BASE, 360, 668, log={})
+            if look2:
+                ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+            if held:
+                have = [{"id": 90, "user_id": ui_stub.UID, "symbol": row["symbol"], "qty": held, "avg_cost_paise": 1000,
+                         "first_bought_at": "2026-11-03T03:45:00Z", "updated_at": "2026-11-03T03:45:00Z"}]
+                ctx.route(re.compile(r"/rest/v1/holdings"), lambda r: r.fulfill(status=200, content_type="application/json", headers=ui_stub.CORS, body=json.dumps(have)))
+            page = ctx.new_page()
+            page.errors = []
+            page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+            page.clock.install(time=two)
+            page.goto(BASE + "/stocks/" + row["symbol"], wait_until="domcontentloaded")
+            page.wait_for_function("async (s) => (await import('/js/data/prices.js')).getPriceAt(s, 0) > 0", arg=row["symbol"], timeout=40000)
+            page.wait_for_selector(".fundamentals .v", timeout=20000)
+            page.wait_for_timeout(1500)
+            if held:
+                page.wait_for_function("async (s) => !!(await import('/js/state.js')).getState().holdings?.[s]", arg=row["symbol"], timeout=20000)
+            side = "SELL" if sell else "BUY"
+            if look2 and page.locator('[data-open-side="%s"]' % side).count():
+                page.locator('[data-open-side="%s"]' % side).first.tap()
+                page.wait_for_timeout(500)
+            elif not look2 and page.locator('.lb-tab[data-side="%s"]' % side).count():
+                page.locator('.lb-tab[data-side="%s"]' % side).first.tap()
+                page.wait_for_timeout(300)
+            if os.environ.get("TAPS_SHOTS"):
+                page.screenshot(path="%s/rules-%s-%d-%s.png" % (os.environ["TAPS_SHOTS"], row["symbol"], look2, side))
+            return ctx, page
+
+        box = lambda page: page.locator(".s2-sheet, .trade-box").first.inner_text()
+        facts = lambda page: page.locator(".fundamentals").first.inner_text()
+        cut = (lambda h: "%d:%02d IST" % (h // 60, h % 60)) if look2 else (lambda h: "%d:%02d PM IST" % (h // 60 - 12, h % 60))
+        for row, sell, minute, today, real in ((money, False, 900, True, False), (liquid, False, 810, False, True), (liquid, True, 900, True, False), (night, True, 1140, True, False)):
+            ctx, page = open_fund(row, held=500 if sell else 0, sell=sell)
+            t = box(page)
+            want = ("Order before %s today gets today's NAV" if today else "After the %s cut-off, this order gets the next day's NAV") % cut(minute)
+            check("%s, %s, %s at 14:00" % (name, row["category"].split(" - ")[-1], "redeemed" if sell else "bought"), want in t and ("NAV of the day before" in t) == real, t[:300])
+            check("%s: no script errors" % name, not page.errors, page.errors)
+            ctx.close()
+
+        ctx, page = open_fund(quiet)
+        t = page.locator("body").inner_text()
+        check("%s: a fund without a new NAV says so and takes no money" % name, "has had no new NAV since" in t and str(q.year) in t and "takes no new money" in t
+              and page.locator('[data-open-side="BUY"], #mf-invest-btn').count() == 0, t[-400:])
+        ctx.close()
+        ctx, page = open_fund(quiet, held=500, sell=True)
+        t = box(page)
+        check("%s: who holds it may only redeem, and reads that it waits" % name, "A redemption waits until the fund has one" in t and "Redeem" in t
+              and page.locator('[data-open-side="BUY"]:visible, #mf-invest-btn, .lb-tab[data-side="BUY"], [data-o2-side="BUY"]:visible').count() == 0, t[:300])
+        ctx.close()
+
+        ctx, page = open_fund(index)
+        t = facts(page)
+        check("%s: an index fund names no benchmark and no risk level" % name, not re.search("benchmark|risk|linked", t, re.I) and "nav date" in t.lower(), t)
+        ctx.close()
+        ctx, page = open_fund(both)
+        t = facts(page)
+        check("%s: large & mid cap has its own benchmark" % name, "NIFTY LargeMidcap 250 or BSE 250 LargeMidCap" in t, t)
+        check("%s: the category is written with a plain &" % name, "Large & Mid Cap Fund" in t and "&amp;" not in t, t)
+        check("%s: nothing runs out of the page" % name, page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"))
+        # The night's list comes in while the page stays open.
+        page.evaluate("() => { window.__same = 1; }")
+        body = json.dumps([dict(both, nav=both["nav"] + 1.5, nav_date=(datetime.date.fromisoformat(newest) + datetime.timedelta(days=1)).isoformat())])
+        ctx.route("**/js/data/mfFull.meta.json", lambda r: r.fulfill(status=200, content_type="application/json", body='{"sha8":"0123abcd","generated_at":"2026-12-30T02:40:00Z"}'))
+        ctx.route("**/js/data/mfFull.0123abcd.json", lambda r: r.fulfill(status=200, content_type="application/json", body=body))
+        came = page.evaluate("async () => (await import('/js/data/universeLoader.js')).refreshFundList(Date.now() + 86400000)")
+        page.wait_for_timeout(700)
+        new = "{:,.2f}".format(both["nav"] + 1.5)
+        shown = page.locator(".s2-price .big, .price-block .price").first.inner_text().replace("\n", "")
+        check("%s: the new NAV stands there without a reload" % name, came and page.evaluate("() => window.__same === 1") and new.replace(",", "") in shown.replace(",", ""), [came, new, shown])
+        check("%s: no script errors at the end" % name, not page.errors, page.errors)
+        ctx.close()
 
 
 def news_about(browser):
@@ -2849,6 +3019,96 @@ def wrong_password(browser):
         ctx.close()
 
 
+def reset_link(browser):
+    """The new password form opens from our reset email and from nothing else."""
+    print("\n-- /reset-password: the form comes with a reset link only")
+    answer = {**ui_stub.SESSION, "user": ui_stub.USER}
+    see = """() => { const v = (q) => { const e = document.querySelector(q); return !!e && e.getClientRects().length > 0; };
+      const pw = document.querySelector('#rp-pw');
+      return { form: v('#rp-pw') && !pw.disabled, mail: v('#rp-expired a[href="/reset-password-request"]'), settings: v('#rp-expired a[href="/settings"]'),
+               text: document.querySelector('.auth-card').innerText, url: location.pathname + location.search + location.hash }; }"""
+    saved = []
+
+    def open_at(path, signed_in, look="1", verify=200):
+        ctx = new_context(browser, BASE, 360, 668)
+        ctx.add_init_script("localStorage.setItem('ss.ui2', '%s')" % look)
+        if not signed_in:
+            ctx.add_init_script("if (!sessionStorage.__once) { sessionStorage.__once = 1; localStorage.removeItem('ss.sb.session.v1'); }")
+        ctx.route("**/auth/v1/verify*", lambda r: r.fallback() if r.request.method == "OPTIONS" else json_route(r, answer if verify == 200 else {"code": 403, "error_code": "otp_expired", "msg": "Email link is invalid or has expired"}, verify))
+
+        def user(r):
+            if r.request.method != "PUT":
+                return r.fallback()
+            saved.append(r.request.post_data)
+            json_route(r, ui_stub.USER)
+
+        ctx.route("**/auth/v1/user*", user)
+        page = ctx.new_page()
+        page.errors = []
+        page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+        page.goto(BASE + path, wait_until="domcontentloaded")
+        return ctx, page
+
+    def settled(page):
+        try:
+            page.wait_for_function("() => { const f = document.querySelector('#rp-pw'), x = document.querySelector('#rp-expired'); return f && (!f.disabled || x.getClientRects().length); }", timeout=20000)
+        except Exception:
+            pass
+        page.wait_for_timeout(700)
+        return page.evaluate(see)
+
+    link = "/reset-password?token_hash=pkce_abc123&type=recovery"
+    old_link = "/reset-password#access_token=%s&expires_in=3600&refresh_token=r2&token_type=bearer&type=recovery" % ui_stub.SESSION["access_token"]
+    for look in ("0", "1"):
+        ctx, page = open_at("/reset-password", True, look)
+        s = settled(page)
+        check("look %s, signed in, address typed by hand: no form" % look, not s["form"], s)
+        check("look %s: it names the way by email and the way in Settings" % look, s["mail"] and s["settings"], s)
+        check("look %s: it does not speak of a link that has expired" % look, "expired" not in s["text"], s["text"])
+        ctx.close()
+    ctx, page = open_at("/reset-password", False)
+    s = settled(page)
+    check("signed out, by hand: no form, the way by email, no Settings", not s["form"] and s["mail"] and not s["settings"], s)
+    ctx.close()
+    ctx, page = open_at(link, True, verify=403)
+    s = settled(page)
+    check("a used link, signed in: no form, and it says the link has expired", not s["form"] and s["mail"] and "expired" in s["text"], s)
+    ctx.close()
+    ctx, page = open_at("/reset-password?token_hash=abc&type=magiclink", True)
+    check("another kind of link: no form", not settled(page)["form"], page.evaluate(see))
+    ctx.close()
+    for frag in ("access_token=&type=recovery", "access_token=x&type=recovery&error_description=Identity+is+already+linked"):
+        ctx, page = open_at("/reset-password#" + frag, True)
+        s = settled(page)
+        check("signed in, a fragment that brings no session of its own: no form", not s["form"] and s["mail"], s)
+        ctx.close()
+    ctx, page = open_at("/reset-password#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired", False)
+    s = settled(page)
+    check("a used link from the sign-in service: no form, and it says the link has expired", not s["form"] and s["mail"] and "expired" in s["text"], s)
+    ctx.close()
+    ctx, page = open_at(old_link, False)
+    s = settled(page)
+    check("a link that comes back from the sign-in service: the form", s["form"], s)
+    ctx.close()
+
+    ctx, page = open_at(link, False)
+    s = settled(page)
+    check("our reset link: the form, and no token in the address", s["form"] and s["url"] == "/reset-password", s)
+    page.reload(wait_until="domcontentloaded")
+    check("the phone loads the page again before the password is typed: still the form", settled(page)["form"], page.evaluate(see))
+    page.fill("#rp-pw", "a-new-one-9")
+    page.fill("#rp-pw2", "a-new-one-9")
+    page.click("#rp-btn")
+    page.wait_for_function("() => location.pathname !== '/reset-password'", timeout=20000)
+    check("the new password was sent once", len(saved) == 1 and "a-new-one-9" in saved[0], saved)
+    page.wait_for_timeout(1000)
+    page.go_back()
+    page.wait_for_function("() => location.pathname === '/reset-password'", timeout=10000)
+    check("Back after the change: no form", not settled(page)["form"], page.evaluate(see))
+    check("no script errors", not page.errors, page.errors)
+    ctx.close()
+
+
 def order_troubles(browser):
     """An order without internet, and an order whose sign-in ended elsewhere."""
     print("\n-- new look: an order without internet, and one whose sign-in has ended")
@@ -2878,7 +3138,7 @@ def order_troubles(browser):
         page.wait_for_timeout(1500)
         said = page.evaluate("() => { const e = document.querySelector('.o2-err'); return e && !e.hidden ? e.textContent : ''; }")
         check("no internet, %s order: said at once that nothing was placed" % path, said == "No internet. Your order was not placed.", said or page.evaluate(TOASTS))
-        check("no internet, %s order: nothing was sent" % path, not any(n in log["rpc"] for n in ("apply_trade", "place_limit_order")), log["rpc"])
+        check("no internet, %s order: nothing was sent" % path, not any(n in log["rpc"] for n in ("apply_trade", *PLACE)), log["rpc"])
         ctx.close()
 
     refuse = lambda name, route: name == "apply_trade" and (json_route(route, {"code": "PGRST301", "message": "JWT expired"}, 401) or True)
@@ -3492,7 +3752,7 @@ def back_holds(browser):
     held = []
 
     def on_rpc(name, route):
-        if name in ("apply_trade", "place_limit_order"):
+        if name == "apply_trade" or name in PLACE:
             held.append(route)
             return True
         return False
@@ -3670,7 +3930,7 @@ def leaving_orders(browser):
         held = []
 
         def on_rpc(name, route):
-            if name != "place_limit_order":
+            if name not in PLACE:
                 return False
             held.append(route)
             return True
@@ -3854,8 +4114,8 @@ def main():
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
-            for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
+            for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

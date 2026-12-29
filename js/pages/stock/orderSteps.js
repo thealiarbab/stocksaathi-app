@@ -16,9 +16,11 @@
 //
 // Funds take the same two steps (his decision of 22 December), typed in
 // rupees. A fund has no market hours and no price of its own to set: the order
-// waits for the next NAV. Max redeems all free units, not rupees turned back
-// into units, or a small rest would stay.
+// waits for the next NAV. A buy is sent as the typed amount. Max redeems all
+// free units (sellAll: the server takes every one, to the last decimal), not
+// rupees turned back into units, or a small rest would stay.
 import { pricesOnWay } from "../../state.js";
+import { limitRangeOld, loadLimitRange } from "../../data/limitRange.js";
 import { sharesBehind } from "../../data/splitDay.js";
 import { icon } from "../../components/icons.js";
 import { clock24 } from "../../components/figures.js";
@@ -28,7 +30,7 @@ import { formatPrice, formatQty } from "../../money.js";
 import { getState, getPortfolioValue } from "../../state.js";
 import { headsUpFor, noteHeadsUp, headsUpPlaced } from "./headsUp.js";
 import { escapeHtml } from "./html.js";
-import { checkForSteps, checkFundForSteps, sendFromSteps, fundUnits, unitsWaiting, stepsCancelled, stepsError, promptSignupToTrade, toast } from "./orderFlow.js";
+import { checkForSteps, checkFundForSteps, sendFromSteps, limitRangeWords, roundedLine, fundUnits, unitsWaiting, stepsCancelled, stepsError, promptSignupToTrade, toast } from "./orderFlow.js";
 import { ui } from "./store.js";
 
 const KNOB = 54;          // px, the knob's width (css/ui.css .o2-knob)
@@ -174,7 +176,7 @@ export function mountOrderSteps(el, first) {
     const amount = amountPaise(), free = freeUnits();
     if (!c.isAuthed) { text = "A free account starts with ₹1,00,000.00 of virtual money."; warn = false; }
     else if (!(nav > 0)) text = "NAV not available right now. Try again in a moment.";
-    else if (b && c.fund.closed) text = "This fund is wound up. Nobody can invest in it any more.";
+    else if (b && c.fund.closed) text = c.fund.why;
     else if (b && amount > c.cashPaise) text = `That is more than your cash covers. You have ${formatPrice(c.cashPaise)} in cash.`;
     else if (b && amount > 0 && st.qty < minRs()) text = `The smallest amount for this fund is ${formatPrice(minRs() * 100)}.`;
     else if (b) { warn = false; text = `Cash ${formatPrice(c.cashPaise)}. ${held() > 0 ? `At least ${rs(c.fund.minMore)} more.` : `At least ${rs(c.fund.minFirst)} to start.`}`; }
@@ -212,7 +214,7 @@ export function mountOrderSteps(el, first) {
     const navLine = $(".o2-nav");
     navLine.hidden = !fund();
     $(".o2-type").hidden = !!fund();
-    if (fund()) navLine.lastElementChild.textContent = c.fund.note;
+    if (fund()) navLine.lastElementChild.textContent = c.fund.note[b ? "BUY" : "SELL"];
     const notes = [];
     for (const el2 of el.querySelectorAll(".o2-shut")) {
       el2.hidden = open() || !!fund();
@@ -239,11 +241,18 @@ export function mountOrderSteps(el, first) {
       limitBox.querySelector("small").textContent = c.curPrice > 0 ? `Now ${formatPrice(c.curPrice)}` : "";
       if (st.price == null && document.activeElement !== limitInput) limitInput.value = ui.limitPrice ? inr(Number(ui.limitPrice).toFixed(2)) : "";
       limitBox.querySelector("p").textContent = !open()
-        ? `Fills from the open once the price is ${b ? "at or below" : "at or above"} this. It must be within 20% of the last price.`
-        : b ? "Buys when the price is at or below this." : "Sells when the price is at or above this.";
+        ? `Fills from the open once the price is ${b ? "at or below" : "at or above"} this.${rangeWords()}`
+        : `${b ? "Buys when the price is at or below this." : "Sells when the price is at or above this."}${rangeWords()}`;
     }
     $(".o2-ask").textContent = fund() ? (b ? "How much?" : "How much to redeem?") : b ? "How many shares?" : "How many to sell?";
     paintQty();
+  }
+
+  // The exchange's range for this share, once it is known.
+  function rangeWords() {
+    if (limitRangeOld(c.symbol)) loadLimitRange(c.symbol).then((r) => { if (r && el.isConnected && st.step === 1) paintS1(); });
+    const words = limitRangeWords(c.symbol, c.curPrice);
+    return words && ` ${words}`;
   }
 
   // Commas while the digits after the point stay as they were typed.
@@ -363,7 +372,7 @@ export function mountOrderSteps(el, first) {
     if (st.checking || next.disabled) return;
     if (fund()) {
       const n = units();
-      const plan = checkFundForSteps(c.symbol, { side: ui.side, qty: n, navPaise: c.curPrice, amountPaise: amountPaise(), words: amountWords(), holdPaise: worth(n) });
+      const plan = checkFundForSteps(c.symbol, { side: ui.side, qty: n, navPaise: c.curPrice, amountPaise: amountPaise(), words: amountWords(), holdPaise: buy() ? amountPaise() : worth(n), sellAll: !buy() && st.units != null && st.pct === "100" });
       if (plan) toStep2(plan);
       return;
     }
@@ -417,7 +426,7 @@ export function mountOrderSteps(el, first) {
         row("About", `${formatQty(p.qty, "MF")} units`),
         b ? row("Cash left", formatPrice(c.cashPaise - p.holdPaise)) : row("You get about", formatPrice(p.holdPaise)),
       ]);
-      $(".o2-fine").textContent = `${c.fund.note} The exact ${b ? "units" : "amount"} ${b ? "come" : "comes"} with it. Virtual money.`;
+      $(".o2-fine").textContent = `${c.fund.note[b ? "BUY" : "SELL"]} The exact ${b ? "units" : "amount"} ${b ? "come" : "comes"} with it. Virtual money.`;
       return;
     }
     const n = `${formatQty(p.qty, c.inst.kind)} ${plural(p.qty, "share", "shares")}`;
@@ -439,11 +448,11 @@ export function mountOrderSteps(el, first) {
       if (b && p.atOpen) rows.push(row("Set aside until it fills", formatPrice(p.holdPaise), "20% extra, the price can open higher"));
       else rows.push(row(b ? "Cost" : "You get about", formatPrice(p.qty * p.limitPaise)));
       fine = p.atOpen
-        ? `Waits for the open, ${clock24(p.when)}, and fills at the first price.${b ? " What is not used comes back." : ""} Virtual money.`
+        ? `Waits for the open, ${clock24(p.when)}, and fills at ${p.openPrice}.${b ? " What is not used comes back." : ""} Virtual money.`
         : `Fills from the open, ${clock24(p.when)}, once the price gets to yours. Virtual money.`;
     }
     drawBill(rows);
-    $(".o2-fine").textContent = fine;
+    $(".o2-fine").textContent = [roundedLine(p), fine].filter(Boolean).join(" ");
   }
 
   // Saathi's line: the heads-up when one fits this order, else what the order
