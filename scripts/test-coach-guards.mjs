@@ -72,8 +72,8 @@ async function dossierChecks() {
   let wait = [];
   const fitting = (_s, sym, list) => (wait.includes(sym) ? [] : list), pricesOnWay = () => wait;
   const mk = (getState, getInstrument, getQuoteBatch, getCachedQuotes = () => ({})) =>
-    new Function("getState", "getInstrument", "getQuoteBatch", "getCachedQuotes", "computeTradeStats", "returnSummary", "isRealityAccount", "realityBrief", "fitting", "pricesOnWay",
-      src + "; return { buildDossier, isCorrupt };")(getState, getInstrument, getQuoteBatch, getCachedQuotes, computeTradeStats, returnSummary, isRealityAccount, realityBrief, fitting, pricesOnWay);
+    new Function("getState", "getInstrument", "getQuoteBatch", "getCachedQuotes", "computeTradeStats", "returnSummary", "isRealityAccount", "realityBrief", "fitting", "pricesOnWay", "getRealPricePaise",
+      src + "; return { buildDossier, isCorrupt };")(getState, getInstrument, getQuoteBatch, getCachedQuotes, computeTradeStats, returnSummary, isRealityAccount, realityBrief, fitting, pricesOnWay, (x) => (x === "MF_1" ? 5000 : null));
 
   const state = {
     isAuthed: true, username: "aarav", profile: { age: 15, riskProfile: "balanced" },
@@ -101,6 +101,7 @@ async function dossierChecks() {
   const totalStr = (expectedTotal / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const text = await m.buildDossier();
+  const fundText = await mk(() => ({ ...state, transactions: [], holdings: { MF_1: { qty: 10, avgCostPaise: 4900 } } }), () => ({ name: "Some Fund" }), async () => ({})).buildDossier();
   const signedOut = mk(() => ({ isAuthed: false }), () => null, async () => ({}));
   const emptyText = await signedOut.buildDossier();
 
@@ -127,6 +128,7 @@ async function dossierChecks() {
     // Profit = booked + on paper, not value minus starting cash.
     ["profit since start = booked + on paper", text.includes("Profit since the start"), true],
     ["split this morning: no total, no profit, no old price", /NOT KNOWN YET: the number of shares of VEDL/.test(splitText) && !/TOTAL ₹|Profit since the start|Unrealised|438\.20/.test(splitText), true],
+    ["a fund has its NAV, no quote needed", /MF_1 10 .*₹50\.00.*₹500\.00/.test(fundText) && !/NO PRICE/.test(fundText), true],
     ["signed out yields no dossier at all", emptyText, ""],
   ];
 }

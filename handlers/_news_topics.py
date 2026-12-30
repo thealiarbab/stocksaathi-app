@@ -166,7 +166,14 @@ def world_row(symbol, name, unit, reply):
     if len(closes) < 2:
         return None
     (_, was), (t, now) = closes[-2:]
-    return {"name": name, "level": round(now, 2), "change_pct": round((now / was - 1) * 100, 2), "unit": unit, "ts": t * 1000}
+    # The bar of a day carries the time that day opened; the last trade is in meta.
+    # The close of New York stood there as "8:00 pm", in the middle of its session.
+    meta = res.get("meta") or {}
+    last, hours = meta.get("regularMarketTime") or t, (meta.get("currentTradingPeriod") or {}).get("regular") or {}
+    row = {"name": name, "level": round(now, 2), "change_pct": round((now / was - 1) * 100, 2), "unit": unit, "ts": last * 1000}
+    if hours and not (hours.get("start", 0) <= time.time() < hours.get("end", 0) and last >= hours.get("start", 0)):
+        row["closed"] = True
+    return row
 
 
 def _quiet(what, fn, *args):

@@ -13,7 +13,7 @@ import { search as searchStocks, loadSearchSnapshot, companyNamed } from "../fea
 import { getState, getPortfolioValue, getReturnSummary, getRealPricePaise, pricesOnWay } from "../state.js";
 import { fitting, perShareNow, splitToday } from "../data/splitDay.js";
 import { fundBenchFor } from "../data/funds.js";
-import { getMarketReason, getPolicyNews, getCalendar, SUBJECTS } from "./marketDay.js";
+import { getMarketReason, marketLevels, getPolicyNews, getCalendar, SUBJECTS } from "./marketDay.js";
 import { istDay } from "./whyMove.js";
 import { marketStatus } from "../data/prices.js";
 import { computeTradeStats } from "../data/tradeStats.js";
@@ -623,9 +623,10 @@ async function execGetMarketNews(input = {}) {
       return { ok: true, count: results.reduce((a, r) => a + (r.headlines?.length || 0), 0), results, note };
     }
     const topic = String(input.topic || "").toLowerCase().match(/[a-z0-9&]{2,}/g) || [];
-    const items = await getNews({ limit: topic.length ? 400 : limit });
+    const [items, nifty_and_sensex] = await Promise.all([getNews({ limit: topic.length ? 400 : limit }), marketLevels().catch(() => null)]);
+    const levels = nifty_and_sensex ? { nifty_and_sensex } : {};
     if (!items.length) return { ok: false, error: "News could not be loaded right now. Say so; do not describe any event from memory." };
-    if (!topic.length) return { ok: true, headlines: items.slice(0, limit).map(row), note };
+    if (!topic.length) return { ok: true, ...levels, headlines: items.slice(0, limit).map(row), note };
     // How many of the subject's words a story holds, its headline counting double.
     const has = (text, w) => new RegExp(`(?:^|[^a-z0-9])${w}`).test(text);
     const hits = items.map((n) => {
@@ -633,7 +634,7 @@ async function execGetMarketNews(input = {}) {
       const words = topic.filter((w) => has(all, w));
       return { n, k: words.length, s: words.length * 2 + topic.filter((w) => has(h, w)).length };
     }).filter((x) => x.k >= Math.min(2, topic.length)).sort((x, y) => y.s - x.s || y.n.ts - x.n.ts).slice(0, limit);
-    return { ok: true, topic: topic.join(" "), headlines: hits.map((x) => row(x.n)), note };
+    return { ok: true, topic: topic.join(" "), ...levels, headlines: hits.map((x) => row(x.n)), note };
   } catch (e) {
     return { ok: false, error: String(e?.message || e) };
   }

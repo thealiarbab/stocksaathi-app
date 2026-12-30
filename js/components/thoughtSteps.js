@@ -281,7 +281,7 @@ export function traceStep(trace, st) {
 // Summaries can mention the instructions; those lines are never shown.
 // ("marker" and "calls ... in parallel" were added 24 Nov 2026: "the last line
 // being the ask marker" showed in the breakdown sheet.)
-const HIDE_RE = /\b(system prompt|system message|the system|instructions?|the rules?|tools?|function call|app context|context block|dossier|runtime|the brief|stocksaathi_|json|the user|the student|lookup record|markers?|in parallel|calls? (?:are|is|can))\b|<\/?\w+>|\b[a-z]+(?:_[a-z]+)+\b|\[\[/i;
+const HIDE_RE = /\b(system prompt|system message|the system|instructions?|the rules?|tools?|function call|app context|context block|dossier|runtime|the brief|stocksaathi_|json|the user|the student|lookup record|markers?|in parallel|calls? (?:are|is|can)|bullets?|bold|label(?:s|ling)?|format(?:s|ting)?|layout|headings?|word(?:ing| count)|columns?|draft(?:s|ing)?|closing question|follow-?up)\b|<\/?\w+>|\b[a-z]+(?:_[a-z]+)+\b|\[\[/i;
 // What the model says about its own thinking. Since 30 Dec 2026 that is a short
 // title for each step ("Comparing the two banks"), one a line, which becomes the
 // line on screen. A backup model still sends sentences: those stay in the sheet.

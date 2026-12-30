@@ -52,6 +52,8 @@ traceReasoning(t, "Weighing how higher rates affect share valuations.\n");
 check("the model's title, without its full stop", nowLine(t) === "Weighing how higher rates affect share valuations", nowLine(t));
 traceReasoning(t, "Checking what the system prompt says.\n"); traceReasoning(t, "The Nifty is down 0.9% and the reasons are bond yields, crude oil and selling by foreign funds.\n");
 check("setup talk and long sentences never become the line", nowLine(t) === "Weighing how higher rates affect share valuations", nowLine(t));
+traceReasoning(t, "Describing the bullet and label formatting plan.\nDrafting the closing question about holding through a fall.\n");
+check("how the answer will look is not the line", nowLine(t) === "Weighing how higher rates affect share valuations", nowLine(t));
 traceReasoning(t, "📈 Comparing the two banks.\n");
 check("no emoji", nowLine(t) === "Comparing the two banks", nowLine(t));
 traceStep(t, { action: "tool_calls", calls: [call("get_market_reason")] });
