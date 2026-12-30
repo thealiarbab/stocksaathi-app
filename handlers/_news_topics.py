@@ -37,7 +37,9 @@ TOPICS = {
               ("SEBI approves changes", MONTH)], 35, ("sebi",), 3),
     "rbi": ([("RBI repo rate monetary policy", NEWEST), ("RBI MPC decision repo rate", MONTH),
              ("Reserve Bank of India new rules", WEEK)], 35, ("rbi", "rbi_rules"), 3),
-    "economy": ([("India inflation CPI GDP data", NEWEST), ("India GDP growth inflation", MONTH)], 35, (), 2),
+    # The figure itself first: opinion pieces on inflation never say what it is.
+    "economy": ([("CPI retail inflation {month} per cent", MONTH), ("India GDP growth {quarter} quarter per cent", MONTH),
+                 ("India inflation GDP economy", NEWEST)], 45, (), 3),
     "budget": ([("Union Budget 2027 stock market", NEWEST), ("Union Budget expectations", MONTH)], 45, (), 2),
     "tax": ([("capital gains tax STT income tax rules investors India", NEWEST), ("income tax change investors", MONTH)], 45, (), 2),
     "oil": ([("crude oil price Brent today", NEWEST), ("crude oil OPEC India", WEEK)], 10, (), 2),
@@ -184,10 +186,20 @@ def _quiet(what, fn, *args):
         return None
 
 
+def last_published(now):
+    """The month and the quarter whose inflation and GDP figures are out (12th of the next month; two months later)."""
+    d = datetime.fromtimestamp(now / 1000, IST)
+    back = 1 if d.day >= 13 else 2
+    month = datetime(2000, (d.month - 1 - back) % 12 + 1, 1).strftime("%B")
+    quarter = {12: "September", 3: "December", 6: "March", 9: "June"}[(d.month // 3 * 3) or 12]
+    return {"month": month, "quarter": quarter}
+
+
 def build_topic(key, search, ua, day="", now=None):
     """The reply for one subject, or None when nothing answered."""
     now = now or int(time.time() * 1000)
     queries, days, feeds, read = TOPICS[key]
+    queries = [(q.format(**last_published(now)), flt) for q, flt in queries]
     if day:
         d = datetime.strptime(day, "%Y-%m-%d")
         words = f"{d.day} {d:%B %Y}"
