@@ -53,6 +53,9 @@ def snow_text():
     for a, b in (("  function down() {\n", "  function down() {\n    return;\n"), ("const crawl = step < 2 &&", "const crawl = false && step < 2 &&"), ("    if (step > 1) return false;\n", "    return false;\n")):
         assert t.count(a) == 1, a
         t = t.replace(a, b)
+    a = "if (!e.bare) paintSnow(l.g, e);"      # the sheet inside the list
+    assert t.count(a) == 1
+    t = t.replace(a, "e.drawnC = e.cy; " + a)
     t, n = re.subn(r"  function paintEdge\(.*\) \{\n", lambda m: "  window.__sn = { edges: () => edges, lamps: () => lamps.length };\n" + m[0] + "    e.drawnY = e.y;\n", t)
     assert n == 1
     return t
@@ -68,10 +71,15 @@ LOOK = r"""(() => { window.__log = []; const look = () => {
   let beside = 0; const all = new Set(__sn.edges());
   for (const e of all) if (!window.__had?.has(e)) e.drawnY = undefined;      // back in sight, and not painted yet
   window.__had = all;
-  for (const e of __sn.edges()) if (list.contains(e.el) && !e.bare && e.max > 0 && e.drawnY !== undefined) { const y = e.el.getBoundingClientRect().top + (e.off || 0) + scrollY; if (y - scrollY > L.top - 40 && y - scrollY < L.bottom + 40) beside = Math.max(beside, Math.abs(e.drawnY - y)); }
+  for (const e of __sn.edges()) if (e.sheet && list.contains(e.el) && !e.bare && !e.hot && e.max > 0) { const y = e.el.getBoundingClientRect().top + (e.off || 0); if (y > L.top - 40 && y < L.bottom + 40) beside = Math.max(beside, e.drawnC === undefined ? 99 : Math.abs(e.sheet.box.getBoundingClientRect().top + e.drawnC - y)); }
+  // A question in sight without snow, and snow that its sheet does not reach.
+  const have = new Set(__sn.edges().map((e) => e.el)), sheet = list.shadowRoot && list.shadowRoot.querySelector('canvas'), S = sheet && sheet.getBoundingClientRect();
+  const bald = [...list.querySelectorAll('.cc-bubble.cc-user')].filter((e) => { const q = e.getBoundingClientRect(); return q.bottom > L.top + 12 && q.top < L.bottom - 12 && !have.has(e); }).length;
+  const short = !S || (S.top > L.top && list.scrollTop > 0) || S.bottom < L.bottom;
+  for (const e of __sn.edges()) if (!e.sheet && list.contains(e.el) && !e.bare && e.max > 0 && e.drawnY !== undefined) { const y = e.el.getBoundingClientRect().top + (e.off || 0) + scrollY; if (y - scrollY > L.top - 40 && y - scrollY < L.bottom + 40) beside = Math.max(beside, Math.abs(e.drawnY - y)); }
   if (!window.__rec) return;
   const j = jump && jump.getBoundingClientRect();
-  __log.push({ top: list.scrollTop, head: snow(L.left, L.top - 40, L.right, L.top - 12), beside, button: j && j.width ? snow(j.left + 9, j.top + 9, j.right - 9, j.bottom - 9) : 0, lamps: __sn.lamps(),
+  __log.push({ room: __sn.edges().filter((e) => e.sheet && e.thick && !e.bare && e.w > 300).map((e) => Math.round(Math.min(...e.cap))), laid: __sn.edges().filter((e) => e.sheet && !e.out && !e.bare).length, bald, short, end: list.scrollHeight, top: list.scrollTop, head: snow(L.left, L.top - 40, L.right, L.top - 12), beside, button: j && j.width ? snow(j.left + 9, j.top + 9, j.right - 9, j.bottom - 9) : 0, lamps: __sn.lamps(),
     balls: Math.max(0, ...[...document.querySelectorAll('#xmas-play b')].map((b) => b.getBoundingClientRect()).filter((q) => q.width).map((q) => L.top - q.top)) }); };
   const mc = new MessageChannel(); mc.port1.onmessage = look; const loop = () => { mc.port2.postMessage(0); requestAnimationFrame(loop); }; requestAnimationFrame(loop); })();"""
 
@@ -129,6 +137,12 @@ def judge(name, log):
     check(name + ": no snow of the list over the bar above it", max(q["head"] for q in log) - own <= 60, [own, max(q["head"] for q in log)])
     late = sum(q["beside"] > 2 for q in log)
     check(name + ": snow stays on its box", late == 0, "%d of %d frames, up to %.0f px" % (late, len(log), max(q["beside"] for q in log)))
+    check(name + ": there is snow in the list", max(q["laid"] for q in log) > 0)
+    check(name + ": a box comes into view with its snow", not any(q["bald"] for q in log), "%d of %d frames" % (sum(q["bald"] > 0 for q in log), len(log)))
+    rooms = {v for q in log for v in q["room"]}       # every table of this chat has the same room above it
+    check(name + ": the bar above the list and the button over it press no dent into its snow", len(rooms) <= 1, sorted(rooms))
+    check(name + ": the snow is painted inside the list, all the way", not any(q["short"] for q in log), "%d of %d frames" % (sum(q["short"] for q in log), len(log)))
+    check(name + ": the snow makes the list no longer", len({q["end"] for q in log}) == 1, sorted({q["end"] for q in log}))
     check(name + ": no snow over the button that floats over the list", max(q["button"] for q in log) == 0, max(q["button"] for q in log))
     lamps = {q["lamps"] for q in log}
     check(name + ": the lights stay as they are", len(lamps) == 1, sorted(lamps))
@@ -184,6 +198,7 @@ def phone(browser, text, look, light):
     page.wait_for_timeout(1500)
     free = page.evaluate("__sn.edges().filter((e) => e.wide && !e.slides && !e.bare && !e.row).map((e) => [e.x, e.y - scrollY, e.w]).sort((a, b) => b[2] - a[2])[0]")
     finger(cdp, [(free[0] + 25, free[1] - 3), (free[0] + min(free[2] - 10, 220), free[1] - 3)], 1)
+    made = page.evaluate("[...document.querySelectorAll('#xmas-play b')].map((e) => e.getBoundingClientRect()).filter((q) => q.width).map((q) => [q.left, q.top, q.width].map(Math.round))")
     page.evaluate("document.querySelector('#chat-messages').scrollTop -= 1500")
     page.wait_for_timeout(1500)
     ball = page.evaluate("(() => { const b = [...document.querySelectorAll('#xmas-play b')].map((e) => e.getBoundingClientRect()).find((q) => q.width); return b && [b.left + b.width / 2, b.top + b.height / 2]; })()")
@@ -195,7 +210,7 @@ def phone(browser, text, look, light):
         over = [q["balls"] for q in log if q["balls"] > 8]
         check(name + ": a ball stays under the bar above the list", not over, "%d frames, up to %.0f px" % (len(over), max(over or [0])))
     else:
-        check(name + ": a ball could be rolled and put on a box", False, [ball, box])
+        check(name + ": a ball could be rolled and put on a box", False, [free, made, ball, box])
     off_button(name, page)
     check(name + ": no error", not page.broken, page.broken)
     ctx.close()

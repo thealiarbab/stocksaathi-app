@@ -417,7 +417,8 @@ function startSnow() {
         let [el, inside, box] = stack.pop();          // box: from where to where the list around it shows
         const r = el.getBoundingClientRect(), y0 = r.top + sy, y1 = r.bottom + sy, gone = (a, z) => !!box && (z < box[0] || a > box[1]);
         if (r.width === 0 && r.height === 0) { if (el.firstElementChild && getComputedStyle(el).display !== "none") push(el, inside, box); continue; }
-        if (y1 < R0 - TALL || y0 > R1 || r.right < 0 || r.left > W) continue;
+        const own = box ? box[2] : 0;                  // how far beyond its view the list has snow
+        if ((own ? y1 < box[0] - own - 40 || y0 > box[1] + own : y1 < R0 - TALL || y0 > R1) || r.right < 0 || r.left > W) continue;
         const tag = el.localName;
         if (tag === "xmas-shops") {
           if (y1 < R0) { text.push([r.left, y0, r.right, y1]); continue; }
@@ -433,21 +434,21 @@ function startSnow() {
         }
         if (el.matches(ORDER)) { moves.push([el, y0, true]); text.push([r.left, y0, r.right, y1]); mark(r.left - 6, y0 - 6, r.right + 6, y1 + 6, 2); continue; }
         if (el.matches("a,button,input,select,[role=button]") && r.height > 14 && !gone(y0, y1)) knobs.push([r.left, y0, r.right, y1]);
-        if (tag === "table") mark(r.left, y0, r.right, y1);
+        if (tag === "table" && !gone(y0, y1)) mark(r.left, y0, r.right, y1);
         if (/^(svg|canvas|img|video|iframe|input|textarea|select)$/.test(tag)) {
-          text.push([r.left, y0, r.right, y1, box]); mark(r.left, y0, r.right, y1);
+          text.push([r.left, y0, r.right, y1, box]); if (!gone(y0, y1)) mark(r.left, y0, r.right, y1);
           if (!/^(input|textarea|select)$/.test(tag)) continue;
         }
         if (tag === "hr" && !inside && r.width >= 120) { lines.push([el, r.left, y0, r.width, 0]); continue; }
         // inside: 1 in a box, where only what one can press gets a ledge of its own; 2 nothing
-        const knob = inside < 2 && y1 > R0 && r.height >= 22 && r.height <= 64 && r.width >= 28 && r.width <= 420 && el.matches(KNOB);
-        if (y1 > R0 && ((!inside && r.width >= 38 && r.height >= 26) || knob) && !/skeleton/.test(el.className)) {
+        const knob = inside < 2 && (own || y1 > R0) && r.height >= 22 && r.height <= 64 && r.width >= 28 && r.width <= 420 && el.matches(KNOB);
+        if ((own || y1 > R0) && ((!inside && r.width >= 38 && r.height >= 26) || knob) && !/skeleton/.test(el.className)) {
           const st = getComputedStyle(el), rad = parseFloat(st.borderTopLeftRadius) || 0, was = inside;
           if ((st.position === "sticky" || +st.zIndex > 6) && r.height < 90) {        // a page with its own top bar: the lights go under it, or stay away
             if (r.width > W * .8) bar0 = Math.max(bar0, r.height); else text.push([r.left, y0 - 12, r.right, y1]);
           }
           if (st.position === "sticky" && r.height >= 90) moves.push([el, y0, false]);
-          if (st.position === "fixed" || st.position === "sticky" || st.visibility === "hidden" || +st.opacity < .3) inside = 2;
+          if ((st.position === "fixed" && !(el.parentElement === main && r.height > VH * .6)) || st.position === "sticky" || st.visibility === "hidden" || +st.opacity < .3) inside = 2;
           else if ((rad >= 4 || knob) && (!/^(transparent|rgba\(.*, 0\))$/.test(st.backgroundColor) || (parseFloat(st.borderTopWidth) > 0 && (!knob || !/, 0\)$|^transparent$/.test(st.borderTopColor))) || st.boxShadow !== "none" || st.backgroundImage !== "none")) {
             inside = 1;
             if (knob && r.height <= 48 && r.width <= 260) solid.push([r.left, y0, r.right, y1, box]);
@@ -467,9 +468,9 @@ function startSnow() {
         for (let k = el.firstChild; k; k = k.nextSibling) {
           if (k.nodeType !== 3 || !/\S/.test(k.data)) continue;
           range.selectNodeContents(k);
-          for (const q of range.getClientRects()) { text.push([q.left, q.top + sy, q.right, q.bottom + sy, box]); mark(q.left, q.top + sy, q.right, q.bottom + sy); }
+          for (const q of range.getClientRects()) { text.push([q.left, q.top + sy, q.right, q.bottom + sy, box]); if (!gone(q.top + sy, q.bottom + sy)) mark(q.left, q.top + sy, q.right, q.bottom + sy); }
         }
-        if (scrolls(el)) { box = [Math.max(y0, box ? box[0] : y0), Math.min(y1, box ? box[1] : y1)]; stood.set(el, el.scrollTop); panes.push([r.left, box[0], r.right, box[1]]); }
+        if (scrolls(el)) { box = [Math.max(y0, box ? box[0] : y0), Math.min(y1, box ? box[1] : y1), sheetOf(el) ? Math.round(el.clientHeight * BEYOND) : 0]; stood.set(el, el.scrollTop); panes.push([r.left, box[0], r.right, box[1]]); }
         push(el, inside, box);
       }
       let full = 0;
@@ -481,17 +482,19 @@ function startSnow() {
       floats = over; lists0 = stood;
       // Next to a list the list itself is what the snow keeps free of, whatever scrolls in it: so it does not grow and shrink with every line that passes.
       const taken = text.concat(solid), own = (q) => !q[4], text1 = text.filter(own), taken1 = taken.filter(own).concat(panes), found1 = found.filter((q) => !pane(q[0]));
+      // In a list with its own sheet only what scrolls along counts, not the bar above it or a button that floats over it.
+      const near = new Map(), around = (list) => { if (!list) return [taken1, found1, text1]; if (!sheetOf(list)) return [taken, found, text]; let a = near.get(list); if (!a) near.set(list, a = [taken.filter((q) => q[4]), found.filter((q) => pane(q[0]) === list), text.filter((q) => q[4])]); return a; };
       edges = []; words = taken.filter((q) => !hid(q));
       if (mode === "full") {
         const boxes = found.slice(0, 60), first = boxes.length;
-        for (const q of pads) if (boxes.length < first + 44 && q[2] > R0) boxes.push(q);
+        for (const q of pads) if (boxes.length < first + 44 && (q[2] > R0 || pane(q[0]))) boxes.push(q);
         for (const [i, [el, x, y, w, rad, most, h]] of boxes.entries()) {
-          const list = pane(el), shut = (list ? text : text1).some((q) => q[1] > y - 2 && q[1] < y + (i >= first ? 4 : h < 64 ? 5 : 9) && q[0] < x + w && q[2] > x);
-          if (cutOff(el, y, h)) continue;
+          const list = pane(el), [t1, f1, x1] = around(list), shut = x1.some((q) => q[1] > y - 2 && q[1] < y + (i >= first ? 4 : h < 64 ? 5 : 9) && q[0] < x + w && q[2] > x);
+          if (cutOff(el, y, h, sheetOf(list) && list)) continue;
           const p = slides(el);                        // half out of its list: no snow beside the list
           if (p) { const q = p.getBoundingClientRect(); if (x < q.left - 2 || x + w > q.right + 2) continue; }
-          const e = rooms(el, x, y, w, most, list ? taken : taken1, list ? found : found1, R0, h);
-          e.pane = list;
+          const e = rooms(el, x, y, w, most, t1, f1, R0, h);
+          e.pane = list; e.tall = h;
           // No room for snow: the box is still there, and a ball that comes down on it does not fall through.
           if (shut || e.max < 2) { e.cap.fill(0); e.max = 0; e.wide = e.thick = false; e.bare = true; }
           e.pad = i >= first || h < 40;
@@ -500,9 +503,9 @@ function startSnow() {
         const rows = [];
         for (const [el, x, y, w, off, dx = 0, dw = 0] of lines) {
           if (rows.length > 24) break;
-          const list = pane(el);
-          if (rows.some((q) => Math.abs(q[1] - y) < 12 && q[0] < x + w && q[0] + q[2] > x) || (list ? found : found1).some((q) => Math.abs(q[2] - y) < 14 && q[1] < x + w && q[1] + q[3] > x) || (list ? text : text1).some((q) => q[1] > y - 2 && q[1] < y + 6 && q[0] < x + w && q[2] > x)) continue;
-          const e = rooms(el, x, y, w, 6, list ? taken : taken1, list ? found : found1, R0);        // a whole row can be pressed: only its words count
+          const list = pane(el), [t1, f1, x1] = around(list);
+          if (rows.some((q) => Math.abs(q[1] - y) < 12 && q[0] < x + w && q[0] + q[2] > x) || f1.some((q) => Math.abs(q[2] - y) < 14 && q[1] < x + w && q[1] + q[3] > x) || x1.some((q) => q[1] > y - 2 && q[1] < y + 6 && q[0] < x + w && q[2] > x)) continue;
+          const e = rooms(el, x, y, w, 6, t1, f1, R0);        // a whole row can be pressed: only its words count
           e.pane = list;
           if (e.max >= 2) { rows.push([x, y, w]); const q = edge(el, x, y, w, 0, e, false, off, true); q.dx = dx; q.dw = dw; edges.push(q); }
         }
@@ -513,7 +516,7 @@ function startSnow() {
       } else limbo = [];
       before = [];
       hangLights(main, text.filter((q) => !hid(q)).concat(knobs), found1);      // what a list hides takes no lamp away
-      scanFixed(); ledges = edges.concat(limbo, fixed);
+      scanFixed(); ledges = lie();
       fill();
       if (stood.size) follow();                     // the list went on while it was read
       dirty = true;
@@ -553,6 +556,48 @@ function startSnow() {
   const scrolls = (el) => el.clientHeight > 160 && el.scrollHeight > el.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(el).overflowY);
   let floats = [], lists0 = new Map();            // those buttons; and where each list stood when the page was read
   function pane(el) { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (scrolls(p)) return p; return null; }
+  // Such a list gets a sheet of its own for its snow, inside of it: the browser scrolls the two as one. Until 30 December 2026
+  // the snow was painted on the sheet of the page and came after: on a busy phone it hung up to 25 px off its box.
+  // The sheet stands in a shadow root, so no redraw of the list meets it, and it adds nothing to what can be scrolled (contain).
+  const sheets = new Map(), BEYOND = .8;           // it reaches this many views of the list above and below what is seen
+  function sheetOf(list) {
+    if (!list?.matches(".chat-messages, .cc-list")) return null;
+    let l = sheets.get(list);
+    if (l) return l;
+    const from = list.shadowRoot || list.attachShadow({ mode: "open" });
+    if (!from.firstChild) from.innerHTML = `<style>:host{position:relative}div{position:absolute;left:0;top:0;width:0;height:0;contain:layout;pointer-events:none;overflow-anchor:none}canvas{position:absolute;left:0;top:0;pointer-events:none}@media print{div{display:none}}</style><slot></slot><div aria-hidden="true"></div>`;
+    const el = document.createElement("canvas"), box = from.querySelector("div");
+    box.replaceChildren(el);
+    l = { list, box, el, g: el.getContext("2d"), at: 0, h: 0, x: 0, y: 0, sc: 1, stale: true };
+    sheets.set(list, l);
+    return l;
+  }
+  const lie = () => edges.filter((e) => !e.out).concat(limbo, fixed);          // a box that its list hides carries nothing
+  const outOf = (list, y, h) => { const q = list.getBoundingClientRect(); return q.top + scrollY > y + 2 || q.bottom + scrollY < y + Math.min(14, h * .6); };
+  // Every sheet that no longer reaches far enough, or whose snow has changed, is painted anew.
+  function drawSheets(all) {
+    for (const [list, l] of sheets) {
+      if (!list.isConnected) { l.el.width = l.el.height = 0; sheets.delete(list); continue; }
+      const mine = edges.filter((e) => e.sheet === l && e.cy === e.cy), view = list.clientHeight, w = list.offsetWidth;
+      if (!view || (!mine.length && !l.h)) continue;
+      const seen = list.getBoundingClientRect().top - l.box.getBoundingClientRect().top, far = Math.round(view * BEYOND), h = view + 2 * far, short = far * .5;
+      const fits = l.h === h && l.w === w && (l.at <= seen - short || l.at === 0) && l.at + h >= seen + view + short;
+      if (fits && !all && !l.stale && mine.every((e) => e.hot || (e.path && e.at === l.at))) continue;
+      if (!fits) {
+        l.at = Math.max(0, Math.round(seen - far)); l.h = h; l.w = w; l.sc = Math.min(devicePixelRatio || 1, 2, Math.sqrt(MAX_PIXELS / (w * h)));
+        const pw = Math.round(w * l.sc), ph = Math.round(h * l.sc);
+        if (l.el.width !== pw || l.el.height !== ph) { l.el.width = pw; l.el.height = ph; l.el.style.width = w + "px"; l.el.style.height = h + "px"; }
+        l.el.style.transform = `translateY(${l.at}px)`;
+      }
+      l.stale = false;
+      l.g.setTransform(l.sc, 0, 0, l.sc, 0, 0); l.g.clearRect(0, 0, w, h);
+      for (const e of mine) {
+        if (e.hot || e.cy < l.at - 20 || e.cy > l.at + h + 20) { if (!e.hot) { e.path = e.path || new Path2D(); e.at = l.at; } continue; }
+        if (!e.path || e.at !== l.at) { outline(e, e.cx - e.x, e.cy - l.at - e.y); e.at = l.at; }
+        if (!e.bare) paintSnow(l.g, e);
+      }
+    }
+  }
   function paneShape(p, ox, oy) {
     const q = p.getBoundingClientRect(), shape = new Path2D();
     shape.rect(q.left + ox, q.top + scrollY + oy, q.width, q.height);
@@ -562,18 +607,19 @@ function startSnow() {
   function round(p, x, y, w, h, r) { p.moveTo(x + r, y); p.arcTo(x + w, y, x + w, y + h, r); p.arcTo(x + w, y + h, x, y + h, r); p.arcTo(x, y + h, x, y, r); p.arcTo(x, y, x + w, y, r); p.closePath(); }
   // Is the upper edge of a box cut off by something around it, or all but that edge?
   const cutters = new WeakMap();
-  function cutOff(el, y, h) {
+  function cutOff(el, y, h, but = null) {
     let list = cutters.get(el);
     if (!list) {
       list = [];
       for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowY !== "visible") list.push(p);
       cutters.set(el, list);
     }
-    return list.some((p) => { const q = p.getBoundingClientRect(); return q.top + scrollY > y + 2 || q.bottom + scrollY < y + Math.min(14, h * .6); });
+    if (but) list = list.slice(0, list.indexOf(but));          // a list with its own sheet: what is around it does not count, it is read further than it shows
+    return list.some((p) => outOf(p, y, h));
   }
   // Snow on one box: a height every 4 px, the shape it grows into, and what a rolled ball leaves behind.
   // wide: it can be rolled. thick: a card, not a button or a line. off: px from the top of the element to this ledge.
-  function edge(el, x, y, w, rad, { cap, lim, words = lim, max, wide, thick, pad = false, bare = false, pane: within = null }, scene, off = 0, row = false) {
+  function edge(el, x, y, w, rad, { cap, lim, words = lim, max, wide, thick, pad = false, bare = false, pane: within = null, tall = 28 }, scene, off = 0, row = false) {
     const known2 = row && off ? knownRows : known;
     let e = known2.get(el);
     if (!e && before.length) {                      // the page drew this box anew: the same ledge, with its snow and all that stands on it
@@ -597,7 +643,8 @@ function startSnow() {
     }
     if (e.max !== max || e.w !== w || e.rad !== rad || e.x !== x || e.y !== y) e.path = null;
     if (!fresh && s.play && (Math.abs(e.x - x) > .01 || Math.abs(e.y - y) > .01 || Math.abs(e.w - w) > .5)) s.play.moved(e, x - e.x, y - e.y, w / e.w);
-    e.gone = false; e.el = el; e.x = x; e.y = y; e.w = w; e.rad = rad; e.max = max; e.cap = cap; e.lim = lim; e.words = words; e.wide = wide; e.thick = thick; e.pad = pad; e.bare = bare; e.row = row; e.scene = !!scene; e.off = scene ? SCENE_H - 2 : off; e.slides = !!slides(el); e.pane = within;
+    e.gone = false; e.el = el; e.x = x; e.y = y; e.w = w; e.rad = rad; e.max = max; e.cap = cap; e.lim = lim; e.words = words; e.wide = wide; e.thick = thick; e.pad = pad; e.bare = bare; e.row = row; e.scene = !!scene; e.off = scene ? SCENE_H - 2 : off; e.slides = !!slides(el); e.pane = within; e.tall = tall;
+    e.sheet = within && sheetOf(within); e.out = !!e.sheet && outOf(within, y, tall); e.cx = NaN;
     // Words that have just come above the box: the snow makes room at once.
     for (let i = 0, g = w / (k - 1); i < k; i++) if (e.h[i] > words[i]) { e.owed += (e.h[i] - words[i]) * g; e.h[i] = words[i]; e.path = null; if (e.hot) e.hot.stale = true; }
     // Pressed into a ball snow takes less room, deep snow more so.
@@ -606,14 +653,26 @@ function startSnow() {
   }
   // When the page moves its boxes (a price arrives, a list opens), the snow goes with them in the same frame.
   function follow() {
-    let hit = false;
+    let hit = false, turned = false;
+    const views = new Map();
     for (const e of edges) {
-      if (e.y < scrollY - 200 || e.y > scrollY + VH + 200) continue;
+      const l = e.sheet;
+      if (l && !views.has(l)) views.set(l, [l.box.getBoundingClientRect(), l.list.getBoundingClientRect()]);
+      if (!l && (e.y < scrollY - 200 || e.y > scrollY + VH + 200)) continue;
       const q = e.el.getBoundingClientRect(), y = q.top + scrollY + e.off;
       if (!e.el.isConnected || Math.abs(q.width - e.dw - e.w) > 1) { soonScan(0); if (!e.el.isConnected) { e.gone = true; e.lost = e.lost || performance.now(); limbo.push(e); } continue; }
+      if (l) {                                        // where it lies in the list: the same, however far the list has gone
+        const [o, v] = views.get(l), cx = q.left + e.dx - o.left, cy = y - scrollY - o.top, dx = q.left + e.dx - e.x, dy = y - e.y;
+        if (!(Math.abs(cx - e.cx) <= .4 && Math.abs(cy - e.cy) <= .4)) { if (e.cx === e.cx) soonScan(90); e.cx = cx; e.cy = cy; e.path = null; }
+        if (Math.abs(dy) > .01 || Math.abs(dx) > .01) { s.play?.moved(e, dx, dy); e.y = y; e.x += dx; if (e.hot) e.path = null; }
+        const out = v.top > y - scrollY + 2 || v.bottom < y - scrollY + Math.min(14, e.tall * .6);
+        if (out !== e.out) { e.out = out; turned = true; }
+        continue;
+      }
       if (Math.abs(y - e.y) > .4 || Math.abs(q.left + e.dx - e.x) > .4) { const dx = q.left + e.dx - e.x, dy = y - e.y; s.play?.moved(e, dx, dy); e.y = y; e.x += dx; e.path = null; soonScan(90); }
     }
-    if (edges.some((e) => e.gone)) { edges = edges.filter((e) => !e.gone); ledges = edges.concat(limbo, fixed); dirty = true; }
+    if (edges.some((e) => e.gone)) { edges = edges.filter((e) => !e.gone); ledges = lie(); dirty = true; }
+    else if (turned) ledges = lie();
     if (clearLive()) hit = true;
     const main = lightsAt && document.getElementById("main");
     if (main && Math.abs(main.getBoundingClientRect().top + scrollY - lightsAt) > .4) { if (wire) hit = true; lamps = []; wire = null; soonScan(0); }
@@ -707,7 +766,7 @@ function startSnow() {
       if (!h) { const el = document.createElement("canvas"); h = { el, g: el.getContext("2d") }; host.insertBefore(el, air[0].el); }
       h.e = e; h.stale = true; e.hot = h; hots.push(h);
       h.el.style.display = "";
-      if (!dirty) drawGround(e);
+      if (e.sheet) e.sheet.stale = true; else if (!dirty) drawGround(e);
       h.now = true;
     }
     h.t = performance.now();
@@ -716,7 +775,7 @@ function startSnow() {
   function cool(h) {
     hots.splice(hots.indexOf(h), 1); spare.push(h);
     h.e.hot = null; h.e.path = null; h.el.style.display = "none";
-    if (!dirty) drawGround(h.e);
+    if (h.e.sheet) h.e.sheet.stale = true; else if (!dirty) drawGround(h.e);
   }
   function drawHots() {
     for (const h of hots) {
@@ -846,7 +905,7 @@ function startSnow() {
         e.fix = true; e.top = r.top; fixed.push(e);
       }
     }
-    ledges = edges.concat(limbo, fixed);
+    ledges = lie();
     const y0 = Math.min(...fixed.map((e) => e.top - 16)), y1 = Math.max(...fixed.map((e) => e.top + (e.rad ? 12 : 6)));
     if (!fixed.length) { bar.style.display = "none"; return; }
     const h = Math.ceil(y1 - y0), sc = Math.min(devicePixelRatio || 1, 2);
@@ -898,7 +957,7 @@ function startSnow() {
       if (f.y > hi) { f.y -= hi - lo; f.x = rnd(0, W); f.a = 0; } else if (f.y < lo) { f.y += hi - lo; f.a = 0; }
       else if (f.z > .35) {
         for (const e of edges) {
-          if (e.bare || f.x < e.x || f.x > e.x + e.w || f.y < e.y - 14 || y0 > e.y + 2) continue;
+          if (e.bare || e.out || f.x < e.x || f.x > e.x + e.w || f.y < e.y - 14 || y0 > e.y + 2) continue;
           const i = clamp(Math.round((f.x - e.x) / e.w * (e.h.length - 1)), 0, e.h.length - 1), at = e.y - e.h[i];
           if (y0 <= at + 1 && f.y > at) {
             if (e.h[i] < e.cap[i] * .95) { e.h[i] += .5; e.landed = true; }
@@ -948,7 +1007,7 @@ function startSnow() {
       return gone;
     };
     for (const e of edges) {
-      if (e.bare || (e.wide && rolls)) continue;
+      if (e.bare || e.out || (e.wide && rolls)) continue;
       const g = wipe(e, y);
       if (g > 2) { hit += g; for (let k = Math.min(7, Math.ceil(g / 5)); k--;) puff(x + rnd(-14, 14), e.y - rnd(0, e.max), fresh ? 0 : vx * .3, fresh ? 0 : vy * .2); }
     }
@@ -992,14 +1051,14 @@ function startSnow() {
 
   // ---- drawing --------------------------------------------------------------
   // The snow that lies: painted only when it has changed.
-  const lying = () => dirty || edges.some((e) => !e.hot && (!e.path || e.at !== top) && e.y > top - 20 && e.y < top + H + 20);
-  const stale = () => lying() || hots.some((h) => h.stale || !h.e.path);
+  const lying = () => dirty || edges.some((e) => !e.hot && !e.sheet && (!e.path || e.at !== top) && e.y > top - 20 && e.y < top + H + 20);
+  const stale = () => lying() || edges.some((e) => e.sheet && !e.hot && !e.path) || hots.some((h) => h.stale || !h.e.path);
   function drawGround(only) {                       // all of it, or the place of one box
     c.setTransform(scale, 0, 0, scale, 0, 0);
     if (only) { c.save(); c.beginPath(); c.rect(only.x - 12, only.y - top - REACH, only.w + 24, REACH + 18); c.clip(); }
     c.clearRect(0, 0, W, H);
     for (const e of edges) {
-      if (e.hot || e.y - top > H + 20 || e.y - top < -20 || (only && (Math.abs(e.y - only.y) > REACH + 20 || e.x > only.x + only.w + 14 || e.x + e.w < only.x - 14))) continue;
+      if (e.hot || e.sheet || e.y - top > H + 20 || e.y - top < -20 || (only && (Math.abs(e.y - only.y) > REACH + 20 || e.x > only.x + only.w + 14 || e.x + e.w < only.x - 14))) continue;
       if (!e.path || e.at !== top) { outline(e, 0, -top); e.at = top; }
       if (!e.bare) paintEdge(c, e, 0, -top);
     }
@@ -1023,7 +1082,7 @@ function startSnow() {
     g.globalAlpha = 1;
     return true;
   }
-  function ground() { if (lying()) drawGround(); drawHots(); if (barStale) drawFixed(); }
+  function ground() { const all = dirty; if (lying()) drawGround(); drawSheets(all); drawHots(); if (barStale) drawFixed(); }
   // Strips with crumbs in them are drawn at every frame, the others take turns.
   function crumbs() {
     const here = new Set(puffs.map((p) => clamp(Math.floor((p.y - top) / strip), 0, air.length - 1)));
@@ -1125,7 +1184,7 @@ function startSnow() {
     look();
     if (blocked) return;
     if (location.pathname !== pathSeen) { pathSeen = location.pathname; soonScan(60); }
-    if (limbo.some((e) => performance.now() - e.lost > 1500)) { limbo = limbo.filter((e) => performance.now() - e.lost <= 1500); ledges = edges.concat(limbo, fixed); s.play?.check(); }
+    if (limbo.some((e) => performance.now() - e.lost > 1500)) { limbo = limbo.filter((e) => performance.now() - e.lost <= 1500); ledges = lie(); s.play?.check(); }
     if (dark !== (root.dataset.theme === "dark")) soonScan(0);
     const resting = performance.now() - lastInput > IDLE_MS;
     if (!resting && !reduced.matches) { grown = Math.min(GROW_S, grown + 1); if (grown % 10 === 0) write(sessionStorage, GROWN, grown); }
@@ -1149,7 +1208,7 @@ function startSnow() {
   const field = (el) => el && (el.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=range]), textarea, select") || el.isContentEditable);
   const active = () => { lastInput = performance.now(); if (!s.raf) wake(); };
   on(window, "scroll", () => { active(); sail(); if (moving.length && clearLive()) draw(); if (!s.raf) { place(); if (dirty) draw(); } });
-  on(document, "scroll", (e) => { if (e.target === document) return; if (!blocked && !document.hidden) { if (follow()) draw(); else ground(); } soonScan(120); }, { capture: true });        // a list that scrolls inside the page
+  on(document, "scroll", (e) => { if (e.target === document) return; if (!s.play?.busy()) for (const h of [...hots]) if (h.e.sheet) cool(h); if (!blocked && !document.hidden) { if (follow()) draw(); else ground(); } soonScan(120); }, { capture: true });        // a list that scrolls inside the page
   on(window, "resize", () => { clearTimeout(s.late); s.late = setTimeout(safe(() => { if (snow === s) size(); }), 120); });
   on(document, "pointerdown", (e) => { active(); pt = 0; brush(e.clientX, e.clientY, performance.now()); setTimeout(safe(() => { if (snow === s) look(); }), 60); });
   on(document, "pointermove", (e) => { active(); if (e.pointerType === "mouse") brush(e.clientX, e.clientY, performance.now()); });
@@ -1182,7 +1241,7 @@ function startSnow() {
 
   const ro = new ResizeObserver(safe(() => { soonScan(120); settle(); }));
   ro.observe(document.body);
-  s.stop = () => { s.play?.stop(); ac.abort(); ro.disconnect(); rest(); cancelAnimationFrame(s.peek); clearTimeout(scanTimer); clearTimeout(walk); clearTimeout(s.late); host.remove(); bar.remove(); for (const a of [...air, ...hots, ...spare]) a.el.width = a.el.height = 0; cv.width = cv.height = bar.width = bar.height = 0; };
+  s.stop = () => { s.play?.stop(); ac.abort(); ro.disconnect(); rest(); cancelAnimationFrame(s.peek); clearTimeout(scanTimer); clearTimeout(walk); clearTimeout(s.late); host.remove(); bar.remove(); for (const a of [...air, ...hots, ...spare]) a.el.width = a.el.height = 0; cv.width = cv.height = bar.width = bar.height = 0; for (const l of sheets.values()) { l.el.remove(); l.el.width = l.el.height = 0; } sheets.clear(); };
 
   size();
   scan();
