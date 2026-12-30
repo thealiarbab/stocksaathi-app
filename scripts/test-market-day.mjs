@@ -47,5 +47,24 @@ check("stories of a session: same day before the evening before", storiesOf(topi
 const py = readFileSync(new URL("../handlers/_news_topics.py", import.meta.url), "utf8");
 const keys = [...py.matchAll(/^ {4}"([a-z_]+)": \(\[/gm)].map((m) => m[1]);
 check("every subject exists on the server", Object.keys(SUBJECTS).every((k) => keys.includes(k)) && keys.includes("market"), keys);
+// Prices of today in rankings and movers, before NSE's evening file (js/coach/agent.js).
+const agent = readFileSync(new URL("../js/coach/agent.js", import.meta.url), "utf8").replace(/\r/g, "");
+const cut = (from, to) => agent.slice(agent.indexOf(from), agent.indexOf(to));
+const today = "2026-12-30", stocks = Array.from({ length: 100 }, (_, i) => ({ symbol: `S${i}`, name: `Co ${i}`, idx: 1, kind: "EQ" }));
+const lookups = (quotes, open = false) => new Function("getQuoteBatch", "marketStatus", "getAllInstruments", "istDay", "splitToday", "onSplitDay", "Date",
+  `${cut("async function pricesNow", "async function execMarketMovers")}; return { pricesNow, moversNow };`)(async () => quotes, () => ({ open }), () => stocks,
+  (ms) => new Date(ms + 19800000).toISOString().slice(0, 10), () => false, async (d) => d, { now: () => T(`${today}T16:00:00`) });
+const priced = (day, source = "live") => Object.fromEntries(stocks.map((s, i) => [s.symbol, { pricePaise: 10000 + (i - 60) * 10, prevClosePaise: 10000, changePct: (i - 60) / 1000, ts: T(`${day}T15:29:00`), source }]));
+const up = await lookups(priced(today)).moversNow("gainers", 5, "2026-12-29");
+check("today's gainers, the largest move first", up.results.length === 5 && up.results[0].symbol === "S99" && up.results[0].change_pct === 3.9 && up.session === today, up);
+check("today's losers", (await lookups(priced(today)).moversNow("losers", 3, "2026-12-29")).results[0].symbol === "S0");
+check("prices of the day before are not today's movers", (await lookups(priced("2026-12-29")).moversNow("gainers", 5, "2026-12-29")) === null);
+check("made-up prices never make a list", (await lookups(priced(today, "synthetic")).moversNow("gainers", 5, "2026-12-29")) === null);
+check("a ranking by volume waits for the file", (await lookups(priced(today)).moversNow("volume", 5, "2026-12-29")) === null);
+const row = { results: [{ symbol: "S99", price_inr: 90, change_pct: -1, pe: 12 }, { symbol: "NOPE", price_inr: 5, change_pct: 1 }] };
+const fresh = await lookups(priced(today)).pricesNow(row);
+check("a comparison has the price every page shows", fresh.results[0].price_inr === 103.9 && fresh.results[0].change_pct === 3.9 && fresh.results[0].pe === 12 && fresh.results[1].price_inr === 5, fresh.results);
+check("no live price: the stored rows stay", (await lookups({}).pricesNow(row)) === row);
+
 if (bad) { console.log(`${bad} FAILED`); process.exit(1); }
 console.log("market day: ok");

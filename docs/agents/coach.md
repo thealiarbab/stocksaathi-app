@@ -85,7 +85,10 @@ message, a 5,000-word rulebook, reply checkers that rerun the turn). Rules:
   (RPC `coach_screen_stocks_v2`, whole-market ranking over
   `fundamentals_cache`; every row carries price and day move, so a ranking is
   ONE lookup; sector words mapped by `_coach_sector_pattern`),
-  `get_market_movers` (RPC `coach_market_movers`, NSE end-of-day file) and
+  `get_market_movers` (RPC `coach_market_movers`, NSE end-of-day file; before
+  that evening's file, `moversNow()` ranks the Nifty 100 from today's prices, and
+  `pricesNow()` puts today's price into the rows of rankings and comparisons:
+  until 30 Dec 2026 "top gainers today" was yesterday's list) and
   `read_chart`.
 - **More lookups (24 Nov, matched against the GR-1 recon screenshots):**
   `get_index` (Yahoo index symbols through `/api/history`, which now accepts

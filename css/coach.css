@@ -1292,7 +1292,7 @@ a.ss-tb-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2p
 @media (prefers-reduced-motion: reduce) { .ss-tb-more { transition: none; } }
 
 /* ---- Markdown tables in a reply ------------------------------------------- */
-.md-table-wrap { max-width: 100%; overflow-x: auto; margin: 8px 0; border: 1px solid var(--border); border-radius: 14px; -webkit-overflow-scrolling: touch; }
+.md-table-wrap { max-width: 100%; overflow-x: auto; margin: 14px 0; border: 1px solid var(--border); border-radius: 14px; -webkit-overflow-scrolling: touch; }
 .md-table { border-collapse: collapse; width: 100%; font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: normal; }
 .md-table th, .md-table td { padding: 8px 12px; text-align: left; vertical-align: top; line-height: 1.4; }
 .md-table th { font-weight: 600; font-size: var(--text-xs); color: var(--text-muted); background: color-mix(in srgb, var(--text-strong) 4%, transparent); white-space: nowrap; }
