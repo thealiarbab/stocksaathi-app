@@ -148,8 +148,8 @@ const TOOLS = [
     function: {
       name: "get_market_reason",
       description:
-        "Why the WHOLE market rose or fell in one session, with everything needed to answer: Nifty, Sensex, Nifty Bank and India VIX, how unusual the move is, every sector, how many Nifty 50 companies rose or fell and which moved most, foreign and Indian institutions, crude oil, the rupee and markets abroad, and that session's reports with the words of the articles. Use for 'why is the market down today', 'why did Nifty crash', 'how was the market today / yesterday / on Monday', 'market summary', 'aaj market kyun gira'. No other lookup is needed with it. For one share use get_move_reason.",
-      parameters: { type: "object", properties: { day: { type: "string", description: "The day they mean, if they named one: 'today', 'yesterday', 'Monday', '23 Dec' or '2026-12-23'. Leave out for the latest session." } } },
+        "Why the WHOLE market rose or fell in one session, with everything needed to answer: Nifty, Sensex, Nifty Bank and India VIX, how unusual the move is, every sector, how many Nifty 50 companies rose or fell and which moved most, foreign and Indian institutions, crude oil, the rupee and markets abroad, and that session's reports with the words of the articles. Use for 'why is the market down today', 'why did Nifty crash', 'how was the market today / yesterday / on Monday', 'market summary', 'aaj market kyun gira', and once for a whole week ('how did the market do this week': day 'this week'). No other lookup is needed with it. For one share use get_move_reason.",
+      parameters: { type: "object", properties: { day: { type: "string", description: "The day they mean, if they named one: 'today', 'yesterday', 'Monday', '23 Dec', '2026-12-23', 'this week' or 'last week'. Leave out for the latest session." } } },
     },
   },
   {

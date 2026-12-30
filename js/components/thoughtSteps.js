@@ -168,7 +168,7 @@ function receipt(name, facts) {
       return p ? { text: n ? count(n, "report") : "No reports", extra: p.v, dir: p.dir } : null;
     }
     case "get_market_reason": {
-      const n = Array.isArray(facts.indices) ? facts.indices[0] : null;
+      const n = (facts.indices || facts.whole_week)?.[0] || null;
       const p = n ? pct(Number(n.change_pct)) : null;
       return p ? { text: n.name, extra: p.v, dir: p.dir } : null;
     }

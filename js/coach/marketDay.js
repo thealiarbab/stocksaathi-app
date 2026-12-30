@@ -57,8 +57,13 @@ export async function marketLevels() {
   if (!two.length) return null;
   const day = two[0].list.at(-1).day, live = marketStatus().open && day === istDay(Date.now());
   return { session: dayName(day), state: live ? "open now, these still change" : "closed", indices: two.map((x) => moveOn(x, day)).filter(Boolean),
-    note: "The app's own figures: for a level or a move of these two use them, never one from a report." };
+    note: "For a level or a move of these two use these figures, not one from a report." + (settling(day, live, Date.now()) ? SETTLING : "") };
 }
+
+// The exchanges settle the closing level some time after 15:30: on 30 Dec 2026 the Sensex
+// stood at 81,642.69 until then, and at 81,546.42 for good. A paper had it right first.
+const settling = (day, open, now) => !open && day === istDay(now) && now < Date.parse(`${day}T18:00:00+05:30`);
+const SETTLING = " The closing level can still be corrected by a few points this afternoon: if a report names the final closing level, use that one.";
 
 const row = (n, words) => ({
   published: clock(n.ts), source: n.src, headline: n.h,
@@ -133,12 +138,60 @@ export function describeDay({ main, sectors = [], nifty50 = null, flows = null, 
   out.how_to_answer = (near.length
     ? `Open with one sentence: how much the Nifty and Sensex moved and the main reason reported. Then a bulleted list "what pulled it ${move < 0 ? "down" : "up"}": three to five reasons taken from reports_of_that_session (read article_says closely, the reasons are in there), each with a **bold label**, what happened with its figure, how that moves share prices in a few words, and the paper's name in brackets. Use a reason only if a report gives it for this session.`
     : `No report about this session could be loaded: say that in one short clause, then show what the numbers do say.`)
-    + ` Then one line on who ${word} most: sectors, and the companies if given. If the day turned around (compare opened, high and now), say so. Reports of the morning can be out of date by the afternoon: where a report and these figures disagree, the figures win. World prices and institutions are background unless a report ties them to the move. Never predict what comes next, and never say "various factors" or "market sentiment" without saying what.`;
+    + ` Then one line on who ${word} most: sectors, and the companies if given. If the day turned around (compare opened, high and now), say so. Reports of the morning can be out of date by the afternoon: where a report and these figures disagree, the figures win.${settling(day, live, now) ? SETTLING : ""} World prices and institutions are background unless a report ties them to the move. Never predict what comes next, and never say "various factors" or "market sentiment" without saying what.`;
   return out;
+}
+
+/** Pure: a whole week. The change since the close before it, every session with its own reports. */
+export function describeWeek({ main, sectors = [], flows = null, topic = null, last = false, open = false, now = Date.now() }) {
+  const n = main?.[0];
+  if (!n || n.list.length < 5) return { ok: false, error: "Index data could not be loaded right now. Say so in one sentence." };
+  const monday = (ymd) => { const d = new Date(`${ymd}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); };
+  const days = n.list.map((b) => b.day), weeks = [...new Set(days.map(monday))], thisWeek = monday(istDay(now));
+  const at = weeks.at(-1) === thisWeek && last ? weeks.at(-2) : weeks.at(-1);
+  const mine = days.filter((d) => monday(d) === at), from = days.indexOf(mine[0]) - 1;
+  if (from < 0) return { ok: false, error: "That week is not on record." };
+  const before = days[from], end = mine.at(-1);
+  const over = (x) => {
+    const a = x?.list.find((b) => b.day === before), b = x?.list.find((y) => y.day === end);
+    return a && b ? { name: x.name, level: level(b.c), change_pct: pct(b.c, a.c), change_points: level(b.c - a.c) } : null;
+  };
+  const live = open && end === istDay(now);
+  const own = flows?.days?.map((f) => ({ ...f, day: istDay(Date.parse(`${String(f.date).replace(/^\w+, /, "")} 12:00 GMT+0530`)) })).filter((f) => mine.includes(f.day)) || [];
+  return {
+    ok: true, week: `${dayName(mine[0])} to ${dayName(end)}`, sessions_counted: mine.length, compared_with_the_close_of: dayName(before),
+    state: at === thisWeek && new Date(now + 5.5 * HOUR).getUTCDay() % 6 && !(end === istDay(now) && !open && new Date(now + 5.5 * HOUR).getUTCDay() === 5) ? "The week is not over: these are the sessions so far." : "A finished week.",
+    whole_week: main.map(over).filter(Boolean),
+    sectors_whole_week_worst_first: sectors.map(over).filter(Boolean).map(({ name, change_pct }) => ({ name, change_pct })).sort((a, b) => a.change_pct - b.change_pct),
+    days: mine.map((d, i) => ({
+      day: dayName(d), indices: main.slice(0, 2).map((x) => moveOn(x, d)).filter(Boolean),
+      ...(own.find((f) => f.day === d) ? { foreign_investors_net_crore: own.find((f) => f.day === d).foreign_net_cr } : {}),
+      reports: storiesOf(topic?.items, d, i ? mine[i - 1] : before).filter((x) => istDay(x.ts) === d || i === mine.length - 1).slice(0, 3).map((x) => row(x, 450)),
+    })),
+    how_to_answer: "Open with the change over the whole week from whole_week, with the level now. Then one bullet for each day: its move and the main reason a report of that day gives, with the paper's name in brackets. A day without a reason in its reports: give the move only. Close with the sector that fell most and the one that rose most over the week. No table on top of the bullets. Never predict next week." + (settling(end, live, now) ? SETTLING : ""),
+  };
+}
+
+async function getMarketWeek(last) {
+  const [main, sectors, flows, topic] = await Promise.all([
+    Promise.all(MAIN.map((x) => within(bars(x), 8000))), Promise.all(SECTORS.map((x) => within(bars(x), 8000))),
+    within(sb().then((c) => (c ? c.rpc("coach_fii_dii", { p_days: 15 }).then((r) => r.data) : null)), 5000), within(getTopic("market"), 13000),
+  ]);
+  if (!main[0]) return describeWeek({ main: [] });
+  const facts = { main: main.filter(Boolean), sectors: sectors.filter(Boolean), flows, last, open: marketStatus().open };
+  const first = describeWeek(facts);
+  if (!first.ok) return first;
+  // The newest stories do not reach back to Monday: every finished day has its own search.
+  const today = istDay(Date.now()), pastDays = main[0].list.map((b) => b.day).filter((d) => d !== today && first.days.some((x) => x.day === dayName(d)));
+  const more = await Promise.all(pastDays.map((d) => within(getTopic("market", d), 9000)));
+  const had = new Set(), items = [];
+  for (const n of [...(topic?.items || []), ...more.flatMap((t) => t?.items || [])]) if (!had.has(n.u)) { had.add(n.u); items.push(n); }
+  return describeWeek({ ...facts, topic: { items } });
 }
 
 export async function getMarketReason({ day: when = "" } = {}) {
   const asked = String(when || "").trim();
+  if (/week|hafte/i.test(asked)) return getMarketWeek(/last|previous|pichh?le/i.test(asked));
   try { await within(ensureUniverseLoaded(), 4000); } catch { /* the count of companies is left out */ }
   const fifty = getAllInstruments().filter((i) => (Number(i.idx) & 1) !== 0 && i.kind !== "MF" && i.kind !== "ETF").map((i) => i.symbol);
   const flowsOf = async () => { const c = await sb(); return c ? (await c.rpc("coach_fii_dii", { p_days: 15 })).data : null; };

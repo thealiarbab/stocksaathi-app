@@ -149,6 +149,16 @@ message, a 5,000-word rulebook, reply checkers that rerun the turn). Rules:
 - **A finished day's reports are kept for good:** `/api/news?sym=X&day=Y`
   (bucket `news_day`), saved from noon of the next day, closed after 48 hours,
   never saved empty. `getMoveReason` asks for it, and that is what saves it.
+- **What 42 test questions changed (30 Dec 2026):** `get_market_reason` with day
+  "this week" / "last week" gives the whole week (`describeWeek`); `get_move_reason`
+  adds the companies of the same industry (RPC `coach_peers`), so a fall nobody
+  reported on still says whether the whole line of business fell; general news
+  carries the app's own index levels (`marketLevels`), but until 18:00 a report's
+  final closing level wins, because the exchanges settle the close after 15:30;
+  the subject `economy` searches the last published month and quarter by name.
+  `scrubAdvice` leaves worked examples alone ("Say you buy 10 shares at ₹500"):
+  it used to cut them out of explanations. The dossier has a fund's NAV from the
+  first question of a visit.
 - **Company news and "why did it move" (26 Dec 2026).** One path:
   `/api/news?sym=X` (`handlers/news.py`: a news search for that company,
   cached 15 min) -> `js/data/companyNews.js` (keeps only stories that name the
