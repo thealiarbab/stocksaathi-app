@@ -73,13 +73,18 @@ $t$]
   ];
 begin
   for i in 1 .. array_length(v_rows, 1) loop
-    v_f := v_rows[i][1]; v_old := replace(v_rows[i][2], E'\r', ''); v_new := replace(v_rows[i][3], E'\r', '');
-    v_def := replace(pg_get_functiondef(format('public.%I(uuid[])', v_f)::regprocedure), E'\r', '');
-    continue when position(v_new in v_def) > 0 and position(v_old in replace(v_def, v_new, '')) = 0;   -- done already
-    if (length(v_def) - length(replace(v_def, v_old, ''))) <> length(v_old) then
-      raise exception 'STOP: the text of %, part %, is not the one expected. Nothing was changed.', v_f, i;
+    -- All parts of one function together: Postgres checks the text each time it is put in, half done it is refused.
+    if v_f is distinct from v_rows[i][1] then
+      v_f := v_rows[i][1]; v_def := replace(pg_get_functiondef(format('public.%I(uuid[])', v_f)::regprocedure), E'\r', '');
     end if;
-    execute replace(v_def, v_old, v_new);
+    v_old := replace(v_rows[i][2], E'\r', ''); v_new := replace(v_rows[i][3], E'\r', '');
+    if not (position(v_new in v_def) > 0 and position(v_old in replace(v_def, v_new, '')) = 0) then   -- else done already
+      if (length(v_def) - length(replace(v_def, v_old, ''))) <> length(v_old) then
+        raise exception 'STOP: the text of %, part %, is not the one expected. Nothing was changed.', v_f, i;
+      end if;
+      v_def := replace(v_def, v_old, v_new);
+    end if;
+    if i = array_length(v_rows, 1) or v_rows[i + 1][1] <> v_f then execute v_def; end if;
   end loop;
 end $mig$;
 drop aggregate if exists public._moving_avg(text, numeric, numeric);
