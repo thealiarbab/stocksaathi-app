@@ -16,7 +16,9 @@ const run = (ms, every = 16) => { for (let t = 0; t < ms && frames.length; t += 
 const words = Array.from({ length: 200 }, (_, i) => `word${i}`).join(" ");
 let seen = [], whole = 0;
 let r = createReveal((t, w) => { seen.push(t); if (w) whole++; });
-r.set(words); run(500);
+r.set(words); run(1200);
+check("the first word waits for the end of the text, or a moment", seen.length === 0, seen.length);
+run(600);
 check("half a second in: some of it, not all", seen.at(-1).length > 200 && seen.at(-1).length < words.length, seen.at(-1)?.length);
 check("never a cut word", seen.every((t) => words.startsWith(t) && (t.length === words.length || words[t.length] === " ")));
 check("it only grows", seen.every((t, i) => !i || t.length > seen[i - 1].length));
@@ -29,6 +31,10 @@ check("no word yet: nothing is cut", atWord("Supercalifragilistic word", 5) === 
 seen = []; r = createReveal((t) => seen.push(t));
 r.set("First draft with a wrong number in it"); run(2000); r.set("Another text entirely, from the start"); run(2000);
 check("a replaced text starts over", seen.at(-1) === "Another text entirely, from the start" && seen.some((t) => t === "Another"), seen.slice(-4));
+seen = []; r = createReveal((t) => seen.push(t));
+r.set("A draft with a wrong"); run(300); r.set("A draft with a wrong number in it."); run(300); r.set(""); run(5000);
+r.set("Another text entirely"); run(100); r.done(); run(2000);
+check("a draft that fails its check is never seen", seen.at(-1) === "Another text entirely" && !seen.some((t) => /draft/.test(t)), seen.slice(0, 4));
 document.hidden = true; seen = []; r = createReveal((t) => seen.push(t)); r.set(words); await r.done();
 check("a hidden tab gets all of it at once", seen.at(-1) === words); document.hidden = false;
 

@@ -11,6 +11,10 @@
 
 const MIN_CPS = 150;      // characters a second when little is waiting
 const PULL = 1.5;         // and this share of the waiting text a second on top
+// The first word waits for the end of the text, this long at most: the figures of a
+// whole answer are checked when it ends (agent.js), and a draft that fails must not
+// have been on the screen. The model needs 0.2 to 1.5 seconds for all of it.
+const HOLD_MS = 1300;
 
 /** Pure: how many characters may stand after dt ms. Never inside a word, unless the text ends there. */
 export function step(text, shown, dtMs) {
@@ -47,12 +51,16 @@ const still = () => {
 
 /** draw(text, whole) is called at most once a frame. */
 export function createReveal(draw) {
-  let text = "", shown = 0, drawn = -1, at = 0, raf = 0, waiting = [];
+  let text = "", shown = 0, drawn = -1, at = 0, raf = 0, waiting = [], ended = false, came = 0;
   const finish = () => { const w = waiting; waiting = []; w.forEach((f) => f()); };
   const put = (n) => { if (n !== drawn) { drawn = n; draw(text.slice(0, n), n >= text.length); } };
   const flush = () => { cancelAnimationFrame(raf); raf = 0; shown = text.length; put(shown); finish(); };
   const frame = (now) => {
     raf = 0;
+    if (!shown && !ended) {
+      came = came || now;
+      if (now - came < HOLD_MS) { raf = requestAnimationFrame(frame); return; }
+    }
     if (still()) { flush(); return; }
     shown = step(text, shown, at ? now - at : 16);
     at = now;
@@ -65,11 +73,12 @@ export function createReveal(draw) {
       // A text that was replaced (not continued) starts over from what both share.
       if (!next.startsWith(text.slice(0, Math.floor(shown)))) { shown = 0; drawn = -1; }
       text = next;
-      if (!text) { cancelAnimationFrame(raf); raf = 0; at = 0; shown = 0; drawn = -1; finish(); return; }
+      if (!text) { cancelAnimationFrame(raf); raf = 0; at = 0; shown = 0; drawn = -1; came = 0; finish(); return; }
       if (!raf) raf = requestAnimationFrame(frame);
     },
     /** Resolves when all of it stands on the page; at once in a hidden tab, and never later than 6 s. */
     done() {
+      ended = true;
       if (still() || shown >= text.length) { flush(); return Promise.resolve(); }
       return new Promise((r) => {
         const t = setTimeout(flush, 6000);
