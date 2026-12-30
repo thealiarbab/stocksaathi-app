@@ -79,6 +79,10 @@ WORLD = [
 _SPACE = re.compile(r"\s+")
 
 
+# A question about oil, gold or the rupee is also one about its price.
+PRICE_OF = {"oil": ("BZ=F",), "gold": ("GC=F", "INR=X"), "rupee": ("INR=X",)}
+
+
 def _text(s):
     s = html.unescape(re.sub(r"<!\[CDATA\[|\]\]>", "", s or ""))
     return _SPACE.sub(" ", html.unescape(re.sub(r"<[^>]+>", " ", s))).strip()
@@ -192,7 +196,7 @@ def build_topic(key, search, ua, day="", now=None):
         own = [pool.submit(_quiet, f"{f} feed", lambda f=f: official_items(_open(FEEDS[f][0], ua, 6), FEEDS[f][1], now)) for f in feeds]
         abroad = [pool.submit(_quiet, sym, lambda s=sym, n=name, u=unit: world_row(s, n, u, json.loads(_open(
             f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(s)}?interval=1d&range=10d", ua, 5))))
-            for sym, name, unit in (WORLD if key in ("market", "global") and not day else [])]
+            for sym, name, unit in ([] if day else [w for w in WORLD if key in ("market", "global") or w[0] in PRICE_OF.get(key, ())])]
         # A student is waiting: what is not back in time is left out.
         def got_by(futures, seconds):
             wait(futures, timeout=seconds)
