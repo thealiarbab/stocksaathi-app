@@ -1489,9 +1489,11 @@ def fund_rules(browser):
         # The night's list comes in while the page stays open.
         page.evaluate("() => { window.__same = 1; }")
         body = json.dumps([dict(both, nav=both["nav"] + 1.5, nav_date=(datetime.date.fromisoformat(newest) + datetime.timedelta(days=1)).isoformat())])
-        ctx.route("**/js/data/mfFull.meta.json", lambda r: r.fulfill(status=200, content_type="application/json", body='{"sha8":"0123abcd","generated_at":"2026-12-30T02:40:00Z"}'))
+        ctx.route("**/js/data/mfFull.meta.json", lambda r: r.fulfill(status=200, content_type="application/json", body='{"sha8":"0123abcd","generated_at":"%s"}' % (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")))
         ctx.route("**/js/data/mfFull.0123abcd.json", lambda r: r.fulfill(status=200, content_type="application/json", body=body))
-        came = page.evaluate("async () => (await import('/js/data/universeLoader.js')).refreshFundList(Date.now() + 86400000)")
+        # The page's clock stands on 29 December 2026: count from the day of the real list instead.
+        made = json.loads((ROOT / "js/data/mfFull.meta.json").read_text(encoding="utf-8"))["generated_at"]
+        came = page.evaluate("async (made) => (await import('/js/data/universeLoader.js')).refreshFundList(Date.parse(made) + 86400000)", made)
         page.wait_for_timeout(700)
         new = "{:,.2f}".format(both["nav"] + 1.5)
         shown = page.locator(".s2-price .big, .price-block .price").first.inner_text().replace("\n", "")
