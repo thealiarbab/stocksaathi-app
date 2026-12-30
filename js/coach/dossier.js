@@ -39,7 +39,7 @@
 // stays a tool.
 // =============================================================================
 
-import { getState, pricesOnWay } from "../state.js";
+import { getState, getRealPricePaise, pricesOnWay } from "../state.js";
 import { fitting } from "../data/splitDay.js";
 import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
 import { getInstrument } from "../data/universe.js";
@@ -48,6 +48,7 @@ import { sb } from "../db/supabase.js";
 import { isRealityAccount, realityBrief } from "./realityBrief.js";
 
 const MAX_POSITIONS_SHOWN = 12;
+const navOf = (sym) => { const p = getRealPricePaise(sym); return p > 0 ? p : null; };
 
 // Deadlines for the dossier's lookups. Context is worth a second or two, not
 // the 10-18 s the old sequential version could cost before the model was
@@ -197,6 +198,11 @@ export async function buildDossier() {
   const quotesP = symbols.length
     ? withDeadline(getQuoteBatch(symbols).catch(() => null), QUOTES_DEADLINE_MS)
     : Promise.resolve({});
+  // A fund's price is its NAV, in the fund list, which loads on demand: without it the
+  // first question of a visit was answered with "I couldn't get the price of your fund".
+  const fundsP = symbols.some((x) => x.startsWith("MF_"))
+    ? withDeadline(import("../data/universeLoader.js").then((m) => m.ensureMfUniverseLoaded()).catch(() => null), QUOTES_DEADLINE_MS)
+    : null;
   const pendingP = withDeadline(pendingOrderLines(), DB_DEADLINE_MS);
   const activityP = withDeadline(activitySummary(), DB_DEADLINE_MS);
 
@@ -205,6 +211,7 @@ export async function buildDossier() {
   // back to whatever this tab already has cached (the Portfolio page and the
   // ticker keep it warm), so positions keep a price instead of "NO PRICE".
   let quotes = (await quotesP) || {};
+  await fundsP;
   if (symbols.length) {
     const cached = getCachedQuotes(symbols.filter((sym) => !quotes[sym]));
     quotes = { ...cached, ...quotes };
@@ -225,7 +232,7 @@ export async function buildDossier() {
     if (isCorrupt(h)) { corrupt.push(sym); continue; }
     const q = fitting(s, sym, [quotes[sym]])[0];
     // A "synthetic" quote is a chart walk, not a price — treat it as missing.
-    const last = q && q.source !== "synthetic" && Number.isFinite(q.pricePaise) ? q.pricePaise : null;
+    const last = q && q.source !== "synthetic" && Number.isFinite(q.pricePaise) ? q.pricePaise : sym.startsWith("MF_") ? navOf(sym) : null;
     const cost = Math.round(h.avgCostPaise * h.qty);
     costBasisTotal += cost;
     // No real price: counted at cost in the total (as the portfolio page does).

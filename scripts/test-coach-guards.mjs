@@ -72,8 +72,8 @@ async function dossierChecks() {
   let wait = [];
   const fitting = (_s, sym, list) => (wait.includes(sym) ? [] : list), pricesOnWay = () => wait;
   const mk = (getState, getInstrument, getQuoteBatch, getCachedQuotes = () => ({})) =>
-    new Function("getState", "getInstrument", "getQuoteBatch", "getCachedQuotes", "computeTradeStats", "returnSummary", "isRealityAccount", "realityBrief", "fitting", "pricesOnWay",
-      src + "; return { buildDossier, isCorrupt };")(getState, getInstrument, getQuoteBatch, getCachedQuotes, computeTradeStats, returnSummary, isRealityAccount, realityBrief, fitting, pricesOnWay);
+    new Function("getState", "getInstrument", "getQuoteBatch", "getCachedQuotes", "computeTradeStats", "returnSummary", "isRealityAccount", "realityBrief", "fitting", "pricesOnWay", "getRealPricePaise",
+      src + "; return { buildDossier, isCorrupt };")(getState, getInstrument, getQuoteBatch, getCachedQuotes, computeTradeStats, returnSummary, isRealityAccount, realityBrief, fitting, pricesOnWay, (x) => (x === "MF_1" ? 5000 : null));
 
   const state = {
     isAuthed: true, username: "aarav", profile: { age: 15, riskProfile: "balanced" },
@@ -101,6 +101,7 @@ async function dossierChecks() {
   const totalStr = (expectedTotal / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const text = await m.buildDossier();
+  const fundText = await mk(() => ({ ...state, transactions: [], holdings: { MF_1: { qty: 10, avgCostPaise: 4900 } } }), () => ({ name: "Some Fund" }), async () => ({})).buildDossier();
   const signedOut = mk(() => ({ isAuthed: false }), () => null, async () => ({}));
   const emptyText = await signedOut.buildDossier();
 
@@ -127,6 +128,7 @@ async function dossierChecks() {
     // Profit = booked + on paper, not value minus starting cash.
     ["profit since start = booked + on paper", text.includes("Profit since the start"), true],
     ["split this morning: no total, no profit, no old price", /NOT KNOWN YET: the number of shares of VEDL/.test(splitText) && !/TOTAL ₹|Profit since the start|Unrealised|438\.20/.test(splitText), true],
+    ["a fund has its NAV, no quote needed", /MF_1 10 .*₹50\.00.*₹500\.00/.test(fundText) && !/NO PRICE/.test(fundText), true],
     ["signed out yields no dossier at all", emptyText, ""],
   ];
 }
@@ -138,7 +140,7 @@ const failures = [];
 // The replies below are the kinds the coach has given. No student is named.
 // -----------------------------------------------------------------------------
 const adviceBox = new Function(`
-  ${SRC.slice(SRC.indexOf("const ADVICE_RULES = ["), SRC.indexOf("/** First advice rule"))}
+  ${SRC.slice(SRC.indexOf("const EXAMPLE_BUY = "), SRC.indexOf("/** First advice rule"))}
   ${extractFn("adviceViolation")}
   ${SRC.slice(SRC.indexOf("const HINGLISH_RE = "), SRC.indexOf("export function looksHinglish"))}
   ${extractFn("looksHinglish")}
@@ -169,6 +171,15 @@ const ADVICE_CASES = [
   ["clean: student C names with prices", "Here are a few well-known companies across different sectors to get you started.\n\nReliance is trading at ₹1167.8 (-0.21% today) in the energy sector. In IT, TCS is at ₹2262 (up 4.92%) and Infosys is at ₹1061.15 (up 3.69%). If you're looking at banking, HDFC Bank is at ₹714.95 (+1.09%).\n\nYou can find any of these by searching their names in the Markets tab. Which one looks interesting to you, or do you want to check a different sector like Auto or Pharma?", false],
   ["clean: student F holdings", "Your current holdings and the prices you paid for them are:\n\n*   **63MOONS**: 6 shares at **₹823.70**\n*   **AAYUSHBULL**: 2 shares at **₹1,282.00**\n\nYou also have a pending **SELL order** for your 1 share of ANGELONE at ₹310.00. Since the current price is ₹303.85, it hasn't hit your target yet. \n\nWant me to check the live profit or loss on any of these for you?", false],
   ["clean: student H AMO explanation", "If you put in an order now, it gets queued as an **AMO (After Market Order)**. Since the market is closed, it won't fill immediately.\n\nHDFC Bank closed at ₹714.00 today (up 0.95%). Should I show you how to set a Limit order instead if you want a specific price?", false],
+  ["tip: an example that is a tip", "For example, you could buy 10 shares of Infosys at ₹1,088.", true],
+  ["tip: buy so many of it", "The price is low, so buy 5 shares of ITC and wait.", true],
+  ["praise with an article", "That was a great move, and you made a good decision on TCS.", true],
+  ["it is a good time", "It is a good time to buy gold.", true],
+  ["clean: worked example", "Say you buy 10 shares at ₹500 each, so ₹5,000 in all.", false],
+  ["clean: worked example, second form", "Example: you buy 10 shares of a company at ₹500 each. Your stop loss is ₹450.", false],
+  ["clean: worked example, third form", "You buy 20 shares at ₹100.00. A year later each is worth ₹112.00.", false],
+  ["clean: no perfect time", "There is no perfect time to start, and a bad trade teaches more than a lucky one.", false],
+  ["clean: nobody can say", "Nobody can say whether this is a good time to buy gold.", false],
   ["clean: crash answer without timing advice", "On selling during a crash: usually, that's the worst time to exit. Panic-selling turns a \"paper loss\" into a real one. The real question is: did the company's fundamentals break, or is the whole market just having a bad day?", false],
 ];
 

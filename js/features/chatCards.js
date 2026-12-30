@@ -488,9 +488,12 @@ async function drawChart(el) {
   const up = isCompare ? true : chg >= 0;
   const fmtV = (v) => isCompare ? pct(v) : "₹" + v.toLocaleString("en-IN", { maximumFractionDigits: 2 });
   const ticks = [lo + padv, (lo + hi) / 2, hi - padv];
+  // Over what: beside "it fell today" a bare +2.84% read as today's move. A share listed last week has no 3 months.
+  const short = Date.now() - base[0].t < 0.8 * { "1mo": 30, "3mo": 91, "6mo": 182, "1y": 365, "5y": 1826 }[range] * 864e5;
+  const over = short ? L(`since ${day(base[0].t)}`, `${day(base[0].t)} se`) : L(`in ${RANGE_LABEL[range]}`, `${RANGE_HI[range]} mein`);
   const head = isCompare
     ? syms.map((s, k) => `<span class="ss-ch-key k${k}"><i></i>${esc(s)} ${pct(vals[k].at(-1))}</span>`).join("")
-    : `<strong>${esc(syms[0])}</strong><b>₹${vals[0].at(-1).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b><span class="${up ? "up" : "down"}">${pct(chg)}</span>`;
+    : `<strong>${esc(syms[0])}</strong><b>₹${vals[0].at(-1).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b><span class="${up ? "up" : "down"}">${pct(chg)} ${over}</span>`;
   const btn = (r, label) => `<button type="button" data-ch-range="${r}" aria-pressed="${r === range}">${label}</button>`;
   const tog = (k, label) => `<button type="button" data-ch-toggle="${k}" aria-pressed="${show[k]}">${label}</button>`;
 

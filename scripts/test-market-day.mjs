@@ -2,7 +2,7 @@
 // reports, and no cause made up. Run: node scripts/test-market-day.mjs
 globalThis.navigator ||= { userAgent: "" };
 globalThis.localStorage ||= { getItem: () => null, setItem() {}, removeItem() {} };
-const { describeDay, breadth, storiesOf, SUBJECTS } = await import("../js/coach/marketDay.js");
+const { describeDay, describeWeek, breadth, storiesOf, SUBJECTS } = await import("../js/coach/marketDay.js");
 import { readFileSync } from "node:fs";
 
 let bad = 0;
@@ -36,6 +36,13 @@ check("world prices of now are not of that day", !b.world_now, b.world_now);
 check("no report: it says so and gives no list of causes", !b.reports_of_that_session && /No report about this session/.test(b.how_to_answer), b.how_to_answer);
 check("no index, no answer", describeDay({ main: [] }).ok === false);
 check("an ordinary day is called ordinary", /ordinary/i.test(describeDay({ ...base, when: "2026-12-29" }).how_unusual), describeDay({ ...base, when: "2026-12-29" }).how_unusual);
+
+const w = describeWeek({ ...base, open: true });
+check("the week against the close before it", w.ok && w.whole_week[0].change_pct === 0.94 && /24 Dec/.test(w.compared_with_the_close_of) && w.sessions_counted === 3, [w.whole_week?.[0], w.compared_with_the_close_of, w.sessions_counted]);
+check("every day with its own reports", w.days.length === 3 && w.days[1].reports.some((r) => r.headline === "Sensex settles lower") && !w.days[0].reports.length && /not over/.test(w.state), w.days?.map((d) => d.reports.length));
+const lw = describeWeek({ ...base, last: true });
+check("last week", /21 Dec/.test(lw.week) && /24 Dec/.test(lw.week) && /finished/.test(lw.state), lw.week);
+check("just after the close a report may have the final level", /final closing level/.test(describeDay({ ...base, now: T("2026-12-30T15:50:00") }).how_to_answer) && !/final closing level/.test(describeDay({ ...base, now: T("2026-12-30T19:00:00") }).how_to_answer) && !/final closing level/.test(a.how_to_answer));
 
 const syms = Array.from({ length: 50 }, (_, i) => `S${i}`);
 const quotes = Object.fromEntries(syms.map((s, i) => [s, { pricePaise: 10000 + (i - 30) * 10, prevClosePaise: 10000, source: "live" }]));

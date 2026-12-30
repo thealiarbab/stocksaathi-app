@@ -105,6 +105,13 @@ for (const r of [withNews, none, failed]) ok("a guess is never allowed, nor the 
 
 const nifty = { name: "Nifty 50", bars: bars([...calm.map(() => 2_500_000), 2_550_000]) };
 ok("the market in the same session", describeMove({ ...base, news: [], nifty }).market_same_session, { index: "Nifty 50", change_pct: 2 });
+// The same line of business: BSE fell 6.3% on 30 Dec 2026, no report said why, and Angel One, CDSL and MCX had fallen too.
+const near = (day) => ({ industry: "Stock Exchanges & Ratings", rows: [["MCX", -1.53], ["CDSL", -2.61], ["CRISIL", 0.4]].map(([name, change_pct]) => ({ name, change_pct, day })) });
+const day0 = describeMove({ ...base, news: [] }).session_date;
+const beside = describeMove({ ...base, news: [], peers: near(day0) });
+ok("companies of the same business, the largest fall first", [beside.same_business_that_session.fell, beside.same_business_that_session.rose, beside.same_business_that_session.companies[0].name], [2, 1, "CDSL"]);
+ok("... and the reply is told to use them", /line of business/.test(beside.how_to_answer));
+ok("prices of another day are not beside it", !describeMove({ ...base, news: [], peers: near("2020-01-01") }).same_business_that_session);
 ok("a daily limit is explained", /usual daily limit/.test(describeMove({ ...base, bars: bars([...calm.slice(0, 69), 10_000, 12_000]), news: [] }).price_limit));
 ok("a split that day is a paper change", /Each share became 5 shares/.test(describeMove({ ...base, news: [], splits: [[last(jump), 5]] }).share_split_or_bonus_that_day));
 ok("a dividend that day", /\u20b912\.50 a share/.test(describeMove({ ...base, news: [], dividends: [{ t: jump.at(-1).t, amount: 12.5 }] }).dividend_that_day));

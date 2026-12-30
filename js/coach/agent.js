@@ -13,7 +13,7 @@ import { search as searchStocks, loadSearchSnapshot, companyNamed } from "../fea
 import { getState, getPortfolioValue, getReturnSummary, getRealPricePaise, pricesOnWay } from "../state.js";
 import { fitting, perShareNow, splitToday } from "../data/splitDay.js";
 import { fundBenchFor } from "../data/funds.js";
-import { getMarketReason, getPolicyNews, getCalendar, SUBJECTS } from "./marketDay.js";
+import { getMarketReason, marketLevels, getPolicyNews, getCalendar, SUBJECTS } from "./marketDay.js";
 import { istDay } from "./whyMove.js";
 import { marketStatus } from "../data/prices.js";
 import { computeTradeStats } from "../data/tradeStats.js";
@@ -149,8 +149,8 @@ const TOOLS = [
     function: {
       name: "get_market_reason",
       description:
-        "Why the WHOLE market rose or fell in one session, with everything needed to answer: Nifty, Sensex, Nifty Bank and India VIX, how unusual the move is, every sector, how many Nifty 50 companies rose or fell and which moved most, foreign and Indian institutions, crude oil, the rupee and markets abroad, and that session's reports with the words of the articles. Use for 'why is the market down today', 'why did Nifty crash', 'how was the market today / yesterday / on Monday', 'market summary', 'aaj market kyun gira'. No other lookup is needed with it. For one share use get_move_reason.",
-      parameters: { type: "object", properties: { day: { type: "string", description: "The day they mean, if they named one: 'today', 'yesterday', 'Monday', '23 Dec' or '2026-12-23'. Leave out for the latest session." } } },
+        "Why the WHOLE market rose or fell in one session, with everything needed to answer: Nifty, Sensex, Nifty Bank and India VIX, how unusual the move is, every sector, how many Nifty 50 companies rose or fell and which moved most, foreign and Indian institutions, crude oil, the rupee and markets abroad, and that session's reports with the words of the articles. Use for 'why is the market down today', 'why did Nifty crash', 'how was the market today / yesterday / on Monday', 'market summary', 'aaj market kyun gira', and once for a whole week ('how did the market do this week': day 'this week'). No other lookup is needed with it. For one share use get_move_reason.",
+      parameters: { type: "object", properties: { day: { type: "string", description: "The day they mean, if they named one: 'today', 'yesterday', 'Monday', '23 Dec', '2026-12-23', 'this week' or 'last week'. Leave out for the latest session." } } },
     },
   },
   {
@@ -624,9 +624,10 @@ async function execGetMarketNews(input = {}) {
       return { ok: true, count: results.reduce((a, r) => a + (r.headlines?.length || 0), 0), results, note };
     }
     const topic = String(input.topic || "").toLowerCase().match(/[a-z0-9&]{2,}/g) || [];
-    const items = await getNews({ limit: topic.length ? 400 : limit });
+    const [items, nifty_and_sensex] = await Promise.all([getNews({ limit: topic.length ? 400 : limit }), marketLevels().catch(() => null)]);
+    const levels = nifty_and_sensex ? { nifty_and_sensex } : {};
     if (!items.length) return { ok: false, error: "News could not be loaded right now. Say so; do not describe any event from memory." };
-    if (!topic.length) return { ok: true, headlines: items.slice(0, limit).map(row), note };
+    if (!topic.length) return { ok: true, ...levels, headlines: items.slice(0, limit).map(row), note };
     // How many of the subject's words a story holds, its headline counting double.
     const has = (text, w) => new RegExp(`(?:^|[^a-z0-9])${w}`).test(text);
     const hits = items.map((n) => {
@@ -634,7 +635,7 @@ async function execGetMarketNews(input = {}) {
       const words = topic.filter((w) => has(all, w));
       return { n, k: words.length, s: words.length * 2 + topic.filter((w) => has(h, w)).length };
     }).filter((x) => x.k >= Math.min(2, topic.length)).sort((x, y) => y.s - x.s || y.n.ts - x.n.ts).slice(0, limit);
-    return { ok: true, topic: topic.join(" "), headlines: hits.map((x) => row(x.n)), note };
+    return { ok: true, topic: topic.join(" "), ...levels, headlines: hits.map((x) => row(x.n)), note };
   } catch (e) {
     return { ok: false, error: String(e?.message || e) };
   }
@@ -1578,7 +1579,9 @@ async function execReadChart(args = {}) {
   if (!bars.length) return { ok: false, error: `No daily prices on record for ${sym}.` };
   // Rupee figures as text with two decimals: a number drops "301.00" to 301,
   // and the reply then read "₹301" (prices are never rounded).
-  const inr = (p) => (p / 100).toFixed(2);
+  // With the sign, because the reply copies them: "from 352.20 to 249.45" (30 Dec 2026).
+  // An index has points, not rupees.
+  const inr = (p) => (idx ? "" : "₹") + (p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const day = (t) => new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
   const first = bars[0], last = bars[bars.length - 1];
   // A share listed days ago: every session it has had, no averages.
@@ -2573,11 +2576,20 @@ export function trimToSentence(text) {
 // The prompt rule alone did not hold, so offending SENTENCES are removed from
 // the reply. Cheaper and more predictable than asking the model again.
 // ---------------------------------------------------------------------------
+// A worked example is no tip. On 30 Dec 2026 "Say you buy 10 shares at ₹500" was cut out
+// of the explanation of a stop loss, and "your stop loss is ₹450" stood there without it.
+const EXAMPLE_BUY = (s) => !/\b(?:could|should|can|try|might)\b/i.test(s)
+  && (/\b(?:suppose|supposing|imagine|let'?s say|say,? (?:you|a|an)|example|maan lo|maano|agar|if you)\b/i.test(s)
+    || /\b(?:you|someone|somebody|a student|a friend|he|she|they)\s+buys?\s+\d+\s+shares?\b[^.?!]*₹/i.test(s));
+// "There is no perfect time", "whether it is a good time": about trades in general, not about theirs.
+const IN_GENERAL = (s) => /\b(?:whether|nobody|no one|can(?:'|’)?t|cannot)\b/i.test(s)
+  || (/\b(?:a|an|any|no|every|the)\s+(?:great|smart|good|solid|perfect|bad|wrong)\s/i.test(s)
+    && !/\b(?:that|this|it|which|what|you|your|yours)(?:'s|’s)?\b[^.?!]{0,25}\b(?:was|is|were|made|make|took|looks?|had)\b|\b(?:that|this|it)(?:'s|’s)\b|\bwhat a\b/i.test(s));
 const ADVICE_RULES = [
   { rule: "pick", re: /\b(?:mera|meri|my)\s+suggestion\b/i },
   { rule: "pick", re: /\b(?:se|say)\s+shuru\s+karo\b/i },
   { rule: "pick", re: /\b\d+\s*(?:-|–|to)\s*\d+\s+shares?\s+(?:buy|le|lo|kharid)/i },
-  { rule: "pick", re: /\b(?:buy|kharido|kharid lo|le lo)\s+\d+\s+shares?\b/i },
+  { rule: "pick", re: /\b(?:buy|kharido|kharid lo|le lo)\s+\d+\s+shares?\b/i, but: EXAMPLE_BUY },
   { rule: "pick", re: /\bpick(?:ing)?\s+\d\s*(?:-|–|to)\s*\d\s+(?:companies|stocks)\b/i },
   // "a company you know—like Tata Motors or Reliance" / "something you use
   // every day, like Zomato or Tata". Case-sensitive on the names so "a
@@ -2589,7 +2601,7 @@ const ADVICE_RULES = [
   { rule: "pick", re: /\b(?:buy(?:ing)?|invest(?:ing)?\s+in|start(?:ing)?\s+with|begin\s+with|put\s+(?:your\s+)?money\s+(?:in|into)|kharid(?:o|na)?|le\s+lo)\b[^.?!\n]{0,60}\b(?:compan(?:y|ies)|stocks?|something)\b[^.?!\n]{0,40}\blike\s+[A-Z][\w&.]*(?:\s+[A-Z][\w&.]*)?\s+or\s+[A-Z]/i },
   { rule: "pick", re: /\b(?:safe|best|good)["'”’]?\s+bet\b/i },
   { rule: "pick", re: /\b(?:great|good|best|perfect)\s+(?:place|stock|company|pick)\s+to\s+start\b/i },
-  { rule: "judge", re: /\b(?:sahi|accha|achha|acha|great|smart|good|solid|perfect|bad|galat|wrong)\s+(?:move|time|entry|exit|decision|trade|call)\b/i },
+  { rule: "judge", re: /\b(?:sahi|accha|achha|acha|great|smart|good|solid|perfect|bad|galat|wrong)\s+(?:move|time|entry|exit|decision|trade|call)\b/i, but: IN_GENERAL },
   { rule: "judge", re: /\bprofit\s+book\s+karna\s+hamesha\b/i },
   { rule: "judge", re: /\bhamesha\s+(?:achha|accha|acha)\s+(?:hota|hai)\b/i },
   { rule: "nudge", re: /\b(?:agla|agli|next)\s+(?:target|stock|buy|trade)\b/i },
@@ -2603,8 +2615,9 @@ const ADVICE_RULES = [
 
 /** First advice rule the text breaks, or null. */
 export function adviceViolation(text) {
-  const s = String(text || "");
-  for (const { rule, re } of ADVICE_RULES) if (re.test(s)) return rule;
+  for (const s of String(text || "").split(/(?<=[.!?।])\s+|\n+/)) {
+    for (const { rule, re, but } of ADVICE_RULES) if (re.test(s) && !but?.(s)) return rule;
+  }
   return null;
 }
 

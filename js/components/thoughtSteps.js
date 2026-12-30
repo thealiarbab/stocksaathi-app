@@ -168,7 +168,7 @@ function receipt(name, facts) {
       return p ? { text: n ? count(n, "report") : "No reports", extra: p.v, dir: p.dir } : null;
     }
     case "get_market_reason": {
-      const n = Array.isArray(facts.indices) ? facts.indices[0] : null;
+      const n = (facts.indices || facts.whole_week)?.[0] || null;
       const p = n ? pct(Number(n.change_pct)) : null;
       return p ? { text: n.name, extra: p.v, dir: p.dir } : null;
     }
@@ -182,7 +182,7 @@ function receipt(name, facts) {
       return Number.isFinite(facts.count) ? { text: `${facts.count} match${facts.count === 1 ? "" : "es"}` } : null;
     case "read_chart": {
       const v = Number(facts.change_pct);
-      return Number.isFinite(+facts.price_inr) ? { text: inr(+facts.price_inr), extra: Number.isFinite(v) ? `${v > 0 ? "+" : ""}${v.toFixed(2)}%` : "", dir: v > 0 ? "up" : v < 0 ? "down" : "" } : null;
+      return facts.price_inr ? { text: String(facts.price_inr), extra: Number.isFinite(v) ? `${v > 0 ? "+" : ""}${v.toFixed(2)}%` : "", dir: v > 0 ? "up" : v < 0 ? "down" : "" } : null;
     }
     case "screen_stocks": {
       const top = Array.isArray(facts.results) ? facts.results[0] : null;
@@ -281,7 +281,7 @@ export function traceStep(trace, st) {
 // Summaries can mention the instructions; those lines are never shown.
 // ("marker" and "calls ... in parallel" were added 24 Nov 2026: "the last line
 // being the ask marker" showed in the breakdown sheet.)
-const HIDE_RE = /\b(system prompt|system message|the system|instructions?|the rules?|tools?|function call|app context|context block|dossier|runtime|the brief|stocksaathi_|json|the user|the student|lookup record|markers?|in parallel|calls? (?:are|is|can))\b|<\/?\w+>|\b[a-z]+(?:_[a-z]+)+\b|\[\[/i;
+const HIDE_RE = /\b(system prompt|system message|the system|instructions?|the rules?|tools?|function call|app context|context block|dossier|runtime|the brief|stocksaathi_|json|the user|the student|lookup record|markers?|in parallel|calls? (?:are|is|can)|bullets?|bold|label(?:s|ling)?|format(?:s|ting)?|layout|headings?|word(?:ing| count)|columns?|draft(?:s|ing)?|closing question|follow-?up)\b|<\/?\w+>|\b[a-z]+(?:_[a-z]+)+\b|\[\[/i;
 // What the model says about its own thinking. Since 30 Dec 2026 that is a short
 // title for each step ("Comparing the two banks"), one a line, which becomes the
 // line on screen. A backup model still sends sentences: those stay in the sheet.

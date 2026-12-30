@@ -75,6 +75,26 @@ def test_only_known_publishers_are_opened(monkeypatch):
     assert out["world"][0]["change_pct"] == 5.0
 
 
+def test_a_finished_market_has_the_time_of_its_close():
+    import time
+    now = int(time.time())
+    reply = {"chart": {"result": [{"timestamp": [1, now - 40000], "indicators": {"quote": [{"close": [80, 84]}]},
+                                   "meta": {"regularMarketTime": now - 16000, "currentTradingPeriod": {"regular": {"start": now + 9000, "end": now + 32000}}}}]}}
+    row = t.world_row("^GSPC", "S&P 500 (US)", "points", reply)
+    assert row["ts"] == (now - 16000) * 1000 and row["closed"] is True
+    reply["chart"]["result"][0]["meta"] = {"regularMarketTime": now - 60, "currentTradingPeriod": {"regular": {"start": now - 9000, "end": now + 9000}}}
+    assert "closed" not in t.world_row("^GSPC", "S&P 500 (US)", "points", reply)
+
+
+def test_the_month_and_quarter_with_published_figures():
+    ms = lambda *a: int(datetime(*a, tzinfo=t.IST).timestamp() * 1000)
+    assert t.last_published(ms(2026, 12, 30)) == {"month": "November", "quarter": "September"}
+    assert t.last_published(ms(2027, 1, 5)) == {"month": "November", "quarter": "September"}
+    assert t.last_published(ms(2027, 3, 14)) == {"month": "February", "quarter": "December"}
+    assert t.last_published(ms(2027, 11, 20)) == {"month": "October", "quarter": "June"}
+    assert not any("{" in q.format(**t.last_published(ms(2027, 6, 1))) for x in t.TOPICS.values() for q, _ in x[0])
+
+
 def test_a_past_day_brings_only_its_own_stories(monkeypatch):
     monkeypatch.setattr(t, "_open", lambda *a, **k: "")
     found = [item("Sensex falls 786 points", "https://a.in/1", NOW - 6 * t.DAY), item("Sensex today", "https://a.in/2", NOW)]
