@@ -22,6 +22,8 @@
 // lookupDip() returns null (no citation).
 // =============================================================================
 
+import { sharesSince } from "./shareEvents.js";
+
 const DIP_BUCKETS = [5, 7, 10, 15, 20];
 
 let DIPS = {}, NIFTY_COMPOSITE = {}, DIP_SINCE = {}, DIP_NOW = {};
@@ -30,6 +32,7 @@ export const dipsReady = import("./dipStats.js")
     DIPS = m.DIPS; NIFTY_COMPOSITE = m.NIFTY_COMPOSITE; DIP_SINCE = m.DIP_SINCE; DIP_NOW = m.DIP_NOW || {};
   })
   .catch(() => {});
+export function setDipsForTest({ dips = DIPS, now = DIP_NOW, since = DIP_SINCE }) { DIPS = dips; DIP_NOW = now; DIP_SINCE = since; }
 
 // dipStats.js stores each bucket compactly as
 // [median recovery days, recovered dips, fastest, slowest, days the open dip has lasted].
@@ -40,15 +43,15 @@ function unpack(row) {
 }
 
 // [highest close, its date, last close, last date, start of the open 10% dip]
-function unpackNow(row) {
+/** The highest close on record (rupees) and its date, or null. The record is
+ *  rebuilt once a week: after a split or a bonus its prices are divided until
+ *  then. */
+export function dipPeak(symbol, now = Date.now()) {
+  const row = DIP_NOW[symbol];
   if (!row) return null;
   const [peak, peakDate, last, lastDate] = row;
-  return { peak, peakDate, last, lastDate };
-}
-
-/** The highest close on record (rupees) and its date, or null. */
-export function dipPeak(symbol) {
-  return unpackNow(DIP_NOW[symbol]);
+  const f = sharesSince(symbol, Date.parse(lastDate + "T15:30:00+05:30"), now);
+  return { peak: peak / f, peakDate, last: last / f, lastDate };
 }
 
 /**

@@ -40,6 +40,7 @@ import { attachChartZoom } from "../components/chartZoom.js";
 import { fetchDigest, cachedDigest } from "../features/portfolioDigest.js";
 import { computeTradeStats, exactFundTrade, returnSummary } from "../data/tradeStats.js";
 import { inTodaysShares } from "../data/shareEvents.js";
+import { coming, received, paidPaise, sumPaise, rateWords, sharesWords, dayWords as divDay } from "../data/dividends.js";
 import { pickPricePaise, valueHolding, navToPaise } from "../data/valuation.js";
 import { fitting, priceOnWay, quoteNow, PRICE_ON_ITS_WAY, onWayWords } from "../data/splitDay.js";
 import { pfDay, loadPfDay, pfDayWindow, dayMove, dayMoveWords, moveOf, navDay, soldOut, loadFundMoves } from "../data/portfolioDay.js";
@@ -709,10 +710,11 @@ export function renderPortfolio(main) {
     const tradeStats = computeTradeStats(state.transactions);
     const bookedPaise = tradeStats.realisedPaise;
     const paperPaise = holdings.reduce((n, h) => n + (h.priceReady && Number.isFinite(h.pl) ? h.pl : 0), 0);
-    // Since the start = booked + on paper, over the money put in. The old
+    // Since the start = booked + on paper + dividends, over the money put in. The old
     // "value minus starting cash" counted cash received from other accounts
     // as profit (see returnSummary in data/tradeStats.js).
-    const ret = returnSummary({ cashPaise: cash, reservedPaise: reserved, startingCashPaise: state.portfolio.startingCashPaise, stats: tradeStats, paperPaise });
+    const ret = returnSummary({ cashPaise: cash, reservedPaise: reserved, startingCashPaise: state.portfolio.startingCashPaise, stats: tradeStats, paperPaise, dividendPaise: paidPaise(state.dividends) });
+    const divsComing = coming(state.dividends).map((d) => ({ ...d, name: shortName(getInstrument(d.symbol)?.name || d.symbol) }));
     const deltaPaise = ret.plPaise;
     const returnPct = ret.pct;
     const unpriced = holdings.filter((h) => h.atCost).length;
@@ -783,6 +785,7 @@ export function renderPortfolio(main) {
       cash, asidePaise: reserved, holdValue, pfValue, deltaPaise, returnPct, unpriced, dayPaise, dayWords, onWay,
       marketOpen: msNow.open,
       outsidePaise: ret.outsidePaise, capitalPaise: ret.capitalPaise,
+      dividends: { paidPaise: ret.dividendPaise, coming: divsComing },
       hasTrades: state.transactions.length > 0, bookedPaise, paperPaise, allPriced,
       holdings,
       orders: orders2, ordersUnavailable, asideUnknown: ordersUnavailable && !ordersKnown && !reserved, ordersOpen: pfOrdersOpen,
@@ -826,7 +829,9 @@ export function renderPortfolio(main) {
           <div class="pf-split tabular">
             <span title="Profit or loss you locked in by selling. It is already in your cash.">Booked by selling <strong class="${deltaClass(bookedPaise)}">${formatRupees(bookedPaise, { sign: true })}</strong></span>
             <span title="Profit or loss on shares you still hold, at today's price. It changes until you sell.">On paper (still holding) <strong class="${allPriced ? deltaClass(paperPaise) : ""}">${allPriced ? formatRupees(paperPaise, { sign: true }) : "…"}</strong></span>
+            ${ret.dividendPaise ? `<span>Dividends received <strong class="up">${formatPrice(ret.dividendPaise, { sign: true })}</strong></span>` : ""}
           </div>` : ""}
+          ${divsComing.length ? `<div class="pf-day tabular">Dividends on the way <strong>${formatPrice(sumPaise(divsComing))}</strong>. ${divsComing.length === 1 ? `${escapeHtml(divsComing[0].name)}, in your cash on` : "The next one is in your cash on"} ${divDay(divsComing[0].payOn)}.</div>` : ""}
         </div>
         <div class="flex gap-2 wrap">
           <a href="/stocks" class="btn btn-primary">+ Invest</a>
@@ -928,10 +933,10 @@ export function renderPortfolio(main) {
                   const what = otype === "MF"
                     ? (o.side === "BUY"
                         ? `${formatPrice(Number(o.reserved_cash || 0))} · allotted at the ${o.nav_from_date ? `${fmtDay(`${o.nav_from_date}T12:00:00+05:30`)} NAV or later` : "next NAV"}`
-                        : `${o.qty} units · paid out at the ${o.nav_from_date ? `${fmtDay(`${o.nav_from_date}T12:00:00+05:30`)} NAV or later` : "next NAV"}`)
+                        : `${formatQty(o.qty, "MF")} units · paid out at the ${o.nav_from_date ? `${fmtDay(`${o.nav_from_date}T12:00:00+05:30`)} NAV or later` : "next NAV"}`)
                     : otype === "AMO_MARKET"
-                      ? `${o.qty} at the opening price (last ${formatPrice(Number(o.limit_price_paise))})${o.side === "BUY" ? ` · ${formatPrice(Number(o.reserved_cash || 0))} held` : ""}`
-                      : `${o.qty} × ${formatPrice(Number(o.limit_price_paise))}${o.side === "BUY" ? ` · ${formatPrice(Number(o.reserved_cash || 0))} reserved` : ""}`;
+                      ? `${formatQty(o.qty)} at the opening price (last ${formatPrice(Number(o.limit_price_paise))})${o.side === "BUY" ? ` · ${formatPrice(Number(o.reserved_cash || 0))} held` : ""}`
+                      : `${formatQty(o.qty)} × ${formatPrice(Number(o.limit_price_paise))}${o.side === "BUY" ? ` · ${formatPrice(Number(o.reserved_cash || 0))} reserved` : ""}`;
                   const validTill = o.expires_at ? ` · valid till ${fmtDay(o.expires_at)}` : "";
                   return `
                     <div class="flex items-center justify-between" style="padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface);">
@@ -983,6 +988,7 @@ export function renderPortfolio(main) {
         boxes: [
           { label: "Booked by selling, already in your cash", value: formatPrice(bookedPaise, { sign: true }), tone: deltaClass(bookedPaise) },
           { label: "On paper, changes until you sell", value: allPriced ? formatPrice(paperPaise, { sign: true }) : "…", tone: allPriced ? deltaClass(paperPaise) : "" },
+          ...(ret.dividendPaise ? [{ label: "Dividends, already in your cash", value: formatPrice(ret.dividendPaise, { sign: true }), tone: "up" }] : []),
         ],
       };
       if (waiting2) setNavSub(navHours(msNow));
@@ -1428,12 +1434,16 @@ function actRow(t, plById) {
 // it. Same rules as renderActivity below (five rows when closed; filters and
 // paging when open), and it fills actWanted the same way so the prices the
 // "since you bought" lines need get fetched.
+const divWhen = (ts) => new Date(ts).toLocaleDateString("en-IN", { ...IST, day: "numeric", month: "short", ...(istYear(ts) === istYear(Date.now()) ? {} : { year: "numeric" }) });
+const istYear = (ts) => new Date(ts + 19_800_000).getUTCFullYear();
+
 function activityModel(state) {
   const all = state.transactions.slice().sort((a, b) => b.ts - a.ts);
   if (!all.length) { actWanted = []; return { open: false, total: 0, rows: [] }; }
   const plById = new Map(computeTradeStats(state.transactions).sells.map(x => [x.id, x]));
   const row = (t) => {
     const inst = getInstrument(t.symbol);
+    if (t.exDate) return { dividend: true, sym: t.symbol, name: inst?.name || t.symbol, qty: t.qty, rupees: t.rupees, valuePaise: t.valuePaise, when: `${divWhen(t.ts)}, ${pfClock(t.ts)}` };
     const sell = t.side === "SELL" ? plById.get(t.id) : null;
     const q = actQuote(t.symbol);
     const d = new Date(t.ts);
@@ -1450,7 +1460,7 @@ function activityModel(state) {
     };
   };
   if (!actView.open) {
-    const recent = all.slice(0, 5);
+    const recent = withDividends(all, state).slice(0, 5);
     actWanted = [...new Set(recent.map(t => t.symbol))];
     return { open: false, total: all.length, rows: recent.map(row) };
   }
@@ -1476,6 +1486,26 @@ function activityModel(state) {
   };
 }
 
+/** Trades and the dividends that came, the newest first. */
+const withDividends = (trades, state) => [...trades, ...received(state.dividends)].sort((a, b) => b.ts - a.ts);
+
+function dividendActRow(d) {
+  const inst = getInstrument(d.symbol);
+  return `
+    <div class="pf-act-row">
+      <div class="pf-act-top">
+        <div class="pf-act-main">
+          <div class="text-md"><span class="pill pill-green">DIVIDEND</span> <a href="/stocks/${encodeURIComponent(d.symbol)}" class="pf-act-name">${escapeHtml(inst?.name || d.symbol)}</a></div>
+          <div class="dim text-xs">${divWhen(d.ts)} · ${rateWords(d.rupees)} a share on ${sharesWords(d.qty)}</div>
+        </div>
+        <div class="pf-act-amt">
+          <div class="num font-bold up">${formatPrice(d.valuePaise, { sign: true })}</div>
+          <div class="dim text-xs">in your cash</div>
+        </div>
+      </div>
+    </div>`;
+}
+
 function renderActivity(state) {
   const all = state.transactions.slice().sort((a, b) => b.ts - a.ts);
   if (!all.length) {
@@ -1489,11 +1519,11 @@ function renderActivity(state) {
   const plById = new Map(stats.sells.map(x => [x.id, x]));
 
   if (!actView.open) {
-    const recent = all.slice(0, 5);
+    const recent = withDividends(all, state).slice(0, 5);
     actWanted = [...new Set(recent.map(t => t.symbol))];
     return `
-      <div class="flex-col gap-2">${recent.map(t => actRow(t, plById)).join("")}</div>
-      ${all.length > 5 ? `<button class="btn btn-ghost btn-sm pf-act-toggle" data-act="toggle">Show full history (${all.length} trades) ▾</button>` : ""}`;
+      <div class="flex-col gap-2">${recent.map(t => t.exDate ? dividendActRow(t) : actRow(t, plById)).join("")}</div>
+      ${withDividends(all, state).length > 5 ? `<button class="btn btn-ghost btn-sm pf-act-toggle" data-act="toggle">Show full history (${all.length} trades) ▾</button>` : ""}`;
   }
 
   // Full history: filters, month groups, paged.
@@ -1503,7 +1533,9 @@ function renderActivity(state) {
   if (actView.sym && !syms.some(x => x.s === actView.sym)) actView.sym = "";
   const list = all.filter(t =>
     (actView.side === "all" || t.side === actView.side) && (!actView.sym || t.symbol === actView.sym));
-  const shown = list.slice(0, actView.limit);
+  const divs = actView.side === "all" || actView.side === "DIV" ? received(state.dividends).filter((d) => !actView.sym || d.symbol === actView.sym) : [];
+  const rowsAll = [...list, ...divs].sort((a, b) => b.ts - a.ts);
+  const shown = rowsAll.slice(0, actView.limit);
   actWanted = [...new Set(shown.map(t => t.symbol))];
 
   const buys = list.filter(t => t.side === "BUY");
@@ -1518,23 +1550,23 @@ function renderActivity(state) {
     const m = new Date(t.ts).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
     const head = m !== lastMonth ? `<div class="pf-act-month">${m}</div>` : "";
     lastMonth = m;
-    return head + actRow(t, plById);
+    return head + (t.exDate ? dividendActRow(t) : actRow(t, plById));
   }).join("");
 
   const chip = (key, label) => `<button class="pf-act-chip${actView.side === key ? " on" : ""}" data-act="side:${key}">${label}</button>`;
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
   return `
     <div class="pf-act-tools">
-      <div class="pf-act-chips">${chip("all", "All")}${chip("BUY", "Buys")}${chip("SELL", "Sells")}</div>
+      <div class="pf-act-chips">${chip("all", "All")}${chip("BUY", "Buys")}${chip("SELL", "Sells")}${received(state.dividends).length ? chip("DIV", "Dividends") : ""}</div>
       <button type="button" class="pf-act-chip pf-act-sym${actView.sym ? " on" : ""}" data-act-sym aria-haspopup="dialog">
         <span>${actView.sym ? escapeHtml(shortName(syms.find(x => x.s === actView.sym)?.n || actView.sym)) : "All stocks"}</span><span aria-hidden="true">▾</span>
       </button>
     </div>
     <div class="pf-act-sum dim text-xs">
-      ${plural(list.length, "trade")} · ${plural(buys.length, "buy")}${buys.length ? ` (${formatRupees(investedPaise, { compact: true })} put in)` : ""} · ${plural(sellsIn.length, "sell")}${priced.length ? ` (<span class="${deltaClass(bookedPaise)}">${formatRupees(bookedPaise, { sign: true, compact: true })}</span> booked, ${wins} at a profit)` : ""}
+      ${divs.length ? `${plural(divs.length, "dividend")} (${formatPrice(sumPaise(divs))}) · ` : ""}${actView.side === "DIV" ? "in your cash" : `${plural(list.length, "trade")} · ${plural(buys.length, "buy")}${buys.length ? ` (${formatRupees(investedPaise, { compact: true })} put in)` : ""} · ${plural(sellsIn.length, "sell")}${priced.length ? ` (<span class="${deltaClass(bookedPaise)}">${formatRupees(bookedPaise, { sign: true, compact: true })}</span> booked, ${wins} at a profit)` : ""}`}
     </div>
     <div class="flex-col gap-2">${rows || `<p class="muted text-sm" style="text-align:center; padding: var(--sp-4);">No trades match.</p>`}</div>
-    ${list.length > shown.length ? `<button class="btn btn-ghost btn-sm pf-act-toggle" data-act="more">Show ${Math.min(ACT_PAGE, list.length - shown.length)} more</button>` : ""}
+    ${rowsAll.length > shown.length ? `<button class="btn btn-ghost btn-sm pf-act-toggle" data-act="more">Show ${Math.min(ACT_PAGE, rowsAll.length - shown.length)} more</button>` : ""}
     <button class="btn btn-ghost btn-sm pf-act-toggle" data-act="toggle">Show less ▴</button>`;
 }
 
@@ -1558,10 +1590,10 @@ function orderWords(o) {
     type, name: inst.name,
     label: type === "MF" ? (buy ? "Invest" : "Redeem") : type === "AMO_MARKET" ? `${verb} at open` : `${verb} limit`,
     what: type === "MF"
-      ? (buy ? `${formatPrice(reserve)}, allotted at ${nav}` : `${o.qty} units, paid out at ${nav}`)
+      ? (buy ? `${formatPrice(reserve)}, allotted at ${nav}` : `${formatQty(o.qty, "MF")} units, paid out at ${nav}`)
       : type === "AMO_MARKET"
-        ? `${o.qty} at the opening price`
-        : `${o.qty} at ${formatPrice(Number(o.limit_price_paise))}`,
+        ? `${formatQty(o.qty)} at the opening price`
+        : `${formatQty(o.qty)} at ${formatPrice(Number(o.limit_price_paise))}`,
     aside: reserve > 0 ? formatPrice(reserve) : "",
   };
 }

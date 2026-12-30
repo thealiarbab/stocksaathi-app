@@ -17,6 +17,7 @@
 
 import { fundBenchFor, fundFamilies, fundGrouper, fundGroupFor, fundRiskFor, newestNavDay } from "./funds.js";
 import { navToPaise } from "./valuation.js";
+import { navToday } from "./splitDay.js";
 import { FEATURED_SYMBOLS, FEATURED_MF_CODES, FEATURED_MFS, LEGACY_MF_ALIASES, ONBOARDING_PORTFOLIOS } from "./curated.js";
 
 export { ONBOARDING_PORTFOLIOS, FEATURED_SYMBOLS, FEATURED_MF_CODES, LEGACY_MF_ALIASES };
@@ -240,6 +241,7 @@ async function _loadFunds(meta) {
       // list builder filed both under "Other", where no filter finds them.
       const moved = !r.category_bucket || r.category_bucket === "Other";
       const group = moved ? fundGroupFor(r.category) : r.category_bucket;
+      const own = navToday(r);      // after a unit split of an ETF
       byS[r.symbol] = {
         // Card / detail components share the EQUITY shape; map AMFI fields
         // onto the same property names (sector → category_bucket so the
@@ -253,7 +255,7 @@ async function _loadFunds(meta) {
         // wrong portfolio valuations, and a chart anchored to a random
         // synthetic walk (₹50–5000) instead of the real NAV (e.g. ₹1006
         // for Money Market). Audited and root-caused 2026-04-25.
-        price: navToPaise(r.nav),
+        price: navToPaise(own.nav),
         marketCap: null,
         pe: null,
         pb: null,
@@ -262,6 +264,7 @@ async function _loadFunds(meta) {
         logo: r.amc ? r.amc.split(/\s+/).slice(0, 2).map(w => w[0]).join("").slice(0, 3).toUpperCase() : "MF",
         sector: group,   // Equity / Debt / Hybrid / Index / etc.
         ...r,
+        ...(own.sizeDay ? { nav: own.nav, nav_size: own.sizeDay } : null),
         category_bucket: group,
         risk: moved ? fundRiskFor(r.category, group) : r.risk,
         bench: fundBenchFor(r.category),

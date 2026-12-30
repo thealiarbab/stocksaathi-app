@@ -26,7 +26,7 @@ import { isFund, istDay, clockWords } from "./portfolio/trades.js";
 const DAY = 86_400_000;
 const KIND = {
   order_filled: ["check", "green"], order_allotted: ["check", "green"], order_expiring: ["hourglass", "c4"], order_expired: ["clock", ""],
-  order_cancelled: ["close", "c4"], weekly_report: ["card", "gold"], daily_recap: ["pie", "c2"], achievement: ["shield", "c4"], achievement_summary: ["shield", "c4"],
+  dividend: ["bank", "green"], order_cancelled: ["close", "c4"], weekly_report: ["card", "gold"], daily_recap: ["pie", "c2"], achievement: ["shield", "c4"], achievement_summary: ["shield", "c4"],
 };
 const CATS = { orders: "Orders", recap: "Recaps", achievements: "Pins", coach: "Saathi", account: "Account" };
 const WORD = { orders: "Order", recap: "Recap", achievements: "Pin", coach: "Saathi", account: "Account" };
@@ -38,6 +38,7 @@ function doors(n) {
   if (sym) return [["Stock page", n.url], ["Trade history", `/portfolio?view=trades&stock=${encodeURIComponent(sym)}`]].map((d, i) => (i === 0 && isFund(sym) ? ["Fund page", d[1]] : d));
   if ((n.url || "").startsWith("/portfolio?refund=")) return [["Take it back", n.url]];   // opens the message again (noticeModal.js)
   if (n.kind === "order_expiring") return [["See waiting orders", "/orders"]];
+  if (n.kind === "dividend") return [["Trade history", n.url]];
   if (n.kind === "weekly_report") return [["Open report card", "/report-card"]];
   if (n.category === "achievements") return [["See your pins", "/report-card#achievements"]];
   if (n.url === "/portfolio" || n.url === "/orders") return [["See your portfolio", "/portfolio"]];

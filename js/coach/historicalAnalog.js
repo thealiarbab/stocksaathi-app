@@ -16,11 +16,12 @@ import { getInstrument } from "../data/universe.js";
 /**
  * @param {string} symbol
  * @param {number} [pricePaise] the live price, if the caller has it
+ * @param {number} [now] ms, for the tests
  * Returns { symbol, instrument, drawdownPct, bucket, recoveryDays, sampleSize,
  *           falls, openDays, minRecoveryDays, maxRecoveryDays, source,
  *           sinceYear, peak?, peakDate?, asOf } | null.
  */
-export function buildAnalogContext(symbol, pricePaise) {
+export function buildAnalogContext(symbol, pricePaise, now = Date.now()) {
   const inst = getInstrument(symbol);
   if (!inst) return null;
   const closes = realCloses(symbol);
@@ -29,7 +30,7 @@ export function buildAnalogContext(symbol, pricePaise) {
 
   // Own record: fall from the highest close on record.
   // No usable record: fall from the real one-year high, against Nifty figures.
-  const peak = dipPeak(symbol);
+  const peak = dipPeak(symbol, now);
   let drawdown;
   if (peak?.peak > 0) {
     drawdown = Math.min(0, price / 100 / peak.peak - 1);

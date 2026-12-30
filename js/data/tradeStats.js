@@ -33,6 +33,9 @@
 // the sale is not booked as a loss of the old price. What is reported about a
 // sale stays in the size it was sold in.
 //
+// Dividends (js/data/dividends.js) came from the shares: they are profit, and the
+// cash they brought is not money put in.
+//
 // Pure: takes transactions ({ts, symbol, side, qty, pricePaise, valuePaise,
 // id}), returns numbers. scripts/test-coach-guards.mjs loads it in Node.
 // =============================================================================
@@ -140,21 +143,23 @@ export function exactFundTrade(t) {
 /**
  * The money put in: starting cash plus any cash that arrived outside a trade.
  * Cash now = put in − bought + sold − reserved for pending buys, so
- * put in = cash + reserved + bought − sold. Without a ledger it falls back to
- * the starting cash.
+ * put in = cash + reserved + bought − sold − dividends paid. Without a ledger it
+ * falls back to the starting cash.
  */
-export function capitalPaise({ cashPaise = 0, reservedPaise = 0, startingCashPaise = 0, stats = null }) {
-  if (!stats || !(stats.buyPaise || stats.sellPaise)) return Math.max(startingCashPaise, cashPaise + reservedPaise);
-  const c = cashPaise + reservedPaise + stats.buyPaise - stats.sellPaise;
+export function capitalPaise({ cashPaise = 0, reservedPaise = 0, startingCashPaise = 0, stats = null, dividendPaise = 0 }) {
+  if (!stats || !(stats.buyPaise || stats.sellPaise)) return Math.max(startingCashPaise, cashPaise + reservedPaise - dividendPaise);
+  const c = cashPaise + reservedPaise + stats.buyPaise - stats.sellPaise - dividendPaise;
   return c > 0 ? c : startingCashPaise;
 }
 
 /**
  * Profit and return since the start. `paperPaise` is the on-paper P&L of what
- * is held (real prices only; a holding with no price counts at cost, so 0).
+ * is held (real prices only; a holding with no price counts at cost, so 0),
+ * `dividendPaise` the dividends paid so far. `tradePlPaise` is the profit without
+ * them, for a comparison with an index that has none in it either.
  */
-export function returnSummary({ cashPaise = 0, reservedPaise = 0, startingCashPaise = 0, stats, paperPaise = 0 }) {
-  const capital = capitalPaise({ cashPaise, reservedPaise, startingCashPaise, stats });
-  const pl = (stats?.realisedPaise || 0) + paperPaise;
-  return { capitalPaise: capital, plPaise: pl, pct: capital > 0 ? pl / capital : 0, outsidePaise: capital - startingCashPaise };
+export function returnSummary({ cashPaise = 0, reservedPaise = 0, startingCashPaise = 0, stats, paperPaise = 0, dividendPaise = 0 }) {
+  const capital = capitalPaise({ cashPaise, reservedPaise, startingCashPaise, stats, dividendPaise });
+  const trade = (stats?.realisedPaise || 0) + paperPaise, pl = trade + dividendPaise;
+  return { capitalPaise: capital, plPaise: pl, tradePlPaise: trade, dividendPaise, pct: capital > 0 ? pl / capital : 0, outsidePaise: capital - startingCashPaise };
 }

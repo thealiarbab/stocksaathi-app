@@ -19,6 +19,7 @@ import { getInstrument, getAllInstruments, ensureUniverseLoaded } from "../data/
 import { companyNamed } from "./stockSearch.js";
 import { getState, getRealPricePaise, getPortfolioValue, pricesOnWay, getReservedCashPaise } from "../state.js";
 import { PRICE_ON_ITS_WAY } from "../data/splitDay.js";
+import { inTodaysShares } from "../data/shareEvents.js";
 import { niftyCloses, cachedNiftyCloses } from "../data/indexCloses.js";
 import { glossaryLookup } from "../data/glossary.js";
 
@@ -749,7 +750,7 @@ function journeyTrades() {
   let tx = [];
   try { tx = getState().transactions || []; } catch { tx = []; }
   return tx.filter((t) => t && t.symbol && t.qty > 0 && t.qty <= 1e7 && t.pricePaise > 0 && Number(t.ts) > 0 && (t.side === "BUY" || t.side === "SELL"))
-    .slice().sort((a, b) => a.ts - b.ts);
+    .map((t) => inTodaysShares(t)).sort((a, b) => a.ts - b.ts);
 }
 export function warmJourney() {
   if (_journeyWarm) return;

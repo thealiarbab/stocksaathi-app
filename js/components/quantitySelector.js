@@ -167,7 +167,7 @@ export function mountQuantitySelector(container, firstOpts) {
     slider.disabled = !ok;
 
     const maxLabel = maxQty > 0
-      ? `Max: ${formatQty(maxQty, opts.kind)}${opts.side === "SELL" ? " held" : ""}`
+      ? `Max: ${formatQty(opts.kind === "MF" ? maxQty : Math.floor(maxQty), opts.kind)}${opts.side === "SELL" ? " held" : ""}`
       : "No headroom";
     if (maxEl.textContent !== maxLabel) maxEl.textContent = maxLabel;
 

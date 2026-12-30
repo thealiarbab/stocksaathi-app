@@ -250,7 +250,7 @@ export async function buildDossier() {
   // Profit since the start = booked + on paper, over the money put in;
   // cash that arrived outside a trade is not profit (data/tradeStats.js).
   const ret = returnSummary({ cashPaise: cash, reservedPaise: reserved, startingCashPaise: started,
-    stats: computeTradeStats(txns), paperPaise: unrealised });
+    stats: computeTradeStats(txns), paperPaise: unrealised, dividendPaise: (s.dividends || []).reduce((n, d) => n + (d.paid ? d.valuePaise : 0), 0) });
   const vsStart = started > 0 ? ret.plPaise : null;
   const vsStartPct = started > 0 ? ret.pct * 100 : null;
 
@@ -293,7 +293,7 @@ export async function buildDossier() {
     const onWay = pricesOnWay(s);
     if (onWay.length) L.push(`Cash ${inr(cash)}. TOTAL AND PROFIT NOT KNOWN YET: the number of shares of ${onWay.join(", ")} has changed and the first new price is on its way. Say that the total comes with it. Never give a total, a profit or a share of the portfolio now.`);
     else L.push(`Cash ${inr(cash)}${reserved > 0 ? ` (${inr(reserved)} reserved by pending orders)` : ""} · Holdings ${inr(holdingsValue)} · TOTAL ${inr(total)}`);
-    if (vsStart != null && !onWay.length) L.push(`Profit since the start (booked + on paper): ${signed(vsStart)} (${pct(vsStartPct)} on ${inr(ret.capitalPaise)} put in` +
+    if (vsStart != null && !onWay.length) L.push(`Profit since the start (booked + on paper${ret.dividendPaise ? " + dividends" : ""}): ${signed(vsStart)} (${pct(vsStartPct)} on ${inr(ret.capitalPaise)} put in` +
       (ret.outsidePaise > 100 ? `: the ${inr(started)} start plus ${inr(ret.outsidePaise)} received outside trades, which is NOT profit)` : `)`));
     if (!onWay.length) L.push(`Unrealised ${signed(unrealised)} (${pct(unrealisedPct)}) · Realised to date ${signed(realised)}`);
 
@@ -314,6 +314,12 @@ export async function buildDossier() {
         (best ? ` Best ${best.sym} ${pct(best.plPct)}.` : "") +
         (worst && worst !== best ? ` Worst ${worst.sym} ${pct(worst.plPct)}.` : ""));
     }
+  }
+
+  const divsComing = (s.dividends || []).filter((d) => !d.paid).sort((a, b) => a.ts - b.ts);
+  if (ret.dividendPaise || divsComing.length) {
+    L.push(`Dividends received so far ${inr(ret.dividendPaise)}, in the cash already and counted in the profit since the start, not in the P&L of a share.` +
+      (divsComing.length ? ` ${divsComing.length} on the way, not in any total yet: ` + divsComing.slice(0, 8).map((d) => `${d.symbol} ${inr(d.valuePaise)} (₹${d.rupees} on ${d.qty} shares, ex-date ${d.exDate}, comes ${d.payOn})`).join("; ") + `.` : ""));
   }
 
   if (pending === null) {

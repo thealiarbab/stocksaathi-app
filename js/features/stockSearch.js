@@ -16,12 +16,13 @@
 // quotes on screen override its price.
 // =============================================================================
 
-import { getCanonicalCategory } from "../data/universe.js";
+import { getCanonicalCategory, getInstrument } from "../data/universe.js";
 import { serverNow } from "../data/serverTime.js";
 import { sharesSince } from "../data/shareEvents.js";
 import { dayRule, ofDay } from "../data/dayMoves.js";
 import { sizeOf } from "../data/companySize.js";
 import { isDefence } from "../data/defence.js";
+import { newName, oldNames } from "../data/newNames.js";
 import { AMT, DEBT_NOTE, figureLimits, inr, norm, parseAmount } from "./figureWords.js";
 
 // ---------------------------------------------------------------------------
@@ -144,7 +145,7 @@ const BRANDS = {
   "tata communications": ["TATACOMM"], "tata consumer": ["TATACONSUM"], "tata tea": ["TATACONSUM"],
 };
 // Old names that teens still search by.
-const FORMER = { zomato: ["ETERNAL"], tatamotors: ["TMPV", "TMCV"], "tata motors": ["TMPV", "TMCV"], "one97": ["PAYTM"], "fsn": ["NYKAA"], "pb fintech": ["POLICYBZR"] };
+const FORMER = { zomato: ["ETERNAL"], ltimindtree: ["LTM"], tatamotors: ["TMPV", "TMCV"], "tata motors": ["TMPV", "TMCV"], "one97": ["PAYTM"], "fsn": ["NYKAA"], "pb fintech": ["POLICYBZR"] };
 
 // ---------------------------------------------------------------------------
 // Understanding layer. Each rule turns a phrase into a filter or sort and a
@@ -418,6 +419,17 @@ function buildIndex(list) {
     const ids = syms.map(s => bySym.get(s)).filter(x => x != null);
     if (ids.length) aliasHits.set(phrase, ids);
     if (ids.length && !phrase.includes(" ")) for (const id of ids) add(phrase, id, 5);
+  }
+  // A share with a new name is found by its old one too. The list keeps the old
+  // company name for a year.
+  for (const old of oldNames()) {
+    const id = bySym.get(newName(old)?.symbol);
+    if (id == null || bySym.has(old)) continue;
+    add(old.toLowerCase(), id, 5);
+    aliasHits.set(old.toLowerCase(), [id]);
+    const was = getInstrument(old);
+    if (was?._stub || was?.kind !== "EQUITY") continue;
+    for (const w of nameWords(was.name)) if (!words[id].includes(w)) add(w, id, 2);
   }
   const sorted = [...vocab.keys()].sort();
   const byLen = [];

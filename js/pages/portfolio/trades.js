@@ -20,6 +20,7 @@ import { primeRealCloses } from "../../data/realCloses.js";
 import { computeTradeStats, exactFundTrade } from "../../data/tradeStats.js";
 import { inTodaysShares } from "../../data/shareEvents.js";
 import { quoteNow } from "../../data/splitDay.js";
+import { coming, received, kindWords, rateWords, sharesWords, sumPaise, dayWords as divDay } from "../../data/dividends.js";
 import { fundRowName } from "../../data/funds.js";
 import { formatPrice, formatPct, formatQty, deltaClass } from "../../money.js";
 import { biasCopy } from "../../coach/biasCopy.js";
@@ -151,7 +152,9 @@ const SORT = [
 const mem = { side: "all", stock: "", month: "", sort: "new", find: "", finding: false, shown: PAGE };
 const clearFilters = () => Object.assign(mem, { side: "all", stock: "", month: "", sort: "new", find: "", shown: PAGE });
 const filtered = () => mem.side !== "all" || !!mem.stock || !!mem.month || !!mem.find.trim();
-const SIDES = { all: () => true, buys: (t) => t.side === "BUY", sells: (t) => t.side === "SELL", notes: (t) => !!patternOf(t) };
+/** Which chip is on. "Dividends" is only there for someone who has one. */
+const side = () => (mem.side === "divs" && !(getState().dividends || []).length ? "all" : mem.side);
+const SIDES = { divs: () => false, all: () => true, buys: (t) => t.side === "BUY", sells: (t) => t.side === "SELL", notes: (t) => !!patternOf(t) };
 
 export const allTrades = () => getState().transactions.slice().sort((a, b) => b.ts - a.ts);
 
@@ -161,7 +164,7 @@ function inScope(all) {
   return all.filter((t) => (!mem.stock || t.symbol === mem.stock) && (!mem.month || monthKey(t.ts) === mem.month)
     && (!w || `${getInstrument(t.symbol)?.name || ""} ${isFund(t.symbol) ? "" : t.symbol}`.toLowerCase().includes(w)));
 }
-const matching = (all) => inScope(all).filter(SIDES[mem.side]);
+const matching = (all) => inScope(all).filter(SIDES[side()]);
 function sorted(list) {
   if (mem.sort === "new") return list;
   if (mem.sort === "old") return list.slice().reverse();
@@ -169,6 +172,33 @@ function sorted(list) {
   const way = (t) => { const a = after(t); return a ? a.way * Math.abs(a.move) : 0; };
   return list.slice().sort((a, b) => (mem.sort === "way" ? way(b) - way(a) : way(a) - way(b)));
 }
+
+// ---- Dividends ----------------------------------------------------------------
+/** The ones to show now: what is on its way first, then what came. */
+function dividendsShown() {
+  if (side() !== "divs" && (side() !== "all" || (mem.sort !== "new" && mem.sort !== "old"))) return [];
+  const own = getState().dividends || [];
+  const list = [...coming(own), ...received(own)];
+  return mem.sort === "old" ? inScope(list).reverse() : inScope(list);
+}
+/** Trades and dividends in one list. On top (at the end with the oldest first): on its way. */
+function together(list, divs) {
+  if (!divs.length) return list;
+  if (mem.sort === "old") return [...[...list, ...divs.filter((d) => d.paid)].sort((a, b) => a.ts - b.ts), ...divs.filter((d) => !d.paid)];
+  return [...divs.filter((d) => !d.paid), ...[...list, ...divs.filter((d) => d.paid)].sort((a, b) => b.ts - a.ts)];
+}
+const countWords = (list) => {
+  const d = list.filter((x) => x.exDate).length, t = list.length - d;
+  return [t && plural(t, "trade"), d && plural(d, "dividend")].filter(Boolean).join(", ");
+};
+const dividendHtml = (d) => `
+    <a class="t2-row" data-track="t2_dividend" data-dividend="${escapeAttr(d.id)}" href="/stocks/${encodeURIComponent(d.symbol)}">
+      ${pin(getInstrument(d.symbol) || { name: d.symbol }, d.symbol)}
+      <span class="t2-b">
+        <span class="t2-top"><span class="t2-n"><b class="${d.paid ? "up" : "wait"}">${kindWords(d)}</b> ${escapeHtml(tradeName(d.symbol))}</span><b class="t2-v u-num ${d.paid ? "up" : ""}">${formatPrice(d.valuePaise, { sign: d.paid })}</b></span>
+        <span class="t2-top t2-s u-num"><span>${d.paid ? whenWords(d.ts) : `Ex-date ${divDay(d.exDate)}`}, ${sharesWords(d.qty)} <i>at ${rateWords(d.rupees)}</i></span><span class="t2-w">${d.paid ? "to cash" : `on ${divDay(d.payOn)}`}</span></span>
+      </span>
+    </a>`;
 
 // ---- Drawing ------------------------------------------------------------------
 function wayWords(bars, all) {
@@ -229,31 +259,33 @@ function rowHtml(t, stats) {
 }
 
 function listHtml(all, stats) {
-  const list = sorted(matching(all));
+  const list = together(sorted(matching(all)), dividendsShown());
   if (!list.length) {
     return `<div class="t2-none" role="status"><p><b>No trades match.</b></p><p>You have ${plural(all.length, "trade")} in all.</p><button type="button" class="u-pb line" data-clear>Clear all filters</button></div>`;
   }
   const clear = filtered() ? `<button type="button" class="u-chip" data-clear aria-label="Clear all filters">Clear</button>` : "";
-  const head = (name, n, extra) => `<div class="t2-month"><h2>${escapeHtml(name)}</h2><span>${plural(n, "trade")}</span>${extra}</div>`;
-  const dated = mem.sort === "new" || mem.sort === "old";
-  let out = dated ? "" : head(SORT.find((s) => s[0] === mem.sort)[1], list.length, clear);
+  const head = (name, rows, extra) => `<div class="t2-month"><h2>${escapeHtml(name)}</h2><span>${countWords(rows)}</span>${extra}</div>`;
+  const dated = mem.sort === "new" || mem.sort === "old" || side() === "divs";
+  const group = (x) => (x.exDate && !x.paid ? "way" : monthKey(x.ts));
+  let out = dated ? "" : head(SORT.find((s) => s[0] === mem.sort)[1], list, clear);
   let month = "";
   for (const t of list.slice(0, mem.shown)) {
-    const m = monthKey(t.ts);
+    const m = group(t);
     if (dated && m !== month) {
-      out += head(monthName(m), list.filter((x) => monthKey(x.ts) === m).length, month ? "" : clear);
+      const rows = list.filter((x) => group(x) === m);
+      out += head(m === "way" ? `On the way, ${formatPrice(sumPaise(rows))}` : monthName(m), rows, month ? "" : clear);
       month = m;
     }
-    out += rowHtml(t, stats);
+    out += t.exDate ? dividendHtml(t) : rowHtml(t, stats);
   }
   const left = list.length - mem.shown;
   return out + (left > 0 ? `<button type="button" class="u-more" data-more data-track="t2_more">Show ${Math.min(PAGE, left)} more</button>` : "");
 }
 
 function sidesHtml(all) {
-  const scope = inScope(all);
-  return [["all", "All"], ["buys", "Buys"], ["sells", "Sells"], ["notes", "Notes"]].map(([key, label]) =>
-    `<button type="button" class="u-chip${mem.side === key ? " on" : ""}" data-sidepick="${key}" aria-pressed="${mem.side === key}">${label} ${scope.filter(SIDES[key]).length}</button>`).join("");
+  const scope = inScope(all), divs = getState().dividends || [], on = side();
+  return [["all", "All"], ["buys", "Buys"], ["sells", "Sells"], ["notes", "Notes"], ...(divs.length ? [["divs", "Dividends"]] : [])].map(([key, label]) =>
+    `<button type="button" class="u-chip${on === key ? " on" : ""}" data-sidepick="${key}" aria-pressed="${on === key}">${label} ${key === "divs" ? inScope(divs).length : scope.filter(SIDES[key]).length + (key === "all" && (mem.sort === "new" || mem.sort === "old") ? inScope(divs).length : 0)}</button>`).join("");
 }
 
 function picksHtml() {
@@ -282,6 +314,7 @@ export function renderTrades(main) {
     mem.finding = false;
     const sym = params.get("stock") || "";
     if (sym && getState().transactions.some((t) => t.symbol === sym)) mem.stock = sym;
+    if (params.get("show") === "dividends") mem.side = "divs";
     try { history.replaceState({ ...(history.state || {}), t2: 1 }, ""); } catch { /* only the filters start fresh next time */ }
   }
   document.documentElement.setAttribute("data-u2page", "trades");
@@ -396,7 +429,7 @@ export function renderTrades(main) {
   function jump() {
     const id = at >= 0 && bars()[at]?.dataset.bar;
     if (!id) return;
-    const i = sorted(matching(allTrades())).findIndex((t) => String(t.id) === id);
+    const i = together(sorted(matching(allTrades())), dividendsShown()).findIndex((t) => String(t.id) === id);
     if (i >= mem.shown) { mem.shown = i + 5; drawNow(); }
     const row = [...page.querySelectorAll("[data-trade]")].find((r) => r.dataset.trade === id);
     if (!row) return;

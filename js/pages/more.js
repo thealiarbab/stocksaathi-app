@@ -20,6 +20,7 @@ import { listPendingOrders, onOrdersChanged } from "../features/limitOrders.js";
 import { onInbox, unreadCount, loadInbox, inboxItems } from "../features/notifications.js";
 import { chooseLook, u2View } from "../features/ui2.js";
 import { formatPrice, formatQty, deltaClass } from "../money.js";
+import { received, rateWords, sharesWords } from "../data/dividends.js";
 import { icon } from "../components/icons.js";
 import { openPickSheet } from "../components/pickSheet.js";
 import { askChoice } from "../components/askChoice.js";
@@ -49,12 +50,16 @@ function logItems(pins) {
     title: `${t.side === "BUY" ? "Bought" : "Sold"} ${formatQty(t.qty)} ${isFund(t.symbol) ? (Number(t.qty) === 1 ? "unit" : "units") : (Number(t.qty) === 1 ? "share" : "shares")} of ${tradeName(t.symbol)}`,
     sub: `At ${formatPrice(t.pricePaise)}, ${formatPrice(t.valuePaise ?? Math.round(t.qty * t.pricePaise))} in all`, href: `/portfolio?view=trades&stock=${encodeURIComponent(t.symbol)}`,
   }));
+  const divs = received(getState().dividends).map((d) => ({
+    kind: "trades", ts: d.ts, ic: "bank", tone: "green", title: `Dividend from ${tradeName(d.symbol)}`,
+    sub: `${rateWords(d.rupees)} a share on ${sharesWords(d.qty)}, ${formatPrice(d.valuePaise)} in all`, href: `/portfolio?view=trades&stock=${encodeURIComponent(d.symbol)}`,
+  }));
   const got = pins.map((p) => ({ kind: "pins", ts: Date.parse(p.at), ic: "shield", tone: "c4", title: `Pin earned: ${p.name}`, sub: p.why, href: "/report-card#achievements" }));
   const notes = inboxItems().filter((n) => n.kind === "weekly_report" || n.kind === "order_expiring" || n.kind === "order_expired").map((n) => ({
     kind: "notes", ts: Date.parse(n.created_at), ic: n.kind === "weekly_report" ? "card" : "hourglass", tone: n.kind === "weekly_report" ? "gold" : "", title: n.title, sub: n.body,
     href: n.kind === "weekly_report" ? "/report-card" : "/orders",
   }));
-  return [...trades, ...got, ...notes].filter((x) => x.ts > 0).sort((a, b) => b.ts - a.ts);
+  return [...trades, ...divs, ...got, ...notes].filter((x) => x.ts > 0).sort((a, b) => b.ts - a.ts);
 }
 const logRows = (list, when) => `<ul>${list.map((x) => `<li><a href="${escapeAttr(x.href)}"><i class="y2-ico ${x.tone}">${icon(x.ic, { size: 20 })}</i><span><b>${escapeHtml(x.title)}</b>${x.sub ? `<span class="u-num">${escapeHtml(x.sub)}</span>` : ""}</span><time>${escapeHtml(when(x.ts))}</time></a></li>`).join("")}</ul>`;
 const noLog = `<p><b>Nothing has happened yet</b>Your first trade, your pins and your weekly report card are listed here as they come.</p>`;

@@ -601,6 +601,7 @@ export function deliveryPlan(newOnes) {
 //   holdings       [{ symbol, qty, price_paise }]   price = real price now
 //   events         [{ kind, at, subject }] user_events + coach (kind
 //                  'chat_user' / 'crash_end') + learn_events (kind 'learn')
+//   shareEvents    { SYM: [[ex-date, shares after for each share before]] }
 //   onboarded      true once the account is set up
 //   accountValues  [{ at, total_paise }] saved account value (portfolio_history)
 //   startingCash   paise the account started with
@@ -615,6 +616,18 @@ export function istDate(at) {
 }
 const dnum = (ymd) => Date.parse(ymd + "T00:00:00Z") / DAY;
 const ms = (at) => (typeof at === "number" ? at : Date.parse(at));
+
+// Splits and bonus issues that have happened: how many of today's shares one
+// share of that moment is. Trades and closes are counted in today's shares, so
+// 10 bought before a 1 to 10 split and 100 sold after it is a closed holding.
+const opens = (day) => Date.parse(day + "T09:15:00+05:30");
+const sharesOf = (events, symbol, at, now) => (events?.[symbol] || []).reduce((f, [day, x]) => (at < opens(day) && opens(day) - 120_000 <= now ? f * x : f), 1);
+export function inTodaysShares(trades, events, now) {
+  return (trades || []).map((t) => {
+    const f = sharesOf(events, t.symbol, ms(t.created_at), now);
+    return f === 1 ? t : { ...t, qty: Number(t.qty) * f, price_paise: Number(t.price_paise) / f };
+  });
+}
 
 export function episodes(trades) {
   const bySym = new Map();
@@ -669,7 +682,7 @@ const isFlagged = (flags) => Array.isArray(flags) && flags.some((f) => f && f.se
 export function deriveFacts(input) {
   const now = ms(input.now ?? Date.now());
   const today = istDate(now);
-  const trades = (input.trades || []).filter((t) => t && t.symbol && (t.side === "BUY" || t.side === "SELL"));
+  const trades = inTodaysShares((input.trades || []).filter((t) => t && t.symbol && (t.side === "BUY" || t.side === "SELL")), input.shareEvents, now);
   const inst = input.instruments || {};
   const events = input.events || [];
   const m = {}, ev = {};
@@ -682,16 +695,18 @@ export function deriveFacts(input) {
   set("trades", sorted.length, sorted[0] ? { symbol: sorted[0].symbol, date: istDate(sorted[0].created_at) } : null);
   const eps = episodes(sorted);
 
-  // Profit booked / worth the wait: a sell above the running average buy
-  // price of that holding.
+  // Profit booked / worth the wait: a sell above what the shares held at that
+  // moment cost on average, as on the Portfolio page. A sale takes its share of
+  // the cost with it.
   let profit = null; const patient = [];
   for (const e of eps) {
     let q = 0, v = 0;
     const rows = [...e.buys.map((b) => ({ ...b, _b: 1 })), ...e.sells].sort((a, b) => ms(a.created_at) - ms(b.created_at));
     for (const r of rows) {
       if (r._b) { q += Number(r.qty); v += Number(r.qty) * Number(r.price_paise); continue; }
-      if (q <= 0) continue;
-      const avg = v / q;
+      if (q <= EPS) continue;
+      const avg = v / q, sold = Math.min(q, Number(r.qty));
+      q -= sold; v -= sold * avg;
       if (Number(r.price_paise) > avg) {
         // First profit: sold on a later day than the holding began, not a same-day flip.
         if (istDate(r.created_at) > istDate(e.t0) && (!profit || ms(r.created_at) < ms(profit.at))) profit = { at: r.created_at, symbol: r.symbol, pct: round1((Number(r.price_paise) / avg - 1) * 100) };
@@ -737,7 +752,7 @@ export function deriveFacts(input) {
   let dip = null; const comebacks = [];
   for (const e of eps) {
     if (inst[e.symbol]?.isFund && !(input.closes?.[e.symbol]?.length)) continue;
-    const series = (input.closes?.[e.symbol] || []).slice().sort((a, b) => (a[0] < b[0] ? -1 : 1));
+    const series = (input.closes?.[e.symbol] || []).map(([d, c]) => [d, c / sharesOf(input.shareEvents, e.symbol, Date.parse(d + "T15:30:00+05:30"), now)]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
     const d0 = istDate(e.t0);
     const dEnd = e.tEnd != null ? istDate(e.tEnd) : null;
     // Reference: the last close on or up to 6 days before the first buy.
@@ -973,7 +988,7 @@ export function seasonMetrics(input, win) {
   const startMs = Date.parse(a + "T00:00:00+05:30");
   const endMs = Date.parse(b + "T00:00:00+05:30") + DAY;
   if (endMs <= now) {
-    for (const e of episodes(input.trades || [])) {
+    for (const e of episodes(inTodaysShares(input.trades, input.shareEvents, now))) {
       if (e.t0 < startMs && (e.tEnd == null || e.tEnd >= endMs)) { out.held_through = 1; break; }
     }
   }

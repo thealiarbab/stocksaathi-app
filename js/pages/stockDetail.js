@@ -12,6 +12,8 @@ import { getPriceAt, getTodayChange, marketStatus } from "../data/prices.js";
 import { endTurn, endCame, seenOf } from "../data/dayEnd.js";
 import { loadLimitRange } from "../data/limitRange.js";
 import { fitting, perShareNow, quoteNow } from "../data/splitDay.js";
+import { ofShare, comingWords } from "../data/dividends.js";
+import { newName, renamedWords } from "../data/newNames.js";
 import { rollDigits } from "../components/figures.js";
 import { mountValueChart } from "../components/valueChart.js";
 import { priceBand } from "../data/valueLine.js";
@@ -470,6 +472,20 @@ export function renderStockDetail(main, params) {
   }
   const symbol = params.symbol;
   const inst = getInstrument(symbol);
+  // A share with a new name: its page is under that name now. Whoever still
+  // holds it under the old one stays here and is told why nothing trades.
+  const next = inst?._stub || inst?.listed === false ? newName(symbol) : null;
+  if (next) {
+    const move = () => !(Number(getState().holdings?.[symbol]?.qty) > 0) && (go(`/stocks/${encodeURIComponent(next.symbol)}${location.search}`, { replace: true }), true);
+    let signedIn = false;
+    try { signedIn = !!localStorage.getItem("ss.sb.session.v1"); } catch {}
+    // Opened from a link, the holdings are not here yet: decided when they are.
+    if (signedIn && !getState().holdingsAt) {
+      const off = subscribe((s) => { if (s.holdingsAt) { off(); window.removeEventListener("ss:navigate", off); move(); } });
+      window.addEventListener("ss:navigate", off, { once: true });
+    } else if (move()) return;
+    _blockReason.set(symbol, renamedWords(symbol));
+  }
   // Throttled to one row per symbol per minute in track.js, so a
   // re-render or a quick back-and-forth does not inflate the count.
   track("stock_view", symbol, { sector: inst?.sector || null, kind: inst?.kind || null });
@@ -977,7 +993,7 @@ function render(inst, symbol) {
   if (_gestureActive) return;
   const main = document.getElementById("main");
   const state = getState();
-  const holding = state.holdings[symbol];
+  const holding = state.holdings[symbol], dividends = ofShare(state.dividends, symbol);
 
   // Price-block loading state. Mutual funds don't have a live feed so we
   // never show a skeleton for them. Equities: show a skeleton until the
@@ -1255,7 +1271,7 @@ function render(inst, symbol) {
   const lineKept = onLine && historyLoading && _line?.symbol === symbol;
   const blocked = _blockReason.get(symbol) || "";
   const html = u2 ? stockView2({
-    inst, symbol, ui, ms, holding, onWay: !!holding && pricesOnWay(state).includes(symbol),
+    inst, symbol, ui, ms, holding, dividends, onWay: !!holding && pricesOnWay(state).includes(symbol),
     heldPrice: holding && liveQuote ? fitting(state, symbol, [liveQuote])[0]?.pricePaise ?? null : curPrice,   // in the size of the shares this page has
     isAuthed: !!state.isAuthed,
     cashPaise: state.portfolio?.cashPaise ?? 0,
@@ -1538,6 +1554,8 @@ function render(inst, symbol) {
           ` : (ui.side === "SELL" ? `
             <div class="info-msg" style="margin-bottom: var(--sp-3); font-size: var(--text-xs);">You don't hold this. Buy some first.</div>
           ` : "")}
+          ${(dividends?.coming || []).map((d) => `<p class="dim text-xs">${escapeHtml(comingWords(d))}</p>`).join("")}
+          ${dividends?.paidPaise > 0 ? `<p class="dim text-xs">Dividends received from this share: ${formatPrice(dividends.paidPaise)}</p>` : ""}
 
           <div id="qty-container" data-keep></div>
 

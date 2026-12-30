@@ -14,10 +14,16 @@
 // uses on a tap. Patterns that need price history (panic sell, chasing,
 // selling winners) are left unjudged for them: the report card never guesses.
 //
-// Imports biasCore.js only, so it runs unchanged in Node.
+// A trade before a split or a bonus is counted in today's shares, as in
+// tradeStats.js: 100 at 1,000 before a 1 to 10 split is 1,000 at 100. The
+// money stays the same. The card's own sums (reportCardCore.js) match buys with
+// sales by the number of shares, so they need the trades in one size.
+//
+// Imports biasCore.js and shareEvents.js only, so it runs unchanged in Node.
 // =============================================================================
 
 import { detectChurning, detectAnchoring, detectOvertrading } from "./biasCore.js";
+import { inTodaysShares } from "../data/shareEvents.js";
 
 /** 24 Oct 2026 00:00 IST: bias_flags hold the rewritten detectors' results from here. */
 export const DETECTOR_CUTOFF_MS = Date.UTC(2026, 9, 23, 18, 30);
@@ -32,7 +38,7 @@ const detectorFlags = (flags) => list(flags).filter((f) => f && typeof f === "ob
 /**
  * @param transactions [{ ts, symbol, side, qty, pricePaise, biasFlags }]
  * @param kindOf       symbol -> "STOCK" | "ETF" | "MF"
- * @returns oldest first: [{ ts, symbol, side, qty, pricePaise, flags, auto }]
+ * @returns oldest first, in today's shares: [{ ts, symbol, side, qty, pricePaise, flags, auto }]
  */
 export function tradesWithFlags(transactions, kindOf = () => "STOCK") {
   const sorted = (transactions || [])
@@ -42,7 +48,7 @@ export function tradesWithFlags(transactions, kindOf = () => "STOCK") {
   const history = [];
   const out = [];
   for (const t of sorted) {
-    const qty = Number(t.qty), px = Number(t.pricePaise) || 0;
+    const { qty, pricePaise: px } = inTodaysShares({ symbol: t.symbol, ts: t.ts, qty: Number(t.qty), pricePaise: Number(t.pricePaise) || 0 });
     const auto = isAuto(t.biasFlags);
     const b = book[t.symbol] || (book[t.symbol] = { qty: 0, avg: 0 });
     let flags;
