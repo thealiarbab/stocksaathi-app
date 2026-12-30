@@ -242,8 +242,11 @@ class handler(BaseHTTPRequestHandler):
         if data.get("kind") == "market_extras":
             # FII/DII flows and the IPO list (scripts/market_extras.py).
             try:
-                return self._respond(200, _post("rpc/admin_ingest_market_extras", {
-                    "p": {"fii_dii": data.get("fii_dii") or [], "ipos": data.get("ipos") or []}}, timeout=30))
+                out = _post("rpc/admin_ingest_market_extras", {
+                    "p": {"fii_dii": data.get("fii_dii") or [], "ipos": data.get("ipos") or []}}, timeout=30)
+                if data.get("meetings"):      # board meetings (migration 2026-12-30j)
+                    out = {**(out or {}), **_post("rpc/admin_ingest_company_meetings", {"p": data["meetings"]}, timeout=30)}
+                return self._respond(200, out)
             except Exception as e:
                 return self._respond(500, {"ok": False, "error": str(e)[:300]})
         if data.get("share_events") is not None:

@@ -160,7 +160,8 @@ def morning(browser, look):
         {"symbol": "HDFCBANK", "close_inr": 900, "prev_close_inr": 870, "change_pct": 3.45}, {"symbol": "RELIANCE", "close_inr": 1300, "prev_close_inr": 1280, "change_pct": 1.56}]}))
     screen = [(x["price_inr"], x["change_pct"]) for x in d.looked_up("screen_stocks")["results"]]
     movers = [(x["close_inr"], x["prev_close_inr"], x["change_pct"]) for x in d.looked_up("get_market_movers")["results"]]
-    check(name + ": Saathi's lists have the same price", screen == [(450, 0), (1300, 1.5)] and movers == [(450, 435, 3.45), (1300, 1280, 1.56)], [screen, movers])
+    check(name + ": Saathi's lists have the same price", screen == [(450, 0), (1300, 0)]   # the move every page shows now, not the stored one
+           and movers == [(450, 435, 3.45), (1300, 1280, 1.56)], [screen, movers])
     closes = d.page.evaluate("import('/js/data/marketData.js').then((m) => m.getHistory('HDFCBANK', '1mo', '1d')).then((h) => [...new Set(h.ohlc.map((k) => k.c))])")
     check(name + ": the line ends at that price, with no jump", closes == [45000], closes)
     d.go("/stocks/HDFCBANK")

@@ -8712,6 +8712,12 @@
 "kind": "shot",
 "site": "www.kaytexfabrics.com"
 },
+"KBUILD.webp": {
+"from": "as shown on www.krishna.build",
+"judge": "ai",
+"kind": "shot+symbol",
+"site": "www.krishna.build"
+},
 "KCEIL.webp": {
 "from": "as shown on www.kayceeenergy.com",
 "kind": "shot",

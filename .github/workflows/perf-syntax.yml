@@ -142,7 +142,11 @@ jobs:
       # "Why did X move": news about that company and that session, no guesses,
       # and the question is only suggested when a report exists.
       - name: Coach — why a share moved
-        run: node scripts/test-why-move.mjs
+        run: node scripts/test-why-move.mjs && node scripts/test-market-day.mjs
+
+      # The answer is written out at a reading pace; the thinking view stays calm.
+      - name: Coach — how an answer appears
+        run: node scripts/test-chat-view.mjs
 
       # A wrong path in a dynamic import() fails quietly and only when used.
       - name: Import paths exist
