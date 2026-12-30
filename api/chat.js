@@ -507,7 +507,7 @@ async function callMessagesUpstream(desc, payload, ctx) {
 
   const body = toMessagesBody(
     { ...payloadForAttempt, reasoning_effort: ctx.callerEffort },
-    { profile: ctx.profile, stream: !!ctx.stream },
+    { profile: ctx.profile, stream: !!ctx.stream, thinkView: ctx.thinkView },
   );
   // Every chat call opts in (null = nothing to compare yet); messagesFetch
   // drops it on the Vertex route.
@@ -615,6 +615,8 @@ async function chatHandler(req, ctx) {
   // the Messages upstream turns it into a cache-diagnostics comparison.
   const prevMsgId = prevMsgIdOf(payload.prev_msg_id);
   delete payload.prev_msg_id;
+  const thinkView = payload.think_view;   // checked in _messages.js
+  delete payload.think_view;
   const feature = featureOf(req);
 
   // Output budget. Tools are passed through — the coach agent needs
@@ -731,7 +733,7 @@ async function chatHandler(req, ctx) {
     try {
       const isMessages = desc.kind === "messages";
       const streamThis = wantsStream;
-      const r = await callUpstream(desc, payload, { profile, stream: streamThis, callerEffort, prevMsgId });
+      const r = await callUpstream(desc, payload, { profile, stream: streamThis, callerEffort, prevMsgId, thinkView });
       // The Messages upstream answers in its own shape. Translate it here so
       // everything below this point (headers, timing, passthrough) is shared.
       //   - refusal on a non-streaming call: a decline from this model's

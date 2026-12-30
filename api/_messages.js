@@ -247,7 +247,11 @@ function parseArgs(raw) {
   try { const v = JSON.parse(raw || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
 }
 
-export function toMessagesBody(payload, { profile, stream }) {
+// What a streamed reply shows of the thinking: "titles" (one short line for each
+// step), "summarized" (sentences by a second model) or "omitted" (nothing).
+export const THINK_VIEWS = new Set(["titles", "summarized", "omitted"]);
+
+export function toMessagesBody(payload, { profile, stream, thinkView }) {
   const systemParts = [];
   const out = [];
   let toolIdx = 0;
@@ -323,7 +327,7 @@ export function toMessagesBody(payload, { profile, stream }) {
   // chat's "thinking" row). This model's display default is "omitted": empty
   // thinking text, so the student stared at a blank wait for 5-15 s. The
   // summary is billed the same; it changes only what comes back.
-  if (stream && !wantsJson) body.thinking = { type: "adaptive", display: "summarized" };
+  if (stream && !wantsJson) body.thinking = { type: "adaptive", display: THINK_VIEWS.has(thinkView) ? thinkView : "summarized" };
   // Prompt caching matches the request from the very start (tools, system,
   // then messages). Everything from "# RUNTIME FACTS" on (clock, portfolio,
   // news, per-turn notes) changes every turn, so it rides on the end of the
@@ -615,6 +619,10 @@ export async function messagesFetch(body, { signal, route } = {}) {
     const { diagnostics, ...rest } = body;
     body = rest;
   }
+  // Thinking titles are a beta that this server asks for on the vendor API only.
+  const titles = body.thinking?.display === "titles";
+  if (titles && ep.kind !== "direct") body = { ...body, thinking: { ...body.thinking, display: "omitted" } };
+  const betas = [diagnose && "cache-diagnosis-2026-04-07", titles && ep.kind === "direct" && "thinking-display-titles-2026-12-01"].filter(Boolean);
   const payload = ep.kind === "vertex"
     ? { anthropic_version: "vertex-2023-10-16", ...body }
     : { model: MESSAGES_MODEL(), ...body };
@@ -624,7 +632,7 @@ export async function messagesFetch(body, { signal, route } = {}) {
       "Content-Type": "application/json",
       "User-Agent": "StockSaathi-Edge/1.0",
       ...(await authHeaders(ep.kind)),
-      ...(diagnose ? { "anthropic-beta": "cache-diagnosis-2026-04-07" } : {}),
+      ...(betas.length ? { "anthropic-beta": betas.join(",") } : {}),
     },
     body: JSON.stringify(payload),
     signal,
