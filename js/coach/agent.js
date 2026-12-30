@@ -14,6 +14,8 @@ import { getState, getPortfolioValue, getReturnSummary, getRealPricePaise, price
 import { fitting, perShareNow, splitToday } from "../data/splitDay.js";
 import { fundBenchFor } from "../data/funds.js";
 import { getMarketReason, getPolicyNews, getCalendar, SUBJECTS } from "./marketDay.js";
+import { istDay } from "./whyMove.js";
+import { marketStatus } from "../data/prices.js";
 import { computeTradeStats } from "../data/tradeStats.js";
 import { inTodaysShares, sharesSince } from "../data/shareEvents.js";
 import { SYSTEM_PROMPT } from "./persona.js";
@@ -1011,7 +1013,7 @@ async function execScreenStocks(args = {}) {
       p_top_by_size: num(args.top_by_size),
     });
     if (error || !data) return { ok: false, error: "Screener lookup failed." };
-    return withTableHint(await onSplitDay(data));
+    return withTableHint(await pricesNow(data));
   } catch (e) { return { ok: false, error: String(e?.message || e) }; }
 }
 // Screener and movers rows are drawn by the app as a table ([[table]]), so the
@@ -1039,6 +1041,37 @@ async function onSplitDay(data, movers = false) {
   }) };
 }
 
+/** The stored rows carry the price of the evening file. Until that file comes,
+ *  "the last session" was yesterday (30 Dec 2026): the price every page shows goes in. */
+async function pricesNow(data) {
+  const rows = Array.isArray(data.results) ? data.results : [];
+  if (!rows.length || rows.length > 60) return onSplitDay(data);
+  const quotes = (await getQuoteBatch(rows.map((r) => r.symbol)).catch(() => null)) || {};
+  const good = (q) => q && q.source !== "synthetic" && q.pricePaise > 0 && Number.isFinite(q.changePct);
+  if (!rows.some((r) => good(quotes[r.symbol]))) return onSplitDay(data);
+  return { ...data, prices_are: marketStatus().open ? "live, the market is open" : "of the latest session", results: rows.map((r) => {
+    const q = quotes[r.symbol];
+    if (good(q)) return { ...r, price_inr: +(q.pricePaise / 100).toFixed(2), change_pct: +(q.changePct * 100).toFixed(2) };
+    if (!splitToday(r.symbol)) return r;
+    const { price_inr, ...rest } = r;                // on the day of a split the stored price is the old share's
+    return rest;
+  }) };
+}
+
+/** Rose or fell most today, before NSE's evening file: among the 100 largest companies, from live prices. */
+async function moversNow(kind, limit, session) {
+  const big = getAllInstruments().filter((i) => (Number(i.idx) & 3) !== 0 && i.kind !== "MF" && i.kind !== "ETF");
+  if (big.length < 80 || !["gainers", "losers"].includes(kind)) return null;
+  const quotes = (await getQuoteBatch(big.map((i) => i.symbol)).catch(() => null)) || {};
+  const rows = big.map((i) => ({ i, q: quotes[i.symbol] })).filter(({ q }) => q && q.source !== "synthetic" && q.pricePaise > 0 && q.prevClosePaise > 0 && istDay(q.ts || 0) > session);
+  if (rows.length < 80) return null;
+  const sign = kind === "losers" ? 1 : -1;
+  const results = rows.map(({ i, q }) => ({ symbol: i.symbol, name: i.name, close_inr: +(q.pricePaise / 100).toFixed(2), prev_close_inr: +(q.prevClosePaise / 100).toFixed(2), change_pct: +((q.pricePaise / q.prevClosePaise - 1) * 100).toFixed(2) }))
+    .filter((r) => r.change_pct * sign < 0).sort((a, b) => (a.change_pct - b.change_pct) * sign).slice(0, Math.min(25, Math.max(1, limit)));
+  return results.length ? { ok: true, kind, session: istDay(Date.now()), results,
+    note: `Among the 100 largest companies (Nifty 100), from ${marketStatus().open ? "live prices; the market is open" : "today's last prices"}. Say that. NSE's list of all companies for today comes in the evening.` } : null;
+}
+
 async function execMarketMovers(args = {}) {
   try {
     const client = await sb();
@@ -1048,6 +1081,10 @@ async function execMarketMovers(args = {}) {
       p_limit: Number.isFinite(+args.limit) && args.limit != null ? +args.limit : 10,
     });
     if (error || !data) return { ok: false, error: "Movers lookup failed." };
+    if (data.session && data.session < istDay(Date.now())) {
+      const now = await moversNow(String(args.kind || "gainers").toLowerCase(), Number.isFinite(+args.limit) && args.limit != null ? +args.limit : 10, data.session);
+      if (now) return withTableHint(now);
+    }
     return withTableHint(await onSplitDay(data, true));
   } catch (e) { return { ok: false, error: String(e?.message || e) }; }
 }
@@ -1065,7 +1102,7 @@ async function execCompareStocks(args = {}) {
     const key = { pe: "pe", pb: "pb", roe: "roe_pct", dividend_yield: "dividend_yield_pct", debt_to_equity: "debt_to_equity", eps: "eps_inr", market_cap: "market_cap_cr" };
     const by = key[String(args.sort || "pe").toLowerCase()] ? String(args.sort || "pe").toLowerCase() : "pe";
     const results = (data.results || []).slice().sort((x, y) => (y[key[by]] ?? -Infinity) - (x[key[by]] ?? -Infinity));
-    return withTableHint({ ...data, sorted_by: by, direction: "desc", results });
+    return withTableHint(await pricesNow({ ...data, sorted_by: by, direction: "desc", results }));
   } catch (e) { return { ok: false, error: String(e?.message || e) }; }
 }
 
@@ -2157,6 +2194,7 @@ async function runAgentTurn({ system, messages, onStep, onText, onReasoning, pro
 }
 
 export { TOOLS };
+export { EXECUTORS };
 
 // The known tool names, for anchoring the CALL-leak patterns below.
 const TOOL_NAME_RE = "(?:get_stock_price|get_crypto_price|search_stocks|get_market_news|get_user_portfolio|get_trade_history|\\w+)";
