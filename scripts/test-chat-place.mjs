@@ -87,7 +87,9 @@ put("navigator", { userAgent: "test", language: "en-IN", languages: ["en-IN"], o
 put("location", new URL("http://127.0.0.1/chat")); put("history", { state: null, replaceState(_, __, u) { location.href = new URL(u, location.href).href; }, pushState() {} });
 put("matchMedia", () => ({ matches: false, addEventListener() {}, addListener() {} })); put("getComputedStyle", () => ({}));
 put("screen", { width: 400, height: 800 }); put("innerWidth", 400); put("innerHeight", 800); put("scrollY", 0);
-put("requestAnimationFrame", (f) => { setImmediate(() => f(Date.now())); return 1; }); put("cancelAnimationFrame", () => {});
+// Half a second passes with every frame: an answer is written out by the clock (components/reveal.js).
+let frameClock = 0;
+put("requestAnimationFrame", (f) => { setImmediate(() => f(frameClock += 500)); return 1; }); put("cancelAnimationFrame", () => {});
 put("CSS", { escape: String }); put("confirm", () => true); put("ResizeObserver", undefined); put("getSelection", () => null);
 put("fetch", async () => { throw new Error("offline"); });
 if (!globalThis.CustomEvent) put("CustomEvent", class { constructor(type, o) { this.type = type; this.detail = o?.detail; } });
