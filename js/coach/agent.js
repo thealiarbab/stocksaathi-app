@@ -2565,11 +2565,20 @@ export function trimToSentence(text) {
 // The prompt rule alone did not hold, so offending SENTENCES are removed from
 // the reply. Cheaper and more predictable than asking the model again.
 // ---------------------------------------------------------------------------
+// A worked example is no tip. On 30 Dec 2026 "Say you buy 10 shares at ₹500" was cut out
+// of the explanation of a stop loss, and "your stop loss is ₹450" stood there without it.
+const EXAMPLE_BUY = (s) => !/\b(?:could|should|can|try|might)\b/i.test(s)
+  && (/\b(?:suppose|supposing|imagine|let'?s say|say,? (?:you|a|an)|example|maan lo|maano|agar|if you)\b/i.test(s)
+    || /\b(?:you|someone|somebody|a student|a friend|he|she|they)\s+buys?\s+\d+\s+shares?\b[^.?!]*₹/i.test(s));
+// "There is no perfect time", "whether it is a good time": about trades in general, not about theirs.
+const IN_GENERAL = (s) => /\b(?:whether|nobody|no one|can(?:'|’)?t|cannot)\b/i.test(s)
+  || (/\b(?:a|an|any|no|every|the)\s+(?:great|smart|good|solid|perfect|bad|wrong)\s/i.test(s)
+    && !/\b(?:that|this|it|which|what|you|your|yours)(?:'s|’s)?\b[^.?!]{0,25}\b(?:was|is|were|made|make|took|looks?|had)\b|\b(?:that|this|it)(?:'s|’s)\b|\bwhat a\b/i.test(s));
 const ADVICE_RULES = [
   { rule: "pick", re: /\b(?:mera|meri|my)\s+suggestion\b/i },
   { rule: "pick", re: /\b(?:se|say)\s+shuru\s+karo\b/i },
   { rule: "pick", re: /\b\d+\s*(?:-|–|to)\s*\d+\s+shares?\s+(?:buy|le|lo|kharid)/i },
-  { rule: "pick", re: /\b(?:buy|kharido|kharid lo|le lo)\s+\d+\s+shares?\b/i },
+  { rule: "pick", re: /\b(?:buy|kharido|kharid lo|le lo)\s+\d+\s+shares?\b/i, but: EXAMPLE_BUY },
   { rule: "pick", re: /\bpick(?:ing)?\s+\d\s*(?:-|–|to)\s*\d\s+(?:companies|stocks)\b/i },
   // "a company you know—like Tata Motors or Reliance" / "something you use
   // every day, like Zomato or Tata". Case-sensitive on the names so "a
@@ -2581,7 +2590,7 @@ const ADVICE_RULES = [
   { rule: "pick", re: /\b(?:buy(?:ing)?|invest(?:ing)?\s+in|start(?:ing)?\s+with|begin\s+with|put\s+(?:your\s+)?money\s+(?:in|into)|kharid(?:o|na)?|le\s+lo)\b[^.?!\n]{0,60}\b(?:compan(?:y|ies)|stocks?|something)\b[^.?!\n]{0,40}\blike\s+[A-Z][\w&.]*(?:\s+[A-Z][\w&.]*)?\s+or\s+[A-Z]/i },
   { rule: "pick", re: /\b(?:safe|best|good)["'”’]?\s+bet\b/i },
   { rule: "pick", re: /\b(?:great|good|best|perfect)\s+(?:place|stock|company|pick)\s+to\s+start\b/i },
-  { rule: "judge", re: /\b(?:sahi|accha|achha|acha|great|smart|good|solid|perfect|bad|galat|wrong)\s+(?:move|time|entry|exit|decision|trade|call)\b/i },
+  { rule: "judge", re: /\b(?:sahi|accha|achha|acha|great|smart|good|solid|perfect|bad|galat|wrong)\s+(?:move|time|entry|exit|decision|trade|call)\b/i, but: IN_GENERAL },
   { rule: "judge", re: /\bprofit\s+book\s+karna\s+hamesha\b/i },
   { rule: "judge", re: /\bhamesha\s+(?:achha|accha|acha)\s+(?:hota|hai)\b/i },
   { rule: "nudge", re: /\b(?:agla|agli|next)\s+(?:target|stock|buy|trade)\b/i },
@@ -2595,8 +2604,9 @@ const ADVICE_RULES = [
 
 /** First advice rule the text breaks, or null. */
 export function adviceViolation(text) {
-  const s = String(text || "");
-  for (const { rule, re } of ADVICE_RULES) if (re.test(s)) return rule;
+  for (const s of String(text || "").split(/(?<=[.!?।])\s+|\n+/)) {
+    for (const { rule, re, but } of ADVICE_RULES) if (re.test(s) && !but?.(s)) return rule;
+  }
   return null;
 }
 
