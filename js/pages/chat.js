@@ -35,6 +35,8 @@ import { forkAt, showVersion, dropVersion, branchInfo, stripVers, covers, joinLo
 import { pushThread, pullThreads, deleteThread, deadLinksOff, upsertShare, listShares, revokeShare, setShareName, sendFeedback } from "../features/chatCloud.js";
 import { COMMANDS, isCommand, runCommand, cardHtml, hydrateCards, guideHtml, guideCompactHtml, CHART_TOOL_NOTE, hideChartMarkers, extractChartMarker, rememberTable, cardRecord } from "../features/chatCards.js";
 import { toast } from "../components/toast.js";
+import { warmMarket } from "../coach/marketDay.js";
+import { createReveal, tidyPartial } from "../components/reveal.js";
 import { onBackdropClick } from "../components/backdrop.js";
 import { openLayer, layerSwitch } from "../layers.js";
 import { logEvent } from "../features/telemetry.js";
@@ -486,6 +488,7 @@ export function renderChat(main, opts = {}) {
     const prevEl = main.querySelector("#chat-messages");
     const keep = prevEl && prevEl._follow === false && main.dataset.chatId === active.id
       ? prevEl.scrollTop : null;
+    const prevTurn = prevEl?._turn && main.dataset.chatId === active.id;
     main.dataset.chatId = active.id;
 
     main.innerHTML = `
@@ -591,7 +594,9 @@ export function renderChat(main, opts = {}) {
       if (!chatLog.length && isPreview()) { rerender(); fillStarters(main, (q) => { if (m_pending) return; input.value = q; form.requestSubmit(); }); }
     });
     if (!chatLog.length) fillStarters(main, (q) => { if (m_pending) return; input.value = q; form.requestSubmit(); });
+    input.addEventListener("focus", warmOnce, { once: true });
     const messagesEl = main.querySelector("#chat-messages");
+    messagesEl._turn = !!prevTurn;
     if (keep != null) { messagesEl._follow = false; messagesEl.scrollTop = keep; }
     else if (chatLog.length) stickBottom(messagesEl, true);
     // Desktop: auto-focus so the user can start typing. Mobile: don't —
@@ -646,6 +651,7 @@ export function renderChat(main, opts = {}) {
       cloudSave(true);
       syncChatUrl();
       messagesEl._follow = true;    // sending always goes back to the end
+      messagesEl._turn = true;      // and the new answer is read from its start (toEnd)
       rerender();
       refreshSide();
       try { await produceReply(text); } catch (e) { addSnag(submittedSessionId, userMessage.ts, e); }
@@ -716,6 +722,7 @@ export function renderChat(main, opts = {}) {
     }, { passive: true });
     jump.addEventListener("click", () => {
       messagesEl._follow = true;
+      messagesEl._turn = false;
       messagesEl.scrollTo({ top: messagesEl.scrollHeight, behavior: "smooth" });
     });
 
@@ -1623,6 +1630,15 @@ function paintReady() {
   [...box.children].forEach((b, i) => { b.hidden = i > 0 && b.getBoundingClientRect().right > end; });
 }
 
+// Whoever is about to type may ask about the market: its reports take seconds to
+// gather when nobody asked in the last minutes.
+let _warmed = 0;
+function warmOnce() {
+  if (Date.now() - _warmed < 6 * 60_000) return;
+  _warmed = Date.now();
+  warmMarket();
+}
+
 // ---- Scrolling -------------------------------------------------------------------
 // The list follows new text only while the reader is at the bottom
 // (`_follow`, kept by the scroll listener in render()). Sending a message
@@ -1652,7 +1668,17 @@ function syncChatUrl() {
 function stickBottom(el, force = false) {
   if (!el) return;
   if (force) el._follow = true;
-  if (el._follow !== false) el.scrollTop = el.scrollHeight;
+  if (el._follow !== false) toEnd(el);
+}
+/**
+ * To the end of the list, but never past the question that was just asked: a
+ * long answer used to leave the reader at its last line (30 Dec 2026).
+ */
+function toEnd(el) {
+  let to = el.scrollHeight - el.clientHeight;
+  const asked = el._turn ? [...el.querySelectorAll(":scope > .cc-row-user")].pop() : null;
+  if (asked) to = Math.min(to, el.scrollTop + asked.getBoundingClientRect().top - el.getBoundingClientRect().top - 8);
+  el.scrollTop = Math.max(0, to);
 }
 function paintList(el, html) {
   const top = el.scrollTop;
@@ -1661,7 +1687,7 @@ function paintList(el, html) {
   // The empty state wires its buttons one by one, so it is still replaced.
   if (el.querySelector(":scope > .cc-row") && html.includes('class="cc-row')) morphHtml(el, html);
   else el.innerHTML = html;
-  if (el._follow !== false) el.scrollTop = el.scrollHeight;
+  if (el._follow !== false) toEnd(el);
   else el.scrollTop = top;
   afterPaint(el);
 }
@@ -2051,7 +2077,7 @@ function liveBotBody(m) {
   const hinglish = !!getState()?.settings?.hinglish;
   if (!m.trace) return m.status ? statusHtml(m.text) : renderMarkdown(hideChartMarkers(m.text));
   if (m.status || !m.text) return liveTraceHtml(m.trace, { hinglish });
-  return traceBox(m) + renderMarkdown(hideChartMarkers(m.text));
+  return traceBox(m) + renderMarkdown(hideChartMarkers(tidyPartial(m.text)));
 }
 // Fold rows find their trace by a small id (traces live on the messages).
 const _traces = new Map();
@@ -2059,7 +2085,7 @@ const _boxOpen = new Map();   // "Looked up" boxes the reader opened or closed b
 /** The lookups of one reply. The box is open for the newest reply, unless the reader said otherwise. */
 function traceBox(m) {
   const id = rememberTrace(m.trace);
-  return foldedTraceHtml(m.trace, id, _boxOpen.get(id) ?? chatLog[chatLog.length - 1] === m);
+  return foldedTraceHtml(m.trace, id, _boxOpen.get(id) ?? false);
 }
 let _traceSeq = 0;
 function rememberTrace(t) {
@@ -2125,6 +2151,8 @@ export function renderMarkdown(text) {
     // Italic: conservative — needs a boundary on both sides.
     s = s.replace(/(^|[\s(])\*([^\n*][^\n*]*?)\*(?=[\s.,!?)]|$)/g, "$1<em>$2</em>");
     s = s.replace(/`([^`\n]+)`/g, '<code class="md-code">$1</code>');
+    // A signed percentage takes the colour of its direction.
+    s = s.replace(/(^|[\s(>])([+\-−]\d[\d,]*(?:\.\d+)?%)/g, (_, b, p) => `${b}<span class="md-pct ${p[0] === "+" ? "positive" : "negative"}">${p}</span>`);
     s = s.replace(/(^|\s)(https?:\/\/[^\s<]+)/g,
       '$1<a href="$2" target="_blank" rel="noopener" class="md-link">$2</a>');
     return s;
@@ -2166,15 +2194,35 @@ export function renderMarkdown(text) {
       out.push(`<div class="md-table-wrap"><table class="md-table"><thead><tr>${head.map((h, c) => `<th${cls(c)}>${inline(h)}</th>`).join("")}</tr></thead><tbody>${body.map((r) => `<tr>${head.map((_, c) => `<td${cls(c)}>${inline(r[c] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
       continue;
     }
+    const head = line.match(/^\s*#{1,6}\s+(.+?)\s*#*$/);
+    if (head) {
+      flushPara(); closeList();
+      out.push(`<h4 class="md-h">${inline(head[1].replace(/\*\*/g, ""))}</h4>`);
+      continue;
+    }
+    if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { flushPara(); closeList(); continue; }
     const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
     const numbered = line.match(/^\s*(\d{1,3})[.)]\s+(.*)$/);
 
-    if (!line.trim()) { flushPara(); closeList(); continue; }
+    if (!line.trim()) {
+      flushPara();
+      // Points with an empty line between them are still one list.
+      const next = lines.slice(li + 1).find((l) => l.trim()) || "";
+      if (!(list === "ul" ? /^\s*[-*•]\s+/ : /^\s*\d{1,3}[.)]\s+/).test(next)) closeList();
+      continue;
+    }
+    // A second line of the same point.
+    if (list && !para.length && /^\s{2,}\S/.test(line) && !bullet && !numbered) {
+      out[out.length - 1] = out[out.length - 1].replace(/<\/li>$/, ` ${inline(line.trim())}</li>`);
+      continue;
+    }
 
     if (bullet) {
       flushPara();
-      if (list !== "ul") { closeList(); out.push('<ul class="md-list">'); list = "ul"; }
-      out.push(`<li>${inline(bullet[1])}</li>`);
+      // A bullet under a numbered step stays inside that list.
+      const under = /^\s{2,}/.test(line) && !!list;
+      if (list !== "ul" && !under) { closeList(); out.push('<ul class="md-list">'); list = "ul"; }
+      out.push(`<li${under ? ' class="md-under"' : ""}>${inline(bullet[1])}</li>`);
       continue;
     }
     if (numbered) {
@@ -2381,22 +2429,20 @@ async function answerTurn(userText, turn, ownerSession, live) {
       requestAnimationFrame(() => paintLive());
     }
     if (!isStatus && t && !trace.answerAt) trace.answerAt = Date.now();
-    // Status lines show at once; answer text streams directly via requestAnimationFrame.
-    liveTarget = isStatus ? "" : t;
-    live.text = t || "";
-    liveStatus = !!isStatus;
-    live.status = liveStatus;
-    if (isStatus) {
+    // Status lines show at once; the answer is written out at a reading pace.
+    if (isStatus || !t) {
+      reveal.set("");
+      live.text = t || "";
+      live.status = !!isStatus;
       paintLive();
-    } else if (!liveRaf) {
-      liveRaf = true;
-      requestAnimationFrame(() => {
-        liveRaf = false;
-        paintLive();
-      });
-    }
+    } else reveal.set(t);
   };
-  let liveTarget = "", liveRaf = false, liveStatus = false;
+  const reveal = createReveal((shown) => {
+    if (!live || (!shown && live.status)) return;      // no word yet: the drawing stays
+    live.text = shown;
+    live.status = false;
+    paintLive();
+  });
   const paintLive = () => {
     if (!isOwnerActive() || !live) return;
     const bubble = lastStreamBody(outer);
@@ -2404,7 +2450,10 @@ async function answerTurn(userText, turn, ownerSession, live) {
     // While thinking, patch the live block in place (a full redraw restarted
     // its animations and flickered); once the answer streams, draw it.
     if (live.trace && (live.status || !live.text)) paintLiveTrace(bubble, live.trace, { hinglish: !!getState()?.settings?.hinglish });
-    else bubble.innerHTML = liveBotBody(live);
+    else {
+      bubble.classList.add("is-writing");
+      morphHtml(bubble, liveBotBody(live));     // what already stands is not redrawn
+    }
     const msgs = outer?.querySelector("#chat-messages");
     stickBottom(msgs);
   };
@@ -2447,12 +2496,12 @@ async function answerTurn(userText, turn, ownerSession, live) {
       : "Couldn't reach Saathi right now. Try again in a moment.";
   }
   if (signal.aborted) errorText = STOPPED;
-  // Flush the last scheduled live-text paint before replacing it with the
-  // final reply. The timeout also releases the send button in background tabs.
-  if (liveRaf) await new Promise((done) => {
-    const timeout = setTimeout(done, 2000);
-    requestAnimationFrame(() => { clearTimeout(timeout); done(); });
-  });
+  // The answer is there; let the page finish writing it. Stop ends it at once.
+  if (signal.aborted) reveal.flush();
+  else {
+    signal.addEventListener("abort", reveal.flush, { once: true });
+    await reveal.done();
+  }
   // The send box stays locked until the reply checks below have finished
   // (24 Nov: it unlocked here, a new question went out while a check was
   // still rerunning the old turn, and the old answer landed above it).

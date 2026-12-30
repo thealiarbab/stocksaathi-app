@@ -17,6 +17,8 @@ node "%~dp0test-logout-cleanup.mjs" || exit /b 1
 node "%~dp0test-news-tips.mjs" || exit /b 1
 node "%~dp0test-news-names.mjs" || exit /b 1
 node "%~dp0test-news-about.mjs" || exit /b 1
+node "%~dp0test-market-day.mjs" || exit /b 1
+node "%~dp0test-chat-view.mjs" || exit /b 1
 "%PY%" "%~dp0test-news-day.py" || exit /b 1
 "%PY%" "%~dp0test-weekly-report.py" || exit /b 1
 "%PY%" "%~dp0test-news-tips.py" || exit /b 1

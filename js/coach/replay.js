@@ -192,6 +192,24 @@ export const REPLAY_CASES = [
     turns: [{ say: "are fiis buying or selling right now?", expect: { tools: ["get_fii_dii"], maxLookups: 2, must: [/crore|cr\b/i], never: [LEAKS, ADVICE] } }],
   },
   {
+    id: "market-down",
+    title: "Why is the market down today",
+    from: "30 Dec 2026: the owner's sister asked; one block of eleven facts came back.",
+    turns: [{ say: "why is the market down today?", expect: { tools: ["get_market_reason"], maxLookups: 2, must: [/nifty/i, /%/], never: [LEAKS, ADVICE, /various factors|the reports I have/i], maxWords: 230 } }],
+  },
+  {
+    id: "sebi-new",
+    title: "New SEBI rules",
+    from: "30 Dec 2026: Saathi had no lookup for decisions of SEBI or RBI.",
+    turns: [{ say: "any new sebi rules this month?", expect: { tools: ["get_policy_news"], maxLookups: 2, must: [/^\s*[-*] \*\*/m], never: [LEAKS, ADVICE, /the reports I have/i], maxWords: 230 } }],
+  },
+  {
+    id: "calendar",
+    title: "What is coming up",
+    from: "30 Dec 2026: dates of the RBI, the Budget and results were unknown.",
+    turns: [{ say: "when is the next rbi meeting and the budget?", expect: { tools: ["get_calendar"], maxLookups: 2, must: [/feb/i], never: [LEAKS] , maxWords: 120 } }],
+  },
+  {
     id: "ipo-list",
     title: "Upcoming IPOs",
     from: "GR-1: Upcoming IPO pipeline.",

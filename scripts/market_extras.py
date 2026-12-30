@@ -1,4 +1,4 @@
-"""FII/DII flows and the IPO list from NSE -> /api/admin-ingest-eod.
+"""FII/DII flows, the IPO list and company meetings from NSE -> /api/admin-ingest-eod.
 
 Run by .github/workflows/nse-eod.yml after the bhavcopy step. NSE blocks
 Vercel, so a GitHub runner fetches and Vercel stores (same split as the
@@ -124,14 +124,25 @@ def ipos():
     return list(out.values())
 
 
+def meetings():
+    """Board meetings companies have announced (results, dividends, splits)."""
+    out = []
+    for r in _api("event-calendar", BASE + "/companies-listing/corporate-filings-event-calendar"):
+        day, sym = _date(r.get("date")), str(r.get("symbol") or "").strip().upper()
+        if day and sym and r.get("company") and r.get("purpose"):
+            out.append({"symbol": sym, "company": str(r["company"]).strip(), "day": day,
+                        "purpose": str(r["purpose"]).strip(), "detail": str(r.get("bm_desc") or "").strip()[:300]})
+    return out
+
+
 def main():
     _get(BASE + "/reports/fii-dii", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-    payload = {"kind": "market_extras", "fii_dii": fii_dii(), "ipos": ipos()}
-    print(f"fii_dii days: {len(payload['fii_dii'])}, ipos: {len(payload['ipos'])}")
+    payload = {"kind": "market_extras", "fii_dii": fii_dii(), "ipos": ipos(), "meetings": meetings()}
+    print(f"fii_dii days: {len(payload['fii_dii'])}, ipos: {len(payload['ipos'])}, meetings: {len(payload['meetings'])}")
     if "--print" in sys.argv:
         print(json.dumps(payload, separators=(",", ":")))
         return 0
-    if not payload["fii_dii"] and not payload["ipos"]:
+    if not payload["fii_dii"] and not payload["ipos"] and not payload["meetings"]:
         print("::warning::NSE returned nothing for FII/DII and IPOs")
         return 0
     secret = os.environ.get("CRON_SECRET", "").strip()

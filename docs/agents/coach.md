@@ -153,7 +153,16 @@ message, a 5,000-word rulebook, reply checkers that rerun the turn). Rules:
   thing) -> `js/coach/whyMove.js` (lookup `get_move_reason`: the session asked
   about, the reports of that session, Nifty and sector, volume, how unusual,
   split/dividend/listing day, and `how_to_answer`). `get_market_news` uses the
-  same source for a company and the general feed for a topic. Before this the
+  same source for a company and the general feed for a topic. The WHOLE market is
+  `js/coach/marketDay.js` (30 Dec 2026): `get_market_reason` (indices, sectors,
+  Nifty 50 breadth, institutions, world prices, reports of that session),
+  `get_policy_news` (SEBI, RBI, Budget, tax, oil and more) and `get_calendar`
+  (RPC `coach_calendar`: `company_meetings` from `market_extras.py`,
+  `coach_dates`, `market_events`, holidays, IPOs). The stories come from
+  `/api/news?topic=KEY[&day=]` (`handlers/_news_topics.py`: a fixed list of
+  subjects, the text of the first few articles, the official SEBI and RBI
+  feeds). A new subject goes into `TOPICS` there and `SUBJECTS` in
+  `marketDay.js`; `scripts/test-market-day.mjs` compares the two. Before this the
   model got the day's general headlines: 0 of 26 real movers got a reason;
   now half do, and the rest have no report. Do not feed general headlines
   into a question about one company.
@@ -196,12 +205,23 @@ message, a 5,000-word rulebook, reply checkers that rerun the turn). Rules:
   history in the lookup-record tag, so follow-ups and the figure check see
   them. Replies may also use markdown tables (`renderMarkdown`, kept in sync
   in `chat.js` and `coachPanel.js`).
-- **Thinking row** (`js/components/thoughtSteps.js`, GR-1 inspired): the
-  server streams thinking summaries (`thinking.display: "summarized"` ->
-  `delta.reasoning_content`); steps show the value they fetched; more than
-  three steps fold into one row; `m.trace` is saved on the message for
-  display only and is never sent to the model. The live block is patched in
-  place (`paintLiveTrace`), never redrawn.
+- **Shape of an answer** (`ANSWER_SHAPE` in `persona.js`, one text for both
+  briefs): the content decides between sentences, bullets, steps, a small table
+  and headings. Do not write "no lists" or a length anywhere else.
+- **Thinking view** (`js/components/thoughtSteps.js`): the page asks for
+  `think_view: "titles"` (short titles of the model's steps as
+  `delta.reasoning_content`; Vertex gets none, old pages still get summaries).
+  ONE line says what is happening, a row per finished lookup shows the value it
+  fetched, and the windows of the drawing (`thinkArt.js`) light up. Never show
+  the thinking as sentences: it told the answer before the answer. `m.trace` is
+  saved for display only and is never sent to the model. Patched in place
+  (`paintLiveTrace`), never redrawn.
+- **Streaming** (`js/components/reveal.js`): the model writes a whole answer in
+  0.2 to 1.5 seconds once it stops thinking (measured 30 Dec 2026), so painting
+  what arrives looks like one lump. The page writes it out by the clock, at
+  whole words, and `tidyPartial` keeps half-written markdown fit to draw. The
+  list stops at the question just asked (`toEnd`), so a long answer is read from
+  its start.
 - **Chat page:** `/chat/<id>` links, AI titles (`/api/ai?op=chat-title`),
   select-and-quote (`m.quote`), resizable sidebar, `[[about]]` card
   (`chatCards.js`; all links live in the card, the model never types one).

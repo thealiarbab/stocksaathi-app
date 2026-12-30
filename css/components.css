@@ -5141,18 +5141,22 @@ button.rc-row:hover .rc-row-go { color: var(--text-strong); }
    genuinely reads better as a list. The old renderer had no list handling,
    so those arrived as a wall of literal asterisks. */
 .md-list {
-  margin: 6px 0;
-  padding-left: 1.15em;
+  margin: 10px 0;
+  padding-left: 1.2em;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 8px;
 }
-.md-list li { line-height: 1.5; }
+.md-list li { line-height: 1.5; padding-left: 2px; }
+.md-list li.md-under { margin-left: 1em; list-style-type: disc; }
+.md-h { margin: 16px 0 6px; font-size: var(--text-base); font-weight: 700; line-height: 1.35; color: var(--text-strong); }
+.md-h:first-child { margin-top: 0; }
+.md-pct { font-weight: 600; white-space: nowrap; }
 .md-list li::marker { color: var(--brand); }
 .coach-bubble p, .msg-body p { margin: 0; }
 .coach-bubble p + p, .msg-body p + p,
 .coach-bubble p + .md-list, .msg-body p + .md-list,
-.coach-bubble .md-list + p, .msg-body .md-list + p { margin-top: 8px; }
+.coach-bubble .md-list + p, .msg-body .md-list + p { margin-top: 10px; }
 .md-code {
   background: var(--bg-soft);
   padding: 1px 5px;

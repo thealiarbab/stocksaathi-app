@@ -2,17 +2,15 @@
 // THOUGHT STEPS: what Saathi is doing while it works, shown in the reply
 // bubble, then folded into one row above the answer.
 //
-// Structure from Groww GR-1 (owner's 28 phone screenshots, 24 Nov 2026,
-// F:\DOWNLoaded Shit\GR-01 RECON):
-//   - a waiting word that rotates, with a light sweep across the letters;
-//   - a narration line (the model's own words between lookups);
-//   - the lookups as a tree of steps: a spinner while running, then a tick;
-//   - when the answer starts, all of it folds into one quiet row, and a tap
-//     opens a sheet that replays every step.
-// StockSaathi's own part: each finished step shows its receipt, the number
-// it actually fetched ("Checked RELIANCE price ··· ₹1,351.00"), so a student
-// can see where every figure in the answer came from. The spinner is a tiny
-// three-bar candlestick, and the fold row counts the lookups.
+// Until 30 Dec 2026 the live view showed four sentences of the model's thinking,
+// a brain icon, and each lookup as two lines with a pill. The thinking already
+// told the answer, so a student read it three times (owner: "too crowded"). Now:
+//   - a drawing (components/thinkArt.js) whose windows light up as lookups return;
+//   - ONE line that says what is happening, changing in place: the lookup that is
+//     running, or the short title the model gives its own step;
+//   - one row for each finished lookup with its receipt, the number it fetched.
+// When the answer starts it all folds into one quiet row. A tap opens the sheet
+// "How Saathi got this" with every step.
 //
 // Display only. Nothing here is saved into the text the model reads back.
 // =============================================================================
@@ -20,24 +18,17 @@
 import { icon } from "./icons.js";
 import { isUi2 } from "../features/ui2.js";
 import { openSheet } from "./pickSheet.js";
+import { thinkArt, lightWindows } from "./thinkArt.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const inr = (n) => "₹" + Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-// Each waiting word has its own little icon (owner's mockups, 24 Nov).
-const ICONS = {
-  chart: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.5h12M4 11V7M7 11V4M10 11V8M13 11V5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
-  brain: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2c-.8-1-2.6-1-3.3.3-1.4 0-2.2 1.5-1.6 2.6-1 .8-.9 2.5.2 3.1-.2 1.4 1 2.6 2.4 2.3.7 1 2.3 1 2.3-.2V3.2zm0 0c.8-1 2.6-1 3.3.3 1.4 0 2.2 1.5 1.6 2.6 1 .8.9 2.5-.2 3.1.2 1.4-1 2.6-2.4 2.3-.7 1-2.3 1-2.3-.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>`,
-  calc: `<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="1.8" width="10" height="12.4" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.5 4.8h5M5.6 8h.1M8 8h.1M10.4 8h.1M5.6 10.6h.1M8 10.6h.1M10.4 10.6h.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
-  spark: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.5l1.2 3.3 3.3 1.2-3.3 1.2L7 11.5 5.8 8.2 2.5 7l3.3-1.2zM12.2 10.3l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>`,
-};
-// Neutral waiting words, like GR-1's ("Thinking…", "Brewing…", "Crafting…",
-// "Reasoning…"). Never claim work that is not happening: a "yo" is not
-// "Reading the charts" (owner, 24 Nov). What Saathi is actually doing shows
-// in the thought lines and steps underneath.
-const WORDS_EN = ["Thinking…", "Brewing…", "Reasoning…", "Crafting…"];
-const WORDS_HI = ["Soch raha hoon…", "Samajh raha hoon…", "Jod raha hoon…"];
-const WORD_MS = 3200;
+// Shown until the model names its first step. Only what is really going on: a
+// "yo" is not "Reading the charts" (owner, 24 Nov).
+const FIRST = { en: "Reading your question", hi: "Aapka sawaal padh raha hoon" };
+const THINK = { en: "Thinking it through", hi: "Soch raha hoon" };
+const WRITE = { en: "Putting it together", hi: "Jawab bana raha hoon" };
+const FIRST_MS = 1600;
 
 // The smaller line under each step.
 const SUB = {
@@ -50,6 +41,9 @@ const SUB = {
   get_limit_orders: ["Reading your queued orders", "Orders retrieved"],
   get_market_news: ["Searching the headlines", "Headlines retrieved"],
   get_move_reason: ["Checking the news, the market and the volume", "News, market and volume of that session"],
+  get_market_reason: ["Reading the indices, sectors and that day's reports", "Indices, sectors and reports of that session"],
+  get_policy_news: ["Reading the reports and official notices", "Reports and official notices"],
+  get_calendar: ["Loading the dates ahead", "NSE, RBI and US Fed dates"],
   search_stocks: ["Searching NSE and BSE", "Matches found"],
   read_chart: ["Loading daily closes", "Daily closes from the exchange"],
   get_index: ["Loading index levels", "Index closes from the exchange"],
@@ -74,6 +68,10 @@ function args(tc) {
   try { const a = tc?.function?.arguments; return typeof a === "string" ? JSON.parse(a || "{}") : (a || {}); } catch { return {}; }
 }
 
+const POLICY = {
+  sebi: "SEBI", rbi: "RBI", economy: "inflation and growth", budget: "the Budget", tax: "tax", oil: "crude oil", rupee: "the rupee", gold: "gold",
+  trade: "trade and tariffs", results: "company results", ipo: "IPOs", foreign_investors: "foreign investors", global: "world markets",
+};
 function toolLabel(name, a, done) {
   const sym = String(a.symbol || a.ticker || a.coin || "").toUpperCase();
   const q = String(a.query || "").trim();
@@ -91,6 +89,16 @@ function toolLabel(name, a, done) {
       return T(on ? `Reading news on ${on}` : "Reading the latest news", on ? `Read news on ${on}` : "Read the latest news");
     }
     case "get_move_reason": return T(`Finding out why ${sym || "it"} moved`, `Checked why ${sym || "it"} moved`);
+    case "get_market_reason": {
+      const day = String(a.day || "").trim();
+      const on = !day || /^today$/i.test(day) ? "" : ` (${day.slice(0, 16)})`;
+      return T(`Finding out what moved the market${on}`, `Checked what moved the market${on}`);
+    }
+    case "get_policy_news": {
+      const on = POLICY[String(a.subject || "").toLowerCase()] || "the news";
+      return T(`Reading the latest on ${on}`, `Read the latest on ${on}`);
+    }
+    case "get_calendar": return T("Looking at the dates ahead", "Looked at the dates ahead");
     case "search_stocks": return T(q ? `Searching “${q}”` : "Searching stocks", q ? `Searched “${q}”` : "Searched stocks");
     case "read_chart": return T(`Reading the ${sym || "stock"} chart`, `Read the ${sym || "stock"} chart`);
     case "screen_stocks": {
@@ -158,6 +166,17 @@ function receipt(name, facts) {
       const p = pct(facts.change_pct);
       const n = (facts.news_around_that_session || []).length;
       return p ? { text: n ? count(n, "report") : "No reports", extra: p.v, dir: p.dir } : null;
+    }
+    case "get_market_reason": {
+      const n = Array.isArray(facts.indices) ? facts.indices[0] : null;
+      const p = n ? pct(Number(n.change_pct)) : null;
+      return p ? { text: n.name, extra: p.v, dir: p.dir } : null;
+    }
+    case "get_policy_news":
+      return Number.isFinite(facts.count) ? { text: count(facts.count, "report") } : null;
+    case "get_calendar": {
+      const n = ["market_dates", "company_meetings", "ipos_opening", "splits_and_bonuses"].reduce((a, k) => a + (Array.isArray(facts[k]) ? facts[k].length : 0), 0);
+      return { text: count(n, "date") };
     }
     case "search_stocks":
       return Number.isFinite(facts.count) ? { text: `${facts.count} match${facts.count === 1 ? "" : "es"}` } : null;
@@ -250,7 +269,7 @@ export function traceStep(trace, st) {
       const s = running[i];
       if (!s) return;
       s.state = lk?.status === "returned" ? "done" : "fail";
-      s.label = s.state === "done" ? toolLabel(s.name, s.a, true) : `Couldn't get ${toolLabel(s.name, s.a, false).replace(/^\w+\s/, "").toLowerCase()}`;
+      s.label = s.state === "done" ? toolLabel(s.name, s.a, true) : `Couldn't get ${toolLabel(s.name, s.a, false).replace(/^\w+\s/, "")}`;
       s.r = s.state === "done" ? receipt(s.name, lk.facts) : null;
       s.ms = Date.now() - s.t;
     });
@@ -263,19 +282,25 @@ export function traceStep(trace, st) {
 // ("marker" and "calls ... in parallel" were added 24 Nov 2026: "the last line
 // being the ask marker" showed in the breakdown sheet.)
 const HIDE_RE = /\b(system prompt|system message|the system|instructions?|the rules?|tools?|function call|app context|context block|dossier|runtime|the brief|stocksaathi_|json|the user|the student|lookup record|markers?|in parallel|calls? (?:are|is|can))\b|<\/?\w+>|\b[a-z]+(?:_[a-z]+)+\b|\[\[/i;
-// The model's thinking summary streams in pieces. Each finished sentence
-// becomes one thought line (GR-1's narration lines, the owner's "thinking
-// breakdown"); lines that talk about the setup are dropped.
+// What the model says about its own thinking. Since 30 Dec 2026 that is a short
+// title for each step ("Comparing the two banks"), one a line, which becomes the
+// line on screen. A backup model still sends sentences: those stay in the sheet.
+// Lines that talk about the setup are dropped, and so is any emoji.
+const TITLE_MAX = 80;
 export function traceReasoning(trace, delta) {
   if (!trace || !delta) return;
   trace.think += delta;
   const parts = trace.think.split(/(?<=[.!?])\s+|\n+/);
   trace.think = parts.pop() || "";                     // the unfinished tail
   for (let p of parts) {
-    p = p.replace(/\*\*/g, "").replace(/^[-*•]\s*/, "").trim();
-    if (p.length < 12 || p.length > 240 || HIDE_RE.test(p)) continue;
-    if (trace.thoughts[trace.thoughts.length - 1] === p) continue;
-    trace.thoughts.push(p);
+    p = p.replace(/\*\*/g, "").replace(/^[-*•#\s]+/, "").replace(/\p{Extended_Pictographic}\uFE0F?/gu, "").trim();
+    if (p.length < 6 || p.length > 240 || HIDE_RE.test(p)) continue;
+    // A title: "Weighing how higher rates affect share valuations."
+    if (p.length <= TITLE_MAX && (/^\p{Lu}[\p{L}-]*ing\b/u.test(p) || !/[.!?:]$/.test(p))) {
+      p = p.replace(/\.$/, "");
+      trace.title = p; trace.titleAt = Date.now();
+    } else if (p.length < 12) continue;
+    if (trace.thoughts[trace.thoughts.length - 1] !== p) trace.thoughts.push(p);
     if (trace.thoughts.length > 40) trace.thoughts.shift();
   }
 }
@@ -285,7 +310,6 @@ function clip(s, n) { s = String(s || "").trim(); return s.length > n ? s.slice(
 const candle = `<span class="ts-candle" aria-hidden="true"><i></i><i></i><i></i></span>`;
 const tick = `<svg class="ts-tick" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.2 8.3l2 2 3.8-4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const cross = `<svg class="ts-tick ts-x" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
-const BRAIN = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.2c-.8-1-2.6-1-3.3.3-1.4 0-2.2 1.5-1.6 2.6-1 .8-.9 2.5.2 3.1-.2 1.4 1 2.6 2.4 2.3.7 1 2.3 1 2.3-.2V3.2zm0 0c.8-1 2.6-1 3.3.3 1.4 0 2.2 1.5 1.6 2.6 1 .8.9 2.5-.2 3.1.2 1.4-1 2.6-2.4 2.3-.7 1-2.3 1-2.3-.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
 
 function subLine(s) {
   if (s.state === "fail") return "Couldn't get it this time";
@@ -300,7 +324,7 @@ function stepInner(s) {
       : s.r
         ? `<span class="ts-rcpt">${esc(s.r.text)}${s.r.extra ? `<b class="${s.r.dir === "up" ? "positive" : s.r.dir === "down" ? "negative" : ""}">${esc(s.r.extra)}</b>` : ""}</span>`
         : `<span class="ts-pill is-done">Done</span>`;
-  const t = s.ms ? ` · ${(s.ms / 1000).toFixed(1)}s` : "";
+  const t = s.ms ? `, ${(s.ms / 1000).toFixed(1)}s` : "";
   return `<span class="ts-ico">${s.state === "run" ? candle : s.state === "done" ? tick : cross}</span><span class="ts-text"><span class="ts-label">${esc(s.label)}</span><span class="ts-sub">${esc(subLine(s))}${t}</span></span><span class="ts-right">${right}</span>`;
 }
 // A batch: more than BATCH_AT steps in one round fold into one row with a
@@ -360,110 +384,87 @@ function secs(trace) {
 }
 function lookups(trace) { return trace.groups.flatMap((g) => g.steps).filter((s) => s.state === "done" && s.name !== "check").length; }
 
+// The line on screen: a running lookup, else the model's newest title, else a
+// plain word for the moment.
+export function nowLine(trace, { hinglish = false, now = Date.now() } = {}) {
+  const lang = hinglish ? "hi" : "en";
+  const steps = trace.groups.flatMap((g) => g.steps);
+  const run = steps.filter((s) => s.state === "run");
+  if (run.length === 1) return run[0].label;
+  if (run.length) {
+    const g = trace.groups.find((x) => x.steps.includes(run[0]));
+    return g && g.steps.length === run.length ? batchLabel(g).text : `Checking ${run.length} more`;
+  }
+  const back = Math.max(0, ...steps.map((s) => s.t + (s.ms || 0)));
+  if (trace.title && trace.titleAt > back) return trace.title;
+  if (steps.length) return WRITE[lang];
+  return now - trace.t0 < FIRST_MS ? FIRST[lang] : THINK[lang];
+}
+
+// Finished lookups, one short row each: a round of many is one row, and of a
+// long list only the newest stay.
+const LIVE_ROWS = 4;
+export function doneRows(trace) {
+  const rows = [];
+  for (const g of trace.groups) {
+    const steps = g.steps.filter((s) => s.state !== "run");
+    if (g.steps.length > BATCH_AT) {
+      if (steps.length) rows.push({ state: "done", label: steps.length === g.steps.length ? batchLabel(g).text : `Checked ${steps.length} of ${g.steps.length}`, r: null });
+    } else rows.push(...steps);
+  }
+  const more = rows.length - LIVE_ROWS;
+  return more > 0 ? [{ state: "done", label: `${more + 1} earlier lookups`, r: null }, ...rows.slice(more + 1)] : rows;
+}
+function rowHtml(s) {
+  const r = s.state === "fail" ? "" : s.r;
+  return `<span class="ts-ico">${s.state === "fail" ? cross : tick}</span><span class="ts-dlabel">${esc(s.label)}</span>${r ? `<span class="ts-dres">${esc(r.text)}${r.extra ? ` <b class="${r.dir === "up" ? "positive" : r.dir === "down" ? "negative" : ""}">${esc(r.extra)}</b>` : ""}</span>` : ""}`;
+}
+
 // The empty live block. paintLiveTrace() fills it and then patches only what
 // changed: redrawing it whole twice a second restarted every animation and
 // made it flicker (owner, 24 Nov).
 export function liveTraceHtml(trace = null, { hinglish = false } = {}) {
-  const words = hinglish ? WORDS_HI : WORDS_EN;
-  const word = trace ? words[Math.floor((Date.now() - trace.t0) / WORD_MS) % words.length] : words[0];
-  return `<div class="ts-live" role="status" aria-live="polite"><div class="ts-head"><span class="ts-wico" aria-hidden="true">${BRAIN}</span><span class="ts-word">${esc(word)}</span><span class="ts-pill is-done ts-count" hidden></span><span class="ts-secs">${trace ? secs(trace) + "s" : ""}</span></div><ol class="ts-thoughts"></ol><div class="ts-groups"></div><div class="ts-bar" hidden><i></i></div></div>`;
+  const line = trace ? nowLine(trace, { hinglish }) : FIRST[hinglish ? "hi" : "en"];
+  return `<div class="ts-live">${thinkArt()}<div class="ts-head"><span class="ts-word" role="status">${esc(line)}</span><span class="ts-secs" aria-hidden="true"></span></div><ul class="ts-done"></ul></div>`;
 }
 
 export function paintLiveTrace(host, trace, { hinglish = false } = {}) {
   if (!host || !trace) return;
   let root = host.querySelector(".ts-live");
-  if (!root) { host.innerHTML = liveTraceHtml(); root = host.querySelector(".ts-live"); }
-  root._trace = trace;
-  if (!root._bound) {
-    root._bound = true;
-    root.addEventListener("click", (e) => {
-      const head = e.target.closest(".ts-batch-head");
-      if (!head) return;
-      const gEl = head.closest(".ts-group");
-      const g = root._trace?.groups?.[Number(gEl?.dataset.g)];
-      if (!g) return;
-      g.open = !g.open;
-      gEl.querySelector(".ts-batch").classList.toggle("is-open", g.open);
-      head.setAttribute("aria-expanded", String(g.open));
-    });
-  }
-  const words = hinglish ? WORDS_HI : WORDS_EN;
-  const word = words[Math.floor((Date.now() - trace.t0) / WORD_MS) % words.length];
+  if (!root) { host.innerHTML = liveTraceHtml(trace, { hinglish }); root = host.querySelector(".ts-live"); }
+  const line = nowLine(trace, { hinglish });
   const w = root.querySelector(".ts-word");
-  if (w.textContent !== word) {
-    w.textContent = word;
+  if (w.textContent !== line) {
+    w.textContent = line;
     w.classList.remove("ts-swap"); void w.offsetWidth; w.classList.add("ts-swap");
   }
-  const sec = `${secs(trace)}s`;
+  // Seconds only once the wait is worth counting.
+  const n = secs(trace), sec = n >= 4 ? `${n}s` : "";
   const se = root.querySelector(".ts-secs");
   if (se.textContent !== sec) se.textContent = sec;
 
-  // Thought lines: the newest four; lines already shown are kept, not redrawn.
-  const list = root.querySelector(".ts-thoughts");
-  const show = trace.thoughts.slice(-4);
-  [...list.children].forEach((li) => { if (!show.includes(li.dataset.t)) li.remove(); });
-  for (const t of show) {
-    if (![...list.children].some((li) => li.dataset.t === t)) {
-      const li = document.createElement("li");
-      li.dataset.t = t; li.textContent = t;
-      list.appendChild(li);
-    }
-  }
-  [...list.children].forEach((li, i, arr) => li.classList.toggle("is-old", i < arr.length - 1));
-
-  // Groups and steps, by position; a node changes only if its HTML changed.
-  const gWrap = root.querySelector(".ts-groups");
-  trace.groups.forEach((g, gi) => {
-    let gEl = gWrap.children[gi];
-    if (!gEl) {
-      gEl = document.createElement("div");
-      gEl.className = "ts-group";
-      gEl.innerHTML = `<p class="ts-narr" hidden></p><div class="ts-batch is-flat"><button type="button" class="ts-batch-head" aria-expanded="false" hidden></button><div class="ts-batch-body"><div class="ts-batch-in"><ul class="ts-steps" hidden></ul></div></div></div>`;
-      gWrap.appendChild(gEl);
-    }
-    gEl.dataset.g = String(gi);
-    const narr = gEl.querySelector(".ts-narr");
-    if (g.text && narr.textContent !== g.text) { narr.textContent = g.text; narr.hidden = false; }
-    const ul = gEl.querySelector(".ts-steps");
-    ul.hidden = !g.steps.length;
-    // More than a few steps: one summary row with the tape; the list opens on tap.
-    const batch = gEl.querySelector(".ts-batch");
-    const head = gEl.querySelector(".ts-batch-head");
-    const isBatch = g.steps.length > BATCH_AT;
-    batch.classList.toggle("is-flat", !isBatch);
-    batch.classList.toggle("is-open", isBatch && !!g.open);
-    head.hidden = !isBatch;
-    if (isBatch) {
-      const hh = batchHeadInner(g);
-      if (head._h !== hh) { head.innerHTML = hh; head._h = hh; }
-      head.setAttribute("aria-expanded", String(!!g.open));
-    }
-    g.steps.forEach((st, si) => {
-      let li = ul.children[si];
-      if (!li) { li = document.createElement("li"); ul.appendChild(li); }
-      const cls = `ts-step is-${st.state}`;
-      const html = stepInner(st);
-      if (li.className !== cls) li.className = cls;
-      if (li._h !== html) { li.innerHTML = html; li._h = html; }
-    });
+  // Rows by position; a row changes only if its words changed.
+  const ul = root.querySelector(".ts-done");
+  const rows = doneRows(trace);
+  rows.forEach((s, i) => {
+    let li = ul.children[i];
+    if (!li) { li = document.createElement("li"); ul.appendChild(li); }
+    const cls = `is-${s.state}`, html = rowHtml(s);
+    if (li.className !== cls) li.className = cls;
+    if (li._h !== html) { li.innerHTML = html; li._h = html; }
   });
-  const all = trace.groups.flatMap((g) => g.steps);
-  const done = all.filter((x) => x.state !== "run").length;
-  const cnt = root.querySelector(".ts-count");
-  cnt.hidden = !done;
-  if (done) cnt.textContent = `${done} done`;
-  const bar = root.querySelector(".ts-bar");
-  bar.hidden = all.length < 2;
-  if (all.length > 1) bar.firstElementChild.style.width = `${Math.round((done / all.length) * 100)}%`;
+  while (ul.children.length > rows.length) ul.lastElementChild.remove();
+  lightWindows(root, trace.groups.flatMap((g) => g.steps).filter((x) => x.state !== "run").length);
 }
 
 // The folded row above a finished answer. `idx` lets the page find the trace.
 // New look (the Android app's drawing): under the question stands the box
-// "Looked up", one row for each lookup, open for the newest reply and one line
-// for the older ones. More than BOX_ROWS: the rest is in the sheet.
+// "Looked up", closed to one line; a tap opens one row for each lookup. (It stood
+// open for the newest reply until 30 Dec 2026 and pushed the answer off a phone.)
+// More than BOX_ROWS: the rest is in the sheet.
 const BOX_ROWS = 4;
 const TOOL_ICON = {
-  get_user_portfolio: "bag", get_trade_history: "bag", get_limit_orders: "clock", get_watchlist: "save", get_market_news: "news", get_move_reason: "news",
+  get_user_portfolio: "bag", get_trade_history: "bag", get_limit_orders: "clock", get_watchlist: "save", get_market_news: "news", get_move_reason: "news", get_market_reason: "news", get_policy_news: "news", get_calendar: "calendar",
   search_stocks: "search", screen_stocks: "tune", estimate_charges_and_tax: "card", get_fundamentals: "book", get_ipo_calendar: "calendar",
   get_corporate_actions: "calendar", get_profit_and_loss: "bag", get_market_status: "clock", get_current_time: "clock",
 };
@@ -472,7 +473,7 @@ function boxHtml(trace, idx, open) {
   const shown = steps.length > BOX_ROWS ? steps.slice(0, BOX_ROWS - 1) : steps;
   const line = steps.length === 1 ? steps[0].label : `Checked ${steps.length} things`;
   return `<div class="ts-box${open ? " is-open" : ""}">
-    <div class="ts-bhead"><button type="button" class="ts-btog" data-box-tog="${idx}" aria-expanded="${open}"><span class="ts-btick">${tick}</span><b class="ts-bopen">Looked up</b><b class="ts-bshut">${esc(line)}</b><small>${secs(trace)}s</small></button><button type="button" class="ts-binfo" data-trace="${idx}" aria-haspopup="dialog" aria-label="How Saathi got this">${icon("info", { size: 18 })}</button><button type="button" class="ts-barrow" data-box-tog="${idx}" tabindex="-1" aria-hidden="true">${icon("next", { size: 18 })}</button></div>
+    <div class="ts-bhead"><button type="button" class="ts-btog" data-box-tog="${idx}" aria-expanded="${open}"><span class="ts-btick">${tick}</span><b class="ts-bopen">Looked up</b><b class="ts-bshut">${esc(line)}</b></button><button type="button" class="ts-binfo" data-trace="${idx}" aria-haspopup="dialog" aria-label="How Saathi got this">${icon("info", { size: 18 })}</button><button type="button" class="ts-barrow" data-box-tog="${idx}" tabindex="-1" aria-hidden="true">${icon("next", { size: 18 })}</button></div>
     <div class="ts-bbody"><ul>${shown.map((s) => `<li class="is-${s.state}"><span class="ts-bico">${icon(TOOL_ICON[s.name] || "rise", { size: 18 })}<i>${s.state === "fail" ? "!" : tick}</i></span><span class="ts-btext"><b>${esc(s.label)}</b><small>${esc(s.state === "fail" ? "Couldn't get it this time" : s.r?.extra && !s.r.dir ? s.r.extra : "")}${s.ms ? `${s.state === "fail" || (s.r?.extra && !s.r.dir) ? ", " : ""}${(s.ms / 1000).toFixed(1)}s` : ""}</small></span>${s.state !== "fail" && s.r ? `<span class="ts-bres">${esc(s.r.text)}${s.r.dir && s.r.extra ? `<small class="${s.r.dir}">${esc(s.r.extra)}</small>` : ""}</span>` : ""}</li>`).join("")}</ul>${steps.length > BOX_ROWS ? `<button type="button" class="ts-ball" data-trace="${idx}" aria-haspopup="dialog">Show all ${steps.length}</button>` : ""}</div>
   </div>`;
 }
@@ -481,8 +482,10 @@ export function foldedTraceHtml(trace, idx, open = false) {
   if (!trace || (!trace.groups?.length && !trace.thoughts?.length)) return "";
   const n = lookups(trace);
   if (isUi2() && trace.groups.some((g) => g.steps.some((s) => s.name !== "check"))) return boxHtml(trace, idx, open);
-  const label = n ? `Checked ${n} thing${n === 1 ? "" : "s"} · thought ${secs(trace)}s` : `Thought for ${secs(trace)}s`;
-  return `<button type="button" class="ts-fold" data-trace="${idx}" aria-haspopup="dialog">${n ? tick : `<span class="ts-dot" aria-hidden="true"></span>`}<span>${esc(label)}</span><span class="ts-chev" aria-hidden="true">›</span></button>`;
+  // Nothing was looked up: there is nothing to show for it.
+  if (!n) return "";
+  const label = `Checked ${n} thing${n === 1 ? "" : "s"}`;
+  return `<button type="button" class="ts-fold" data-trace="${idx}" aria-haspopup="dialog">${tick}<span>${esc(label)}</span><span class="ts-chev" aria-hidden="true">›</span></button>`;
 }
 
 // "How Saathi got this": the whole breakdown, like GR-1's "Chain of thought"
@@ -492,11 +495,11 @@ export function openTraceSheet(trace) {
   const all = trace.thoughts || [];
   const KEEP = 4;
   const thoughts = all.length
-    ? `<ol class="ts-thoughts ts-all${all.length > KEEP ? " is-clipped" : ""}">${all.map((t, i) => `<li${i >= KEEP ? ' class="ts-extra"' : ""}>${esc(t)}</li>`).join("")}</ol>${all.length > KEEP ? `<button type="button" class="ts-more" aria-expanded="false">Show all ${all.length} thoughts</button>` : ""}` : "";
+    ? `<ol class="ts-thoughts ts-all${all.length > KEEP ? " is-clipped" : ""}">${all.map((t, i) => `<li${i >= KEEP ? ' class="ts-extra"' : ""}>${esc(t)}</li>`).join("")}</ol>${all.length > KEEP ? `<button type="button" class="ts-more" aria-expanded="false">Show all ${all.length} steps</button>` : ""}` : "";
   const steps = trace.groups.length ? stepsHtml(trace.groups) : "";
   const n = lookups(trace);
-  const meta = `<p class="ts-meta">${n ? `${n} lookup${n === 1 ? "" : "s"}` : "No lookups"} · thought for ${secs(trace)}s</p>`;
-  const note = `<div class="ts-note">${BRAIN}<p><strong>Where these numbers come from.</strong> Your portfolio, the time and market status come from StockSaathi itself; every other figure comes from the lookups above. A step gets a tick only after its lookup came back.</p></div>`;
+  const meta = `<p class="ts-meta">${n ? `${n} lookup${n === 1 ? "" : "s"}` : "No lookups"}, ${secs(trace)} seconds</p>`;
+  const note = `<div class="ts-note">${icon("info", { size: 18 })}<p><strong>Where these numbers come from.</strong> Your portfolio, the time and market status come from StockSaathi itself; every other figure comes from the lookups above. A step gets a tick only after its lookup came back.</p></div>`;
   openSheet({
     title: "How Saathi got this", className: "ts-sheet",
     html: `${meta}<div class="ts-replay">${thoughts}${steps}</div>${note}`,
@@ -507,7 +510,7 @@ export function openTraceSheet(trace) {
           const list = card.querySelector(".ts-thoughts.ts-all");
           const open = list.classList.toggle("is-clipped") === false;
           more.setAttribute("aria-expanded", String(open));
-          more.textContent = open ? "Show fewer" : `Show all ${list.children.length} thoughts`;
+          more.textContent = open ? "Show fewer" : `Show all ${list.children.length} steps`;
           return;
         }
         const head = e.target.closest(".ts-batch-head");

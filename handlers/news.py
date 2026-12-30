@@ -35,6 +35,10 @@ keeps those that name the company (js/data/companyNews.js).
 and keeps them for good (ai_response_cache, bucket news_day): the search forgets
 a story after about 45 days. See company_day().
 
+?topic=market (or sebi, rbi, budget, oil ...; a fixed list) returns the news on
+one subject for Saathi, the first few with the article's own words, what SEBI
+or the RBI published themselves, and the markets abroad. See _news_topics.py.
+
 Stock tips ("5 stocks to buy", target prices, brokers' ratings) never leave
 here, in either reply: is_tip() below, with the rules in js/data/newsTips.js.
 """
@@ -54,6 +58,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler
 from itertools import islice
 
+import _news_topics
 import _supa_http
 
 # Checked 18 Oct 2026, fetched directly: 30-200 items each. Market, company
@@ -375,6 +380,22 @@ def company_names():
     return out
 
 
+def bing_ts(s):
+    """Bing writes "GMT" behind its times, but they are the time on the US west
+    coast: 8 hours early in winter, 7 in summer (checked on 30 Dec 2026 against
+    the papers' own times). Read as they stood, a story of today's fall belonged
+    to the night before, and so to the wrong session."""
+    ts = _ts(s)
+    if ts is None:
+        return None
+    d = datetime.fromtimestamp(ts / 1000, timezone.utc)
+    def sunday(month, n):      # the n-th Sunday, when their clocks change
+        first = datetime(d.year, month, 1, 2, tzinfo=timezone.utc)
+        return first + timedelta(days=(6 - first.weekday()) % 7 + 7 * (n - 1))
+    summer = sunday(3, 2) <= d < sunday(11, 1)
+    return ts + (7 if summer else 8) * HOUR * 1000
+
+
 def _bing(query, flt):
     url = ("https://www.bing.com/news/search?q=" + urllib.parse.quote(query)
            + "&format=rss&setmkt=en-IN&setlang=en-IN&qft=" + urllib.parse.quote(flt))
@@ -396,7 +417,7 @@ def _bing(query, flt):
             continue
         out.append({"h": h, "s": about,
                     "src": _clean(_field(block, "News:Source")) or urllib.parse.urlparse(real).netloc,
-                    "u": real, "ts": _ts(_field(block, "pubDate"))})
+                    "u": real, "ts": bing_ts(_field(block, "pubDate"))})
     return out
 
 
@@ -488,7 +509,11 @@ def _day_row(sym, day):
     try:
         status, body = _supa_http.request("GET", q, headers={"apikey": key, "Authorization": "Bearer " + key}, timeout=4)
         rows = json.loads(body) if status == 200 else []
-        return rows[0]["payload"] if rows else None
+        saved = rows[0]["payload"] if rows else None
+        if saved and not saved.get("clock"):
+            # Saved before 30 Dec 2026 with Bing's times as they stood.
+            saved = {"items": [{**x, "ts": x["ts"] + 8 * HOUR * 1000} for x in saved.get("items") or []], "done": False}
+        return saved
     except Exception as e:
         print(f"[news] saved day not read: {e}", flush=True)
         return None
@@ -529,7 +554,7 @@ def company_day(sym, day, now=None):
             items.append(it)
     items = sorted(items, key=lambda x: x["ts"], reverse=True)[:DAY_MAX_ITEMS]
     if items and state != "open" and (state == "done" or len(items) > len(old)):
-        _save_day(sym, day, {"items": items, "done": state == "done"})
+        _save_day(sym, day, {"items": items, "done": state == "done", "clock": 2})
     return items, bool(items) and state == "done"
 
 
@@ -538,6 +563,9 @@ class handler(BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query, keep_blank_values=True)
         if "sym" in qs:
             self._company((qs["sym"][0] or "").strip().upper(), (qs.get("day") or [""])[0].strip())
+            return
+        if "topic" in qs:
+            self._topic((qs["topic"][0] or "").strip().lower(), (qs.get("day") or [""])[0].strip())
             return
         hinglish = (qs.get("lang") or [""])[0] == "hi"
         try:
@@ -579,6 +607,28 @@ class handler(BaseHTTPRequestHandler):
             self._json(502, {"ok": False, "error": "search_failed"}, cache=False)
             return
         self._json(200, {"ok": True, "sym": sym, "brand": BRANDS.get(sym, ""), "items": items}, cache=ok_cache)
+
+    def _topic(self, key, day=""):
+        if key not in _news_topics.TOPICS or (day and key != "market"):
+            self._json(404, {"ok": False, "error": "unknown_topic"}, cache="public, max-age=3600, s-maxage=86400")
+            return
+        if day:
+            try:
+                ago = (time.time() - _midnight(day).timestamp()) / 86400 if DAY_RE.match(day) else -1
+            except ValueError:
+                ago = -1
+            if not 0 <= ago <= 45:
+                self._json(404, {"ok": False, "error": "no_session"}, cache="public, max-age=3600")
+                return
+        out = _news_topics.build_topic(key, _bing, UA, day)
+        if not out:
+            self._json(502, {"ok": False, "error": "search_failed"}, cache=False)
+            return
+        # The market's own day turns fast; a SEBI rule does not.
+        fresh = 86400 if day and ago > 2 else 420 if key in ("market", "global") else 1200
+        if len(out["items"]) < 5:       # a search did not answer: ask again soon
+            fresh = 90
+        self._json(200, out, cache=f"public, max-age=120, s-maxage={fresh}, stale-while-revalidate={fresh * 2}")
 
     def do_OPTIONS(self):
         self.send_response(204)
