@@ -1573,7 +1573,9 @@ async function execReadChart(args = {}) {
   if (!bars.length) return { ok: false, error: `No daily prices on record for ${sym}.` };
   // Rupee figures as text with two decimals: a number drops "301.00" to 301,
   // and the reply then read "₹301" (prices are never rounded).
-  const inr = (p) => (p / 100).toFixed(2);
+  // With the sign, because the reply copies them: "from 352.20 to 249.45" (30 Dec 2026).
+  // An index has points, not rupees.
+  const inr = (p) => (idx ? "" : "₹") + (p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const day = (t) => new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
   const first = bars[0], last = bars[bars.length - 1];
   // A share listed days ago: every session it has had, no averages.
