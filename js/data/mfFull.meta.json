@@ -1,23 +1,23 @@
 {
-  "generated_at": "2026-12-30T09:44:22.848Z",
+  "generated_at": "2026-12-31T01:12:43.340Z",
   "source": "https://portal.amfiindia.com/spages/NAVAll.txt",
-  "row_count": 14326,
+  "row_count": 14332,
   "distinct_amcs": 55,
   "distinct_categories": 102,
   "by_bucket": {
     "Equity": 2756,
-    "Index": 1759,
+    "Index": 1763,
     "Hybrid": 1022,
     "Debt": 7783,
     "Solution": 166,
     "Commodity": 36,
-    "FoF": 804
+    "FoF": 806
   },
   "by_plan": {
-    "Direct": 4363,
-    "Regular": 9963
+    "Direct": 4366,
+    "Regular": 9966
   },
-  "sha8": "6dcc3022",
-  "raw_bytes": 5901372,
-  "brotli_bytes": 245897
+  "sha8": "ec54401b",
+  "raw_bytes": 5903924,
+  "brotli_bytes": 246244
 }
