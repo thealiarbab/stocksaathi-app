@@ -2550,10 +2550,10 @@ function applyFilters(all, f, state, quoteCache) {
     // stopgap until that lands.
     const ETF_PROMINENCE = {
       NIFTYBEES: 100, GOLDBEES: 95, BANKBEES: 90, JUNIORBEES: 85,
-      LIQUIDBEES: 80, SETFNIF50: 75, KOTAKLIQ: 70, ICICILIQ: 65,
+      LIQUIDBEES: 80, SBINIFTY50: 75, KOTAKLIQ: 70, ICICILIQ: 65,
       CPSEETF: 60, ITBEES: 55, PSUBNKBEES: 50, SHARIABEES: 45,
-      MIDCAP150: 65, NIFTYIETF: 70, SETFNN50: 60, NIF100IETF: 60,
-      SILVERBEES: 65, SETFGOLD: 50,
+      MIDCAP150: 65, NIFTYIETF: 70, SBINEXT50: 60, NIF100IETF: 60,
+      SILVERBEES: 65, SBIGOLD: 50,
     };
     // Companies: real market value (₹ crore, fundamentals in the nightly
     // search snapshot), biggest first. Until 18 Oct 2026 this was index tier

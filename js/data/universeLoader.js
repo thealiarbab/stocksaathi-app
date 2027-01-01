@@ -488,7 +488,7 @@ const SYMBOL_CANONICAL_OVERRIDES = {
   // ── Move OUT of Oil & Gas (false positives caught by name regex) ──
   MEGASTAR:   "FMCG",        // Megastar Foods — snack food, not petroleum
   GOKUL:      "FMCG",        // Gokul Refoils & Solvent — edible oils
-  ROML:       "FMCG",        // Raj Oil Mills — edible cooking oil
+  RAJCC:      "FMCG",        // Raj Consumer Care (was Raj Oil Mills, ROML) — edible cooking oil
   GODAVARIB:  "Chemicals",   // Godavari Biorefineries — sugar/ethanol
   KIOCL:      "Metals",      // KIOCL — iron ore pellets, not petroleum
   SANDUMA:    "Metals",      // Sandur Manganese & Iron Ores — mining
@@ -548,7 +548,7 @@ const SYMBOL_CANONICAL_OVERRIDES = {
   MFSL:         "Financial Services",   // Max Financial Services (Max Life parent)
   BAJAJHLDNG:   "Financial Services",   // Bajaj Holdings & Investment
   TATAINVEST:   "Financial Services",   // Tata Investment Corp
-  MAHSCOOTER:   "Financial Services",   // Maharashtra Scooters (Bajaj invest holding)
+  BAJAJNIV:     "Financial Services",   // Bajaj Nivesh (was Maharashtra Scooters, MAHSCOOTER; Bajaj invest holding)
   BFINVEST:     "Financial Services",   // BF Investment (Bharat Forge holding)
   JSWHL:        "Financial Services",   // JSW Holdings
   KAMAHOLD:     "Financial Services",   // Kama Holdings (SRF parent)

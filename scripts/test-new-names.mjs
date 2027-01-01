@@ -57,6 +57,13 @@ const unnamed = companies.filter((r) => r.listed === false && r.exchange !== "BS
 if (unnamed.length) console.log("still without its new name (nse-eod brings it):", unnamed.join(", "));
 same("every NSE share that left the list and is there under another name, but for one of today", unnamed.length > 1 ? unnamed : [], []);
 
+// ---- the sectors and the order of the ETFs go by the name of now
+const { getCanonicalCategory } = await import("../js/data/universeLoader.js");
+same("Bajaj Nivesh and Raj Consumer Care have their sector", ["BAJAJNIV", "RAJCC"].map((s) => getCanonicalCategory(all.find((r) => r.symbol === s))), ["Financial Services", "FMCG"]);
+const first = readFileSync(new URL("../js/pages/stocks.js", import.meta.url), "utf8").match(/ETF_PROMINENCE = \{([^}]+)\}/)[1].match(/[A-Z][A-Z0-9]+(?=:)/g);
+same("stocks.js, the best known ETFs: read", first.length > 15, true);
+same("stocks.js, the best known ETFs: none under an old name", first.filter((s) => newName(s, NOW)).map((s) => `${s}, now ${newName(s, NOW).symbol}`), []);
+
 // ---- the search, Saathi and the news know the old name
 const { search } = await import("../js/features/stockSearch.js");
 const first = (q) => search(q, all).results[0]?.symbol;
