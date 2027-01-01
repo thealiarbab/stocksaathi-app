@@ -5,7 +5,7 @@
 // watchlist all come from the server.
 // =============================================================================
 
-import { sb, signInState, notDone, NO_ANSWER, isSupabaseEnabled } from "./supabase.js";
+import { sb, signInState, notDone, NO_ANSWER, hasServer } from "./supabase.js";
 import { serverNow } from "../data/serverTime.js";
 import { withExactFundAverages } from "../data/tradeStats.js";
 import { fromRow } from "../data/dividends.js";
@@ -66,7 +66,10 @@ export async function bootSync() {
   if (_booted) return;
   _booted = true;
   const client = await sb();
-  if (!client) return;   // local mode, nothing to do
+  if (!client) {         // local mode: nothing to do. Or its code did not load: try again
+    if (hasServer()) { _booted = false; noteRead(false); }
+    return;
+  }
 
   // Refresh user profile cache on auth changes.
   //
@@ -137,12 +140,39 @@ export async function bootSync() {
         (await import("../auth/deviceData.js")).clearDeviceData();
         (await import("../state.js")).switchUser();
         window.dispatchEvent(new Event("ss:signed-out"));     // router.js: to the login page
-      }
+      } else noteRead(false);
     }
   } catch (e) {
     console.warn("[sync] bootSync getSession failed:", e?.message || e);
+    noteRead(false);
   }
 }
+
+// A reading that failed is tried again after some seconds, and at once when the
+// internet is back. Until one works, Portfolio says from when its numbers are.
+let _readOk = true, _goodAt = 0, _tries = 0, _retry = 0;
+/** null, or { at } while the last reading failed: at = when the numbers on screen were read, if known. */
+export const accountOld = () => _readOk ? null : { at: getState().holdingsAt || null };
+function noteRead(ok) {
+  const was = _readOk;
+  _readOk = ok || !currentUser();
+  clearTimeout(_retry);
+  if (ok) _goodAt = Date.now();
+  if (_readOk) _tries = 0;
+  else {
+    const again = () => {
+      if (document.visibilityState !== "visible") { _retry = setTimeout(again, 30_000); return; }   // coming back reads it anyway
+      readAgain();
+    };
+    _retry = setTimeout(again, [5_000, 10_000, 20_000, 40_000][_tries++] ?? 60_000);
+  }
+  if (was !== _readOk) { try { window.dispatchEvent(new Event("ss:account-read")); } catch {} }
+}
+if (typeof window !== "undefined") window.addEventListener?.("online", () => {
+  // Also after a good reading: the live line for filled orders was down.
+  if (currentUser() && (!_readOk || Date.now() - _goodAt > 60_000)) readAgain();
+});
+const readAgain = () => (_booted ? loadAllFromDb() : bootSync()).catch(() => {});
 
 /**
  * Pull portfolio / holdings / transactions / watchlist
@@ -154,14 +184,18 @@ export function loadAllFromDb({ fresh = false, afterOrder = false } = {}) {
   // afterOrder: for an order of this page, which knows whether it was too early.
   if (_syncing) { if (fresh || (afterOrder && _from !== orderChanges())) _again = true; return _syncing; }
   _syncing = (async () => {
-    do { _again = false; await loadOnce(); } while (_again);
+    do {
+      _again = false;
+      let ok = false;
+      try { ok = (await loadOnce()) !== false; } finally { noteRead(ok); }
+    } while (_again);
   })().finally(() => { _syncing = null; });
   return _syncing;
 }
 
 async function loadOnce() {
     const client = await sb();
-    if (!client) return;
+    if (!client) return !hasServer();
     // Prefer the synchronous currentUser() cache — no auth call, no
     // lock acquisition. Only fall back to client.auth.getUser() (with
     // a 5-s timeout) if the cache is genuinely empty. This is the
@@ -184,10 +218,10 @@ async function loadOnce() {
         // so the existing populated state (from a previous successful
         // load, persisted in localStorage) stays intact. Users don't
         // see ₹1L defaults just because auth is temporarily stuck.
-        return;
+        return false;
       }
     }
-    if (!uid) return;
+    if (!uid) return false;
 
     const readAt = +serverNow();      // before the reading: a split in between counts as not seen (data/splitDay.js)
     const began = Date.now(), onWay = ordersOnWay();
@@ -211,9 +245,8 @@ async function loadOnce() {
         .eq("user_id", uid)
         .order("ts", { ascending: false })   // the newest 2000, turned round below
         .limit(2000),
-      // Cash held for pending BUY orders. Without it every page except
-      // /portfolio (the only caller of setReservedCashPaise) showed the
-      // portfolio short by that amount until /portfolio was opened.
+      // Cash held for pending BUY orders. Without it every total is short by
+      // that amount.
       client.from("limit_orders")
         .select("reserved_cash")
         .eq("user_id", uid).eq("status", "pending").eq("side", "BUY"),
@@ -225,20 +258,22 @@ async function loadOnce() {
     // Every account has a portfolio row. None at all and nothing in the lists
     // means the sign-in could not be renewed and the reads went out as a
     // visitor's: that is no answer about this student either.
-    if (!pf.error && !pf.data && !holdings.data?.length && !txns.data?.length) return;
+    if (!pf.error && !pf.data && !holdings.data?.length && !txns.data?.length) return false;
 
     // An order of this page left or was answered during the reading: part of it
     // may be from before and part from after. Cash, holdings and trades stay as
     // they are, and all is read again once no order is on its way.
     _missed = onWay || ordersOnWay() || _from !== orderChanges();
     if (_missed && !ordersOnWay()) _again = true;
+    // Cash, the cash set aside, holdings and trades belong together: old cash
+    // beside new holdings is a loss that never was. All of them or none.
+    const broken = !!(pf.error || holdings.error || txns.error || held.error);
+    const keepMoney = _missed || broken;
 
     // A read that failed keeps what is on screen. Only an answer from the
     // server may empty the holdings, the trades or the watchlist.
     const state = getState();
-    const reservedCashPaise = held?.error
-      ? (state.portfolio?.reservedCashPaise || 0)
-      : (held?.data || []).reduce((sum, o) => sum + (Number(o.reserved_cash) || 0), 0);
+    const reservedCashPaise = (held.data || []).reduce((sum, o) => sum + (Number(o.reserved_cash) || 0), 0);
     const nextPortfolio = pf.data
       ? {
           cashPaise: Number(pf.data.cash_paise), startingCashPaise: Number(pf.data.starting_cash_paise), reservedCashPaise,
@@ -249,7 +284,7 @@ async function loadOnce() {
         }
       : state.portfolio;
 
-    const nextHoldings = holdings.error ? state.holdings : {};
+    const nextHoldings = {};
     for (const h of (holdings.data || [])) {
       nextHoldings[h.symbol] = {
         qty: Number(h.qty),
@@ -290,10 +325,10 @@ async function loadOnce() {
 
     setState(s => ({
       ...s,
-      ...(_missed ? {} : {
+      ...(keepMoney ? {} : {
         portfolio: nextPortfolio,
         holdings: withExactFundAverages(nextHoldings, nextTxns),
-        holdingsAt: holdings.error ? s.holdingsAt : readAt,
+        holdingsAt: readAt,
         transactions: nextTxns,
       }),
       dividends: divs.error ? state.dividends : (divs.data || []).map(fromRow),
@@ -311,6 +346,7 @@ async function loadOnce() {
     try { rebuildChatSessionsFromDb(msgs.data || [], uid || null); }
     catch (e) { console.warn("[sync] rebuild chat sessions failed:", e?.message || e); }
     if (untoldDeleted(uid).length) import("../features/chatCloud.js").then((m) => m.tellDeleted()).catch(() => {});
+    return !broken;
 }
 
 // ---------------------------------------------------------------------------

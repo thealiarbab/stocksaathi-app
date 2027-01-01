@@ -618,16 +618,6 @@ export function getPortfolioValue(state = getState()) {
 }
 
 /**
- * Record how much cash is currently earmarked by pending BUY orders.
- * Called by whoever has just loaded the pending-order list.
- */
-export function setReservedCashPaise(paise) {
-  const n = Number.isFinite(paise) ? Math.max(0, Math.round(paise)) : 0;
-  const st = getState();
-  if (getReservedCashPaise(st) === n) return;   // no-op, don't churn subscribers
-  setState({ portfolio: { ...st.portfolio, reservedCashPaise: n } });
-}
-/**
  * Profit since the start (booked + on paper + dividends) and the return on the money put
  * in. See returnSummary in data/tradeStats.js: cash that arrived outside a
  * trade is capital, not profit.

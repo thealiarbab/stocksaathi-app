@@ -27,7 +27,8 @@ const STUBS = {
   "components/toast.js": `export const toast = (x) => { globalThis.__t.toasts.push(x.kind + ": " + x.message); };`,
   "components/tradeNote.js": `export const pickNote = () => null, showTradeNote = () => {};`,
   "data/marketData.js": `export const getFreshCachedQuote = () => ({ source: "live", pricePaise: 300000, ts: Date.now() }), getCachedQuotes = () => ({ TCS: { pricePaise: 300000 } });`,
-  "db/supabase.js": `export const sb = async () => globalThis.__t.client, sbSignedIn = sb, sbRealtime = async () => null, isSupabaseEnabled = async () => true;
+  "db/supabase.js": `const mine = globalThis.__t.client;      // a page of an earlier test keeps its own server
+    export const sb = async () => mine, sbSignedIn = sb, sbRealtime = async () => null, isSupabaseEnabled = async () => true, hasServer = () => true;
     export const signInState = async () => "ok", notDone = (s) => "Your order was not placed. Try again.";
     export const NO_ANSWER = /^(AbortError|TypeError)\\b|failed to fetch|networkerror|load failed/i;`,
   "auth/accounts.js": `const u = { id: "u1", username: "a", onboarded: true }; export const currentUser = () => u, refreshCurrentUser = async () => u, updateProfile = async () => {}, patchCachedUser = () => {};`,
@@ -276,8 +277,8 @@ for (const [name, side, qty, start, want] of [["buys 5", "BUY", 5, {}, [5, 85000
 
 // ---- the page left, a second tab -------------------------------------------------------------
 { const S = fresh({ steps: [...LOST] }), p = await openPage();
-  p.order("BUY", 5); await wait(1000); T.toasts = [];
-  const again = await openPage(); await wait(12000);
+  p.order("BUY", 5); while (!S.trades.length) await wait(10); T.toasts = [];
+  const again = await openPage(); await wait(25000);
   has("the page was loaded again in the middle: it says what became of the order", T.toasts.join("|"), /[Bb]ought 5 TCS/);
   is("and shows it", again.held(), [5, 85000, 1]); }
 { const S = fresh({ steps: ["lands:3000", "never", "never"] }), p = await openPage();
@@ -285,6 +286,45 @@ for (const [name, side, qty, start, want] of [["buys 5", "BUY", 5, {}, [5, 85000
   const two = await openPage(), r = await two.order("BUY", 5); await wait(4000);
   is("the same order in a second tab while the first has no answer: one trade", [S.trades.length, r.slice(0, 3)], [1, "in:"]);
   is("the second tab shows it once", two.held(), [5, 85000, 1]); }
+
+// ---- 5. a waiting order that is over ------------------------------------------------------
+const wealth = (p) => { const s = p.state.getState(); return (s.portfolio.cashPaise + s.portfolio.reservedCashPaise + (s.holdings.TCS?.qty || 0) * 300000) / 100; };
+const waiting = async (o = {}) => { const S = fresh(o), p = await openPage(); await p.order("BUY", 5, LIMIT); await wait(3000); return { S, p }; };
+{ const { S, p } = await waiting(), o = S.orders[0];
+  is("set aside: still in the total", [wealth(p), p.state.getState().portfolio.reservedCashPaise], [100000, 1450000]);
+  o.status = "filled"; S.holdings.TCS = { qty: 5, avg: 280000 }; S.cash += o.reserved_cash - 1400000;
+  S.trades.push({ id: "f", idempotency_key: "limit:o1", symbol: "TCS", side: "BUY", qty: 5, price_paise: 280000, value_paise: 1400000, created_at: new Date(Date.now()).toISOString() });
+  const at = S.reads; await p.limit.listPendingOrders(); await wait(8000);
+  is("filled while the live line was down: the next look at the list brings the shares too", [p.held(), p.state.getState().portfolio.reservedCashPaise], [[5, 86000, 1], 0]);
+  is("with one reading of the account", S.reads - at, 9); }
+{ const { S, p } = await waiting(); const r = await p.limit.cancelOrder("o1").then(() => "ok", (e) => e.message); await wait(8000);
+  is("cancelled: the cash is back", [r, wealth(p), ...p.held()], ["ok", 100000, 0, 100000, 0]); }
+{ const { S, p } = await waiting(); S.cancel = "lost"; const r = await p.limit.cancelOrder("o1").then(() => "ok", (e) => e.message); await wait(8000);
+  is("cancelled, the answer got lost: it is looked up, no error", [r, wealth(p), ...p.held()], ["ok", 100000, 0, 100000, 0]); }
+{ const { S, p } = await waiting(); S.orders[0].status = "cancelled"; S.cash += 1450000; const r = await p.limit.cancelOrder("o1").then(() => "ok", (e) => e.message); await wait(8000);
+  is("already cancelled is no error", [r, ...p.held()], ["ok", 0, 100000, 0]); }
+{ const { S, p } = await waiting(); S.orders[0].status = "filled"; S.holdings.TCS = { qty: 5, avg: 290000 }; const r = await p.limit.cancelOrder("o1").then(() => "ok", (e) => e.message); await wait(8000);
+  is("already filled is one, and the shares are there", [/filled/.test(r), p.held()[0]], [true, 5]); }
+
+// ---- 6. a reading that failed ----------------------------------------------------------------
+{ const S = fresh({ holdings: TEN }), p = await openPage(); const readAt = p.state.getState().holdingsAt;
+  S.holdings = {}; S.cash = 13000000; S.line = "broken";
+  await p.sync.loadAllFromDb(); is("no line: the old numbers stay", p.held(), [10, 100000, 0]);
+  is("and it is known from when they are", [p.sync.accountOld?.()?.at, readAt > 0], [readAt, true]);
+  S.line = "ok"; await wait(15000);
+  is("read again by itself after some seconds", [p.held(), p.sync.accountOld?.() ?? null], [[0, 130000, 0], null]); }
+{ const S = fresh({ holdings: TEN }), p = await openPage(); S.line = "broken"; await p.sync.loadAllFromDb(); await wait(200000);
+  S.holdings = {}; S.line = "ok"; dispatchEvent(new Event("online")); await wait(6000);
+  is("the internet is back: read at once", p.held()[0], 0);
+  const at = S.reads; await wait(300000); is("and then not again and again", S.reads, at); }
+
+// ---- 7. one of the readings fails -----------------------------------------------------------------
+for (const table of ["portfolios", "holdings", "transactions", "limit_orders"]) {
+  const S = fresh({ holdings: TEN }), p = await openPage(); S.holdings = {}; S.cash = 13000000; S.fail = { [table]: true };
+  await p.sync.loadAllFromDb(); is(`${table} did not come: all of the account stays as it was`, [wealth(p), ...p.held()], [130000, 10, 100000, 0]);
+  S.fail = {}; await wait(15000); is(`${table}: soon all of it is new`, [wealth(p), ...p.held()], [130000, 0, 130000, 0]); }
+{ const S = fresh({ holdings: TEN }), p = await openPage(); S.holdings = {}; S.fail = { coach_messages: true };
+  await p.sync.loadAllFromDb(); is("the chats did not come: the account is new all the same", [p.held()[0], p.sync.accountOld?.() ?? null], [0, null]); }
 
 say(bad ? `test-slow-orders: ${bad} of ${checks} failed` : `test-slow-orders: ok (${checks} checks)`);
 process.exit(bad ? 1 : 0);

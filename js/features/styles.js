@@ -99,7 +99,7 @@ export async function reloadFresh(err) {
   const all = [...urls].filter((u) => u.startsWith(`${location.origin}/assets/`)).slice(0, 60)
     .map((u) => fetch(u, { cache: "reload" }).then((r) => r.arrayBuffer()).catch(() => {}));
   await Promise.race([Promise.all(all), new Promise((done) => setTimeout(done, 4000))]);
-  whenNoOrder(() => window.location.reload(), { sendingOnly: true });
+  whenNoOrder(() => { window.location.reload(); }, { sendingOnly: true });
 }
 
 export function ensureCoachStyles() {

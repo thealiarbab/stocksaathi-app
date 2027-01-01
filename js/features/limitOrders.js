@@ -30,6 +30,7 @@ import { sb, sbRealtime, signInState, notDone, NO_ANSWER } from "../db/supabase.
 import { currentUser } from "../auth/accounts.js";
 import { toast } from "../components/toast.js";
 import { formatPrice } from "../money.js";
+import { getState, accountKnown, getReservedCashPaise } from "../state.js";
 import { sendWaitingOrder, newOrderKey, ORDER_NO_ANSWER } from "./orderCall.js";
 import { duringOrder, keepOrder, noteTold } from "./orderWay.js";
 import { keyFromBefore, orderClear, followUp } from "./unclearOrders.js";
@@ -248,10 +249,22 @@ export async function cancelOrder(orderId) {
   const { data, error } = await duringOrder(() => withRpcTimeout(
     () => client.rpc("cancel_limit_order", { p_order_id: orderId }), 25_000, "cancel_limit_order"
   )).catch((e) => { throw /timed out/.test(String(e?.message)) ? new Error(CANCEL_UNCLEAR) : e; });
+  if (error) listPendingOrders();    // it may have filled, or be cancelled after all: then the account is read too
   if (error && NO_SIGN_IN.test(error.message || "")) throw await signInError(client, "cancelled");
-  if (error) throw new Error(NO_ANSWER.test(error.message || "") ? CANCEL_UNCLEAR : prettifyErr(error.message));
-  listPendingOrders();          // may close the fill listener
+  // "Already cancelled": the first copy of this request did it (db/supabase.js
+  // sends a broken one again). No answer: look what became of the order.
+  const done = error && (/order already cancelled/i.test(error.message || "")
+    || (NO_ANSWER.test(error.message || "") && await isCancelled(client, orderId)));
+  if (error && !done) throw new Error(NO_ANSWER.test(error.message || "") ? CANCEL_UNCLEAR : prettifyErr(error.message));
+  if (!error) listPendingOrders();          // may close the fill listener
   return data;
+}
+
+async function isCancelled(client, orderId) {
+  try {
+    const { data } = await withRpcTimeout(() => client.from("limit_orders").select("status").eq("id", orderId).limit(1), 10_000, "order status");
+    return data?.[0]?.status === "cancelled";
+  } catch { return false; }
 }
 
 // ---- Order events: the server fills, the browser only listens -------------
@@ -286,10 +299,19 @@ function _emitOrders(row) {
 // so whichever page loaded the list also decides whether to stay connected.
 function notePendingOrders(list) {
   if (!Array.isArray(list)) return;            // null = unknown: keep state
+  const ids = new Set(list.map((o) => o.id));
+  const left = [..._pendingIds].some((id) => !ids.has(id));
   _hasPending = list.length > 0;
-  _pendingIds = new Set(list.map((o) => o.id));
+  _pendingIds = ids;
   _syncChannel();
+  // An order is gone from the list, or the cash set aside is another: cash and
+  // holdings changed on the server too. Only both together make a right total.
+  const aside = list.reduce((n, o) => n + (o.side === "BUY" ? Number(o.reserved_cash || 0) : 0), 0);
+  const s = getState();
+  if (left || (accountKnown(s) && aside !== getReservedCashPaise(s))) readAccount();
 }
+const readAccount = () => import("../db/sync.js").then((m) => m.loadAllFromDb({ fresh: true }))
+  .catch((e) => console.warn("[orders] reading the account failed:", e?.message || e));
 
 function _syncChannel() {
   _syncing = _syncing.then(_syncChannelNow, _syncChannelNow).catch((error) => {
@@ -336,10 +358,8 @@ async function _onOrderChange(row) {
     });
   }
   // Cash and holdings changed on the server; pull them once.
-  try {
-    const { loadAllFromDb } = await import("../db/sync.js");
-    await loadAllFromDb({ fresh: true });
-  } catch (e) { console.warn("[orders] reload after order change failed:", e?.message || e); }
+  _pendingIds.delete(row.id);
+  await readAccount();
   _emitOrders(row);
   listPendingOrders();          // may close the channel if nothing is left
 }
@@ -352,10 +372,7 @@ async function _onVisible() {
   if (!Array.isArray(now)) { _syncChannel(); return; }   // not read: listen again all the same
   const stillThere = new Set(now.map((o) => o.id));
   if ([...before].some((id) => !stillThere.has(id))) {
-    try {
-      const { loadAllFromDb } = await import("../db/sync.js");
-      await loadAllFromDb({ fresh: true });
-    } catch {}
+    try { await (await import("../db/sync.js")).loadAllFromDb(); } catch {}      // joins the reading listPendingOrders asked for
     _emitOrders(null);
   }
 }
