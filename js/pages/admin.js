@@ -443,18 +443,11 @@ function ensureOverview(host, main, loadingText) {
 
 function renderOverview(host, main) {
   if (!ensureOverview(host, main, "Loading overview…")) return;
-  const { aggregates: a, byDay, top, rowCounts } = state.overview;
+  const { byDay, top } = state.overview;
   const maxDay = byDay.reduce((b, c) => c.count > b.count ? c : b, { count: 0, day: "" });
   host.innerHTML = `
-    <div class="admin-stats">
-      <div class="stat-tile"><div class="l">Users</div><div class="v tabular">${a.users}</div></div>
-      <div class="stat-tile"><div class="l">Onboarded</div><div class="v tabular">${a.onboarded} <span class="dim text-sm">(${a.onboardedPct}%)</span></div></div>
-      <div class="stat-tile"><div class="l">Traded ever</div><div class="v tabular">${a.active} <span class="dim text-sm">(${a.activePct}%)</span></div></div>
-      <div class="stat-tile"><div class="l">Total portfolio</div><div class="v tabular">${formatRupees((a.totalPortfolioRupees || 0) * 100, { compact: true })}</div></div>
-      <div class="stat-tile"><div class="l">Total cash</div><div class="v tabular">${formatRupees(a.totalCashRupees * 100, { compact: true })}</div></div>
-      <div class="stat-tile"><div class="l">Total trades</div><div class="v tabular">${a.totalTrades}</div></div>
-      <div class="stat-tile"><div class="l">Coach msgs</div><div class="v tabular">${a.totalCoachMessages}</div></div>
-    </div>
+    <div class="admin-stats" data-ov="tiles"></div>
+    <div class="dim text-xs" data-ov="asof"></div>
 
     <div class="card" style="margin-top: var(--sp-4);">
       <div class="card-head"><h3>Sign-ups · last 30 days</h3><span class="dim text-sm">Peak: ${maxDay.count || 0} on ${escapeHtml(maxDay.day || "—")}</span></div>
@@ -465,9 +458,7 @@ function renderOverview(host, main) {
     <div class="admin-overview-grid" style="margin-top: var(--sp-4);">
       <div class="card">
         <div class="card-head"><h3>Row counts (every table)</h3></div>
-        <div class="admin-row-counts">
-          ${Object.entries(rowCounts).map(([k, v]) => `<div class="admin-kv"><span>${escapeHtml(k)}</span><span class="tabular">${v}</span></div>`).join("")}
-        </div>
+        <div class="admin-row-counts" data-ov="rows"></div>
       </div>
       <div class="card">
         <div class="card-head"><h3>Top portfolios</h3></div>
@@ -507,6 +498,50 @@ function renderOverview(host, main) {
   // Leaderboard names open the user drill-down. They were never wired here,
   // so a click only followed href="#".
   wireRowClicks(host, main);
+  paintTotals(host);
+  followTotals(host);
+}
+
+// The tiles and row counts, drawn from the last answer that came in.
+function paintTotals(host) {
+  const { aggregates: a, rowCounts, asOf } = state.overview;
+  const tiles = [
+    ["Users", a.users],
+    ["Onboarded", a.onboarded, a.onboardedPct],
+    ["Traded ever", a.active, a.activePct],
+    ["Total portfolio", formatRupees((a.totalPortfolioRupees || 0) * 100, { compact: true })],
+    ["Total cash", formatRupees(a.totalCashRupees * 100, { compact: true })],
+    ["Total trades", a.totalTrades],
+    ["Coach msgs", a.totalCoachMessages],
+  ];
+  host.querySelector('[data-ov="tiles"]').innerHTML = tiles.map(([label, value, pct]) =>
+    `<div class="stat-tile"><div class="l">${label}</div><div class="v tabular">${value}${pct == null ? "" : ` <span class="dim text-sm">(${pct}%)</span>`}</div></div>`).join("");
+  host.querySelector('[data-ov="rows"]').innerHTML = Object.entries(rowCounts)
+    .map(([k, v]) => `<div class="admin-kv"><span>${escapeHtml(k)}</span><span class="tabular">${v}</span></div>`).join("");
+  const at = new Date(asOf).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata" });
+  host.querySelector('[data-ov="asof"]').textContent = `Totals update every 15 seconds. Last updated ${at} IST. Leaderboards update when you press Refresh. Admin accounts are left out of money and leaderboards.`;
+}
+
+// Asks for the sums again every 15 s, only while this tab is on screen.
+const TOTALS_EVERY_MS = 15_000;
+let totalsTimer = 0;
+function followTotals(host) {
+  clearInterval(totalsTimer);
+  let asking = false;
+  totalsTimer = setInterval(async () => {
+    if (!host.isConnected || !host.querySelector('[data-ov="tiles"]')) return clearInterval(totalsTimer);
+    if (asking || document.hidden || currentTab !== "overview" || !state.overview) return;
+    asking = true;
+    try {
+      const t = await adminGet("/api/ai?op=admin-overview&totals=1");
+      if (!state.overview || !host.querySelector('[data-ov="tiles"]')) return;
+      Object.assign(state.overview.aggregates, t.aggregates);
+      Object.assign(state.overview.rowCounts, t.rowCounts);
+      state.overview.asOf = t.asOf;
+      paintTotals(host);
+    } catch { /* the last numbers and their time stay on screen */ }
+    finally { asking = false; }
+  }, TOTALS_EVERY_MS);
 }
 function renderLeaderboard(rows, fmt) {
   if (!rows?.length) return `<div class="muted text-sm" style="padding: var(--sp-3);">No data yet.</div>`;
