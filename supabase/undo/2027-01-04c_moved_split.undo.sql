@@ -1,32 +1,107 @@
 -- Undo of 2027-01-04c_moved_split.sql. The website first: its reader sends the days of
 -- the list, and the function before cannot read them. The two columns stay: they say
 -- who got a split before its day was moved.
+--
+-- It stops while there is a split with another day that students got on the old one:
+-- the text before would give it to them a second time.
 begin;
 set local lock_timeout = '3s';
+do $stop$
+declare v_who text;
+begin
+  select string_agg(distinct e.symbol || ' ' || e.ex_date, ', ') into v_who
+    from public.share_events e join public.holding_adjustments a on a.symbol = e.symbol and a.ex_date = any(e.moved_from)
+   where not exists (select 1 from public.holding_adjustments b where b.user_id = a.user_id and b.symbol = e.symbol and b.ex_date = e.ex_date);
+  if v_who is not null then
+    raise exception 'STOP: students got % before its day was moved and would get it again. Nothing was changed.', v_who;
+  end if;
+end $stop$;
+
 do $mig$
-declare v_def text := replace(pg_get_functiondef('public.admin_apply_share_events(boolean)'::regprocedure), E'\r', '');
-  v_old1 constant text := replace($t$       and not exists (select 1 from public.holding_adjustments a
-                        where a.user_id = u.user_id and a.symbol = e.symbol and (a.ex_date = e.ex_date
-                          -- Got it before the day was moved, and has not sold all and bought anew since.
-                          or (a.ex_date = any(e.moved_from) and not exists (select 1 from public.holdings n
+declare
+  v_def text := replace(pg_get_functiondef('public.admin_apply_share_events(boolean)'::regprocedure), E'\r', '');
+  v_old text; v_new text; i int;
+  v_rows constant text[] := array[
+    [$a$a.symbol = e.symbol and (a.ex_date = e.ex_date
+                          or ((a.ex_date = any(e.moved_from) or (abs(a.ex_date - e.ex_date) <= 60 and abs(ln(a.factor / e.factor)) < 0.01))
+                            and not exists (select 1 from public.holdings n
                                 where n.user_id = a.user_id and n.symbol = a.symbol and n.first_bought_at > a.applied_at))))
-$t$, E'\r', '');
-  v_new1 constant text := replace($t$       and not exists (select 1 from public.holding_adjustments a
-                        where a.user_id = u.user_id and a.symbol = e.symbol and a.ex_date = e.ex_date)
-$t$, E'\r', '');
-  v_old2 constant text := replace($t$l.status = 'pending' and l.created_at < v_open
-                and not exists (select 1 from public.share_event_log g where g.kind = 'order' and g.row_id = l.id and g.symbol = l.symbol and g.ex_date = any(r.moved_from))
+$a$,
+     $a$a.symbol = e.symbol and a.ex_date = e.ex_date)
+$a$],
+    [$a$l.status = 'pending' and l.created_at < v_open
+                and not exists (select 1 from public.share_event_log g
+                      where g.kind = 'order' and g.row_id = l.id and g.symbol = l.symbol and g.ex_date <> r.ex_date and abs(g.ex_date - r.ex_date) <= 60
+                        and (g.detail->>'qty')::numeric > 0 and abs(ln(l.qty / (g.detail->>'qty')::numeric / r.factor)) < 0.01)
               for update loop
-$t$, E'\r', '');
-  v_new2 constant text := replace($t$l.status = 'pending' and l.created_at < v_open for update loop
-$t$, E'\r', '');
+$a$,
+     $a$l.status = 'pending' and l.created_at < v_open for update loop
+$a$],
+    [$a$set qty = case when o.side = 'SELL' and exists (select 1 from public.holding_adjustments a where a.user_id = o.user_id and a.symbol = r.symbol
+                             and a.ex_date = any(r.moved_from) and a.applied_at < o.created_at)
+                          and not exists (select 1 from public.holding_adjustments a where a.user_id = o.user_id and a.symbol = r.symbol and a.ex_date = r.ex_date)
+                        then o.qty else public._whole_shares(o.qty * r.factor, r.symbol) end, limit$a$,
+     $a$set qty = public._whole_shares(o.qty * r.factor, r.symbol), limit$a$]];
 begin
   if position('moved_from' in v_def) = 0 then return; end if;   -- done already
-  if (length(v_def) - length(replace(v_def, v_old1, ''))) <> length(v_old1) or (length(v_def) - length(replace(v_def, v_old2, ''))) <> length(v_old2) then
-    raise exception 'STOP: the text of admin_apply_share_events is not the one expected. Nothing was changed.';
-  end if;
-  execute replace(replace(v_def, v_old1, v_new1), v_old2, v_new2);
+  for i in 1 .. array_length(v_rows, 1) loop
+    v_old := replace(v_rows[i][1], E'\r', ''); v_new := replace(v_rows[i][2], E'\r', '');
+    if length(v_def) - length(replace(v_def, v_old, '')) <> length(v_old) then
+      raise exception 'STOP: admin_apply_share_events(boolean), part %, is not the text expected. Nothing was changed.', i;
+    end if;
+    v_def := replace(v_def, v_old, v_new);
+  end loop;
+  execute v_def;   -- the whole function, once
 end $mig$;
+
+do $mig$
+declare
+  v_def text := replace(pg_get_functiondef('public._fill_limit_order_core(uuid, bigint, boolean, bigint)'::regprocedure), E'\r', '');
+  v_old text; v_new text; i int;
+  v_rows constant text[] := array[
+    [$a$  if public._split_not_come(p_order_id, v_fill_price) then
+    perform public._ops_notify('split-not-come:' || v_order_symbol, interval '20 hours', 'A split is on file, but the price does not show it',
+      v_order_symbol || ' at Rs ' || to_char(v_fill_price / 100.0, 'FM999999990.00') || '. Its waiting orders wait. Has the exchange moved the day?');
+    return jsonb_build_object('ok', false, 'waiting', true, 'reason', 'split_not_come', 'user_id', v_user_id);
+  end if;
+  if v_type <> 'MF' and public._split_not_on_file($a$,
+     $a$  if v_type <> 'MF' and public._split_not_on_file($a$]];
+begin
+  if position('_split_not_come' in v_def) = 0 then return; end if;   -- done already
+  for i in 1 .. array_length(v_rows, 1) loop
+    v_old := replace(v_rows[i][1], E'\r', ''); v_new := replace(v_rows[i][2], E'\r', '');
+    if length(v_def) - length(replace(v_def, v_old, '')) <> length(v_old) then
+      raise exception 'STOP: _fill_limit_order_core(uuid, bigint, boolean, bigint), part %, is not the text expected. Nothing was changed.', i;
+    end if;
+    v_def := replace(v_def, v_old, v_new);
+  end loop;
+  execute v_def;   -- the whole function, once
+end $mig$;
+
+do $mig$
+declare
+  v_def text := replace(pg_get_functiondef('public.admin_apply_symbol_changes(boolean)'::regprocedure), E'\r', '');
+  v_old text; v_new text; i int;
+  v_rows constant text[] := array[
+    [$a$insert into public.share_events (symbol, ex_date, factor, subject, orders_done_at, moved_from, off_list, by_hand)
+      select r.new_symbol, e.ex_date, e.factor, e.subject, e.orders_done_at, e.moved_from, e.off_list, e.by_hand from$a$,
+     $a$insert into public.share_events (symbol, ex_date, factor, subject, orders_done_at)
+      select r.new_symbol, e.ex_date, e.factor, e.subject, e.orders_done_at from$a$]];
+begin
+  if position('moved_from' in v_def) = 0 then return; end if;   -- done already
+  for i in 1 .. array_length(v_rows, 1) loop
+    v_old := replace(v_rows[i][1], E'\r', ''); v_new := replace(v_rows[i][2], E'\r', '');
+    if length(v_def) - length(replace(v_def, v_old, '')) <> length(v_old) then
+      raise exception 'STOP: admin_apply_symbol_changes(boolean), part %, is not the text expected. Nothing was changed.', i;
+    end if;
+    v_def := replace(v_def, v_old, v_new);
+  end loop;
+  execute v_def;   -- the whole function, once
+end $mig$;
+
+drop function if exists public._split_put_back(text, date, numeric);
+drop function if exists public._split_not_come(uuid, numeric);
+drop function if exists public._split_in_prices(text, date, numeric, numeric);
 
 -- p: [[symbol, ex_date, factor, subject], ...] from scripts/sync_share_events.py.
 -- A ratio that already reached a student's holding is never changed.
