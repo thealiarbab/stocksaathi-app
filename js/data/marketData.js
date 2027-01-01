@@ -151,20 +151,22 @@ function loadPersistedQuotes() {
 const SPLITS_KEY = "ss.splits.v1";
 let _splitsSaved = "";
 try {
-  _splitsSaved = localStorage.getItem(SPLITS_KEY) || "";
-  const { at, found } = JSON.parse(_splitsSaved || "{}");
+  const { at, found } = JSON.parse(localStorage.getItem(SPLITS_KEY) || "{}");
+  _splitsSaved = JSON.stringify(found || {});
   if (Date.now() - at < PERSIST_MAX_AGE_MS) learnEvents(found);
+  else _splitsSaved = "";
 } catch {}
 const _splitListeners = new Set();
 /** Called when an answer named a split this page did not know. */
 export function onSplitFound(fn) { _splitListeners.add(fn); }
 function _learnSplits(found) {
   if (!found) return;      // the server has not looked yet
-  const any = learnEvents(found), none = !Object.keys(found).length;
-  try {
-    if (none && _splitsSaved) localStorage.removeItem(SPLITS_KEY);
-    else if (any) localStorage.setItem(SPLITS_KEY, JSON.stringify({ at: Date.now(), found }));
-    _splitsSaved = none ? "" : "1";
+  const any = learnEvents(found), names = JSON.stringify(found);
+  // Kept as the server says it now: one that was taken back is not there any more.
+  if (names !== _splitsSaved) try {
+    if (names === "{}") localStorage.removeItem(SPLITS_KEY);
+    else localStorage.setItem(SPLITS_KEY, JSON.stringify({ at: Date.now(), found }));
+    _splitsSaved = names;
   } catch {}
   if (any) for (const fn of _splitListeners) { try { fn(); } catch {} }
 }

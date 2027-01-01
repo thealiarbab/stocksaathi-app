@@ -105,4 +105,19 @@ const yesterday = new Date(dayMs - 86400000 + 19800000).toISOString().slice(0, 1
 ok(learnEvents({ FOUNDNOW: [[yesterday, 5]], BOSCHLTD: [["2026-12-22", 20]] }) === true && SHARE_EVENTS.BOSCHLTD.length === 1, "a new one; one the file has for a day close by counts once");
 ok(computeTradeStats(jo).realisedPaise === 50, "sold on the morning of the split: +0.50");
 ok(learnEvents({ FOUNDNOW: [[yesterday, 5]] }) === false && SHARE_EVENTS.FOUNDNOW.length === 1, "named again: once");
+// The morning of the split on the page: the server has divided the close before (size_day) and
+// the next page knows every split the last answer named, not one that was taken back.
+const kept = new Map(); globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k), key: () => null, length: 0 };
+let answer = { PAGEA: [[day, 1.25]], PAGEB: [[day, 5]] };
+globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, splits: answer, quotes: {
+  PAGEA: { symbol: "PAGEA", price: 92.13, prev_close: 115.16, change_pct: -0.2, ts_ms: Date.now(), size_day: day, source: "yahoo" } } }) });
+const { getQuoteBatch } = await import("../js/data/marketData.js");
+const q1 = (await getQuoteBatch(["PAGEA"])).PAGEA;
+ok(q1.prevClosePaise === 11516 && q1.changePct === -0.2, "a fall of 20% on the day of a bonus is -20%, not 0%");
+const names = () => Object.keys(JSON.parse(kept.get("ss.splits.v1") || '{"found":{}}').found).sort().join();
+ok(names() === "PAGEA,PAGEB", "both are kept for the next page");
+answer = { PAGEA: [[day, 1.25]] }; await getQuoteBatch(["OTHERONE"]);
+ok(names() === "PAGEA", "PAGEB was taken back: the next page does not begin with it");
+answer = {}; await getQuoteBatch(["OTHERTWO"]);
+ok(names() === "", "all in the site's own list: nothing kept");
 console.log(`test-share-events: ok (${n} checks)`);

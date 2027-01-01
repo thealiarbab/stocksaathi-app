@@ -474,15 +474,18 @@ def settle(quotes, now_ms=None):
     split_done says whether the database has changed the shares and orders.
     """
     now = now_ms or int(time.time() * 1000)
-    todo = {s: ev.near(s, now) for s in quotes}
+    todo = {s: ev.near(s.removesuffix(".BO"), now) for s in quotes}
     todo = {s: e for s, e in todo.items() if e}
     if not todo:
         return quotes
-    rows = _newest_rows(list(todo), ev.day_of(now + ev.DAY))
+    rows = _newest_rows([s for s in todo if not s.endswith(".BO")], ev.day_of(now + ev.DAY))
     for s, near in todo.items():
         q = quotes[s] if quotes[s] and quotes[s].get("price") else None
         ts = (q.get("ts_ms") or 0) if q else 0
         past = [d for d, _ in near if ev.turns(d) <= now]
+        # Before its first trade NSE has no closes of a BSE share to work with.
+        if s.endswith(".BO") and (ev.day_of(ts) not in past or ts < ev.opens(past[-1]) or len(past) < len(near)):
+            continue
         if past and ts < ev.opens(past[-1]):
             day = past[-1]
             base = _base(s, rows.get(s), q, now, day)
@@ -492,6 +495,8 @@ def settle(quotes, now_ms=None):
         elif past and ev.day_of(ts) in past:
             # Traded on the day of the event: the close before it, divided.
             prev = eod_prev_closes({s: q}).get(s)
+            if not prev and "." not in s:      # a BSE share asked for without the ending
+                prev = eod_prev_closes({s + ".BO": q}).get(s + ".BO")
             if prev:
                 q.update(prev_close=prev, change_pct=(q["price"] - prev) / prev, size_day=ev.day_of(ts))
         if q and len(past) < len(near):

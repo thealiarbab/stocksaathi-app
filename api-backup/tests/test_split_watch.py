@@ -167,6 +167,20 @@ def test_the_pages_ask_with_the_ending_of_bse(monkeypatch):
     assert out["JOJO.BO"]["price"] == 28.80 and out["JOJO.BO"]["prev_close"] == 28.79
 
 
+@pytest.mark.parametrize("name", ["JOJO.BO", "JOJO"])
+def test_the_close_before_is_divided_once_also_on_the_page(monkeypatch, name):
+    """Bonus of 1 for 4, and the price falls by 20% on that day. 143.95 is 115.16 in the new
+    size. Without size_day the page cannot tell, divides it again and shows 0.00%."""
+    now, today, reads = _prices(monkeypatch, [1.25])
+    monkeypatch.setattr(ev, "opens", lambda d: ev.at(d, 0))       # at any hour of the day
+    monkeypatch.setattr(ev, "turns", lambda d: ev.at(d, 0))
+    fresh = pc.apply_eod_prev({name: {**_quote(now), "symbol": name, "price": 92.13}})[name]
+    assert (fresh["prev_close"], fresh["size_day"]) == (115.16, today)
+    # The same out of the memory of the server, saved before the split was known.
+    kept = pc.settle({name: {"symbol": name, "price": 92.13, "prev_close": 143.95, "ts_ms": now, "cached": True}})[name]
+    assert (kept["prev_close"], kept["size_day"]) == (115.16, today) and round(kept["change_pct"], 3) == -0.2
+
+
 def test_every_answer_to_a_page_names_what_its_file_does_not_have(monkeypatch):
     """Who sold all his JOJO on the day asks for other prices only, and his profit on
     past trades needs the split too. Then once in five minutes is enough."""
