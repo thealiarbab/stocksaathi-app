@@ -52,6 +52,35 @@ def test_each_dividend_stands_on_its_own_and_none_twice():
         ["PATANJALI", "2026-08-21", "interim", 1, "0.80"], ["PATANJALI", "2026-08-21", "interim", 2, "1.50"]]
 
 
+def test_one_dividend_in_two_spellings_is_one():
+    def got(*words):
+        return [r[2:5] for r in s.lines([row("X", w) for w in words])]
+    assert got("Interim Dividend - Rs 5 Per Share", "INTERIM DIVIDEND - RS 5 PER SHARE", "Interim Dividend - Rs 5/- Per Share",
+               "Interim Dividend - Rs 5.00 Per Sh") == [["interim", 1, "5"]]
+    assert got("Dividend - Rs 14 Per Share/Special Dividend - Rs 6 Per Share", "DIVIDEND - RS 14 PER SHARE") == [["dividend", 1, "14"], ["special", 1, "6"]]
+    assert got("Dividend 50%", "DIVIDEND 50%") == [["unclear", 1, None]]
+    # Two in one line, or with two amounts: two. The database tells the owner of the second.
+    assert got("Interim Dividend - Rs 2 Per Share/Interim Dividend - Rs 2 Per Share") == [["interim", 1, "2"], ["interim", 2, "2"]]
+    assert got("Interim Dividend - Rs 5 Per Share", "Interim Dividend - Rs 5.50 Per Share") == [["interim", 1, "5"], ["interim", 2, "5.50"]]
+
+
+def test_paise_behind_the_point_are_not_rupees():
+    for words in ("Dividend - Re.50 Per Share", "Dividend - Rs.05 Per Share"):
+        assert s.parts(words) is None, words
+    for words, want in (("Dividend - Rs.5 Per Share", "5"), ("Dividend - Re.1 Per Share", "1"), ("Dividend - Re.0.50 Per Share", "0.50"), ("Dividend - Re 1/- Per Share", "1")):
+        assert s.parts(words) == [("dividend", want)], words
+
+
+def test_payout_of_an_etf_reaches_the_owner():
+    for words in ("IDCW - Rs 2 Per Unit", "Income Distribution Cum Capital Withdrawal - Rs 2 Per Unit"):
+        assert [r[2:5] for r in s.lines([row("X", words)])] == [["unclear", 1, None]], words
+
+
+def test_a_line_without_a_day_does_not_stop_the_list():
+    assert [r[0] for r in s.lines([row("X", "Dividend - Rs 5 Per Share", day=None), row("Y", "Dividend - Rs 5 Per Share"),
+                                   {"subject": "Dividend - Rs 5 Per Share", "series": "EQ", "exDate": "29-Dec-2026"}])] == ["Y"]
+
+
 def test_what_is_no_dividend_of_a_share_stays_out():
     assert s.lines([
         row("TCS", "Buy Back"), row("TCS", "Interest Payment", series="GS"),
