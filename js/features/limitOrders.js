@@ -30,7 +30,9 @@ import { sb, sbRealtime, signInState, notDone, NO_ANSWER } from "../db/supabase.
 import { currentUser } from "../auth/accounts.js";
 import { toast } from "../components/toast.js";
 import { formatPrice } from "../money.js";
-import { sendWaitingOrder, ORDER_NO_ANSWER } from "./orderCall.js";
+import { sendWaitingOrder, newOrderKey, ORDER_NO_ANSWER } from "./orderCall.js";
+import { duringOrder, keepOrder, noteTold } from "./orderWay.js";
+import { keyFromBefore, orderClear, followUp } from "./unclearOrders.js";
 
 async function withRpcTimeout(promiseFactory, timeoutMs, label) {
   let timer = null;
@@ -150,7 +152,10 @@ function orderUnclear() {
 // server forces "MF" for any fund symbol.
 // amountPaise (fund buy) is the typed amount: the server holds exactly that.
 // sellAll (fund redemption) sells every unit held, whatever qty says.
-export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orderType = "LIMIT", amountPaise = null, sellAll = false }) {
+// label: what the student calls it, for a fund.
+// The answer has earlier: true when it is the order of an earlier try that got
+// no answer: nothing new was placed.
+export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orderType = "LIMIT", amountPaise = null, sellAll = false, label = symbol }) {
   console.info("[limit] placeLimitOrder start", { symbol, side, qty, limitPricePaise, orderType });
   const client = await sb();
   if (!client) throw new Error("Backend not configured — log in first.");
@@ -179,10 +184,31 @@ export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orde
   const t0 = Date.now();
   // Sent with a key, so a call without an answer is asked again and never
   // places a second order (orderCall.js). Throws isTimeout when nobody knows.
-  const { data, error } = await sendWaitingOrder(
-    (name, args) => client.rpc(name, args),
-    { symbol, side, qty, limitPricePaise, orderType, amountPaise, sellAll },
-  );
+  // The same order sent before without an answer: with the key of that one.
+  const uid = currentUser()?.id;
+  const byAmount = side === "BUY" && amountPaise > 0;
+  const what = [orderType, orderType === "LIMIT" ? Math.round(limitPricePaise) : "", sellAll ? "all" : byAmount ? Math.round(amountPaise) : qty].join("|");
+  const before = await keyFromBefore({ uid, kind: "waiting", symbol, side, what });
+  const send = (key) => {
+    keepOrder({ uid, key, kind: "waiting", symbol, side, what, text: byAmount ? `${formatPrice(amountPaise)} of ${label}` : `${_qty(qty)} ${orderType === "MF" ? "units of " : ""}${label}` });
+    return duringOrder(() => sendWaitingOrder(
+      (name, args) => client.rpc(name, args),
+      { symbol, side, qty, limitPricePaise, orderType, amountPaise, sellAll }, { key },
+    )).catch((e) => {
+      if (e?.isTimeout && e.key) followUp(key, uid, () => currentUser()?.id === uid);
+      else orderClear(key);
+      throw e;
+    });
+  };
+  let key = before || newOrderKey();
+  let { data, error } = await send(key);
+  // He cancelled that one since: this is a new order.
+  if (before && data?.idempotent && (data.status === "cancelled" || data.status === "expired")) {
+    orderClear(key);
+    key = newOrderKey();
+    ({ data, error } = await send(key));
+  } else if (before && data?.idempotent) data = { ...data, earlier: true };
+  if (error && before && !/another order/.test(error.message || "")) noteTold(key); else orderClear(key);
   console.info(`[limit] RPC done in ${Date.now() - t0}ms`, { ok: !error, hasData: !!data });
   if (error) {
     console.error("[limit] RPC error:", error);
@@ -219,9 +245,9 @@ export async function cancelOrder(orderId) {
   const client = await sb();
   if (!client) throw new Error("Backend not configured.");
   if (navigator.onLine === false) throw new Error(notDone("offline", "cancelled"));
-  const { data, error } = await withRpcTimeout(
+  const { data, error } = await duringOrder(() => withRpcTimeout(
     () => client.rpc("cancel_limit_order", { p_order_id: orderId }), 25_000, "cancel_limit_order"
-  ).catch((e) => { throw /timed out/.test(String(e?.message)) ? new Error(CANCEL_UNCLEAR) : e; });
+  )).catch((e) => { throw /timed out/.test(String(e?.message)) ? new Error(CANCEL_UNCLEAR) : e; });
   if (error && NO_SIGN_IN.test(error.message || "")) throw await signInError(client, "cancelled");
   if (error) throw new Error(NO_ANSWER.test(error.message || "") ? CANCEL_UNCLEAR : prettifyErr(error.message));
   listPendingOrders();          // may close the fill listener

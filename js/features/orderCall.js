@@ -53,7 +53,7 @@ const missingCall = (e) => e?.code === "PGRST202" || e?.code === "42501";
 // "20"), and a gateway in between (502, 504, 52x) with its own page and no
 // code. A real refusal always has the database's code.
 const BROKEN = /^(AbortError|TypeError)\b|failed to fetch|networkerror|load failed/i;
-const noAnswer = (res) => {
+export const noAnswer = (res) => {
   const e = res?.error;
   if (!e) return false;
   if (res.status === 0 || res.status === 408 || BROKEN.test(e.message || "")) return true;
@@ -63,7 +63,7 @@ const noAnswer = (res) => {
 // After a try without an answer, a "no" to the second one counts only when it
 // comes from the order function itself: it looked for the key first. A sign-in
 // that ran out or a database that is busy says nothing about the first try.
-const saysNothing = (e) => !!e && (e.code !== "P0001" || /not logged in/i.test(e.message || ""));
+export const saysNothing = (e) => !!e && (e.code !== "P0001" || /not logged in/i.test(e.message || ""));
 
 /**
  * rpc(name, args) is client.rpc. Resolves to {data, error} like client.rpc.

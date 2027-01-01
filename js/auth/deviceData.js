@@ -21,6 +21,7 @@ const STATE_PREFIX = "ss.userstate.";
 // Written only while someone is signed in.
 const ACCOUNT_KEYS = [
   "ss.portfolioDigest.v1", "ss.reportCardAi.v2", "ss.rcWeeks.v2", "ss.rcSignals.v1", "ss.chatlog.v1",
+  "ss.orders.unclear.v1",
 ];
 // Also written for a visitor who is not signed in, so only a logout clears them.
 const PERSON_KEYS = [

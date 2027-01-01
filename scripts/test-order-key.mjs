@@ -133,7 +133,7 @@ for (const how of Object.keys(REFUSED)) {
     .filter((f) => f.endsWith(".js") && !f.startsWith("vendor/") && /["'`]place_limit_order(_v2)?["'`]/.test(read(f)));
   check("only orderCall.js names the call", senders.join() === "features/orderCall.js", senders.join());
   const flow = read("pages/stock/orderFlow.js"), steps = read("pages/stock/orderSteps.js"), old = read("pages/stockDetail.js");
-  check("a fund order carries the amount and sellAll", /orderType: "MF", amountPaise: side === "BUY" \? amountPaise : null, sellAll \}/.test(flow));
+  check("a fund order carries the amount and sellAll", /orderType: "MF", amountPaise: side === "BUY" \? amountPaise : null, sellAll\b/.test(flow));
   check("new look: the plan's sellAll is sent", /sendMfOrder\(inst, plan\.side, plan\.qty, plan\.navPaise, plan\.amountPaise, plan\.sellAll,/.test(flow) && /sellAll: !buy\(\) && st\.units != null && st\.pct === "100"/.test(steps));
   check("old look: the filled-in amount means every unit", /placeMfOrder\(inst, "SELL", [^)]*\)?, \{ sellAll \}\)/.test(old)); }
 

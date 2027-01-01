@@ -10,8 +10,10 @@
 // =============================================================================
 
 import { currentUser } from "./auth/accounts.js";
-import { dbApplyTrade, dbAddWatchlist, dbRemoveWatchlist, dbAddCoachMessage, ensureAuthedOrRedirect, handleSessionLost } from "./db/sync.js";
+import { dbApplyTrade, dbAddWatchlist, dbRemoveWatchlist, dbAddCoachMessage, ensureAuthedOrRedirect, handleSessionLost, loadAllFromDb } from "./db/sync.js";
 import { sb } from "./db/supabase.js";
+import { duringOrder, keepOrder, noteTold } from "./features/orderWay.js";
+import { keyFromBefore, orderClear, followUp } from "./features/unclearOrders.js";
 import { setCompactKeepsPaise } from "./money.js";
 
 // The default an account starts with. One account can be given a different
@@ -424,30 +426,53 @@ export async function applyTrade({ symbol, side, qty, pricePaise, biasFlags = []
     // /login rather than booking a trade nobody will honour.
     await ensureAuthedOrRedirect(client);
 
+    // The same order may have gone out before without an answer: then it goes
+    // with the key of that one, and the server cannot book it twice.
+    const uid = s.user.id, what = String(qty);
+    const before = await keyFromBefore({ uid, kind: "trade", symbol, side, what });
+    const key = before || idempotencyKey || genId();
+    const inList = () => getState().transactions.find((t) => t.idempotencyKey === key);
+    const there = inList();
+    if (there) { orderClear(key); return { ...there, earlier: true }; }
+    keepOrder({ uid, key, kind: "trade", symbol, side, what, text: `${Number(qty).toLocaleString("en-IN", { maximumFractionDigits: 4 })} ${symbol}` });
     try {
-      const res = await dbApplyTrade({ symbol, side, qty, pricePaise, idempotencyKey, biasFlags });
-      // apply_trade always books its own quote_cache price; pricePaise is only
-      // what the screen showed. Record what was actually booked so cash,
-      // average cost, the toast and the coach all match the ledger.
-      const bookedPaise = Number(res?.price_paise) > 0 ? Number(res.price_paise) : pricePaise;
-      const txn = makeLocalTxn({
-        symbol, side, qty, pricePaise: bookedPaise,
-        valuePaise: Math.round(qty * bookedPaise), biasFlags, idempotencyKey,
+      return await duringOrder(async () => {
+        const res = await dbApplyTrade({ symbol, side, qty, pricePaise, idempotencyKey: key, biasFlags });
+        orderClear(key);
+        const earlier = !!before && !!res?.idempotent;
+        // The account was read meanwhile and has it: adding it would count it twice.
+        const read = inList();
+        if (read) return { ...read, earlier };
+        // apply_trade always books its own quote_cache price; pricePaise is only
+        // what the screen showed. Record what was actually booked so cash,
+        // average cost, the toast and the coach all match the ledger.
+        const bookedPaise = Number(res?.price_paise) > 0 ? Number(res.price_paise) : pricePaise;
+        const txn = makeLocalTxn({
+          symbol, side, qty, pricePaise: bookedPaise,
+          valuePaise: Math.round(qty * bookedPaise), biasFlags, idempotencyKey: key,
+        });
+        applyLocalTradeEffect(txn);
+        return { ...txn, earlier, priceAdjusted: !earlier && bookedPaise !== pricePaise, shownPaise: pricePaise };
       });
-      applyLocalTradeEffect(txn);
-      return { ...txn, priceAdjusted: bookedPaise !== pricePaise, shownPaise: pricePaise };
     } catch (e) {
       const msg = String(e?.message || "");
       if (msg === "trade_timeout") {
         // Do not invite a second order: the first one has often been booked.
-        throw new Error("Your connection is very slow, so we couldn't confirm this trade. It may still have gone through: check your portfolio in a minute before placing it again.");
+        followUp(key, uid, () => _activeUserId === uid);
+        throw new Error("Your connection is very slow, so we couldn't confirm this trade yet. It may have gone through, so don't place it again. We keep checking and tell you here.");
       }
+      // A clear no. An earlier copy without an answer could still arrive: then
+      // the key stays, for the same order only.
+      if (before || e?.sentBefore) noteTold(key); else orderClear(key);
       // Only dbApplyTrade's own sentence for a sign-in that is gone. "auth" or
       // "permission" inside a refusal used to log the student out and hide the
       // reason.
       if (/^Your session expired/.test(msg)) await handleSessionLost();
       // Real business errors (insufficient cash / holding) bubble up as-is.
       throw e;
+    } finally {
+      // Clear or not: the server has the last word on cash and holdings.
+      loadAllFromDb({ afterOrder: true }).catch(() => {});
     }
   }
 
@@ -482,6 +507,9 @@ function applyLocalTradeEffect(txn) {
   setState(state => {
     const { symbol, side, qty, pricePaise, valuePaise } = txn;
     const cur = heldToday(state, symbol), updatedAt = +serverNow();
+    // Sold, and this page does not have the shares (another tab bought them):
+    // nothing to work out here, the account is read right after.
+    if (side === "SELL" && !(cur?.qty >= qty - 1e-9)) return state;
     let nextHoldings;
     if (side === "BUY") {
       const newQty = (cur?.qty || 0) + qty;

@@ -17,10 +17,16 @@ import { allMessages } from "../features/chatBranches.js";
 import { deletedHere, untoldDeleted } from "../features/chatSessions.js";
 import { normalizeLookupProvenance } from "../coach/lookupProvenance.js";
 import { rememberWanted } from "../features/wantedPage.js";
+import { ordersOnWay, orderChanges, onOrdersDone } from "../features/orderWay.js";
+import { noAnswer, saysNothing } from "../features/orderCall.js";
+import { followKept } from "../features/unclearOrders.js";
 
 let _booted = false;
 let _syncing = null;    // the load that is running
 let _again = false;     // an order was placed meanwhile: read once more
+let _from = -1;         // orderChanges() when it began
+let _missed = false;    // a reading met an order on its way, so its cash and holdings were not used
+onOrdersDone(() => { if (_missed) loadAllFromDb({ afterOrder: true }).catch(() => {}); });
 
 // 5-second race around any supabase-js auth call. The internal GoTrue
 // `_acquireLock` mutex can deadlock in supabase-js 2.45.4 when
@@ -45,6 +51,12 @@ function pushBack(uid) {
   if (_pushBackFor === uid) return;
   _pushBackFor = uid;
   import("../features/notifications.js").then((m) => m.resumePush(uid)).catch(() => {});
+}
+// Signed in and the account was asked for: alerts back on, and orders an earlier
+// page got no answer for are looked up.
+function signedIn(uid) {
+  pushBack(uid);
+  followKept(uid, () => currentUser()?.id === uid);
 }
 
 // Opened as signed in, and the server has not said yes or no to it so far.
@@ -86,7 +98,7 @@ export async function bootSync() {
         if (session?.user) {
           unconfirmed = false;
           await loadAllFromDb();
-          pushBack(session.user.id);
+          signedIn(session.user.id);
         } else if (event === "SIGNED_OUT") {
           // Signed out in another tab, or the session expired: clear up here
           // too. Not for a visitor (sign-up also sends SIGNED_OUT), and not if
@@ -114,7 +126,7 @@ export async function bootSync() {
       unconfirmed = false;
       await refreshCurrentUser();
       await loadAllFromDb();
-      pushBack(sessData.session.user.id);
+      signedIn(sessData.session.user.id);
     } else if (unconfirmed) {
       // The page opened as signed in, and the server has refused that login
       // since (auth-js then deletes it). Without internet it is still stored.
@@ -136,10 +148,11 @@ export async function bootSync() {
  * Pull portfolio / holdings / transactions / watchlist
  * from the DB into local state. Called on auth + periodically.
  */
-export function loadAllFromDb({ fresh = false } = {}) {
+export function loadAllFromDb({ fresh = false, afterOrder = false } = {}) {
   // One load at a time: whoever asks meanwhile waits for the running one. After
   // an order (fresh) that one may have read too early, so another follows it.
-  if (_syncing) { if (fresh) _again = true; return _syncing; }
+  // afterOrder: for an order of this page, which knows whether it was too early.
+  if (_syncing) { if (fresh || (afterOrder && _from !== orderChanges())) _again = true; return _syncing; }
   _syncing = (async () => {
     do { _again = false; await loadOnce(); } while (_again);
   })().finally(() => { _syncing = null; });
@@ -177,6 +190,8 @@ async function loadOnce() {
     if (!uid) return;
 
     const readAt = +serverNow();      // before the reading: a split in between counts as not seen (data/splitDay.js)
+    const began = Date.now(), onWay = ordersOnWay();
+    _from = orderChanges();
     const [pf, holdings, txns, wl, msgs, hist, held, divs] = await Promise.all([
       client.from("portfolios").select("*").eq("user_id", uid).maybeSingle(),
       client.from("holdings").select("*").eq("user_id", uid),
@@ -211,6 +226,12 @@ async function loadOnce() {
     // means the sign-in could not be renewed and the reads went out as a
     // visitor's: that is no answer about this student either.
     if (!pf.error && !pf.data && !holdings.data?.length && !txns.data?.length) return;
+
+    // An order of this page left or was answered during the reading: part of it
+    // may be from before and part from after. Cash, holdings and trades stay as
+    // they are, and all is read again once no order is on its way.
+    _missed = onWay || ordersOnWay() || _from !== orderChanges();
+    if (_missed && !ordersOnWay()) _again = true;
 
     // A read that failed keeps what is on screen. Only an answer from the
     // server may empty the holdings, the trades or the watchlist.
@@ -254,6 +275,10 @@ async function loadOnce() {
       eventType: m.event_type, triggerSymbol: m.trigger_symbol,
       payload: m.payload, model: m.model,
     }));
+    // Saathi's note on a trade is written while the account is read after it.
+    if (!msgs.error) for (const m of state.coachMessages || []) {
+      if (m.ts >= began && !nextCoachMessages.some((x) => x.eventType === m.eventType && x.payload?.reflection === m.payload?.reflection)) nextCoachMessages.push(m);
+    }
 
     // Hotfix66a: project portfolio_history rows to {ts, valuePaise}
     // tuples. portfolio.js maps these to a flat numeric series for
@@ -265,10 +290,12 @@ async function loadOnce() {
 
     setState(s => ({
       ...s,
-      portfolio: nextPortfolio,
-      holdings: withExactFundAverages(nextHoldings, nextTxns),
-      holdingsAt: holdings.error ? s.holdingsAt : readAt,
-      transactions: nextTxns,
+      ...(_missed ? {} : {
+        portfolio: nextPortfolio,
+        holdings: withExactFundAverages(nextHoldings, nextTxns),
+        holdingsAt: holdings.error ? s.holdingsAt : readAt,
+        transactions: nextTxns,
+      }),
       dividends: divs.error ? state.dividends : (divs.data || []).map(fromRow),
       watchlist: nextWatchlist,
       coachMessages: nextCoachMessages,
@@ -405,23 +432,28 @@ export async function dbApplyTrade({ symbol, side, qty, pricePaise, idempotencyK
   const timed = (p, ms) => Promise.race([
     p, new Promise((_, reject) => setTimeout(() => reject(new Error("trade_timeout")), ms)),
   ]);
-  let data, error;
+  let res, sentBefore = false;
   for (let attempt = 0; ; attempt++) {
     try {
-      ({ data, error } = await timed(call(), attempt === 0 ? 12_000 : 15_000));
+      res = await timed(call(), attempt === 0 ? 12_000 : 15_000);
       break;
     } catch (e) {
-      if (String(e?.message) !== "trade_timeout" || !idempotencyKey || attempt >= 2) throw e;
+      if (String(e?.message) !== "trade_timeout") { res = { data: null, error: e }; break; }
+      if (!idempotencyKey || attempt >= 2) throw e;
+      sentBefore = true;
       try { window.dispatchEvent(new CustomEvent("ss:trade-slow", { detail: { attempt: attempt + 1 } })); } catch {}
     }
   }
-  if (error && NO_ANSWER.test(error.message || "")) {
-    // The connection broke, so the trade may be booked. Look for it by its
-    // key instead of sending it again.
-    try { window.dispatchEvent(new CustomEvent("ss:trade-slow", { detail: { attempt: 1 } })); } catch {}
+  const { data, error } = res;
+  // The connection broke, or an earlier copy got no answer and this one met it
+  // on the server ("duplicate key", or no cash because the first one took it):
+  // the trade may be booked. Look for it by its key instead of sending it again.
+  const broke = !!error && (NO_ANSWER.test(error.message || "") || noAnswer(res) || error.code === "23505");
+  if (error && (broke || sentBefore)) {
+    if (!sentBefore) try { window.dispatchEvent(new CustomEvent("ss:trade-slow", { detail: { attempt: 1 } })); } catch {}
     const seen = await findBookedTrade(client, idempotencyKey);
-    if (!seen) throw new Error("trade_timeout");
-    return { ok: true, txn_id: seen.id, price_paise: seen.price_paise, idempotent: true };
+    if (seen) return { ok: true, txn_id: seen.id, price_paise: seen.price_paise, idempotent: true };
+    if (broke || saysNothing(error)) throw new Error("trade_timeout");
   }
   if (error) {
     // Refused for its sign-in, so nothing was booked. state.js logs out only
@@ -430,7 +462,7 @@ export async function dbApplyTrade({ symbol, side, qty, pricePaise, idempotencyK
       const state = await signInState(client, { renew: true });
       throw new Error(state === "gone" ? "Your session expired. Please log in again." : notDone(state));
     }
-    throw new Error(prettifyErr(error.message));
+    throw Object.assign(new Error(prettifyErr(error.message)), { sentBefore });
   }
   return data;
 }
