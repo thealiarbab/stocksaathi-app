@@ -157,7 +157,7 @@ const splitCheck = () => {
 };
 onQuotesUpdated(splitCheck);
 // A split found this morning: read again, so that the sums on the page count with it.
-onSplitFound(() => { splitReadAt = Date.now(); loadAllFromDb().catch(() => {}); });
+onSplitFound(() => { if (!currentUser()) return; splitReadAt = Date.now(); loadAllFromDb().catch(() => {}); });
 window.addEventListener("ss:navigate", splitCheck);
 
 // PRIVACY: drop any cached coach transcript that does not belong to whoever
