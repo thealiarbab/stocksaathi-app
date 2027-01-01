@@ -123,7 +123,8 @@ async function open(sessions, { cloud = sessions, id = null, activeId = sessions
   main = new El();
   page = await import(url("pages/chat.js") + "?" + ++n);
   page.syncFromCloud._started = true;     // each test calls the sync itself
-  page.renderChat(main, id ? { id } : {});
+  T.card = null; page.renderChat(main, id ? { id } : {});
+  T.mine = T.card;      // the page before this one may still paint, and hand over its own
   await calm();
 }
 const $ = (s) => main.querySelector(s);
@@ -416,8 +417,8 @@ async function run() {
     const taps = {
       "Ask next, old look": () => tap($("#chat-messages"), { nextQ: "Why did it rise?" }),
       "the line above the box": () => tap($(".cc-ready"), { ready: "Why did it rise?" }),
-      "a question on a card": () => T.card.onAsk("Why did it rise?"),
-      "an example in the guide": () => T.card.onRun("Why did it rise?"),
+      "a question on a card": () => T.mine.onAsk("Why did it rise?"),
+      "an example in the guide": () => T.mine.onRun("Why did it rise?"),
     };
     for (const [name, press] of Object.entries(taps)) {
       await open([ONE()]); $("#chat-input").value = half;
@@ -438,9 +439,11 @@ async function run() {
     if (look) { is("a starter: the page hands its tap over", typeof starter, "function"); starter?.("What is a share?"); await until(1);
       is("a starter: it is sent and the words stay", [texts("A")?.[0], $("#chat-input").value], ["What is a share?", half]); call()?.end("A part of a company."); await calm(); }
     // "Type my own" puts a command in the box, in front of the words that are there.
-    await open([ONE()]); $("#chat-input").value = "TCS and Infosys"; T.card.onFill("/compare "); await calm();
+    await open([ONE()]); $("#chat-input").value = "TCS and Infosys"; T.mine.onFill("/compare "); await calm();
     is("a command from the guide keeps the typed words behind it", $("#chat-input").value, "/compare TCS and Infosys");
-    $("#chat-input").value = ""; T.card.onFill("/compare "); await calm();
+    T.mine.onFill("/portfolio"); for (let i = 0; i < 300 && asked()[0] !== "/portfolio"; i++) await wait(10);
+    is("a command from the guide that needs nothing more goes by itself, the words stay", [asked()[0], $("#chat-input").value], ["/portfolio", "/compare TCS and Infosys"]); await until(1); call()?.end("Here."); await calm();
+    $("#chat-input").value = ""; T.mine.onFill("/compare "); await calm();
     is("a command from the guide in an empty box", $("#chat-input").value, "/compare ");
   }
 

@@ -82,7 +82,7 @@ export function freshLine(c) {
   if (!c.ms.open) return c.refresh.note ? `<div class="s2-fresh"><span class="s2-fresh-note" role="status">${escapeHtml(c.refresh.note)}</span></div>` : "";
   const behind = q.source === "yahoo" ? ", can be 15 minutes behind" : "";
   return `<div class="s2-fresh">
-      <span>Price at ${escapeHtml(clock(q.ts))}${c.moveDay ? ` on ${escapeHtml(c.moveDay)}` : ""}${q.stale ? ", delayed" : behind}</span>
+      <span>Price at ${escapeHtml(clock(q.ts))}${c.moveDay ? ` on ${escapeHtml(c.moveDay)}` : ""}${q.stale || c.moveDay ? ", delayed" : behind}</span>
       <button type="button" class="u-tap s2-refresh" id="price-refresh-btn" aria-label="Get the latest price" data-track="s2_refresh"${c.refresh.busy ? " disabled data-busy" : ""}>${icon("refresh", { size: 20 })}</button>
       ${c.refresh.note ? `<span class="s2-fresh-note" role="status">${escapeHtml(c.refresh.note)}</span>` : ""}
     </div>`;

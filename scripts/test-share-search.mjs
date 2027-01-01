@@ -92,12 +92,16 @@ const sized = (q) => labels(q).filter((l) => l !== "Bigger companies only");
 for (const [q, want, min, max] of [
   ["stocks between 100 and 200 crore", "Company worth ₹100 crore to ₹200 crore", 100, 200], ["between 100 crore and 200 crore", "Company worth ₹100 crore to ₹200 crore", 100, 200],
   ["shares from rs 1,000 to 5,000 cr", "Company worth ₹1,000 crore to ₹5,000 crore", 1000, 5000], ["stocks between 1 and 2 lakh crore", "Company worth ₹1 lakh crore to ₹2 lakh crore", 1e5, 2e5],
-  ["companies between 500 and 1000 crore", "Company worth ₹500 crore to ₹1,000 crore", 500, 1000], ["stocks under 500 crore", "Company worth under ₹500 crore", 0, 500], ["shares above 5000 crore", "Company worth over ₹5,000 crore", 5000, Infinity],
+  ["companies between 500 and 1000 crore", "Company worth ₹500 crore to ₹1,000 crore", 500, 1000], ["stocks between 200 and 100 crore", "Company worth ₹100 crore to ₹200 crore", 100, 200], ["100 to 200 crore companies", "Company worth ₹100 crore to ₹200 crore", 100, 200],
+  ["between 1.5 lakh and 2 lakh crore", "Company worth ₹1.5 lakh crore to ₹2 lakh crore", 1.5e5, 2e5], ["stocks between 50k and 90000 crore", "Company worth ₹50,000 crore to ₹90,000 crore", 5e4, 9e4],
+  ["stocks under 500 crore", "Company worth under ₹500 crore", 0, 500], ["shares above 5000 crore", "Company worth over ₹5,000 crore", 5000, Infinity],
 ]) check(`search: ${q}`, () => { assert.deepEqual(sized(q), [want]); const got = shares(q); assert.ok(got.length > 15, `${got.length} found`); assert.deepEqual(got.filter((x) => !(snapOf(x).mc >= min && snapOf(x).mc <= max)).slice(0, 3), []); });
-for (const [q, want] of [["stocks between 100 and 200", "Price ₹100–₹200"], ["between 50 lakh and 1 crore", "Price ₹50,00,000–₹1,00,00,000"], ["stocks between 500 and 1 crore", "Price ₹500–₹1,00,00,000"], ["between 1 lakh and 2 lakh", "Price ₹1,00,000–₹2,00,000"]])
+for (const [q, want] of [["zero debt stocks above 500 crore", ["Company worth over ₹500 crore", "Almost no debt"]], ["no debt above 500 crore", ["Company worth over ₹500 crore", "Almost no debt"]], ["stocks under 500 crore debt free", ["Company worth under ₹500 crore", "Almost no debt"]], ["low debt stocks under 500 crore", ["Company worth under ₹500 crore", "Low debt"]]])
+  check(`search: ${q}, both are read`, () => { assert.deepEqual(sized(q), want); assert.ok(shares(q).length > 15); assert.equal(find(q).note, null); });
+for (const [q, want] of [["between 50 lakh and 2 crore", "Price ₹50,00,000–₹2,00,00,000"], ["stocks between 100 and 200", "Price ₹100–₹200"], ["between 50 lakh and 1 crore", "Price ₹50,00,000–₹1,00,00,000"], ["stocks between 500 and 1 crore", "Price ₹500–₹1,00,00,000"], ["between 1 lakh and 2 lakh", "Price ₹1,00,000–₹2,00,000"]])
   check(`search: ${q} is a price`, () => assert.deepEqual(sized(q), [want]));
 check("search: debt between 100 and 200 crore", () => { const r = find("stocks with debt between 100 and 200 crore"); assert.ok(!r.chips.some((c) => /Price|worth/.test(c.label))); assert.match(r.note, /not in rupees/); });
-for (const q of ["stocks with profit between 100 and 200 crore", "funds above 500 crore"]) check(`search: ${q} is not the size of a company`, () => assert.ok(!sized(q).some((l) => /worth/.test(l))));
+for (const q of ["stocks with profit between 100 and 200 crore", "companies with profit between 100 and 200 crore", "companies with sales above 500 crore", "stocks above 500 crore in sales", "funds above 500 crore"]) check(`search: ${q} is not the size of a company`, () => assert.ok(!sized(q).some((l) => /worth/.test(l))));
 
 // ---- "P/E" with a slash, beta
 check("low p/e stocks", () => { assert.deepEqual(labels("low p/e stocks"), ["P/E under 18"]); assert.deepEqual(labels("low p/e stocks"), labels("low pe stocks")); });

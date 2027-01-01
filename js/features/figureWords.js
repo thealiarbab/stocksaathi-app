@@ -64,8 +64,10 @@ export const FIGURE_NAME = Object.fromEntries(FIGURES.map((f) => [f.key, f.name]
 const UNDER = String.raw`(?:\b(?:under|below|less than|lower than|within|upto|up to|max|maximum|not more than|at most|andar)\b|<)`;
 const OVER = String.raw`(?:\b(?:above|over|more than|greater than|higher than|at least|min|minimum)\b|>)`;
 const NUM = String.raw`\s*(\d+(?:\.\d+)?)(?![\d.]*\d)(?!\s*(?:rs|rupees?|inr|${UNIT})\b)(?:\s*(%|percent\b|per cent\b)|\s*(?:x|times)\b)?`;
-// Crores of something else than the size of a company.
-const OTHER_CRORES = /\b(?:debts?|loans?|borrowings?|profits?|loss(?:es)?|sales|revenues?|turnover|incomes?|cash|reserves?|orders?|aum|etfs?|exchange traded funds?|mutual|funds?|mfs?|sips?|elss|ipos?)\b/;
+// Crores of something else than the size of a company: of a fund, or of what stands
+// right beside the amount ("profit above 500 crore", "500 crore of debt").
+const FUND_CRORES = /\b(?:aum|etfs?|exchange traded funds?|mutual|funds?|mfs?|sips?|elss|ipos?)\b/;
+const MONEY = String.raw`(?:debts?|loans?|borrowings?|profits?|loss(?:es)?|sales|revenues?|turnover|incomes?|cash|reserves?|orders?(?: books?)?)`;
 const FILL = String.raw`(?:\s+(?:is|of|that is|which is|with|a))?\s*`;
 const HIGH = String.raw`(?:high|higher|highest|big|good|best|top|great)\s+`;
 const LOW = String.raw`(?:low|lower|lowest|cheap|small)\s+`;
@@ -86,9 +88,11 @@ export function figureLimits(qn) {
   const limits = [];
   const take = (m) => { rest = rest.replace(m[0], " "); return m[0].trim(); };
   let debtInRupees = "";
-  const owedFrom = rest.match(new RegExp(String.raw`\b(?:debts?|loans?|borrowings?)${FILL}(?:between|from)?\s*${AMT}\s*(?:and|to|-)\s*(?:rs\s*)?\d+(?:\.\d+)?\s*${UNIT}`));
+  // "No debt above 500 crore": nothing is owed, the crores are the size of the company.
+  const NO_DEBT = /\b(?:no|zero|without)\s+(?:any\s+)?debts?\b/g, owing = rest.replace(NO_DEBT, (w) => "_".repeat(w.length));
+  const owedFrom = owing.match(new RegExp(String.raw`\b(?:debts?|loans?|borrowings?)${FILL}(?:between|from)?\s*${AMT}\s*(?:and|to|-)\s*(?:rs\s*)?\d+(?:\.\d+)?\s*${UNIT}`));
   if (owedFrom) { take(owedFrom); debtInRupees = "under"; }
-  const owed = rest.match(new RegExp(String.raw`\b(?:debts?|loans?|borrowings?)${FILL}(?:(${UNDER})|${OVER})\s*(?:rs\s*)?\d+(?:\.\d+)?\s*${UNIT}`));
+  const owed = owedFrom ? null : owing.match(new RegExp(String.raw`\b(?:debts?|loans?|borrowings?)${FILL}(?:(${UNDER})|${OVER})\s*(?:rs\s*)?\d+(?:\.\d+)?\s*${UNIT}`));
   if (owed) { take(owed); debtInRupees = owed[1] ? "under" : "over"; }
   for (const f of FIGURES) {
     const said = String.raw`\b((?:${HIGH})|(?:${LOW}))?(?:${f.words})\b`;
@@ -127,15 +131,22 @@ export function figureLimits(qn) {
   const size = String.raw`\b(?:market ?cap(?:itali[sz]ation)?|mcap|market value)\b`;
   // No share costs more than 1 crore, so "stocks between 100 and 200 crore" are
   // companies of that size. Up to 1 crore it is a size only beside such a word.
-  const aboutCompanies = (cr) => /\b(compan(?:y|ies)|firms?|business(?:es)?|worth|size|market)\b/.test(rest) || (cr > 1 && !OTHER_CRORES.test(rest));
+  const aboutCompanies = (cr) => /\b(compan(?:y|ies)|firms?|business(?:es)?|worth|size|market)\b/.test(rest) || (cr > 1 && !FUND_CRORES.test(rest));
+  const ofMoney = (m) => new RegExp(`\\b${MONEY}${FILL}$`).test(rest.slice(0, m.index).replace(NO_DEBT, "_"))
+    || new RegExp(`^\\s*(?:(?:of|in|as)\\s+)?${MONEY}\\b(?! (?:free|making|rich|less)\\b)`).test(rest.slice(m.index + m[0].length));
   const inCrore = (raw) => parseAmount(raw) / (/[a-z]/.test(raw) ? 1e7 : 1);
   let range = rest.match(new RegExp(`${size}${FILL}(?:between|from)?\\s*${AMT}\\s*(?:and|to|-)\\s*${AMT}`));
-  if (!range && (range = rest.match(new RegExp(`(?:\\b(?:between|from)|\\bworth)\\s+${AMT}\\s*(?:and|to|-)\\s*(?:rs\\s*)?(\\d+(?:\\.\\d+)?\\s*(?:lakh crores?|crores?|cr)\\b)`)))
-    && !/lakh cr/.test(range[2]) && !aboutCompanies(inCrore(range[1]) >= 1 && inCrore(range[1]) < inCrore(range[2]) ? inCrore(range[2]) : 0)) range = null;
+  if (!range && (range = rest.match(new RegExp(`(?:\\b(?:between|from|worth))?\\s+${AMT}\\s*(?:and|to|-)\\s*(?:rs\\s*)?(\\d+(?:\\.\\d+)?\\s*(?:lakh crores?|crores?|cr)\\b)`))) && ofMoney(range)) range = null;
   const to = range ? inCrore(range[2]) : 0;
   let from = range ? inCrore(range[1]) : 0;
-  // "1 to 2 lakh crore" starts at 1 lakh crore, "500 to 1 lakh crore" at 500 crore.
-  if (from && /lakh cr/.test(range[2]) && !/[a-z]/.test(range[1]) && from * 1e5 < to) from *= 1e5;
+  // "1 to 2 lakh crore" starts at 1 lakh crore, "500 to 1 lakh crore" at 500 crore,
+  // "1.5 lakh and 2 lakh crore" at 1.5 lakh crore.
+  if (from && !/cr/.test(range[1])) {
+    const more = /[a-z]/.test(range[1]) ? 1e7 : /lakh cr/.test(range[2]) ? 1e5 : 1;
+    if (from * more < to) from *= more;
+  }
+  // "Between 50 lakh and 2 crore" starts at a price.
+  if (range && !new RegExp(size).test(range[0]) && !/lakh cr/.test(range[2]) && !aboutCompanies(from >= 1 ? to : 0)) range = from = null;
   if (from && to) {
     const min = Math.min(from, to), max = Math.max(from, to);
     limits.push({ key: "mc", min, max, label: `Company worth ${croreWord(min)} to ${croreWord(max)}`, phrase: take(range) });
@@ -144,7 +155,7 @@ export function figureLimits(qn) {
     if (!m && (m = rest.match(new RegExp(`${dir}\\s*(?:rs\\s*)?(\\d+(?:\\.\\d+)?\\s*(?:lakh crores?|crores?|cr)\\b)`)))) {
       bare = false;
       // A share of 1 crore does not exist, a company worth 500 crore does.
-      if (!/lakh cr/.test(m[1]) && !aboutCompanies(inCrore(m[1]))) m = null;
+      if (ofMoney(m) || (!/lakh cr/.test(m[1]) && !aboutCompanies(inCrore(m[1])))) m = null;
     }
     if (!m) continue;
     const unit = /[a-z]/.test(m[1]);

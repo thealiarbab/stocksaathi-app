@@ -96,6 +96,8 @@ is(codaText([row("TCS", 500, 0.012), row("INFY", 400, 0)], false, false), "Your 
   const text = (html) => String(html).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   const c = (open, moveDay) => ({ inst: { kind: "EQUITY" }, ms: { open }, quote: { ts: saved, stale: true, source: "yahoo" }, moveDay, refresh: {}, curPrice: 320000, change: 0.01, dayChangeVal: 3200 });
   is([text(V.freshLine?.(c(true, "28 Dec"))), text(V.freshLine?.(c(true, "")))], ["Price at 15:39 on 28 Dec, delayed", "Price at 15:39, delayed"], "new look, market open");
+  const early = c(true, "28 Dec"); early.quote.stale = false;      // it came before the market opened
+  is(text(V.freshLine?.(early)), "Price at 15:39 on 28 Dec, delayed", "a price of another day is never 15 minutes behind");
   is([/\(\+1\.00%\) on 28 Dec Market closed/.test(text(V.priceBlock?.(c(false, "28 Dec")))), /\(\+1\.00%\) last session Market closed/.test(text(V.priceBlock?.(c(false, ""))))], [true, true], "new look, market closed: the move has the day of its price");
   // The old look's line, and the small mark on the cards: the code of the page with a clock.
   const fn = (file, name) => { const src = readFileSync(new URL(`../js/pages/${file}`, import.meta.url), "utf8"); return src.slice(src.indexOf(`function ${name}(`)).split(/\r?\n\}\r?\n/)[0] + "\n}"; };

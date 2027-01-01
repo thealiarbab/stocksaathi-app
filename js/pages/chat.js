@@ -1722,6 +1722,8 @@ function fillComposer(text) {
   if (!input) return;
   // Words that are typed already stay, behind the command (as with the "/" button).
   const typed = input.value.trim().replace(/^\/\S*\s*/, "");
+  // A command that needs nothing more has no place for them: it goes by itself.
+  if (typed && !/\s$/.test(text)) { askNow(text); return; }
   input.value = typed ? `${text.trimEnd()} ${typed}` : text;
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
