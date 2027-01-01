@@ -1029,7 +1029,7 @@ const trimName = (n) => String(n || "").replace(/\s+(limited|ltd\.?)$/i, "").tri
 
 function tableCardFrom(tool, f) {
   const rows = Array.isArray(f?.results) ? f.results : [];
-  if (rows.length < 3) return null;
+  if (rows.length < (tool === "compare_stocks" ? 2 : 3)) return null;
   if (tool === "screen_stocks") {
     const by = TABLE_METRICS[f.sorted_by] && f.sorted_by !== "volume" ? f.sorted_by : "market_cap";
     return {
@@ -1231,7 +1231,9 @@ export function rememberTable(lookups) {
       continue;
     }
     const card = tableCardFrom(l.tool, l.facts);
-    if (card && card.rows.length >= 3) _lastTable = { card, at: Date.now() };
+    if (card && card.rows.length >= (l.tool === "compare_stocks" ? 2 : 3)) _lastTable = { card, at: Date.now() };
+    // Too few rows for a table: [[table]] under this answer may not draw the one before.
+    else if (["screen_stocks", "compare_stocks", "get_popular_on_stocksaathi", "get_market_movers"].includes(l.tool)) _lastTable = null;
   }
 }
 

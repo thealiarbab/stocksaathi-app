@@ -159,6 +159,12 @@ message, a 5,000-word rulebook, reply checkers that rerun the turn). Rules:
   `scrubAdvice` leaves worked examples alone ("Say you buy 10 shares at ₹500"):
   it used to cut them out of explanations. The dossier has a fund's NAV from the
   first question of a visit.
+- **Plain tips are held back too (1 January 2027):** `ADVICE_RULES` in `agent.js` also
+  takes out "you should sell", "is a strong buy", "will go up", target prices and the
+  Hinglish ones ("bech do"). Each rule has a `but`: how tax and trading work, what
+  nobody can know, the student's own target and words in quotes stay. Cases:
+  `test-coach-guards.mjs`; add one there with every new rule.
+- Tax rates come from `estimate_charges_and_tax`, never from memory.
 - **Company news and "why did it move" (26 Dec 2026).** One path:
   `/api/news?sym=X` (`handlers/news.py`: a news search for that company,
   cached 15 min) -> `js/data/companyNews.js` (keeps only stories that name the

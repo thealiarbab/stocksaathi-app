@@ -4,6 +4,7 @@
 // as fallback.
 // =============================================================================
 
+import { yearIfOld } from "../dates.js";
 import { askChoice } from "../components/askChoice.js";
 import { getState, setSetting } from "../state.js";
 import { getInstrument, ensureUniverseLoaded } from "../data/universe.js";
@@ -1985,7 +1986,7 @@ async function openSharedLinks() {
   openModal(`
     <div class="cc-modal-head"><h2>Shared links</h2><button type="button" class="cc-x" data-close aria-label="Close">&times;</button></div>
     ${!rows ? `<p class="cc-modal-sub">${NOT_REACHED}</p>` : rows.length ? `<ul class="cc-share-list">${rows.map((r) => `<li data-id="${escapeAttr(r.id)}"><a href="/share/${encodeURIComponent(r.id)}" target="_blank" rel="noopener">${escapeHtml(r.title)}</a>
-      <span>${escapeHtml(new Date(r.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" }))} · ${r.views} view${r.views === 1 ? "" : "s"}</span>
+      <span>${escapeHtml(new Date(r.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", ...yearIfOld(r.created_at) }))} · ${r.views} view${r.views === 1 ? "" : "s"}</span>
       <button type="button" class="cc-btn cc-btn-ghost" data-revoke="${escapeAttr(r.id)}">Turn off</button></li>`).join("")}</ul>`
       : `<p class="cc-modal-sub">You haven't shared any chats.</p>`}`, (box) => {
     box.addEventListener("click", async (e) => {

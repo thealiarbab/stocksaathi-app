@@ -31,6 +31,7 @@ assert.equal(isNseTradingDay("2026-10-21", "WEDNESDAY"), true);
 assert.equal(isNseTradingDay("2026-10-24", "Saturday"), false);
 assert.match(formatNseHolidayCalendar(), /2026-10-20: Dussehra/);
 assert.doesNotMatch(formatNseHolidayCalendar(), /2026-10-21/);
+assert.match(formatNseHolidayCalendar(Date.parse("2027-01-02T10:00:00+05:30")), /^From today on, the next one first: 2027-01-26/);
 
 const afterMidnightOnOct22 = lastSessionIst(new Date("2026-10-22T00:30:00+05:30").getTime());
 assert.equal(afterMidnightOnOct22.ymd, "2026-10-21");

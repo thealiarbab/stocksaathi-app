@@ -49,6 +49,10 @@ const quotes = Object.fromEntries(syms.map((s, i) => [s, { pricePaise: 10000 + (
 const br = breadth(syms, quotes);
 check("fell and rose are counted", br.fell === 30 && br.rose === 19 && br.fell_most[0].symbol === "S0" && br.rose_most[0].symbol === "S49", br);
 check("too few prices: no count", breadth(syms, { S1: quotes.S1 }) === null);
+const dated = Object.fromEntries(Object.entries(quotes).map(([s, q]) => [s, { ...q, ts: T("2026-12-30T11:00:00") }]));
+check("companies of another day than the index are not counted", breadth(syms, dated, undefined, "2026-12-29") === null && breadth(syms, dated, undefined, "2026-12-30").fell === 30);
+const shut = describeDay({ ...base, when: "friday" });
+check("a weekday that was a holiday", shut.session_date === "2026-12-24" && /was a holiday/.test(shut.day_they_asked_for) && /^Start with day_they_asked_for/.test(shut.how_to_answer), shut.day_they_asked_for);
 check("stories of a session: same day before the evening before", storiesOf(topic.items, "2026-12-30", "2026-12-29").at(-1).h === "Closing bell of the 29th");
 
 const py = readFileSync(new URL("../handlers/_news_topics.py", import.meta.url), "utf8");

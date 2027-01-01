@@ -132,6 +132,26 @@ eq(F.fundRowLine({ category: "Exchange Traded Funds (ETFs) - Debt ETF", name: "U
   eq(say("Debt Scheme - Liquid Fund", "BUY", 600, { shut: true }), "Markets are shut today, so this order gets the next NAV this fund publishes (declared by 23:00 IST per SEBI).", "a liquid fund has a NAV for Sunday too");
   eq(say("Debt Scheme - Liquid Fund", "SELL", 600, { shut: true }), "Markets are shut today, so this order gets the next NAV this fund publishes (declared by 23:00 IST per SEBI).", "also when it is redeemed: the server's day is the same");
   eq(say("Debt Scheme - Money Market Fund", "SELL", 600, { shut: true }), "Markets are shut today, so this order gets the next business day's NAV (declared by 23:00 IST per SEBI).", "every other fund: the next business day");
+  // Saturday 26 December 2026, 10:00, the page shows Sunday's NAV already.
+  const sat = (minute, nav_date) => F.fundOrderNote({ category: "Debt Scheme - Liquid Fund", nav_date }, "BUY", { minute, shut: true, clock24: true, nowMs: Date.parse("2026-12-26T04:30:00Z") });
+  eq(sat(600, "2026-12-27"), "Markets are shut today. This order gets this fund's first NAV of 26 Dec or later. The one of 27 Dec on this page can be it.", "the NAV on the page can be the one of the order");
+  eq(sat(600, "2026-12-24").includes("next NAV this fund publishes"), true, "an older NAV on the page is not the one");
+}
+
+// A fund order cannot be cancelled once its NAV is out (cancel_limit_order).
+{
+  const now = Date.parse("2026-12-18T16:00:00Z"), out = (day, have, symbol = "MF_1") => F.orderNavIsOut({ symbol, nav_from_date: day }, { nav_date: have }, now);
+  eq([out("2026-12-18", "2026-12-17"), out("2026-12-18", "2026-12-18"), out("2026-12-19", "2026-12-20"), out("2026-12-18", "2027-02-05"), out(null, "2026-12-18"), out("2026-12-18", "2026-12-18", "TCS"), F.orderNavIsOut({ symbol: "MF_1", nav_from_date: "2026-12-18" }, null, now)],
+    [false, true, true, false, false, false, false], "the NAV of a waiting order is out");
+}
+
+// Versions for unclaimed or old money take nothing new: the page and the server say the same for every row.
+{
+  const sql = readFileSync(new URL("../supabase/migrations/2027-01-07d_no_money_into_unclaimed_versions.sql", import.meta.url), "utf8");
+  const server = new RegExp(/m\.name ~\* '([^']+)'/.exec(sql)[1].replace(/\\[mM]/g, "\\b"), "i");
+  const rows = JSON.parse(readFileSync(new URL("../js/data/mfFull.json", import.meta.url)));
+  eq(rows.filter(r => server.test(r.name) === F.takesNewMoney(r)).map(r => r.name), [], "page and server agree on versions that take no new money");
+  eq(F.takesNewMoney({ name: "BANDHAN LIQUID Fund - Unclaimed IDCW More than 3 years" }), false, "unclaimed money");
 }
 
 // The real list, on the day the app counted it.
