@@ -58,8 +58,8 @@ if (unnamed.length) console.log("still without its new name (nse-eod brings it):
 same("every NSE share that left the list and is there under another name, but for one of today", unnamed.length > 1 ? unnamed : [], []);
 
 // ---- the sectors and the order of the ETFs go by the name of now
-const { getCanonicalCategory } = await import("../js/data/universeLoader.js");
-same("Bajaj Nivesh and Raj Consumer Care have their sector", ["BAJAJNIV", "RAJCC"].map((s) => getCanonicalCategory(all.find((r) => r.symbol === s))), ["Financial Services", "FMCG"]);
+const { getCanonicalCategory: sectorOf } = await import("../js/data/universeLoader.js");
+same("Bajaj Nivesh and Raj Consumer Care have their sector", ["BAJAJNIV", "RAJCC"].map((s) => sectorOf(all.find((r) => r.symbol === s))), ["Financial Services", "FMCG"]);
 const best = readFileSync(new URL("../js/pages/stocks.js", import.meta.url), "utf8").match(/ETF_PROMINENCE = \{([^}]+)\}/)[1].match(/[A-Z][A-Z0-9]+(?=:)/g);
 same("stocks.js, the best known ETFs: read", best.length > 15, true);
 same("stocks.js, the best known ETFs: none under an old name", best.filter((s) => newName(s, NOW)).map((s) => `${s}, now ${newName(s, NOW).symbol}`), []);
