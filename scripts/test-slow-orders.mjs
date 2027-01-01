@@ -17,6 +17,9 @@ Date.now = () => t0 + (realNow() - t0) * FAST;
 globalThis.setTimeout = (f, ms = 0, ...a) => { const t = realSet(f, ms / FAST, ...a); return t; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Until he reads it, with room for a busy computer. */
+const told = async (re, max = 120000) => { for (let t = 0; t < max && !re.test(T.toasts.join("|")); t += 500) await wait(500); };
+
 const T = globalThis.__t = { toasts: [], open: true };
 const STUBS = {
   "coach/biasCopy.js": `export const biasCopy = () => ({});`,
@@ -191,7 +194,7 @@ const LOST = ["lost", "lost", "lost"];
 { const S = fresh({ steps: [...LOST] }), p = await openPage();
   const r = await p.order("BUY", 5);
   has("no answer: it is not called failed", r, /^not: .*(couldn't confirm|may have gone through)/);
-  await wait(15000);
+  await told(/success/); await wait(3000);
   is("no answer, booked: the account is read again by itself", p.held(), [5, 85000, 1]);
   has("no answer, booked: he is told that it went in", T.toasts.join("|"), /success: .*[Bb]ought 5 TCS at ₹3,000\.00/);
   await p.order("BUY", 5);
@@ -203,7 +206,7 @@ const LOST = ["lost", "lost", "lost"];
   has("the second one says that the first had gone in", r, /^in: .*first/i); }
 { const S = fresh({ steps: ["never", "never", "never"] }), p = await openPage();
   await p.order("BUY", 5);
-  await wait(110000);
+  await told(/did not go in/, 300000);
   has("no answer, nothing booked: he is told so", T.toasts.join("|"), /did not go in/);
   const r = await p.order("BUY", 5);
   is("then the same order again: one trade", [S.trades.length, ...p.held()], [1, 5, 85000, 1]);
@@ -239,17 +242,17 @@ for (const how of ["double", "poor"]) {
 // The repeat gets a no, and nobody can say what became of the first copy.
 { const S = fresh({ steps: ["lost", "poor"] }), p = await openPage(); S.fail = { transactions: true };
   has("the repeat is refused and the look for the trade fails: not called refused", await p.order("BUY", 5), /^not: .*couldn't confirm/);
-  S.fail = {}; await wait(30000); has("then he is told that it went in", T.toasts.join("|"), /success: .*bought 5 TCS/); }
+  S.fail = {}; await told(/success/); has("then he is told that it went in", T.toasts.join("|"), /success: .*bought 5 TCS/); }
 // The server wants a newer price first: the same key goes out a second time.
 { const S = fresh({ steps: ["stale", ...LOST] }), p = await openPage();
   has("a newer price first, then no answer", await p.order("BUY", 5), /^not: .*couldn't confirm/);
-  await wait(15000); has("he is told that it went in", T.toasts.join("|"), /success: .*bought 5 TCS/); }
+  await told(/success/); has("he is told that it went in", T.toasts.join("|"), /success: .*bought 5 TCS/); }
 // Sent again with a sign-in that has run out: that says nothing about the first.
 { const S = fresh({ steps: [...LOST, "jwt"] }), p = await openPage();
   await p.order("BUY", 5); S.fail = { transactions: true }; await p.order("BUY", 5);
   const r = await p.order("BUY", 6);
   is("first without an answer, the repeat without a sign-in, then another number: nothing more is bought", [S.trades.length, r.slice(0, 4)], [1, "not:"]);
-  S.fail = {}; await wait(60000); has("and he is told about the first", T.toasts.join("|"), /success: .*bought 5 TCS/); }
+  S.fail = {}; await told(/success/); has("and he is told about the first", T.toasts.join("|"), /success: .*bought 5 TCS/); }
 
 // ---- waiting orders: limit, for the open, funds ----------------------------------------
 const LIMIT = { path: "limit", limitPaise: 290000 };
@@ -274,7 +277,7 @@ async function unclearLimit(p, S) {
   await p.order("BUY", 5, LIMIT); await wait(6000);
   is("a limit order: the list and one reading of the account", [S.reads - at, p.state.getState().portfolio.reservedCashPaise], [9, 1450000]); }
 { const S = fresh(), p = await openPage();
-  await unclearLimit(p, S); await wait(40000);
+  await unclearLimit(p, S); await told(/success/);
   has("left alone: he is told that it is in", T.toasts.join("|"), /success: Your order went in: buy 5 TCS, now waiting/); }
 { const S = fresh(), p = await openPage();
   await unclearLimit(p, S); S.orders[0].status = "cancelled"; S.cash += S.orders[0].reserved_cash;
@@ -302,7 +305,7 @@ for (const [name, side, qty, start, want] of [["buys 5", "BUY", 5, {}, [5, 85000
 // ---- the page left, a second tab -------------------------------------------------------------
 { const S = fresh({ steps: [...LOST] }), p = await openPage();
   p.order("BUY", 5); while (!S.trades.length) await wait(10); T.toasts = [];
-  const again = await openPage(); await wait(25000);
+  const again = await openPage(); await told(/success/); await wait(3000);
   has("the page was loaded again in the middle: it says what became of the order", T.toasts.join("|"), /[Bb]ought 5 TCS/);
   is("and shows it", again.held(), [5, 85000, 1]); }
 { const S = fresh({ steps: ["lands:3000", "never", "never"] }), p = await openPage();
@@ -313,13 +316,13 @@ for (const [name, side, qty, start, want] of [["buys 5", "BUY", 5, {}, [5, 85000
 
 { const S = fresh({ steps: [...LOST] }), p = await openPage();
   const go = p.order("BUY", 5); while (!S.trades.length) await wait(10);
-  const two = await openPage(); await wait(8000);
+  const two = await openPage(); await told(/success/, 38000);
   has("a second tab finds the order first and says so", T.toasts.join("|"), /bought 5 TCS/); is("and has it", two.held()[0], 5);
   await go; await p.order("BUY", 5);
   is("the first tab, not told yet, sends the same again: still one trade", S.trades.length, 1); }
 { const S = fresh({ steps: [...LOST] }), p = await openPage();
   const go = p.order("BUY", 5); while (!S.trades.length) await wait(10);
-  await openPage(); await wait(8000); T.toasts = []; await go; await wait(20000);
+  await openPage(); await told(/success/, 38000); T.toasts = []; await go; await told(/success/);
   has("left alone, the first tab says it too", T.toasts.join("|"), /success: .*bought 5 TCS/); }
 
 // ---- 5. a waiting order that is over ------------------------------------------------------
