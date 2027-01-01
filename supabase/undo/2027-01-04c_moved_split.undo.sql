@@ -23,11 +23,21 @@ declare
   v_old text; v_new text; i int;
   v_rows constant text[] := array[
     [$a$a.symbol = e.symbol and (a.ex_date = e.ex_date
-                          or ((a.ex_date = any(e.moved_from) or (abs(a.ex_date - e.ex_date) <= 60 and abs(ln(a.factor / e.factor)) < 0.01))
-                            and not exists (select 1 from public.holdings n
+                          or (a.ex_date = any(e.moved_from) and not exists (select 1 from public.holdings n
                                 where n.user_id = a.user_id and n.symbol = a.symbol and n.first_bought_at > a.applied_at))))
 $a$,
      $a$a.symbol = e.symbol and a.ex_date = e.ex_date)
+$a$],
+    [$a$  loop
+    if exists (select 1 from public.holding_adjustments a where a.user_id = r.user_id and a.symbol = r.symbol and a.ex_date <> r.ex_date
+                  and abs(a.ex_date - r.ex_date) <= 60 and abs(ln(a.factor / r.factor)) < 0.01
+                  and not exists (select 1 from public.holdings n where n.user_id = a.user_id and n.symbol = a.symbol and n.first_bought_at > a.applied_at)) then continue; end if;
+    v_open := public._share_event_open(r.ex_date);
+    if not p_dry then
+$a$,
+     $a$  loop
+    v_open := public._share_event_open(r.ex_date);
+    if not p_dry then
 $a$],
     [$a$l.status = 'pending' and l.created_at < v_open
                 and not exists (select 1 from public.share_event_log g
