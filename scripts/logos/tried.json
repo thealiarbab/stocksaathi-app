@@ -296,6 +296,11 @@
 "on": "2026-12-27",
 "why": "the build found no usable picture"
 },
+"APARADVT": {
+"got": "nothing",
+"on": "2027-01-01",
+"why": "the build found no usable picture"
+},
 "APIL": {
 "got": "nothing",
 "on": "2026-12-28",
@@ -516,6 +521,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"BHARATAM": {
+"got": "nothing",
+"on": "2027-01-01",
+"why": "the build found no usable picture"
 },
 "BHAVIK": {
 "by": "person",
@@ -915,6 +925,11 @@
 "got": "none",
 "on": "2026-12-05",
 "why": "refused in the eye check"
+},
+"DCL": {
+"got": "nothing",
+"on": "2027-01-01",
+"why": "the build found no usable picture"
 },
 "DCMFINSERV": {
 "by": "person",
@@ -1847,6 +1862,11 @@
 "on": "2026-12-28",
 "why": "the build found no usable picture"
 },
+"JYOTIN": {
+"got": "nothing",
+"on": "2027-01-01",
+"why": "the build found no usable picture"
+},
 "KAIZENAGRO": {
 "got": "nothing",
 "on": "2026-12-25",
@@ -2116,6 +2136,11 @@
 "MAHAPEXLTD": {
 "got": "nothing",
 "on": "2026-12-23",
+"why": "the build found no usable picture"
+},
+"MAHARAJA": {
+"got": "nothing",
+"on": "2027-01-01",
 "why": "the build found no usable picture"
 },
 "MAHLOG": {
@@ -2468,6 +2493,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"NEP": {
+"got": "nothing",
+"on": "2027-01-01",
+"why": "the build found no usable picture"
+},
 "NETPIX": {
 "by": "person",
 "got": "none",
@@ -2521,6 +2551,11 @@
 "on": "2026-12-05",
 "why": "refused in the eye check"
 },
+"NORRIS": {
+"got": "nothing",
+"on": "2027-01-01",
+"why": "the build found no usable picture"
+},
 "NOUVEAU": {
 "by": "person",
 "got": "none",
@@ -2563,6 +2598,11 @@
 "OIVL": {
 "got": "nothing",
 "on": "2026-12-27",
+"why": "the build found no usable picture"
+},
+"OMEAG-RE": {
+"got": "nothing",
+"on": "2027-01-01",
 "why": "the build found no usable picture"
 },
 "OMG": {
