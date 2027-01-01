@@ -22,6 +22,7 @@ _DIRS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "js", "d
          os.path.join(os.getcwd(), "js", "data"), "/var/task/js/data"]
 _events = None   # {symbol: [(ex-date, factor), ...]}, oldest first
 found = {}       # the same, out of the database: see learn_bse_events()
+asked = False    # has the database answered yet
 
 MINUTE = 60_000
 DAY = 24 * 60 * MINUTE
@@ -75,6 +76,15 @@ def of(symbol):
     filed = events().get(symbol) or []
     more = [e for e in found.get(symbol, ()) if not any(abs(at(e[0], 0) - at(d, 0)) <= 5 * DAY for d, _ in filed)]
     return sorted([*filed, *more]) if more else filed
+
+
+def unfiled():
+    """{symbol: [[ex-date, factor], ...]}: what the database has and the file the
+    pages read does not, for the answer to a page. None: not known yet."""
+    if not asked:
+        return None
+    out = {s: [[d, f] for d, f in found[s] if (d, f) in of(s) and (d, f) not in (events().get(s) or [])] for s in found}
+    return {s: rows for s, rows in out.items() if rows}
 
 
 def near(symbol, now_ms):

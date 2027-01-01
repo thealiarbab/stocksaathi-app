@@ -1,10 +1,10 @@
 """/api/admin-split-watch: asks Yahoo whether shares that trade only at BSE were split.
 
-Called by the database (split_watch(), cron jobs bse-splits and bse-splits-day,
+Called by the database (split_watch(), cron jobs bse-splits, -open and -day,
 migration 2027-01-06a), on the minute and only when there is something to ask.
 Which shares: admin_splits_to_ask(). What Yahoo says goes to admin_splits_answer().
 This file decides nothing: the database takes a split only when our own prices show
-the same ratio, for the opening price too. A fall alone is never one.
+the same ratio on the day Yahoo names, for the opening price too. A fall alone is never one.
 
 At most 20 shares, 5 at a time, one request each. Yahoo's "no more" (429) ends the
 call, and the database then waits 5 minutes. Asking stops after 5 s: pg_net sends
@@ -52,8 +52,11 @@ def _auth_ok(header):
 
 def whole(before, after):
     """(before, after) as small whole numbers, or (None, None). 1.555556 to 1 is 14
-    to 9. 1277 to 1000 is what Yahoo writes for a company that was parted: no split."""
+    to 9. 1277 to 1000 is what Yahoo writes for a company that was parted: no split, and
+    1250 to 1000 is not one either. Written against 100 or more it is the owner's to decide."""
     try:
+        if Fraction(str(before)) >= 100:
+            return None, None
         f = Fraction(str(after)) / Fraction(str(before))
         small = f.limit_denominator(20) if f > 1 else 1 / (1 / f).limit_denominator(20)
         if f > 0 and small != 1 and abs(float(small / f) - 1) < 1e-4 and max(small.numerator, small.denominator) <= 100:

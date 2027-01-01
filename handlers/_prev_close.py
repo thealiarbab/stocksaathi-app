@@ -154,7 +154,7 @@ def _close_ms(day):
 
 def _in_size_of(symbol, close, day, session):
     """A close of `day` in the share size of a later session, in rupees."""
-    return ev.divided(round(close * 100), ev.factor(symbol, day.isoformat(), session.isoformat())) / 100.0
+    return ev.divided(round(close * 100), ev.factor(symbol.removesuffix(".BO"), day.isoformat(), session.isoformat())) / 100.0
 
 
 def eod_prev_closes(quotes):
@@ -171,16 +171,20 @@ _bse_names = None
 
 _found_until = 0.0
 _FOUND_TTL_S = 60
+_FOUND_PAGE_S = 5 * 60
 
 
-def learn_bse_events(quotes):
+def learn_bse_events(quotes, page=False):
     """Splits of BSE-only shares that the database found by itself (2027-01-06a) and
     the site's file does not have yet. Without them the price of the new share would
     look wrong and be taken out (JOJO, 11 December 2026: 143.95 to 28.80). One small
-    read a minute for an instance, and only when a BSE-only share is asked for."""
+    read a minute for an instance, and only when a BSE-only share is asked for.
+    page: the answer names them to the page as well (ev.unfiled()). Who sold all of it
+    asks for other prices only, so then also without one, every five minutes."""
     global _found_until
     now = time.monotonic()
-    if now < _found_until or not any("." not in s and str((q or {}).get("ticker") or "").endswith(".BO") for s, q in quotes.items()):
+    bse = any(s.endswith(".BO") or str((q or {}).get("ticker") or "").endswith(".BO") for s, q in quotes.items())
+    if not bse and not page or _found_until and now < _found_until + (0 if bse else _FOUND_PAGE_S - _FOUND_TTL_S):
         return
     rows = _rest("/rest/v1/share_events?select=symbol,ex_date,factor&by_hand=eq.true&ex_date=gte."
                  + ev.day_of(int(time.time() * 1000) - 30 * ev.DAY), timeout=1.5)
@@ -193,7 +197,7 @@ def learn_bse_events(quotes):
             got.setdefault(r["symbol"], []).append((r["ex_date"], float(r["factor"])))
         except (KeyError, TypeError, ValueError):
             continue
-    ev.found = got
+    ev.found, ev.asked = got, True
 
 
 def _listed_at_bse(symbol):

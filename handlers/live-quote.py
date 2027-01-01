@@ -41,7 +41,7 @@ import os as _os_yp, sys as _sys_yp
 _sys_yp.path.insert(0, _os_yp.path.dirname(_os_yp.path.abspath(__file__)))
 from _price_source import yahoo_quote  # noqa: E402
 from _yahoo_price import yahoo_get  # noqa: E402
-from _prev_close import apply_eod_prev, settle, size_unsure  # noqa: E402
+from _prev_close import apply_eod_prev, learn_bse_events, settle, size_unsure  # noqa: E402
 import _share_events  # noqa: E402
 import _supa_http  # noqa: E402
 
@@ -530,6 +530,7 @@ class handler(BaseHTTPRequestHandler):
         # A row from before 09:13 and a share no source answered for, too.
         settle(quotes)
         keep_settled(quotes)
+        learn_bse_events(quotes, page=True)
 
         hits = sum(1 for v in quotes.values() if v)
         # No copy from before the open may hide the first prices of the day.
@@ -546,6 +547,8 @@ class handler(BaseHTTPRequestHandler):
         self._json(200, {
             "ok": True,
             "quotes": quotes,
+            # Splits found this morning that the page's own list does not have yet.
+            "splits": _share_events.unfiled(),
             "hits": hits,
             "total": len(syms),
             "cached_count": len(cached),

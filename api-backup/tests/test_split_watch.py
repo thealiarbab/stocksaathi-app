@@ -54,7 +54,8 @@ def test_the_real_cases():
 
 @pytest.mark.parametrize("before, after, want", [
     (1, 5, (1, 5)), (9, 14, (9, 14)), (1, 1.555556, (9, 14)), (1.0, 1.333333, (3, 4)), (10, 1, (10, 1)), (1, 0.1, (10, 1)), (10, 11, (10, 11)),
-    (1000, 1277, (None, None)), (1, 1.0345, (None, None)), (1, 1, (None, None)), (0, 5, (None, None)), (1, 0, (None, None)), (None, 5, (None, None)), ("x", 5, (None, None))])
+    (1000, 1277, (None, None)), (1000, 1250, (None, None)), (1000, 1100, (None, None)), (100, 150, (None, None)), (4, 5, (4, 5)), (1, 1.25, (4, 5)),
+    (1, 1.0345, (None, None)), (1, 1, (None, None)), (0, 5, (None, None)), (1, 0, (None, None)), (None, 5, (None, None)), ("x", 5, (None, None))])
 def test_only_ratios_of_small_whole_numbers(before, after, want):
     assert sw.whole(before, after) == want
 
@@ -158,6 +159,28 @@ def test_the_price_of_the_new_share_is_used_as_soon_as_the_database_knows(monkey
     assert out["JOJO"]["price"] == 28.80 and out["JOJO"]["prev_close"] == 28.79
     pc.apply_eod_prev({"JOJO": _quote(now)})
     assert sum("by_hand" in r for r in reads) == 1          # once a minute
+
+
+def test_the_pages_ask_with_the_ending_of_bse(monkeypatch):
+    now, today, reads = _prices(monkeypatch, [5])
+    out = pc.apply_eod_prev({"JOJO.BO": {**_quote(now), "symbol": "JOJO.BO"}})
+    assert out["JOJO.BO"]["price"] == 28.80 and out["JOJO.BO"]["prev_close"] == 28.79
+
+
+def test_every_answer_to_a_page_names_what_its_file_does_not_have(monkeypatch):
+    """Who sold all his JOJO on the day asks for other prices only, and his profit on
+    past trades needs the split too. Then once in five minutes is enough."""
+    now, today, reads = _prices(monkeypatch, [5])
+    pc.learn_bse_events({"TCS": _quote(now, "TCS.NS")}, page=True)
+    pc.learn_bse_events({"TCS": _quote(now, "TCS.NS")}, page=True)
+    assert len(reads) == 1 and ev.unfiled() == {"JOJO": [[today, 5.0]]}
+    monkeypatch.setattr(pc, "_found_until", time.monotonic() - 1)
+    pc.learn_bse_events({"TCS": _quote(now, "TCS.NS")}, page=True)
+    assert len(reads) == 1
+    pc.learn_bse_events({"JOJO.BO": None}, page=True)
+    assert len(reads) == 2
+    monkeypatch.setattr(ev, "_events", {"JOJO": [(ev.day_of(now - 2 * ev.DAY), 5.0)]})
+    assert ev.unfiled() == {}
 
 
 def test_without_a_split_on_file_the_price_stays_out(monkeypatch):
