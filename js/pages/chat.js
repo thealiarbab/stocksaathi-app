@@ -305,12 +305,10 @@ function wireSelectionQuote(root) {
       const kind = b.dataset.sel;
       hideSelBar();
       window.getSelection()?.removeAllRanges();
-      setQuote(text);
-      if (kind === "explain") {
-        const input = root.querySelector("#chat-input");
-        const form = root.querySelector("#chat-form");
-        if (input && form && !m_pending) { input.value = "Explain this in simple words"; form.requestSubmit(); }
-      }
+      // "Explain" is a question of its own: what stands in the box, and the words
+      // quoted for it, stay. While an answer runs the words only become the quote.
+      if (kind === "explain" && !m_pending && root._sendNow) root._sendNow("Explain this in simple words", clipQuote(text));
+      else setQuote(text);
     });
   };
   let t = null;
@@ -576,9 +574,7 @@ export function renderChat(main, opts = {}) {
     paintReady();
     main.querySelector(".cc-ready")?.addEventListener("click", (e) => {
       const b = e.target.closest("[data-ready]");
-      if (!b || m_pending) return;
-      input.value = b.dataset.ready;
-      form.requestSubmit();
+      if (b) askNow(b.dataset.ready);
     });
 
     const input = main.querySelector("#chat-input");
@@ -591,9 +587,9 @@ export function renderChat(main, opts = {}) {
       e.currentTarget.classList.toggle("is-on", on);
       e.currentTarget.setAttribute("aria-pressed", on ? "true" : "false");
       // The empty-chat guide is written in the chosen language.
-      if (!chatLog.length && isPreview()) { rerender(); fillStarters(main, (q) => { if (m_pending) return; input.value = q; form.requestSubmit(); }); }
+      if (!chatLog.length && isPreview()) { rerender(); fillStarters(main, askNow); }
     });
-    if (!chatLog.length) fillStarters(main, (q) => { if (m_pending) return; input.value = q; form.requestSubmit(); });
+    if (!chatLog.length) fillStarters(main, askNow);
     input.addEventListener("focus", warmOnce, { once: true });
     const messagesEl = main.querySelector("#chat-messages");
     messagesEl._turn = !!prevTurn;
@@ -638,10 +634,14 @@ export function renderChat(main, opts = {}) {
       }
       input.value = "";
       fit();
-      main.querySelector(".cc-panel")?.classList.remove("is-empty");
       closeSlash();
       const quote = pendingQuote;
       setQuote(null);
+      await send(text, quote);
+    });
+    async function send(text, quote) {
+      wantId = null;
+      main.querySelector(".cc-panel")?.classList.remove("is-empty");
       const userMessage = pushUser(text, quote);
       const submittedSessionId = getActiveSession(sessionsData).id;
       logChatTurn({
@@ -659,7 +659,8 @@ export function renderChat(main, opts = {}) {
       const cur = getActiveSession(sessionsData);
       const h = main.querySelector(".cc-title"), sub = main.querySelector(".cc-sub");
       if (h && cur?.messages?.length) h.textContent = cur.title || noTitle();
-    });
+    }
+    main._sendNow = send;
 
     // Stop-button: aborts the in-flight stream. The sendAndReply handler
     // detects the aborted state, appends a "stopped" suffix, and releases
@@ -681,9 +682,7 @@ export function renderChat(main, opts = {}) {
       }
       const nextQ = e.target.closest("[data-next-q]");
       if (nextQ) {
-        if (m_pending) return;
-        input.value = nextQ.dataset.nextQ;
-        form.dispatchEvent(new Event("submit"));
+        askNow(nextQ.dataset.nextQ);
         return;
       }
       const copyBtn = e.target.closest("[data-copy]");
@@ -857,6 +856,8 @@ export function renderChat(main, opts = {}) {
       // Opened with the button, the words already typed stay behind the command.
       // A row that needs nothing more is sent, the others open the next list.
       const pickSlash = (it) => {
+        // Typed words are in the box and the row needs nothing more: it goes by itself.
+        if (it.send && slashAll && input.value.trim() && !input.value.startsWith("/")) { slashAll = false; slashSel = -1; closeSlash(); askNow(it.fill); return; }
         const kept = slashAll && !it.send ? input.value.replace(/^\/\S*\s*/, "") : "";
         input.value = it.fill + kept;
         slashAll = false; slashSel = -1; closeSlash(); fit(); input.focus();
@@ -1017,11 +1018,7 @@ export function renderChat(main, opts = {}) {
     });
 
     main.querySelectorAll("[data-q]").forEach(btn => {
-      btn.addEventListener("click", async () => {
-        if (m_pending) return;
-        input.value = btn.dataset.q;
-        form.dispatchEvent(new Event("submit"));
-      });
+      btn.addEventListener("click", () => askNow(btn.dataset.q));
     });
 
     const newChat = (folder = null) => {
@@ -1701,7 +1698,7 @@ function afterPaint(el) {
     el.querySelectorAll(".ss-card").forEach((c) => ro.observe(c));
   }
   if (!isPreview()) return;
-  hydrateCards(el, { onAsk: askFromCard, onRun: askFromCard, onFill: fillComposer });
+  hydrateCards(el, { onAsk: askNow, onRun: askNow, onFill: fillComposer });
 }
 // The full command guide in a dialog (sidebar "Commands guide", and "What
 // each does" on the empty chat's compact row).
@@ -1709,7 +1706,7 @@ function openGuide() {
   openModal(`<div class="cc-modal-head"><h2>${isUi2() ? "Tools" : "Commands"}</h2><button type="button" class="cc-x" data-close aria-label="Close">&times;</button></div>${guideHtml()}`, (box, close) => {
     box.classList.add("cc-modal-guide");
     hydrateCards(box, {
-      onRun: (q) => { close(); askFromCard(q); },
+      onRun: (q) => { close(); askNow(q); },
       onFill: (t) => { close(); fillComposer(t); },
     });
   });
@@ -1722,17 +1719,17 @@ document.addEventListener("click", (e) => {
 function fillComposer(text) {
   const input = document.getElementById("chat-input");
   if (!input) return;
-  input.value = text;
+  // Words that are typed already stay, behind the command (as with the "/" button).
+  const typed = input.value.trim().replace(/^\/\S*\s*/, "");
+  input.value = typed ? `${text.trimEnd()} ${typed}` : text;
   input.focus();
-  input.setSelectionRange(text.length, text.length);
+  input.setSelectionRange(input.value.length, input.value.length);
   input.dispatchEvent(new Event("input"));
 }
-function askFromCard(q) {
-  const input = document.getElementById("chat-input");
-  const form = document.getElementById("chat-form");
-  if (!input || !form || m_pending) return;
-  input.value = q;
-  form.requestSubmit();
+// A question that is tapped (a starter, "Ask next", a card) is sent by itself:
+// what stands half written in the box, and the words quoted for it, stay there.
+function askNow(q) {
+  if (q && !m_pending) chatHost()?._sendNow?.(q, null);
 }
 
 const chatById = (id) => sessionsData.sessions.find((s) => s.id === id) || null;   // null: deleted meanwhile
