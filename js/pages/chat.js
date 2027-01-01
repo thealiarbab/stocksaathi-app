@@ -246,8 +246,8 @@ let _offShort = null;   // the one page-wide shortcut listener, replaced on ever
 // Select any text in the chat: a small bar offers "Quote" (a chip above the
 // box; your next message goes out replying to it) and "Explain" (asks right
 // away). The reply button under an answer quotes the whole answer.
-const UNREACHED = "Couldn't reach Saathi right now. Try again in a moment.";
 const QUOTE_ICON = `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>`;
+const UNREACHED = "Couldn't reach Saathi right now. Try again in a moment.";
 let pendingQuote = null;
 function clipQuote(t) {
   const s = String(t || "").replace(/\s+\n/g, "\n").replace(/[ \t]+/g, " ").trim();

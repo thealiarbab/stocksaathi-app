@@ -66,6 +66,12 @@ With the new look on (`docs/agents/design.md`), `render()` hands its numbers to 
 
 The `order_paths` part places an order every way there is (market order through the Confirm box, limit order, mutual fund, signed out). The database call is held and then refused, so nothing is placed. Each way runs different functions in `orderFlow.js`, so run it after any change there: `python scripts/test-stock-taps.py <repo_root> order_paths`.
 
+## An order without an answer
+
+- `js/features/orderWay.js` writes every order down with its key before it leaves and crosses it out when the answer is clear. What is left is looked up by `js/features/unclearOrders.js` until it is clear, also after the page was opened again. The same order sent again goes out with the same key. Never make a new key for a repeat.
+- Every call that places or cancels an order runs inside `duringOrder()`. A reading of the account that overlaps it does not touch cash, holdings and trades (`js/db/sync.js`), and a new build or another look waits (`whenNoOrder()`).
+- Cash, the cash set aside, holdings and trades are taken from one reading together or not at all. Tested by `scripts/test-slow-orders.mjs` and `scripts/test-order-reload.mjs`.
+
 ## Why (week to 3 Dec 2026, rage clicks: 3 taps in 1 s on one spot)
 
 Refresh price 931, Max 173, 25% / 50% / 75% 186, the "Processing…" toast 118. Portfolio and stock pages together ran at 73 to 89 rage clicks per 1,000 views.
