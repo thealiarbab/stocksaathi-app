@@ -207,7 +207,7 @@ jobs:
 
       # Cancel an order, reverse a trade, the list of winners and losers.
       - name: Money on the admin page
-        run: node scripts/test-admin-money.mjs
+        run: node scripts/test-admin-money.mjs && node scripts/test-admin-asks.mjs
 
       # How far a limit may lie from the last close, and in which price steps.
       - name: Range and steps of a limit order

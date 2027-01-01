@@ -158,7 +158,8 @@ function wire(root, ctx) {
   });
   root.querySelectorAll("[data-approve]").forEach((b) => b.addEventListener("click", () => ctx.act({ action: "approve", code: b.dataset.approve }, "Approved. Live from the next sweep.")));
   root.querySelectorAll("[data-reject]").forEach((b) => b.addEventListener("click", () => {
-    const note = prompt("Why not? (optional, helps the next draft)") ?? "";
+    const note = prompt("Why not? (optional, helps the next draft)");
+    if (note == null) return;   // Cancel
     ctx.act({ action: "reject", code: b.dataset.reject, note }, "Rejected.");
   }));
   root.querySelectorAll("[data-retire]").forEach((b) => b.addEventListener("click", () => {
