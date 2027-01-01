@@ -84,8 +84,10 @@ export function nseHolidayYearsLabel() {
   return NSE_HOLIDAY_YEARS.join(" and ");
 }
 
-export function formatNseHolidayCalendar() {
-  return Object.entries(NSE_HOLIDAYS)
-    .map(([date, name]) => `${date}: ${name}`)
-    .join("; ");
+// What is over stands apart: with last year's list first, "the next holiday" asked
+// in January could be one of a year ago.
+export function formatNseHolidayCalendar(now = Date.now()) {
+  const today = new Date(now + 19_800_000).toISOString().slice(0, 10), all = Object.entries(NSE_HOLIDAYS).sort();
+  const words = (rows) => rows.map(([date, name]) => `${date}: ${name}`).join("; ") || "none";
+  return `From today on, the next one first: ${words(all.filter(([d]) => d >= today))}.\nAlready over: ${words(all.filter(([d]) => d < today))}.`;
 }

@@ -385,6 +385,79 @@ def mf_prices(symbols, dates_out=None):
     return out
 
 
+# A fund order whose day our list had gone past: it waits for the other source
+# until this hour, then it takes the next NAV we have, as before.
+NAV_WAIT_UNTIL_H = 11
+MAX_NAV_ASKS = 40
+NAV_DEADLINE_S = 10
+
+
+def _navs_between(body, need, have):
+    """[(day, nav), ...] of mfapi.in's answer, from the order's day to the day
+    before ours. None = no answer, or one that does not reach that far yet."""
+    try:
+        rows = []
+        for r in json.loads(body)["data"]:
+            d, m, y = r["date"].split("-")
+            if float(r["nav"]) > 0:
+                rows.append((f"{y}-{m}-{d}", r["nav"]))
+    except Exception:
+        return None
+    found = [r for r in rows if need <= r[0] < have]
+    return found if found or any(day >= have for day, _ in rows) else None
+
+
+def bring_missing_navs(orders, nav_dates, now):
+    """AMFI's list shows one NAV per fund, the newest. Liquid funds publish those
+    of the weekend on Friday evening, so Friday's own can be gone before our list
+    comes, and an order of Friday got Saturday's. Asks mfapi.in for the days in
+    between and saves them (admin_keep_order_navs). Returns the ids of orders
+    that wait, because nobody could say yet."""
+    late = {}
+    for o in orders:
+        need, have = o.get("nav_from_date"), nav_dates.get(o["symbol"])
+        if o["symbol"].startswith("MF_") and need and have and need < have:
+            late.setdefault((o["symbol"], need), []).append(o["id"])
+    if not late or not (SUPA_URL and SUPA_SRV):
+        return set()
+    wait = now.hour < NAV_WAIT_UNTIL_H
+    try:
+        names = ",".join(f'"{s}"' for s in sorted({s for s, _ in late}))
+        req = urllib.request.Request(f"{SUPA_URL}/rest/v1/mf_order_navs?symbol=in.({names})&select=symbol,nav_date",
+                                     headers=_supa_headers())
+        with urllib.request.urlopen(req, timeout=6) as r:
+            kept = {(k["symbol"], k["nav_date"]) for k in json.loads(r.read().decode("utf-8"))}
+    except Exception:
+        return {i for ids in late.values() for i in ids} if wait else set()
+    ask = sorted(k for k in late if k not in kept)
+    until = time.time() + NAV_DEADLINE_S
+    waits = {sym: _ask_navs(sym[3:], NAV_DEADLINE_S) for sym in sorted({s for s, _ in ask})[:MAX_NAV_ASKS]}
+    rows, unsure = [], set()
+    for sym, need in ask:
+        body = waits[sym](until - time.time()) if sym in waits else None
+        found = _navs_between(body, need, nav_dates[sym]) if body else None
+        if found is None:
+            unsure.update(late[(sym, need)])
+        else:
+            rows += [[sym, day, nav] for day, nav in found]
+    if rows:
+        ok, res = _rpc("admin_keep_order_navs", {"p_rows": rows})
+        if not ok and "PGRST202" not in str(res):    # a database without it fills as before
+            unsure.update(i for k in ask for i in late[k])
+    return unsure if wait else set()
+
+
+def _ask_navs(code, limit_s):
+    import importlib.util
+    mod = sys.modules.get("ss_handler_mf_history")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("ss_handler_mf_history", _DIR / "mf-history.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules["ss_handler_mf_history"] = mod
+    return mod._start_get(mod.mfapi_request(code), limit_s)
+
+
 # ---------------------------------------------------------------------------
 # The matcher
 # ---------------------------------------------------------------------------
@@ -472,6 +545,7 @@ def run_match(force=False, dry=False, backfill=False):
                 or _reached(o["side"], int(o["limit_price_paise"]), prices[o["symbol"]]))}), _now.date(), started + 25)
 
     filled, skipped, no_price, errors, closed = [], 0, [], [], []
+    nav_unsure = bring_missing_navs(orders, nav_dates, _now) if mf_syms and _IST is not None and not (backfill or dry) else set()
     for o in orders:
         px = prices.get(o["symbol"])
         if not px:
@@ -490,9 +564,10 @@ def run_match(force=False, dry=False, backfill=False):
             opened = opening_price(o["symbol"], _now.date())
             if opened and (otype == "AMO_MARKET" or _reached(side, limit, opened)):
                 at_open = px = opened
-            elif otype == "AMO_MARKET":
-                # No opening price yet: it waits. In the evening it gets the
-                # exchange's own (admin_eod_sweep).
+            elif otype == "AMO_MARKET" or (not opened and _reached(side, limit, px)):
+                # No opening price yet: it waits, a limit order too, which
+                # would get the price of this minute. In the evening it gets
+                # the exchange's own (admin_eod_sweep).
                 no_price.append(o["symbol"])
                 continue
         if otype in ("AMO_MARKET", "MF"):
@@ -518,7 +593,7 @@ def run_match(force=False, dry=False, backfill=False):
         if not backfill:
             if otype == "MF" or o["symbol"].startswith("MF_"):
                 need, have = o.get("nav_from_date"), nav_dates.get(o["symbol"])
-                if not have or (need and have < need):
+                if not have or (need and have < need) or o["id"] in nav_unsure:
                     no_price.append(o["symbol"])
                     continue
             elif px_ts.get(o["symbol"], 0) < first_price_ms(o.get("created_at"), open_ms):
@@ -540,6 +615,10 @@ def run_match(force=False, dry=False, backfill=False):
             filled.append({"order_id": o["id"], "symbol": o["symbol"],
                            "side": side,
                            "fill_price": res.get("fill_price")})
+        elif ok2 and isinstance(res, dict) and res.get("waiting"):
+            # The price jumped like a split and none is on file: the order
+            # waits, the database tells the owner.
+            no_price.append(o["symbol"])
         elif ok2 and isinstance(res, dict) and res.get("reason"):
             # Closed by the fill core itself (a queued SELL for shares the
             # user no longer holds, a buy that opened far above its held cash);

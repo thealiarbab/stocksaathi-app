@@ -368,10 +368,10 @@ def fit_title(t, limit=TITLE_LIMIT):
     return t if len(t) <= limit else t.replace(" | StockSaathi", "")
 
 
-# Owner's decision, 5 Dec 2026: the home title keeps "& Students in India"
-# (70) although Google cuts it after "Teens". It ranks; a title change on
-# 2 Nov was followed the same hour by the ChatGPT traffic drop. The one page
-# allowed past the limit.
+# Owner's decision, 1 Jan 2027: the home title is the October one again
+# ("Free Paper Trading & Stock Market Simulator for Teens", 66), as a traffic
+# test: the title change on 2 Nov was followed the same hour by the ChatGPT
+# traffic drop. The one page allowed past the limit.
 TITLE_LIMIT_EXEMPT = {"/"}
 
 
@@ -1368,15 +1368,15 @@ def build_pages():
 
     # Home: head only (main comes from partials/landing.html via build_landing.py).
     home = {"path": "/", "file": "index.html", "headOnly": True, "priority": "1.0", "changefreq": "weekly",
-            "title": "StockSaathi: Free Stock Market Simulator for Teens & Students in India",
-            "description": ("Free paper trading for Indian teens (13–18) and students: ₹1,00,000 of virtual money "
-                            "on real NSE & BSE stocks, with an AI coach that spots mistakes."),
+            "title": "StockSaathi: Free Paper Trading & Stock Market Simulator for Teens",
+            "description": ("Free paper trading app for Indian teens, 13–18. Practise with ₹1,00,000 of virtual money "
+                            "on real NSE and BSE stocks, with an AI coach that spots mistakes."),
             "images": [(SITE + "/images/og-image-v2.png", OG_ALT),
                        (SITE + "/images/screenshot-wide.png", "The StockSaathi home page on a desktop screen"),
                        (SITE + "/images/screenshot-narrow.png", "The StockSaathi home page on a phone")],
             "graph": [website_node(), org_node(), founder_node(), app_node(),
                       {"@type": "WebPage", "@id": SITE + "/#webpage", "url": SITE + "/",
-                       "name": "StockSaathi: Free Stock Market Simulator for Teens & Students in India", "inLanguage": "en-IN",
+                       "name": "StockSaathi: Free Paper Trading & Stock Market Simulator for Teens", "inLanguage": "en-IN",
                        "isPartOf": {"@id": SITE_ID}, "about": {"@id": APP_ID}, "primaryImageOfPage": OG_IMAGE}],
             "index": True, "sitemap": True}
     pages.append(home)

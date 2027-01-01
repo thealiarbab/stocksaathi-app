@@ -10,7 +10,7 @@ import { openSheet, openPickSheet } from "../../components/pickSheet.js";
 import { fundRowName } from "../../data/funds.js";
 import { getState } from "../../state.js";
 import { getInstrument, getAllInstruments } from "../../data/universe.js";
-import { getQuote, getCachedQuotes, historyNow, subscribeToQuotes } from "../../data/marketData.js";
+import { getQuote, getCachedQuotes, historyNow, subscribeToQuotes, _sliceYtd } from "../../data/marketData.js";
 import { marketStatus } from "../../data/prices.js";
 import { endTurn, endCame, seenOf } from "../../data/dayEnd.js";
 import { SHARE_EVENTS, inTodaysShares, sharesSince } from "../../data/shareEvents.js";
@@ -224,6 +224,8 @@ export function openFullChart(o) {
     const q = realQuote(st.symbol), last = bars[bars.length - 1];
     return q && last && q.prevClosePaise > 0 && time.ymd(quoteMs(q)) === time.ymd(last.t) ? q.prevClosePaise : null;
   }
+  /** The last close of the old year, for the line and the candles. null: not traded then. */
+  const yearBase = () => (bars.length > 1 && time.ymd(bars[0].t).slice(0, 4) < time.ymd(Date.now()).slice(0, 4) ? bars[0].c : null);
   function draw({ still = false, win = null } = {}) {
     switches();
     const fund = isFund(st.symbol);
@@ -231,7 +233,7 @@ export function openFullChart(o) {
     const top = bars.reduce((m, b) => ({ h: Math.max(m.h, b.h), v: Math.max(m.v, b.v || 0) }), { h: 0, v: 0 });
     widest = fund ? "" : four({ o: top.h, h: top.h, l: top.h, v: st.range === "1D" ? bars.reduce((s, b) => s + (b.v || 0), 0) : Math.max(top.v, 1) });
     span2 = null; point = null; shown = null; cells();
-    big.set({ ...shape(), over: over(), from: st.range === "1D" ? dayBase() : null, name: st.range, still, win, daily: !["1D", "1W", "1M"].includes(st.range) || fund });
+    big.set({ ...shape(), over: over(), from: st.range === "1D" ? dayBase() : st.range === "YTD" ? yearBase() : null, name: st.range, still, win, daily: !["1D", "1W", "1M"].includes(st.range) || fund });
     note(); head();
   }
   function middle(kind) {
@@ -426,10 +428,10 @@ export function openFullChart(o) {
 
 /** The Nifty 50, from our own server like every other history. Asked by its ticker: it is not in the list of stocks. */
 async function niftyBars(range, custom) {
-  const spec = { "1D": ["5d", "5m"], "1W": ["5d", "5m"], "1M": ["1mo", "30m"], "3M": ["3mo", "1d"], "6M": ["6mo", "1d"], YTD: ["ytd", "1d"], "1Y": ["1y", "1d"], "5Y": ["5y", "1wk"], MAX: ["max", "1mo"], CUSTOM: ["1y", "1d"] }[range];
+  const spec = { "1D": ["5d", "5m"], "1W": ["5d", "5m"], "1M": ["1mo", "30m"], "3M": ["3mo", "1d"], "6M": ["6mo", "1d"], YTD: ["1y", "1d"], "1Y": ["1y", "1d"], "5Y": ["5y", "1wk"], MAX: ["max", "1mo"], CUSTOM: ["1y", "1d"] }[range];
   const dates = range === "CUSTOM" && custom ? `&from=${custom.from}&to=${custom.to}` : "";
   const res = await fetch(`/api/history?symbol=${encodeURIComponent(NIFTY)}&range=${spec[0]}&interval=${spec[1]}${dates}`);
-  const got = res.ok ? await res.json() : null, ohlc = (got?.ohlc || []).filter((b) => b.c > 0);
+  const got = res.ok ? await res.json() : null, all = (got?.ohlc || []).filter((b) => b.c > 0), ohlc = range === "YTD" ? _sliceYtd(all) : all;
   if (range !== "1D" || !ohlc.length) return { ohlc };
   const day = time.ymd(ohlc[ohlc.length - 1].t), before = ohlc.filter((b) => time.ymd(b.t) < day);
   return { ohlc: ohlc.filter((b) => time.ymd(b.t) === day), prev: before[before.length - 1]?.c ?? null };

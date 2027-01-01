@@ -22,6 +22,7 @@
 // Telemetry: web_events kind "achievement" (shown / opened / dismissed).
 // =============================================================================
 
+import { yearIfOld } from "../dates.js";
 import { getState, subscribe } from "../state.js";
 import { sb } from "../db/supabase.js";
 import { logEvent } from "../features/telemetry.js";
@@ -111,7 +112,7 @@ function medal(def, { size = "md", locked = false } = {}) {
     : pinSvg(def.family, def.tiers > 1 || def.tier > 1 ? tierKey : "gold", { size: px, plate: plateOf(def), category: def.category });
   return `<span class="ach-pin ach-${size}${locked ? " is-locked" : ""}" aria-hidden="true">${svg}</span>`;
 }
-const dayText = (iso) => { try { return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }); } catch { return ""; } };
+const dayText = (iso) => { try { return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", ...yearIfOld(iso), timeZone: "Asia/Kolkata" }); } catch { return ""; } };
 
 // ---------------------------------------------------------------------------
 // Toasts

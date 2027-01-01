@@ -1,7 +1,7 @@
 {
  "/": {
-  "hash": "7b1ee0758f8ae113",
-  "lastmod": "2026-12-25"
+  "hash": "b4a4e60f4c26f192",
+  "lastmod": "2027-01-01"
  },
  "/404": {
   "hash": "da835969150bbc10",
@@ -2007,6 +2007,10 @@
   "hash": "9e31a12d6da7c80b",
   "lastmod": "2026-12-27"
  },
+ "/stocks/DHOOTTRANS": {
+  "hash": "0a64b627bb0427fe",
+  "lastmod": "2026-12-31"
+ },
  "/stocks/DHRUV": {
   "hash": "125e4d76d245b671",
   "lastmod": "2026-12-27"
@@ -2974,10 +2978,6 @@
  "/stocks/HECPROJECT": {
   "hash": "62dec2bdd280fd90",
   "lastmod": "2026-12-27"
- },
- "/stocks/HEGAM": {
-  "hash": "aa5f8f592c084a69",
-  "lastmod": "2026-12-19"
  },
  "/stocks/HEIDELBERG": {
   "hash": "5b91c8974bfeadf6",

@@ -1841,7 +1841,7 @@ async function route(req) {
       case "admin-heard-set":     if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminHeardSet(req, origin);
       case "signup-count":        return await opSignupCount(req, origin);
       case "admin-path-check":    return opAdminPathCheck(req, origin, url);
-      case "admin-overview":      return await opAdminOverview(req, origin);
+      case "admin-overview":      return url.searchParams.get("totals") === "1" ? await opAdminTotals(req, origin) : await opAdminOverview(req, origin);
       case "admin-signup-stats":  return await opAdminSignupStats(req, origin);
       case "admin-signup-count":  return await opAdminSignupCount(req, origin);
       case "admin-web-analytics": return await opAdminWebAnalytics(req, origin);
@@ -2429,6 +2429,32 @@ async function opAdminSignupCount(req, origin) {
   }
 }
 
+// The tiles on "Totals and leaderboards", asked for every 15 s while that tab
+// is on screen: one row of sums from admin_totals(), no student list.
+async function opAdminTotals(req, origin) {
+  const gate = checkAdmin(req);
+  if (!gate.ok) return j(401, { error: gate.reason }, origin);
+  try {
+    const res = await sbAdminFetch(`/rest/v1/rpc/admin_totals`, { method: "POST", body: "{}" });
+    if (!res.ok) return j(502, { error: "query_failed", detail: `admin_totals ${res.status}` }, origin);
+    const t = await res.json();
+    const pct = (n) => (t.users ? Math.round((n / t.users) * 100) : 0);
+    const rupees = (p) => Math.round(Number(p || 0) / 100);
+    return j(200, {
+      aggregates: {
+        users: t.users, onboarded: t.onboarded, onboardedPct: pct(t.onboarded), active: t.traded, activePct: pct(t.traded),
+        totalCashRupees: rupees(t.cash_paise),
+        totalPortfolioRupees: rupees(Number(t.cash_paise) + Number(t.held_paise) + Number(t.worth_paise)),
+        totalTrades: t.counts.transactions, totalCoachMessages: t.counts.coach_messages,
+      },
+      rowCounts: t.counts,
+      asOf: new Date().toISOString(),
+    }, origin);
+  } catch (e) {
+    return j(502, { error: "query_failed", detail: String(e?.message || e).slice(0, 120) }, origin);
+  }
+}
+
 async function opAdminOverview(req, origin) {
   const gate = checkAdmin(req);
   if (!gate.ok) return j(401, { error: gate.reason }, origin);
@@ -2453,7 +2479,7 @@ async function opAdminOverview(req, origin) {
     ]);
     const money = new Map((Array.isArray(ret) ? ret : []).map(([id, ...m]) => [id, m.map(Number)]));
     if (!res.ok) return j(502, { error: "query_failed", detail: `admin_overview ${res.status}` }, origin);
-    const { users: rows = [], counts = {} } = await res.json();
+    const { users: rows = [], counts = {}, admins = [] } = await res.json();
 
     // Per-user enriched row — 27 axes available to the UI for sorting/filtering
     const users = rows.map(([
@@ -2515,20 +2541,23 @@ async function opAdminOverview(req, origin) {
     const byDay = Object.entries(buckets).sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([day, count]) => ({ day, count }));
 
     // Aggregates
-    const totalCashRupees = users.reduce((a, u) => a + (u.cashRupees || 0), 0);
-    const totalHeldRupees = users.reduce((a, u) => a + u.heldRupees, 0);
-    const totalHoldingsValueRupees = users.reduce((a, u) => a + (u.holdingsValueRupees || 0), 0);
+    // Admin accounts hold test shares, so money sums and leaderboards skip them.
+    const adminIds = new Set(admins);
+    const students = users.filter(u => !adminIds.has(u.id));
+    const totalCashRupees = students.reduce((a, u) => a + (u.cashRupees || 0), 0);
+    const totalHeldRupees = students.reduce((a, u) => a + u.heldRupees, 0);
+    const totalHoldingsValueRupees = students.reduce((a, u) => a + (u.holdingsValueRupees || 0), 0);
     const onboardedCount = users.filter(u => u.onboarded).length;
     const activeCount = users.filter(u => u.tradeCount > 0).length;
 
     // Top-10 leaderboards
     const top = {
-      biggestPortfolios: [...users].sort((a, b) => b.totalPortfolioRupees - a.totalPortfolioRupees).slice(0, 10).map(u => ({ id: u.id, username: u.username, value: u.totalPortfolioRupees })),
-      mostActive:        [...users].sort((a, b) => b.tradeCount - a.tradeCount).slice(0, 10).map(u => ({ id: u.id, username: u.username, value: u.tradeCount })),
-      mostCoached:       [...users].sort((a, b) => b.coachMsgCount - a.coachMsgCount).slice(0, 10).map(u => ({ id: u.id, username: u.username, value: u.coachMsgCount })),
-      biggestLosers:     [...users].filter(u => u.unrealizedPLPct < 0).sort((a, b) => a.unrealizedPLPct - b.unrealizedPLPct).slice(0, 10).map(u => ({ id: u.id, username: u.username, value: u.unrealizedPLPct })),
-      biggestGainers:    [...users].filter(u => u.unrealizedPLPct > 0).sort((a, b) => b.unrealizedPLPct - a.unrealizedPLPct).slice(0, 10).map(u => ({ id: u.id, username: u.username, value: u.unrealizedPLPct })),
-      mostBiased:        [...users].sort((a, b) => b.biasFlagCount - a.biasFlagCount).slice(0, 10).map(u => ({ id: u.id, username: u.username, value: u.biasFlagCount })),
+      biggestPortfolios: [...students].sort((a, b) => b.totalPortfolioRupees - a.totalPortfolioRupees).slice(0, 10).map(u => ({ id: u.id, username: u.username, value: u.totalPortfolioRupees })),
+      mostActive:        [...students].sort((a, b) => b.tradeCount - a.tradeCount).slice(0, 10).map(u => ({ id: u.id, username: u.username, value: u.tradeCount })),
+      mostCoached:       [...students].sort((a, b) => b.coachMsgCount - a.coachMsgCount).slice(0, 10).map(u => ({ id: u.id, username: u.username, value: u.coachMsgCount })),
+      biggestLosers:     [...students].filter(u => u.unrealizedPLPct < 0).sort((a, b) => a.unrealizedPLPct - b.unrealizedPLPct).slice(0, 10).map(u => ({ id: u.id, username: u.username, value: u.unrealizedPLPct })),
+      biggestGainers:    [...students].filter(u => u.unrealizedPLPct > 0).sort((a, b) => b.unrealizedPLPct - a.unrealizedPLPct).slice(0, 10).map(u => ({ id: u.id, username: u.username, value: u.unrealizedPLPct })),
+      mostBiased:        [...students].sort((a, b) => b.biasFlagCount - a.biasFlagCount).slice(0, 10).map(u => ({ id: u.id, username: u.username, value: u.biasFlagCount })),
     };
 
     return j(200, {
