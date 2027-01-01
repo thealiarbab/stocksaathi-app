@@ -20,7 +20,7 @@ const STUBS = {
     export const logChatTurn = async (x) => { t.logs.push(x); };
     export const stripToolCallScaffolding = (x) => x || "", scrubAdvice = (x) => ({ text: x || "" }), TOOLS = [], looksHinglish = () => false;`,
   "coach/dossier.js": `export const buildDossier = async () => { await globalThis.__t.dossier?.(); return ""; };`,
-  "pages/chat/empty2.js": `export const emptyHtml2 = () => "", mountEmpty2 = () => {};`,
+  "pages/chat/empty2.js": `export const emptyHtml2 = () => "", mountEmpty2 = (_, o) => { globalThis.__t.starter = o.ask; };`,
   "components/morph.js": `export const morphHtml = (el, html) => { el.innerHTML = html; };`,
   "components/toast.js": `export const toast = (x) => { globalThis.__t.toasts.push(x.message); };`,
   "db/supabase.js": `const c = () => globalThis.__t.client;
@@ -36,7 +36,7 @@ const hook = `import { readFileSync } from "node:fs"; import { fileURLToPath } f
     if (STUBS[m[1]]) return { format: "module", source: STUBS[m[1]], shortCircuit: true };
     let s = readFileSync(fileURLToPath(url), "utf8");
     if (m[1] === "pages/chat.js") s += "\\nexport { syncFromCloud }; export const __data = () => sessionsData;";
-    if (m[1] === "features/chatCards.js") s = s.replace("export async function runCommand(", "export async function runCommand(...a) { await globalThis.__t.cmd?.(); return realRun(...a); }\\nasync function realRun(");
+    if (m[1] === "features/chatCards.js") s = s.replace("export function hydrateCards(root, {", "export function hydrateCards(root, o = {}) { globalThis.__t.card = o; }\\nfunction realHydrate(root, {").replace("export async function runCommand(", "export async function runCommand(...a) { await globalThis.__t.cmd?.(); return realRun(...a); }\\nasync function realRun(");
     return { format: "module", source: s, shortCircuit: true };
   }`;
 register("data:text/javascript," + encodeURIComponent(hook));
@@ -67,6 +67,7 @@ class El {
   removeEventListener(t, f) { this.on[t] = (this.on[t] || []).filter((x) => x !== f); }
   fire(t, e = {}) { return Promise.all((this.on[t] || []).slice().map((f) => f({ type: t, target: this, currentTarget: this, preventDefault() {}, stopPropagation() {}, ...e }))); }
   requestSubmit() { return this.fire("submit"); }
+  dispatchEvent(e) { this.fire(e.type, e); return true; }
   click() { return this.fire("click"); }
   getAttribute(k) { return this.dataset["@" + k] ?? null; }
   setAttribute(k, v) { this.dataset["@" + k] = v; }
@@ -122,7 +123,8 @@ async function open(sessions, { cloud = sessions, id = null, activeId = sessions
   main = new El();
   page = await import(url("pages/chat.js") + "?" + ++n);
   page.syncFromCloud._started = true;     // each test calls the sync itself
-  page.renderChat(main, id ? { id } : {});
+  T.card = null; page.renderChat(main, id ? { id } : {});
+  T.mine = T.card;      // the page before this one may still paint, and hand over its own
   await calm();
 }
 const $ = (s) => main.querySelector(s);
@@ -406,6 +408,50 @@ async function run() {
   await wait(50); await calm();
   is("deleted while its answer ends: not back, only the deletion is saved", [chat("A"), stored("A"), T.saves.filter((r) => r.id === "A").at(-1)?.trashed], [undefined, undefined, true]);
   untouched("deleted while its answer ends", "B", TWO());
+  }
+
+  // ---- a tap on a ready question sends it, and what stands in the box stays ----
+  {
+    const half = "Is that good for a st", asked = () => { const m = chat("A").messages.filter((x) => x.role === "user").at(-1); return [m.text, m.quote]; };
+    const until = async (n) => { for (let i = 0; i < 300 && T.calls.length < n; i++) await wait(10); await calm(); };      // a busy computer takes longer
+    const taps = {
+      "Ask next, old look": () => tap($("#chat-messages"), { nextQ: "Why did it rise?" }),
+      "the line above the box": () => tap($(".cc-ready"), { ready: "Why did it rise?" }),
+      "a question on a card": () => T.mine.onAsk("Why did it rise?"),
+      "an example in the guide": () => T.mine.onRun("Why did it rise?"),
+    };
+    for (const [name, press] of Object.entries(taps)) {
+      await open([ONE()]); $("#chat-input").value = half;
+      press(); await until(1);
+      is(`${name}: the question is sent`, [asked()[0], T.calls.length], ["Why did it rise?", 1]);
+      is(`${name}: the half-written words stay`, $("#chat-input").value, half);
+      press(); await calm();
+      is(`${name}: nothing happens while an answer runs`, [T.calls.length, $("#chat-input").value], [1, half]);
+      call().end("The papers say why."); await calm();
+      ask(half + "udent?"); await until(2);
+      is(`${name}: his own question goes as he wrote it`, asked()[0], half + "udent?");
+      is(`${name}: the box is empty after that`, $("#chat-input").value, "");
+      call().end("Yes."); await calm();
+    }
+    // The starters stand on the empty page.
+    await open([chatOf("A")]); $("#chat-input").value = half;
+    const starter = look ? T.starter : null;
+    if (look) { is("a starter: the page hands its tap over", typeof starter, "function"); starter?.("What is a share?"); await until(1);
+      is("a starter: it is sent and the words stay", [texts("A")?.[0], $("#chat-input").value], ["What is a share?", half]); call()?.end("A part of a company."); await calm(); }
+    // Words quoted for the next question stay with it, whatever is tapped before.
+    await open([ONE()]); $("#chat-input").value = half;
+    main.fire("click", { target: { closest: (q) => (q === "[data-quote-msg]" ? { closest: () => ({ querySelector: () => ({ innerText: "An IT company." }) }) } : null) } });
+    T.mine.onAsk("Why did it rise?"); await until(1);
+    is("quoted words: the tapped question goes without them", asked(), ["Why did it rise?", undefined]); call().end("The papers say why."); await calm();
+    ask(half + "udent?"); await until(2);
+    is("quoted words: his own question has them", asked(), [half + "udent?", "An IT company."]); call().end("Yes."); await calm();
+    // "Type my own" puts a command in the box, in front of the words that are there.
+    await open([ONE()]); $("#chat-input").value = "TCS and Infosys"; T.mine.onFill("/compare "); await calm();
+    is("a command from the guide keeps the typed words behind it", $("#chat-input").value, "/compare TCS and Infosys");
+    T.mine.onFill("/portfolio"); for (let i = 0; i < 300 && asked()[0] !== "/portfolio"; i++) await wait(10);
+    is("a command from the guide that needs nothing more goes by itself, the words stay", [asked()[0], $("#chat-input").value], ["/portfolio", "/compare TCS and Infosys"]); await until(1); call()?.end("Here."); await calm();
+    $("#chat-input").value = ""; T.mine.onFill("/compare "); await calm();
+    is("a command from the guide in an empty box", $("#chat-input").value, "/compare ");
   }
 
   // ---- without an account, and logging out ----

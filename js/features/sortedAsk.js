@@ -18,7 +18,7 @@ const METRICS = [
   ["fifty_two_week_low", "lo", /\b(?:52[\s-]?(?:week|wk|w)|one[\s-]?year|1y|yearly|year)[\s-]?low\b/],
   ["market_cap", "mc", /\bmarket[\s-]?(?:cap(?:itali[sz]ation)?|value)\b|\bmcap\b/],
   ["pe_ratio", "pe", /\bpe\b|\bprice[\s-]?to[\s-]?earnings\b/],
-  ["pb_ratio", "pb", /\bpb\b|\bprice[\s-]?to[\s-]?book\b/],
+  ["pb_ratio", "pb", /\bpb\b(?![\s-]*fintech)|\bprice[\s-]?to[\s-]?book\b/],
   ["dividend_yield", "dy", /\b(?:dividends?|yield)\b/],
   ["beta", "b", /\bbeta\b/],
   ["roe", "roe", /\broe\b|\breturn[\s-]?on[\s-]?equity\b/],

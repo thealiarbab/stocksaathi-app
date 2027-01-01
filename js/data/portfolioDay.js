@@ -104,6 +104,11 @@ export function sessionDay(now = +serverNow()) {
 }
 /** False at the weekend, on a holiday and before 09:15: the prices are of an earlier day. */
 export const sessionIsToday = (now = +serverNow()) => sessionDay(now) === istDay(now);
+const dayOfPrice = (ts) => { const at = Number(ts) || Date.parse(ts); return at > 0 ? istDay(at) : ""; };
+/** "28 Dec" for a price that is not from today, else "". */
+export const priceDay = (ts, now = +serverNow()) => { const d = dayOfPrice(ts); return d && d !== istDay(now) ? navDay(d) : ""; };
+/** "28 Dec" for a price from before the last session: its move is that day's too. */
+export const beforeSession = (ts, now = +serverNow()) => { const d = dayOfPrice(ts); return d && d < sessionDay(now) ? navDay(d) : ""; };
 /** Shares sold since that day began of which nothing is left: their prices are asked for too. */
 export function soldOut(state, now = +serverNow()) {
   const from = dayStart(sessionDay(now));

@@ -8,7 +8,7 @@ import { get52wReal, request52w, on52wLoaded } from "../data/range52w.js";
 import { mountThemedSelect } from "../components/themedSelect.js";
 import { perShareNow, quotesNow } from "../data/splitDay.js";
 import { navToPaise } from "../data/valuation.js";
-import { moveOf, sessionIsToday } from "../data/portfolioDay.js";
+import { moveOf, priceDay, sessionIsToday } from "../data/portfolioDay.js";
 import { codaText } from "./stocks/coda.js";
 import { getQuoteBatch, getDataSource, subscribeToQuotes, getCachedQuotes, getFreshCachedQuotes, getIntradaySparkline } from "../data/marketData.js";
 import { sparkline } from "../components/charts.js";
@@ -2550,10 +2550,10 @@ function applyFilters(all, f, state, quoteCache) {
     // stopgap until that lands.
     const ETF_PROMINENCE = {
       NIFTYBEES: 100, GOLDBEES: 95, BANKBEES: 90, JUNIORBEES: 85,
-      LIQUIDBEES: 80, SETFNIF50: 75, KOTAKLIQ: 70, ICICILIQ: 65,
+      LIQUIDBEES: 80, SBINIFTY50: 75, KOTAKLIQ: 70, ICICILIQ: 65,
       CPSEETF: 60, ITBEES: 55, PSUBNKBEES: 50, SHARIABEES: 45,
-      MIDCAP150: 65, NIFTYIETF: 70, SETFNN50: 60, NIF100IETF: 60,
-      SILVERBEES: 65, SETFGOLD: 50,
+      MIDCAP150: 65, NIFTYIETF: 70, SBINEXT50: 60, NIF100IETF: 60,
+      SILVERBEES: 65, SBIGOLD: 50,
     };
     // Companies: real market value (₹ crore, fundamentals in the nightly
     // search snapshot), biggest first. Until 18 Oct 2026 this was index tier
@@ -3159,14 +3159,16 @@ function _stalenessBadge(quote, inst, opts) {
   const o = opts || {};
   const fontSize = o.size === "mini" ? "8px" : "9px";
   const padding  = o.size === "mini" ? "0 5px" : "1px 6px";
-  const asOf = quote?.ts ? new Date(quote.ts).toLocaleTimeString("en-IN", {
+  const at = quote?.ts ? new Date(quote.ts).toLocaleTimeString("en-IN", {
     hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Kolkata"
   }) : "";
+  // A price of an earlier day shows that day: "15:39" alone reads like today.
+  const day = quote?.ts ? priceDay(quote.ts) : "", asOf = day || at, when = `${at} IST${day ? ` on ${day}` : ""}`;
   const isLowVol = _isLowVolumeStock(inst, quote);
   if (isLowVol) {
-    const tip = `Low-volume stock — last trade at ${asOf} IST. Price is the most recent available; this stock just doesn't trade every minute.`;
+    const tip = `Low-volume stock. Last trade at ${when}. Price is the most recent available; this stock just doesn't trade every minute.`;
     return `<span class="pill" style="font-size:${fontSize}; padding:${padding}; background: var(--bg-subtle); color: var(--text-dim);" title="${escapeAttr(tip)}">LAST ${asOf}</span>`;
   }
-  const tip = `Upstream feed is behind. Last tick at ${asOf} IST.`;
+  const tip = `Upstream feed is behind. Last tick at ${when}.`;
   return `<span class="pill pill-yellow" style="font-size:${fontSize}; padding:${padding};" title="${escapeAttr(tip)}">LAGGING ${asOf}</span>`;
 }

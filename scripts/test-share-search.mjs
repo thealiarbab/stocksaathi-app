@@ -87,6 +87,22 @@ for (const [q, want] of [
 ]) check(`search: ${q}`, () => assert.deepEqual(labels(q).filter((l) => l !== "Bigger companies only"), want));
 check("under 1 crore is no price of 1 rupee", () => assert.ok(shares("under 1 crore").length > 3000));
 
+// ---- No share costs more than 1 crore: in crores it is the size of the company
+const sized = (q) => labels(q).filter((l) => l !== "Bigger companies only");
+for (const [q, want, min, max] of [
+  ["stocks between 100 and 200 crore", "Company worth ₹100 crore to ₹200 crore", 100, 200], ["between 100 crore and 200 crore", "Company worth ₹100 crore to ₹200 crore", 100, 200],
+  ["shares from rs 1,000 to 5,000 cr", "Company worth ₹1,000 crore to ₹5,000 crore", 1000, 5000], ["stocks between 1 and 2 lakh crore", "Company worth ₹1 lakh crore to ₹2 lakh crore", 1e5, 2e5],
+  ["companies between 500 and 1000 crore", "Company worth ₹500 crore to ₹1,000 crore", 500, 1000], ["stocks between 200 and 100 crore", "Company worth ₹100 crore to ₹200 crore", 100, 200], ["100 to 200 crore companies", "Company worth ₹100 crore to ₹200 crore", 100, 200],
+  ["between 1.5 lakh and 2 lakh crore", "Company worth ₹1.5 lakh crore to ₹2 lakh crore", 1.5e5, 2e5], ["stocks between 50k and 90000 crore", "Company worth ₹50,000 crore to ₹90,000 crore", 5e4, 9e4],
+  ["stocks under 500 crore", "Company worth under ₹500 crore", 0, 500], ["shares above 5000 crore", "Company worth over ₹5,000 crore", 5000, Infinity],
+]) check(`search: ${q}`, () => { assert.deepEqual(sized(q), [want]); const got = shares(q); assert.ok(got.length > 15, `${got.length} found`); assert.deepEqual(got.filter((x) => !(snapOf(x).mc >= min && snapOf(x).mc <= max)).slice(0, 3), []); });
+for (const [q, want] of [["zero debt stocks above 500 crore", ["Company worth over ₹500 crore", "Almost no debt"]], ["no debt above 500 crore", ["Company worth over ₹500 crore", "Almost no debt"]], ["stocks under 500 crore debt free", ["Company worth under ₹500 crore", "Almost no debt"]], ["low debt stocks under 500 crore", ["Company worth under ₹500 crore", "Low debt"]]])
+  check(`search: ${q}, both are read`, () => { assert.deepEqual(sized(q), want); assert.ok(shares(q).length > 15); assert.equal(find(q).note, null); });
+for (const [q, want] of [["between 50 lakh and 2 crore", "Price ₹50,00,000–₹2,00,00,000"], ["stocks between 100 and 200", "Price ₹100–₹200"], ["between 50 lakh and 1 crore", "Price ₹50,00,000–₹1,00,00,000"], ["stocks between 500 and 1 crore", "Price ₹500–₹1,00,00,000"], ["between 1 lakh and 2 lakh", "Price ₹1,00,000–₹2,00,000"]])
+  check(`search: ${q} is a price`, () => assert.deepEqual(sized(q), [want]));
+check("search: debt between 100 and 200 crore", () => { const r = find("stocks with debt between 100 and 200 crore"); assert.ok(!r.chips.some((c) => /Price|worth/.test(c.label))); assert.match(r.note, /not in rupees/); });
+for (const q of ["stocks with profit between 100 and 200 crore", "companies with profit between 100 and 200 crore", "companies with sales above 500 crore", "stocks above 500 crore in sales", "funds above 500 crore"]) check(`search: ${q} is not the size of a company`, () => assert.ok(!sized(q).some((l) => /worth/.test(l))));
+
 // ---- "P/E" with a slash, beta
 check("low p/e stocks", () => { assert.deepEqual(labels("low p/e stocks"), ["P/E under 18"]); assert.deepEqual(labels("low p/e stocks"), labels("low pe stocks")); });
 check("highest p/e", () => assert.ok(labels("highest p/e").includes("Highest P/E first")));
@@ -132,6 +148,7 @@ for (const [q, metric, order, limits = {}, near = false] of [
   ["stocks worth over 1 lakh crore", "market_cap", "desc", { mc: [100000, null] }], ["companies above 500 crore", "market_cap", "desc", { mc: [500, null] }],
   ["roe at least 15", "roe", "desc", { roe: [15, null] }], ["roe not less than 15", "roe", "desc", { roe: [15, null] }], ["pe not more than 20", "pe_ratio", "asc", { pe: [null, 20] }], ["price not less than 500", "price", "desc", { p: [500, null] }],
   ["stocks not in debt", "debt_to_equity", "asc", { de: [null, 0.05] }], ["companies that do not have any debt", "debt_to_equity", "asc", { de: [null, 0.05] }],
+  ["stocks between 100 and 200 crore", "market_cap", "asc", { mc: [100, 200] }], ["stocks above 500 crore", "market_cap", "desc", { mc: [500, null] }], ["lowest pb", "pb_ratio", "asc"], ["pb under 2", "pb_ratio", "asc", { pb: [null, 2] }],
   ["debt under 100 crore", "debt_to_equity", "asc"], ["debt over 5000 crore", "debt_to_equity", "desc"],
   ["highest nav mutual fund", "nav", "desc"], ["lowest nav mutual fund", "nav", "asc"],
 ]) check(`ask: ${q}`, () => {
@@ -140,7 +157,7 @@ for (const [q, metric, order, limits = {}, near = false] of [
   assert.deepEqual([a.metric, a.order, a.near, LIMITS(a)], [metric, order, near, limits]);
 });
 for (const [q, said] of [["debt under 100 crore", true], ["debt under 0.5", false]]) check(`ask: ${q}, not in rupees`, () => assert.equal(/not in rupees/.test(sortedAsk(q).note || ""), said));
-for (const q of ["bank companies above 500 crore", "companies that make phones", "companies that profit from rain", "bank stocks", "tata", "best stocks for beginners"]) check(`ask: ${q} is for the AI`, () => assert.equal(sortedAsk(q), null));
+for (const q of ["bank companies above 500 crore", "companies that make phones", "companies that profit from rain", "bank stocks", "tata", "pb fintech", "PB Fintech share", "P/B Fintech", "best stocks for beginners"]) check(`ask: ${q} is for the AI`, () => assert.equal(sortedAsk(q), null));
 check("the kind", () => assert.deepEqual(["highest eps", "highest return on equity", "low pe stocks", "cheapest etf", "highest nav mutual fund"].map((q) => sortedAsk(q)?.kind), [null, null, "STOCK", "ETF", "MF"]));
 check("the address", () => assert.equal(screenerUrl(sortedAsk("pe under 20 stocks")), "/api/screener?metric=pe_ratio&order=asc&limit=12&kind=STOCK&max_pe=20"));
 
