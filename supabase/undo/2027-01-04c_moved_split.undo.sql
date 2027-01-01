@@ -30,7 +30,7 @@ $a$,
 $a$],
     [$a$  loop
     if exists (select 1 from public.holding_adjustments a where a.user_id = r.user_id and a.symbol = r.symbol and a.ex_date <> r.ex_date
-                  and abs(a.ex_date - r.ex_date) <= 60 and abs(ln(a.factor / r.factor)) < 0.01
+                  and abs(a.ex_date - r.ex_date) <= 60 and abs(ln(a.factor / r.factor)) < 0.01 and not public._own_split(r.symbol, a.ex_date, r.ex_date)
                   and not exists (select 1 from public.holdings n where n.user_id = a.user_id and n.symbol = a.symbol and n.first_bought_at > a.applied_at)) then continue; end if;
     v_open := public._share_event_open(r.ex_date);
     if not p_dry then
@@ -42,13 +42,15 @@ $a$],
     [$a$l.status = 'pending' and l.created_at < v_open
                 and not exists (select 1 from public.share_event_log g
                       where g.kind = 'order' and g.row_id = l.id and g.symbol = l.symbol and g.ex_date <> r.ex_date and abs(g.ex_date - r.ex_date) <= 60
+                        and not public._own_split(r.symbol, g.ex_date, r.ex_date)
                         and (g.detail->>'qty')::numeric > 0 and abs(ln(l.qty / (g.detail->>'qty')::numeric / r.factor)) < 0.01)
               for update loop
 $a$,
      $a$l.status = 'pending' and l.created_at < v_open for update loop
 $a$],
     [$a$set qty = case when o.side = 'SELL' and exists (select 1 from public.holding_adjustments a where a.user_id = o.user_id and a.symbol = r.symbol
-                             and a.ex_date = any(r.moved_from) and a.applied_at < o.created_at)
+                             and a.applied_at < o.created_at and (a.ex_date = any(r.moved_from) or (a.ex_date <> r.ex_date
+                             and abs(a.ex_date - r.ex_date) <= 60 and abs(ln(a.factor / r.factor)) < 0.01 and not public._own_split(r.symbol, a.ex_date, r.ex_date))))
                           and not exists (select 1 from public.holding_adjustments a where a.user_id = o.user_id and a.symbol = r.symbol and a.ex_date = r.ex_date)
                         then o.qty else public._whole_shares(o.qty * r.factor, r.symbol) end, limit$a$,
      $a$set qty = public._whole_shares(o.qty * r.factor, r.symbol), limit$a$]];
@@ -111,6 +113,7 @@ end $mig$;
 
 drop function if exists public._split_put_back(text, date, numeric);
 drop function if exists public._split_not_come(uuid, numeric);
+drop function if exists public._own_split(text, date, date);
 drop function if exists public._split_in_prices(text, date, numeric, numeric);
 
 -- p: [[symbol, ex_date, factor, subject], ...] from scripts/sync_share_events.py.

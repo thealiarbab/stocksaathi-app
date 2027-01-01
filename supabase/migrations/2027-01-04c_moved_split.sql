@@ -15,6 +15,7 @@
 --    does a saved price from before the day. The new day changes them once more.
 -- 5. Nobody gets the same ratio of the same share twice within 60 days, by whatever
 --    way it comes: entered by hand as well, two days on one list, a list not read.
+--    A split and a later bonus with the same ratio are two events.
 -- 6. A split is on file and applied, but the exchange's prices show that it did not
 --    take place: the waiting orders of that share wait and the owner is told. A sale of
 --    50 at 700.00 (10 at 3,500.00 before) was filled at 3,200.00.
@@ -61,9 +62,22 @@ language sql stable security definer set search_path = public, pg_temp as $$
   select case when abs(ln(p_factor)) <= 0.2 or s.n = 0 then null when s.yes = s.n then true when s.yes = 0 then false end from s
 $$;
 
+-- A split and a bonus with the same ratio some weeks apart are two events (1 for 2 and
+-- then 1 for 1), as long as the closes do not say that the first one did not come.
+create or replace function public._own_split(p_symbol text, p_first date, p_second date) returns boolean
+language sql stable security definer set search_path = public, pg_temp as $$
+  select exists (
+    select 1 from public.share_events a join public.share_events b on b.symbol = a.symbol and b.ex_date = p_second
+     where a.symbol = p_symbol and a.ex_date = p_first and not a.off_list
+       and ((a.subject ~* 'bonus' and b.subject !~* 'bonus' and b.subject ~* 'split|division|consolidat')
+         or (b.subject ~* 'bonus' and a.subject !~* 'bonus' and a.subject ~* 'split|division|consolidat'))
+       and public._split_in_prices(a.symbol, a.ex_date, a.factor) is not false)
+$$;
+
 -- Was this order brought to the size of a split that did not take place? Then a price
--- of the old size must not fill it. Also one placed on the day itself: the pages
--- showed the new size then. A fund has no closes: the price it was placed at counts.
+-- of the old size must not fill it. One placed on the day itself: when its limit is of
+-- the new size, or when it sells shares he got by the split. A buy at the real price
+-- goes on. A fund has no closes: the price it was placed at counts.
 create or replace function public._split_not_come(p_order uuid, p_price numeric) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
   select exists (
@@ -71,6 +85,9 @@ language sql stable security definer set search_path = public, pg_temp as $$
      where o.id = p_order and e.orders_done_at is not null and not e.off_list
        and e.ex_date between (now() at time zone 'Asia/Kolkata')::date - 40 and (now() at time zone 'Asia/Kolkata')::date
        and o.created_at < (e.ex_date + 1)::timestamp at time zone 'Asia/Kolkata'
+       and (left(o.symbol, 3) = 'MF_' or o.created_at < public._share_event_open(e.ex_date)
+         or abs(ln(nullif(o.limit_price_paise, 0) * e.factor / nullif(p_price, 0))) < abs(ln(nullif(o.limit_price_paise, 0) / nullif(p_price, 0)))
+         or (o.side = 'SELL' and exists (select 1 from public.holding_adjustments a where a.user_id = o.user_id and a.symbol = o.symbol and a.ex_date = e.ex_date)))
        and case when left(o.symbol, 3) <> 'MF_' then public._split_in_prices(o.symbol, e.ex_date, e.factor, p_price) is false
                 else o.side = 'SELL' and p_price > 0 and o.limit_price_paise > 0 and abs(ln(e.factor)) > 0.2
                      and abs(ln(p_price / o.limit_price_paise / e.factor)) < abs(ln(p_price / o.limit_price_paise)) end)
@@ -78,11 +95,22 @@ $$;
 
 -- The split of p_day did not take place: orders that still wait, the saved price and
 -- the NAV get the size from before it. Nothing to do when it was not applied yet.
+-- An order placed on the day itself can have the real price as its limit: then the limit
+-- stays, and only a sale of shares he got by the split gets the old number.
 create or replace function public._split_put_back(p_symbol text, p_day date, p_factor numeric) returns void
 language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_was constant numeric := case when left(p_symbol, 3) <> 'MF_' then coalesce(
+    (select n.close_paise from public.nse_eod_prices n where n.symbol = p_symbol and n.close_paise > 0 and n.trade_date between p_day - 30 and p_day - 1 order by n.trade_date desc limit 1),
+    (select b.close_paise from public.bse_eod_prices b where b.symbol = p_symbol and b.close_paise > 0 and b.trade_date between p_day - 30 and p_day - 1 order by b.trade_date desc limit 1)) end;
 begin
-  update public.limit_orders o set qty = public._whole_shares(o.qty / p_factor, p_symbol), limit_price_paise = greatest(round(o.limit_price_paise * p_factor), 1)::bigint
-   where o.symbol = p_symbol and o.status = 'pending'
+  update public.limit_orders o
+     set qty = case when k.new_size or (o.side = 'SELL' and exists (select 1 from public.holding_adjustments a where a.user_id = o.user_id and a.symbol = p_symbol and a.ex_date = p_day))
+                    then public._whole_shares(o.qty / p_factor, p_symbol) else o.qty end,
+         limit_price_paise = case when k.new_size then greatest(round(o.limit_price_paise * p_factor), 1)::bigint else o.limit_price_paise end
+    from (select l.id, v_was is null or abs(ln(l.limit_price_paise * p_factor / v_was)) < abs(ln(l.limit_price_paise / v_was)) as new_size
+            from public.limit_orders l where l.symbol = p_symbol and l.status = 'pending') k
+   where k.id = o.id
      and o.created_at >= public._share_event_open(p_day) and o.created_at < (p_day + 1)::timestamp at time zone 'Asia/Kolkata';
   update public.limit_orders o set qty = (g.detail->>'qty')::numeric, limit_price_paise = (g.detail->>'limit_price_paise')::bigint
     from public.share_event_log g where g.kind = 'order' and g.symbol = p_symbol and g.ex_date = p_day and g.row_id = o.id and o.status = 'pending';
@@ -97,7 +125,7 @@ begin
     update public.mf_master m set nav = m.nav * p_factor where m.symbol = p_symbol and m.nav_date < p_day;
   end if;
 end $$;
-revoke execute on function public._split_in_prices(text, date, numeric, numeric), public._split_not_come(uuid, numeric),
+revoke execute on function public._split_in_prices(text, date, numeric, numeric), public._split_not_come(uuid, numeric), public._own_split(text, date, date),
   public._split_put_back(text, date, numeric) from public, anon, authenticated;
 
 do $mig$
@@ -117,7 +145,7 @@ $a$],
 $a$,
      $a$  loop
     if exists (select 1 from public.holding_adjustments a where a.user_id = r.user_id and a.symbol = r.symbol and a.ex_date <> r.ex_date
-                  and abs(a.ex_date - r.ex_date) <= 60 and abs(ln(a.factor / r.factor)) < 0.01
+                  and abs(a.ex_date - r.ex_date) <= 60 and abs(ln(a.factor / r.factor)) < 0.01 and not public._own_split(r.symbol, a.ex_date, r.ex_date)
                   and not exists (select 1 from public.holdings n where n.user_id = a.user_id and n.symbol = a.symbol and n.first_bought_at > a.applied_at)) then continue; end if;
     v_open := public._share_event_open(r.ex_date);
     if not p_dry then
@@ -127,12 +155,14 @@ $a$,
      $a$l.status = 'pending' and l.created_at < v_open
                 and not exists (select 1 from public.share_event_log g
                       where g.kind = 'order' and g.row_id = l.id and g.symbol = l.symbol and g.ex_date <> r.ex_date and abs(g.ex_date - r.ex_date) <= 60
+                        and not public._own_split(r.symbol, g.ex_date, r.ex_date)
                         and (g.detail->>'qty')::numeric > 0 and abs(ln(l.qty / (g.detail->>'qty')::numeric / r.factor)) < 0.01)
               for update loop
 $a$],
     [$a$set qty = public._whole_shares(o.qty * r.factor, r.symbol), limit$a$,
      $a$set qty = case when o.side = 'SELL' and exists (select 1 from public.holding_adjustments a where a.user_id = o.user_id and a.symbol = r.symbol
-                             and a.ex_date = any(r.moved_from) and a.applied_at < o.created_at)
+                             and a.applied_at < o.created_at and (a.ex_date = any(r.moved_from) or (a.ex_date <> r.ex_date
+                             and abs(a.ex_date - r.ex_date) <= 60 and abs(ln(a.factor / r.factor)) < 0.01 and not public._own_split(r.symbol, a.ex_date, r.ex_date))))
                           and not exists (select 1 from public.holding_adjustments a where a.user_id = o.user_id and a.symbol = r.symbol and a.ex_date = r.ex_date)
                         then o.qty else public._whole_shares(o.qty * r.factor, r.symbol) end, limit$a$]];
 begin
@@ -293,7 +323,7 @@ begin
       v_moved := concat_ws('; ', v_moved, format('%s, %s: called off', g.symbol, to_char(g.ex_date, 'FMDD FMMonth YYYY')));
     else
       insert into public.share_events as e (symbol, ex_date, factor, subject, moved_from, by_hand)
-        values (g.symbol, v_new.day, v_new.factor, v_new.subject, v_days, v_new.own)
+        values (g.symbol, v_new.day, v_new.factor, v_new.subject, array_remove(v_days, v_new.day), v_new.own)
         on conflict (symbol, ex_date) do update set moved_from = e.moved_from || excluded.moved_from;
       if g.holders > 0 then
         v_had := concat_ws('; ', v_had, format('%s: %s is now %s, %s students got it on the old day already. They do not get it again', g.symbol,
@@ -323,9 +353,19 @@ begin
     where e.factor <> excluded.factor
       and not exists (select 1 from public.holding_adjustments a where a.symbol = e.symbol and a.ex_date = e.ex_date);
   get diagnostics v_n = row_count;
+  -- Whatever way the new day came in: a day on which somebody got the same split, and
+  -- that is not on file any more, is one it stood for before.
+  update public.share_events e set moved_from = e.moved_from || d.days
+    from (select o.symbol, o.ex_date, array_agg(distinct a.ex_date) as days
+            from public.share_events o join public.holding_adjustments a on a.symbol = o.symbol and a.ex_date <> o.ex_date
+             and abs(a.ex_date - o.ex_date) <= 60 and abs(ln(a.factor / o.factor)) < 0.01 and a.ex_date <> all(o.moved_from)
+           where not o.off_list and o.ex_date > v_today - 15
+             and not exists (select 1 from public.share_events f where f.symbol = a.symbol and f.ex_date = a.ex_date)
+           group by o.symbol, o.ex_date) d
+   where e.symbol = d.symbol and e.ex_date = d.ex_date;
   select string_agg(e.symbol || ': ' || e.ex_date || ' and ' || o.ex_date, '; ') into v_twice
     from public.share_events e join public.share_events o on o.symbol = e.symbol and o.ex_date > e.ex_date and o.ex_date <= e.ex_date + 60 and abs(ln(o.factor / e.factor)) < 0.01
-   where o.ex_date >= v_today and not e.off_list and not o.off_list;
+   where o.ex_date >= v_today and not e.off_list and not o.off_list and not public._own_split(e.symbol, e.ex_date, o.ex_date);
   if v_twice is not null then
     perform public._ops_notify('share-event-twice', interval '20 hours', 'The same split is on file for two days', v_twice || '. Nobody gets it twice. Which day is right?');
   end if;
