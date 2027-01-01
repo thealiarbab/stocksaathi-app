@@ -169,6 +169,33 @@ def eod_prev_closes(quotes):
 _bse_names = None
 
 
+_found_until = 0.0
+_FOUND_TTL_S = 60
+
+
+def learn_bse_events(quotes):
+    """Splits of BSE-only shares that the database found by itself (2027-01-06a) and
+    the site's file does not have yet. Without them the price of the new share would
+    look wrong and be taken out (JOJO, 11 December 2026: 143.95 to 28.80). One small
+    read a minute for an instance, and only when a BSE-only share is asked for."""
+    global _found_until
+    now = time.monotonic()
+    if now < _found_until or not any("." not in s and str((q or {}).get("ticker") or "").endswith(".BO") for s, q in quotes.items()):
+        return
+    rows = _rest("/rest/v1/share_events?select=symbol,ex_date,factor&by_hand=eq.true&ex_date=gte."
+                 + ev.day_of(int(time.time() * 1000) - 30 * ev.DAY), timeout=1.5)
+    _found_until = now + (_QUIET_S if rows is None else _FOUND_TTL_S)
+    if rows is None:
+        return                      # what was known stays
+    got = {}
+    for r in rows:
+        try:
+            got.setdefault(r["symbol"], []).append((r["ex_date"], float(r["factor"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    ev.found = got
+
+
 def _listed_at_bse(symbol):
     """Is this one of our BSE shares? True too when our list cannot be read.
     Read only for a BSE price that neither exchange's closes can confirm."""
@@ -215,6 +242,7 @@ def apply_eod_prev(quotes):
     that cannot belong to the share is taken out. Then the shares with a split
     near today are brought to one size (settle)."""
     live = {s: q for s, q in quotes.items() if q and q.get("price") and s and not s.startswith("MF_")}
+    learn_bse_events(live)
     keys = {s: _key(s, q.get("ts_ms")) for s, q in live.items()}
     rows = _official(set(keys.values()))
     # A BSE share asked for without the ending (orders do that).

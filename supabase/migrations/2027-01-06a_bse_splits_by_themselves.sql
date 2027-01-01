@@ -100,7 +100,7 @@ declare
 begin
   if extract(isodow from v_today) > 5 or exists (select 1 from public.nse_holidays h where h.day = v_today) then return '[]'::jsonb; end if;
   -- Yahoo refuses or is down: 5 minutes of quiet.
-  if (select count(*) filter (where a.ok_at is null or a.ok_at < a.asked_at) >= 5 and count(*) filter (where a.ok_at = a.asked_at) = 0
+  if (select count(*) filter (where a.ok_at is distinct from a.asked_at) >= greatest(5, count(*) filter (where a.ok_at = a.asked_at))
         from public.split_asks a where a.asked_at > p_now - interval '5 minutes') then return '[]'::jsonb; end if;
   with u as (select x.symbol from public._bse_only_in_use() x(symbol)),
   due as (
@@ -292,8 +292,8 @@ begin
   if exists (select 1 from public.split_claims k where k.state = 'open') then perform public._take_split_claims(); end if;
   v_n := jsonb_array_length(public.admin_splits_to_ask(1));
   if v_n > 0 then
-    -- The handler ends after 8 s at the latest: pg_net also carries the order
-    -- matcher and the sign-up mails.
+    -- The handler stops asking Yahoo after 5 s: pg_net also carries the order
+    -- matcher and the sign-up mails, and waits for the slowest answer.
     perform net.http_post(
       url := 'https://stocksaathi.co.in/api/admin-split-watch',
       headers := jsonb_build_object('Content-Type', 'application/json',
