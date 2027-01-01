@@ -103,14 +103,15 @@ language sql stable security definer set search_path = public, pg_temp as $$
   select case
     -- A trading day from Yahoo's on without any list of closes: the share may have
     -- traded then. Wait for the list, for a week at most.
-    when exists (select 1 from generate_series(p_day, f.d - 1, interval '1 day') g
-                  where extract(isodow from g) < 6 and not exists (select 1 from public.nse_holidays h where h.day = g::date)
-                    and not exists (select 1 from public.bse_eod_prices b where b.trade_date = g::date)) then case when p_day < t.d - 7 then 'no' end
+    when hole.d is not null then case when hole.d < t.d - 7 then 'no' end
     when abs(ln(was.c::numeric / f.c / p_factor)) < least(0.22, abs(ln(p_factor)) / 2)
      and (coalesce(f.o, 0) <= 0 or abs(ln(was.c::numeric / f.o / p_factor)) < least(0.22, abs(ln(p_factor)) / 2)) then 'yes'
     when f.is_close then 'no'
     when p_now >= (t.d + time '15:40') at time zone 'Asia/Kolkata' then 'not today'
   end, f.d from t cross join f left join was on true
+   cross join lateral (select min(g::date) as d from generate_series(p_day, f.d - 1, interval '1 day') g
+                        where extract(isodow from g) < 6 and not exists (select 1 from public.nse_holidays h where h.day = g::date)
+                          and not exists (select 1 from public.bse_eod_prices b where b.trade_date = g::date)) hole
 $$;
 
 -- Which shares to ask Yahoo about now: ["JOJO", ...], most urgent first.
@@ -235,6 +236,7 @@ end $$;
 create or replace function public.admin_splits_answer(p jsonb, p_now timestamptz default now()) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 begin
+  perform pg_advisory_xact_lock(hashtext('share_events'));   -- before any row, like _take_split_claims()
   insert into public.split_asks as a (symbol, asked_at, ok_at, price_paise, open_paise, price_at)
     select distinct on (x->>'symbol') x->>'symbol', p_now, case when (x->>'ok')::boolean then p_now end, (x->>'price')::bigint, (x->>'open')::bigint,
            to_timestamp((x->>'at')::bigint / 1000.0)

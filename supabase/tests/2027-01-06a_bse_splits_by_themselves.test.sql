@@ -144,6 +144,15 @@ begin
   insert into public.bse_eod_prices (symbol, trade_date, scrip_code, close_paise) values ('EVERYDAY', w0, 1, 10000); perform pg_temp.close('NOLIST', 0, 50, 50);
   perform pg_temp.say('NOLIST', w0, 1, 2, 50, 50, 1, '09:26', 1, '09:27');
   insert into t_check values ('10 the list is in', pg_temp.has(u, 'NOLIST'), '20');
+  -- The first trade comes more than a week after Yahoo's day, and yesterday's list is late: that
+  -- is no old hole, it waits too.
+  delete from public.bse_eod_prices b where b.trade_date = pg_temp.day(5);
+  perform pg_temp.close('LATELIST', -2, 100, 100); u := pg_temp.student('LATELIST', 10, 100, -6);
+  perform pg_temp.say('LATELIST', w0, 1, 2, 50, 50, 6, '09:16', 6, '09:17');
+  insert into t_check values ('10 yesterday''s list is late: waits', concat_ws(' ', (select state from public.split_claims where symbol = 'LATELIST'), pg_temp.told('LATELIST')), 'open 0');
+  insert into public.bse_eod_prices (symbol, trade_date, scrip_code, close_paise) values ('EVERYDAY', pg_temp.day(5), 1, 10000);
+  perform pg_temp.say('LATELIST', w0, 1, 2, 50, 50, 6, '11:30', 6, '11:31');
+  insert into t_check values ('10 and is in', concat_ws(' ', pg_temp.has(u, 'LATELIST'), pg_temp.event('LATELIST')), '20 ' || pg_temp.day(6) || ' 2');
 
   -- 11. No close before the day to compare with: nobody gets shares, the owner is told.
   perform pg_temp.close('NEWONE', 0, 50, 50); u := pg_temp.student('NEWONE', 10, 100, 0); update public.holdings t set first_bought_at = pg_temp.at(-3, '11:00') where t.user_id = u;
