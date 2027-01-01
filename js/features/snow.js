@@ -319,6 +319,7 @@ function startSnow() {
   host.setAttribute("aria-hidden", "true");
   const cv = document.createElement("canvas"), bar = document.createElement("canvas");
   bar.id = "xmas-bar";
+  bar.style.display = "none";                     // shown once its place is known: appearing is no jump, moving there is
   bar.setAttribute("aria-hidden", "true");
   const c = cv.getContext("2d"), b = bar.getContext("2d");
   if (!c || !b) return;
@@ -2737,7 +2738,10 @@ function start() {
   // The moving part waits until the page is there and the browser has a free moment.
   const go = safe(() => { if (theme) { startSnow(); placeSwitch(); } });
   const soon = () => ("requestIdleCallback" in window ? requestIdleCallback(go, { timeout: 2500 }) : setTimeout(go, 600));
-  if (document.readyState === "complete") soon(); else addEventListener("load", soon, { once: true, signal: theme.signal });
+  // On a phone 8 s later: most taps come in the first seconds, and the snow then doubled
+  // the time the phone was busy (slow taps went from 26 to 39 in 100 on 25 December).
+  const begin = () => { if (wide.matches) soon(); else setTimeout(safe(soon), 8000); };
+  if (document.readyState === "complete") begin(); else addEventListener("load", begin, { once: true, signal: theme.signal });
 }
 function stopAll() {
   stopSnow();

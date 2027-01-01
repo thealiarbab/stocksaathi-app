@@ -1123,10 +1123,12 @@ export function renderStocks(main) {
         </div>
         <span class="skeleton" style="width: 110px; height: 32px; border-radius: 8px; display: inline-block;"></span>
         <span class="skeleton" style="width: 200px; height: 38px; border-radius: 8px; display: inline-block;"></span>
+        <span class="view-toggle hold-place" aria-hidden="true"><span class="view-toggle-btn"><svg width="14" height="14" viewBox="0 0 16 16"></svg><span class="view-label">Tiles</span></span><span class="view-toggle-btn"><svg width="14" height="14" viewBox="0 0 16 16"></svg><span class="view-label">Cards</span></span></span>
       </div>
       <div class="filter-pills" style="margin-bottom: var(--sp-3);">
         ${[100, 70, 130, 110].map(skelPill).join("")}
       </div>
+      <div class="popular-row" aria-hidden="true"><span class="popular-label">Popular</span><span class="popular-chip hold-place">RELIANCE</span></div>
       <div class="filter-pills" style="margin-bottom: var(--sp-5); max-height: 88px; overflow-y: hidden;">
         ${[80, 60, 90, 75, 100, 65, 85, 70, 95, 80, 105, 70].map(skelSectorPill).join("")}
       </div>

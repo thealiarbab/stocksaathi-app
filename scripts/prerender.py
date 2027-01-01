@@ -47,6 +47,7 @@ import json
 import re
 import statistics
 import sys
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -846,6 +847,133 @@ def crumbs_html(crumbs):
     return '<nav class="crumbs" aria-label="Breadcrumb">%s</nav>' % ' <span aria-hidden="true">›</span> '.join(parts)
 
 
+COVID_LOW = "2020-03-23"
+
+
+def falls_story_html(sym, name):
+    """What the table of falls says in words: the deepest, the usual depth and
+    the one around the 2020 crash. Only from rows that agree with the record
+    (falls_match), and only what those rows hold."""
+    f, row, now = FALLS.get(sym), DIPS.get(sym, {}).get("10"), DIP_NOW.get(sym)
+    if not falls_match(f, row, now) or len(f) < 2:
+        return ""
+
+    def end(days):
+        return ("and has not recovered yet" if days is None else
+                "and took %s trading day%s to recover" % (format(days, ","), "" if days == 1 else "s"))
+    deep = max(f, key=lambda x: x[1])
+    out = ["The deepest of the %d falls began on %s: %s closed %.1f%% below its earlier high %s." %
+           (len(f), human_date(deep[0]), e(sym), deep[1], end(deep[2]))]
+    out.append("Half of its falls stopped at %.1f%% or less." % statistics.median_low([x[1] for x in f]))
+    for start, depth, days in f:
+        if "2020-01-15" <= start <= COVID_LOW and start != deep[0]:
+            out.append("The fall that began on %s, as COVID-19 reached the markets, went %.1f%% deep %s." %
+                       (human_date(start), depth, end(days)))
+            break
+        # Trading days to calendar days, with room to spare: it must clearly span the low.
+        if start < "2020-01-15" and start != deep[0] and (
+                days is None or dt.date.fromisoformat(start) + dt.timedelta(days=int(days * 1.4)) > dt.date(2020, 6, 30)):
+            out.append("When COVID-19 reached the markets in March 2020 it was already in a fall, which had begun on %s." % human_date(start))
+            break
+    return "\n  <p>\n    %s\n  </p>" % "\n    ".join(out)
+
+
+def peers_html(r, siblings, title):
+    """The linked stocks with their own records beside this one's, in place of a
+    bare list of links. Needs this stock and three others with a recovery."""
+    sym = r["symbol"]
+    rows = []
+    for s in [r] + list(siblings):
+        row = DIPS.get(s["symbol"], {}).get("10")
+        if row and row[0] is not None and DIP_SINCE.get(s["symbol"]):
+            rows.append((row[0], s, row))
+    if len(rows) < 4 or rows[0][1]["symbol"] != sym:
+        return ""
+    mine, total = rows[0][0], len(rows)
+    quicker = sum(1 for m, _s, _r in rows if m < mine)
+    tied = sum(1 for m, _s, _r in rows if m == mine) > 1
+    fast = min(rows, key=lambda x: x[0])
+    slow = max(rows, key=lambda x: x[0])
+    days = lambda n: "%s trading day%s" % (format(n, ","), "" if n == 1 else "s")
+    if tied:
+        says = "%s recovered from its falls in a median %s." % (e(sym), days(mine))
+    elif quicker == 0:
+        says = "Of these %d stocks %s recovered quickest, in a median %s; %s took longest, %s." % (
+            total, e(sym), days(mine), e(slow[1]["symbol"]), days(slow[0]))
+    elif quicker == total - 1:
+        says = "Of these %d stocks %s took longest to recover, a median %s; %s was quickest, with %s." % (
+            total, e(sym), days(mine), e(fast[1]["symbol"]), days(fast[0]))
+    else:
+        says = "%s recovered from its falls in a median %s. Of these %d stocks %s was quickest with %s and %s slowest with %s." % (
+            e(sym), days(mine), total, e(fast[1]["symbol"]), days(fast[0]), e(slow[1]["symbol"]), days(slow[0]))
+    have = {s["symbol"] for _m, s, _r in rows}
+    trs = "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+        e(s["name"]) if s["symbol"] == sym else '<a href="%s">%s (%s)</a>' % (stock_path(s["symbol"]), e(s["name"]), e(s["symbol"])),
+        "%d since %s" % (row[1] + (1 if row[4] else 0), DIP_SINCE[s["symbol"]][:4]), row[1], format(m, ","))
+        for m, s, row in rows)
+    rest = "".join('<li><a href="%s">%s (%s)</a></li>' % (stock_path(s["symbol"]), e(s["name"]), e(s["symbol"]))
+                   for s in siblings if s["symbol"] not in have)
+    return """
+  <h2>%s</h2>
+  <p>
+    %s The records differ in length, so read the year beside each count.
+  </p>
+  <figure class="data-table table-wrap">
+  <table class="compare peers">
+    <thead><tr><th scope="col">Stock</th><th scope="col">Falls of 10%% or more</th><th scope="col">Recovered</th><th scope="col">Median trading days</th></tr></thead>
+    <tbody>%s</tbody>
+  </table>
+  <figcaption>Yahoo Finance daily closes. Past recoveries don't guarantee future ones.</figcaption>
+  </figure>%s""" % (e(title), says, trs, '\n  <ul class="link-list">%s</ul>' % rest if rest else "")
+
+
+# Guides that fit any stock: each page takes two, in turn, so every guide is
+# linked from pages Google already reads.
+ANY_STOCK_GUIDES = ["concentration-risk", "disposition-effect", "overtrading-churning", "pe-ratio-explained",
+                    "market-limit-amo-orders", "t-plus-1-settlement", "most-traded-sectors-students",
+                    "what-students-buy-first", "fomo-investing", "nse-and-bse-explained", "nifty-biggest-one-day-falls",
+                    "index-funds-and-active-funds-explained", "mutual-funds-stocks-etfs-explained", "what-is-a-demat-account",
+                    "how-to-buy-first-share-india", "warren-buffett-investing-lessons", "sip-explained-nifty-backtest",
+                    "mutual-fund-costs-explained", "elss-tax-saving-funds"]
+
+
+def guide_titles():
+    if not hasattr(guide_titles, "got"):
+        guide_titles.got = {a["slug"]: a["headline"] for a in load_articles() if a["status"] == "live"}
+    return guide_titles.got
+
+
+def stock_guides_html(r):
+    """Guides picked by what this stock's own record holds."""
+    sym, have = r["symbol"], guide_titles()
+    falls, now = FALLS.get(sym) or [], DIP_NOW.get(sym)
+    below = (1 - now[2] / now[0]) * 100 if now and now[0] else 0
+    began = lambda a, b: any(a <= f[0] <= b for f in falls)
+    size = {"mega": "large", "micro": "small"}.get(r.get("capBucket"), r.get("capBucket"))
+    pick = []
+    if r["name"].startswith("Adani "):
+        pick.append("adani-hindenburg-2023-timeline")
+    if sym == "YESBANK" or "Bank" in (r.get("sector") or ""):
+        pick.append("yes-bank-crash-2020")
+    if below >= 40:
+        pick.append("stocks-that-never-recovered")
+    elif below >= 10:
+        pick.append("panic-selling" if zlib.crc32(sym.encode()) % 2 else ["what-is-a-market-correction", "stock-market-crash-what-to-do"][zlib.crc32(sym.encode()) // 2 % 2])
+    else:
+        pick.append("52-week-high-anchoring")
+    if began("2016-10-15", "2016-12-31"):
+        pick.append("demonetisation-stock-market")
+    elif began("2020-01-15", COVID_LOW):
+        pick.append("covid-crash-2020-nifty")
+    pick.append("fastest-recovering-large-caps" if size == "large" else "large-mid-small-cap-explained")
+    k, n = zlib.crc32(sym.encode()), len(ANY_STOCK_GUIDES)
+    pick = pick[:4] + [ANY_STOCK_GUIDES[k % n], ANY_STOCK_GUIDES[(k // n + k % n + 1) % n]]
+    pick = [g for g in dict.fromkeys(pick) if g in have]
+    return """
+  <h2>Guides that explain this record</h2>
+  <ul class="link-list">%s</ul>""" % "".join('<li><a href="/learn/%s">%s</a></li>' % (g, e(have[g])) for g in pick) if pick else ""
+
+
 def stock_main(r, siblings):
     name, sym = r["name"], r["symbol"]
     # BSE-only rows carry a bseScripCd too, so only an NSE listing plus a scrip
@@ -861,6 +989,10 @@ def stock_main(r, siblings):
     sector = r.get("sector") or ""
     if sector and sector not in ("Other", "Unknown"):
         rows.append(("Sector", e(sector)))
+    # Large, mid and small as AMFI sorts them (js/data/companySize.js).
+    size = {"mega": "Large cap", "large": "Large cap", "mid": "Mid cap", "small": "Small cap", "micro": "Small cap"}.get(r.get("capBucket"))
+    if size and rich_page(r):
+        rows.append(("Company size", size))
     idx = indices(r)
     if idx:
         rows.append(("Index membership", e(", ".join(idx))))
@@ -869,6 +1001,8 @@ def stock_main(r, siblings):
         else "More stocks to practise with"
     sib = "".join('<li><a href="%s">%s (%s)</a></li>' % (stock_path(s["symbol"]), e(s["name"]), e(s["symbol"]))
                   for s in siblings)
+    sib_html = (peers_html(r, siblings, sib_title) if rich_page(r) else "") or (
+        "\n  <h2>%s</h2>\n  <ul class=\"link-list\">%s</ul>" % (e(sib_title), sib))
     # E9: 72.7% of stock pages read word for word alike once names were
     # masked. The lede and the coach paragraph now follow the stock's own
     # facts; every variant says only what is true of it.
@@ -902,14 +1036,9 @@ def stock_main(r, siblings):
         coach = (f"As you trade {e(sym)}, the coach watches for beginner mistakes: buying so much of one stock that it "
                  f"becomes more than 40% of your portfolio, buying only after a big run-up, or panic-selling after a "
                  f"sharp drop. It explains what it noticed in your own numbers and never tells you what to buy or sell.")
-    return f"""<article class="container static-page">
-  {crumbs_html([("Home", "/"), ("Markets", "/stocks"), (name, stock_path(sym))])}
-  <h1 class="tight">Practice trading {e(name)} ({e(sym)}) with virtual money</h1>
-  <p class="lede">
-    {lede}
-  </p>
-  <h2>{e(name)} at a glance</h2>
-  <div class="table-wrap"><table class="facts">{facts}</table></div>
+    # What the app can do is the same on every page, so a page offered to search
+    # engines says it once, after the stock's own record, in one sentence.
+    does = f"""
   <h2>What you can do here</h2>
   <ul class="checklist">
     <li>See the price and a candlestick chart from one day to the full history.</li>
@@ -918,9 +1047,25 @@ def stock_main(r, siblings):
   </ul>
   <p>
     {coach}
-  </p>{dip_html(sym, name)}{falls_table_html(sym, name) if rich_page(r) else ""}
-  <h2>{e(sib_title)}</h2>
-  <ul class="link-list">{sib}</ul>
+  </p>"""
+    record = dip_html(sym, name)
+    own = ""
+    if rich_page(r):
+        does = ""
+        own = falls_story_html(sym, name) + falls_table_html(sym, name) + stock_guides_html(r)
+        sib_html += f"""
+  <p>
+    The chart, all order types and the AI coach work for {e(sym)} with virtual money. The coach points out panic-selling,
+    buying after a big run-up and putting more than 40% of your portfolio into one stock; it never says what to buy or sell.
+  </p>"""
+    return f"""<article class="container static-page">
+  {crumbs_html([("Home", "/"), ("Markets", "/stocks"), (name, stock_path(sym))])}
+  <h1 class="tight">Practice trading {e(name)} ({e(sym)}) with virtual money</h1>
+  <p class="lede">
+    {lede}
+  </p>
+  <h2>{e(name)} at a glance</h2>
+  <div class="table-wrap"><table class="facts">{facts}</table></div>{does}{record}{own}{sib_html}
   <p class="fineprint">Prices and charts load in the app and can be delayed. StockSaathi is an educational simulator, not a
   SEBI-registered broker or adviser, and is not affiliated with NSE or BSE.</p>
 </article>"""

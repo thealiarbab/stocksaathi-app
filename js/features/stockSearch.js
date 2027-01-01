@@ -387,7 +387,8 @@ function understand(qn) {
 // Index over the instrument list (rebuilt when the list changes).
 let _idx = null;
 
-function buildIndex(list) {
+// A generator, so that warming it up can pause between slices (warmSearchIndex).
+function* indexSteps(list) {
   const vocab = new Map();          // word -> [[id, field], ...]
   const add = (w, id, field) => {
     if (!w) return;
@@ -400,6 +401,7 @@ function buildIndex(list) {
   const symc = new Array(list.length);
   const words = new Array(list.length);
   for (let id = 0; id < list.length; id++) {
+    if (id % 100 === 99) yield;
     const it = list[id];
     const sym = String(it.symbol || "").toLowerCase();
     bySym.set(it.symbol, id);
@@ -436,8 +438,9 @@ function buildIndex(list) {
   for (const w of sorted) (byLen[w.length] || (byLen[w.length] = [])).push(w);
   return { list, vocab, sorted, byLen, bySym, compact, symc, words, aliasHits, n: list.length, first: list[0], last: list[list.length - 1] };
 }
+const indexed = (list) => !!_idx && _idx.n === list.length && _idx.first === list[0] && _idx.last === list[list.length - 1];
 function indexFor(list) {
-  if (!_idx || _idx.n !== list.length || _idx.first !== list[0] || _idx.last !== list[list.length - 1]) _idx = buildIndex(list);
+  if (!indexed(list)) { const it = indexSteps(list); let r; do r = it.next(); while (!r.done); _idx = r.value; }
   return _idx;
 }
 
@@ -524,8 +527,21 @@ function prominence(it, s) {
  * Returns { results, chips, sortLabel, note, didYouMean, kind, needsSnapshot,
  *           strong, understood }
  */
-/** Build the index ahead of the first keystroke (call when the browser is idle). */
-export function warmSearchIndex(list) { if (list?.length) indexFor(list); }
+/** Build the index ahead of the first keystroke, 12 ms at a time: in one go it
+ *  held a phone for more than a second, and a tap in that second had to wait. */
+let _warm = 0;
+export function warmSearchIndex(list) {
+  if (!list?.length || indexed(list)) return;
+  const mine = ++_warm, it = indexSteps(list);
+  const step = () => {
+    if (mine !== _warm || indexed(list)) return;     // a newer list, or a search needed it at once
+    const until = performance.now() + 12;
+    let r;
+    do r = it.next(); while (!r.done && performance.now() < until);
+    if (r.done) _idx = r.value; else setTimeout(step, 16);
+  };
+  step();
+}
 
 export function search(query, list, opts = {}) {
   const keep = opts.filter || null;
