@@ -91,7 +91,8 @@ on a schedule. The user does **not** need the app open.
 - **Splits of BSE-only shares:** `bse-splits`, `bse-splits-open` and `bse-splits-day` (migration `2027-01-06a`)
   call `split_watch()`, which posts to `/api/admin-split-watch` only when a share has to be
   asked about. Taken only when Yahoo names it and our own prices show the same ratio, for the
-  opening price too, on the day Yahoo names or the first one with a trade after it. A fall
+  opening price too, on the day Yahoo names or the first one with a trade after it. It counts from
+  the day of that first price. A fall
   alone or on another day is never a split; what is not clear is told to the owner. Until the
   site's list is written that evening `/api/live-quote` names it to the pages (`splits`,
   `learnEvents()`). Wrong one: `admin_undo_share_event()`.
