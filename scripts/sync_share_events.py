@@ -8,10 +8,12 @@ market opens on the day.
 
 Ratios and dates come from the exchange only, never from a price move. An
 entry whose wording gives no clear ratio is printed as a warning and left out.
-BSE answers scripts with 403, so a share listed only there is not covered:
-admin_share_event_gaps() lists held shares whose close fell like a split with
-no event on file, and the database side warns the owner. He enters ratio and
-day on his page (Tools, Markets); the answer of the database brings them here.
+BSE answers scripts with 403. The splits of shares listed only there are found by
+the database on their own morning (split_watch(), migration 2027-01-06a: Yahoo
+names it and our own prices show the same ratio). This run only brings them into the
+site's file, out of the answer of the database ("by_hand"), for the charts. What
+nobody names stays an alarm to the owner (admin_share_event_gaps()); he can enter
+ratio and day on his page (Tools, Markets).
 
 An ETF stands on the site twice, as a share (GOLDADD) and in the fund list
 (MF_151737). Its unit splits (NSE's list "mf") are stored for both.
