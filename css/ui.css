@@ -1002,7 +1002,7 @@ html[data-ui="2"] .p2 .rm-band { order: 0; }
 /* On a phone: the total and its two buttons, the cash boxes, anything queued,
    the holdings, then the chart. The chart sits under the holdings so the first
    screen shows what the student owns. */
-html[data-ui="2"] .p2-total { order: 1; padding: 14px 16px 0; }
+html[data-ui="2"] .p2-total { order: 1; padding: 12px 16px 0; }
 html[data-ui="2"] .p2-splits { display: contents; }
 html[data-ui="2"] .p2-split { order: 2; }
 html[data-ui="2"] #order-list.p2-sec { order: 3; }
@@ -1016,7 +1016,7 @@ html[data-ui="2"] .p2-aside > .p2-sec { order: 9; }
 html[data-ui="2"] .p2-total .big { font-size: var(--fs-32); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; white-space: nowrap; }
 html[data-ui="2"] .p2-total .big.long { font-size: var(--fs-24); }
 html[data-ui="2"] .p2-total .big span { display: inline-block; }
-html[data-ui="2"] .p2-acts { display: flex; gap: 10px; margin-top: 14px; padding-bottom: 4px; }
+html[data-ui="2"] .p2-acts { display: flex; gap: 10px; margin-top: 12px; padding-bottom: 4px; }
 html[data-ui="2"] .p2-acts .u-pb { flex: 1; height: 48px; }
 html[data-ui="2"] .p2-total .chg { font-size: var(--fs-13); font-weight: 500; margin-top: 2px; color: var(--muted); }
 html[data-ui="2"] .p2-total .chg b { font-weight: 500; color: var(--text); }
