@@ -438,6 +438,13 @@ async function run() {
     const starter = look ? T.starter : null;
     if (look) { is("a starter: the page hands its tap over", typeof starter, "function"); starter?.("What is a share?"); await until(1);
       is("a starter: it is sent and the words stay", [texts("A")?.[0], $("#chat-input").value], ["What is a share?", half]); call()?.end("A part of a company."); await calm(); }
+    // Words quoted for the next question stay with it, whatever is tapped before.
+    await open([ONE()]); $("#chat-input").value = half;
+    main.fire("click", { target: { closest: (q) => (q === "[data-quote-msg]" ? { closest: () => ({ querySelector: () => ({ innerText: "An IT company." }) }) } : null) } });
+    T.mine.onAsk("Why did it rise?"); await until(1);
+    is("quoted words: the tapped question goes without them", asked(), ["Why did it rise?", undefined]); call().end("The papers say why."); await calm();
+    ask(half + "udent?"); await until(2);
+    is("quoted words: his own question has them", asked(), [half + "udent?", "An IT company."]); call().end("Yes."); await calm();
     // "Type my own" puts a command in the box, in front of the words that are there.
     await open([ONE()]); $("#chat-input").value = "TCS and Infosys"; T.mine.onFill("/compare "); await calm();
     is("a command from the guide keeps the typed words behind it", $("#chat-input").value, "/compare TCS and Infosys");
