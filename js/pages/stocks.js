@@ -3166,7 +3166,7 @@ function _stalenessBadge(quote, inst, opts) {
   const day = quote?.ts ? priceDay(quote.ts) : "", asOf = day || at, when = `${at} IST${day ? ` on ${day}` : ""}`;
   const isLowVol = _isLowVolumeStock(inst, quote);
   if (isLowVol) {
-    const tip = `Low-volume stock — last trade at ${when}. Price is the most recent available; this stock just doesn't trade every minute.`;
+    const tip = `Low-volume stock. Last trade at ${when}. Price is the most recent available; this stock just doesn't trade every minute.`;
     return `<span class="pill" style="font-size:${fontSize}; padding:${padding}; background: var(--bg-subtle); color: var(--text-dim);" title="${escapeAttr(tip)}">LAST ${asOf}</span>`;
   }
   const tip = `Upstream feed is behind. Last tick at ${when}.`;
