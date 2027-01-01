@@ -9,6 +9,7 @@
 // producing hero values that disagreed with the holdings-table sum. We now
 // derive these locally from the same quoteCache-first holdings array the
 // table displays, so the two views AGREE.
+import { yearIfOld } from "../dates.js";
 import { getState, subscribe, accountKnown, setReservedCashPaise, getReservedCashPaise, getReturnSummary } from "../state.js";
 import { formatRupees, formatPrice, formatPct, deltaClass, formatQty } from "../money.js";
 import { isUi2, u2View } from "../features/ui2.js";
@@ -1411,7 +1412,7 @@ function actRow(t, plById) {
     ac = ""; label = "invested"; cashLine = "";
   }
   const d = new Date(t.ts);
-  const when = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone: "Asia/Kolkata" }) + " · " + d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
+  const when = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", ...yearIfOld(d), timeZone: "Asia/Kolkata" }) + " · " + d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
   const name = inst ? escapeHtml(inst.name) : escapeHtml(t.symbol);
   return `
     <div class="pf-act-row">
@@ -1575,7 +1576,7 @@ function escapeAttr(s) { return String(s ?? "").replace(/"/g, "&quot;").replace(
 
 // Human-readable "X ago" for Pending-orders queued timestamps.
 function orderDay(d) {
-  return new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+  return new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", ...yearIfOld(d), timeZone: "Asia/Kolkata" });
 }
 // A queued order in words: the new look's row and the box that asks before
 // cancelling, in both looks.

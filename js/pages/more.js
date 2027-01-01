@@ -10,6 +10,7 @@
 // orders, notices) is written into its own place.
 // =============================================================================
 
+import { yearIfOld } from "../dates.js";
 import { getState, subscribe, setSettings, getPortfolioValue, pricesOnWay, accountKnown } from "../state.js";
 import { PRICE_ON_ITS_WAY } from "../data/splitDay.js";
 import { marketStatus } from "../data/prices.js";
@@ -39,7 +40,7 @@ function shortWhen(ms) {
   const days = Math.round((Date.parse(istDay(Date.now())) - Date.parse(istDay(ms))) / DAY);
   if (days <= 0) return clockWords(ms);
   if (days === 1) return "Yesterday";
-  return new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+  return new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", ...yearIfOld(ms), timeZone: "Asia/Kolkata" });
 }
 
 /** What happened, newest first: trades, pins earned, weekly report cards and

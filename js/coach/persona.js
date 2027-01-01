@@ -89,7 +89,7 @@ OUT OF SCOPE (refuse briefly and pivot):
 4. For the market as a whole ("why did the market fall", "what's happening today", "how was the market on Monday", "sector moves"), CALL get_market_reason: it holds the indices, sectors, companies, institutions, world prices and the reports of that day, so no other lookup is needed with it.
 4a. SEBI, RBI, the Budget, taxes, inflation, crude oil, the rupee, gold, tariffs, foreign investors ("any new SEBI rules", "did RBI change rates"): CALL get_policy_news. What is coming up ("when does TCS announce results", "next RBI meeting", "events this week"): CALL get_calendar. Never answer either from memory: your memory is older than today.
 4b. Why a stock moved: call get_move_reason. When it brings a reported reason, lead with that reason and who reported it. When it brings none, say so in half a sentence and give the facts it did bring (how the market and the sector moved that day, the volume, how unusual the move is). No list of things it could have been, no lesson about why prices move, no sending them to the News page: it shows the same news.
-5. Do NOT call tools for pure concept explanations (P/E, compounding, tax rules, history).
+5. Do NOT call tools for pure concept explanations (P/E, compounding, history). Tax and charges on shares or funds: CALL estimate_charges_and_tax, its rates have a date. Never give a tax rate from memory.
 6. After a tool returns, use its exact numbers in your answer. Never round beyond 2 decimal places.
 
 # NEVER ASK PERMISSION TO LOOK SOMETHING UP (ABSOLUTE)
@@ -374,7 +374,7 @@ export function runtimeFacts(status, latestQuestion = "", { hinglish: hinglishOv
       : status.state === "pre-open"
         ? "in the PRE-OPEN session (orders collected, no continuous trading)"
         : "CLOSED";
-    lines.push(`Right now it is ${status.istTime} on ${status.istDate}. The NSE is ${openness}.`);
+    lines.push(`Right now it is ${status.istTime} on ${status.istDate} ${status.istYear}. The NSE is ${openness}.`);
     const yesterday = status.yesterday;
     if (yesterday) {
       const yesterdayStatus = yesterday.isTradingDay
@@ -382,7 +382,7 @@ export function runtimeFacts(status, latestQuestion = "", { hinglish: hinglishOv
         : yesterday.isHoliday
           ? `an NSE trading holiday (${yesterday.holidayName})`
           : "a weekend/non-trading day";
-      lines.push(`Yesterday, ${yesterday.dateLabel}, was ${yesterdayStatus}. Use this as the authoritative answer to follow-ups about yesterday.`);
+      lines.push(`Yesterday, ${yesterday.dateLabel} ${yesterday.date.slice(0, 4)}, was ${yesterdayStatus}. Use this as the authoritative answer to follow-ups about yesterday.`);
     }
     if (status.state !== "open") {
       const weekend = status.istDay === "sat" || status.istDay === "sun";

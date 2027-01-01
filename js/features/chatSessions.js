@@ -14,6 +14,7 @@
 // so it stays meaningful even if the user deletes the original prompt.
 // =============================================================================
 
+import { yearIfOld } from "../dates.js";
 import { byTurn, repairTurnOrder } from "./chatOrder.js";
 import { allMessages, stripVers } from "./chatBranches.js";
 export const SESSIONS_KEY = "ss.chat.sessions.v1";
@@ -422,7 +423,7 @@ export function formatRelative(ts) {
   if (diff < 3600_000) return Math.floor(diff / 60_000) + "m ago";
   if (diff < 86400_000) return Math.floor(diff / 3600_000) + "h ago";
   if (diff < 7 * 86400_000) return Math.floor(diff / 86400_000) + "d ago";
-  return new Date(ts).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  return new Date(ts).toLocaleDateString("en-IN", { day: "numeric", month: "short", ...yearIfOld(ts) });
 }
 
 
