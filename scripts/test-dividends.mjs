@@ -70,6 +70,12 @@ has("a line in the recent trades", page({ activity: { total: 1, rows: [{ dividen
 // The last reading of the account failed: from when the numbers are, also without a total.
 for (const onWay of [[], ["AARTECH"]]) has(`the account could not be read${onWay.length ? ", on the morning of a split" : ""}`, page({ onWay, old: "Your account as of 31 Dec, 15:40. Trying again." }), "Your account as of 31 Dec, 15:40. Trying again.");
 
+// The month picker of the history: also a month in which only a dividend came.
+put("screen", { width: 390, height: 800 });
+const { monthsOf } = await import("../js/pages/portfolio/trades.js");
+same("the months of the picker", monthsOf([{ ts: RealDate.parse("2026-12-10T10:00:00+05:30") }, { ts: RealDate.parse("2026-10-10T10:00:00+05:30") }], [p1, c1, row({ id: "j", status: "paid", paid_at: "2027-01-29T03:46:10Z" })]).map((m) => [m.value, m.meta]),
+  [["2027-01", "1 dividend"], ["2026-12", "1 trade, 1 dividend"], ["2026-10", "1 trade"]]);
+
 // ---- Every other place ------------------------------------------------------------------
 has("the share's page, both looks", src("js/pages/stock/view2.js") + src("js/pages/stockDetail.js"), "Dividends received", "comingWords(");
 has("the history page", src("js/pages/portfolio/trades.js"), '["divs", "Dividends"]');

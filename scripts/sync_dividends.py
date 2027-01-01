@@ -32,12 +32,14 @@ SERIES = {"EQ", "BE", "BZ", "SM", "ST", "SZ"}
 PART = r"(?:(interim|int|special|final)\s*)?dividend\s*-?\s*r[se]\.?\s*(\d+(?:\.\d+)?)(?:/-)?(?:\s*per\s*(?:share|sh|unit))?"
 JOIN = r"\s*(?:/|&|and|\+)\s*"
 LINE = re.compile("%s(?:%s%s)*" % (PART, JOIN, PART), re.I)
-SPEAKS = re.compile(r"divid|\bdiv\b", re.I)
+SPEAKS = re.compile(r"divid|\bdiv\b|\bidcw\b|income distribution", re.I)
+# "Rs.05" and "Re.50" are paise, and would be read as 5 and 50 rupees.
+PAISE = re.compile(r"rs\.0\d|re\.(?!1(?!\d))\d+(?![\d.])", re.I)
 
 
 def parts(subject):
     """[(kind, rupees as written), ...] of one line, or None when a part is not clear."""
-    if not LINE.fullmatch(subject.strip()):
+    if not LINE.fullmatch(subject.strip()) or PAISE.search(subject):
         return None
     out = [({"int": "interim"}.get(k.lower(), k.lower()) or "dividend", n) for k, n in re.findall(PART, subject, re.I)]
     return out if all(0 < float(n) < 1_000_000 for _, n in out) else None
@@ -45,22 +47,30 @@ def parts(subject):
 
 def lines(rows):
     """NSE's rows -> [[symbol, ex-date, kind, number, rupees or None, NSE's words], ...].
-    number: two interim dividends of one day are 1 and 2."""
+    number: two interim dividends of one day are 1 and 2. The same kind with the same
+    amount in two lines ("Rs 5", "RS 5/-") is one dividend written twice."""
     seen = {}
     for x in rows:
         subject = " ".join((x.get("subject") or "").split())
         if not SPEAKS.search(subject) or x.get("series") not in SERIES or re.match("distribut", subject, re.I):
             continue
         try:
-            day = dt.datetime.strptime(x["exDate"], "%d-%b-%Y").date().isoformat()
-        except ValueError:
+            day = dt.datetime.strptime(x.get("exDate"), "%d-%b-%Y").date().isoformat()
+        except (TypeError, ValueError):
             continue                     # no ex-date yet
-        seen.setdefault((x["symbol"], day), set()).add(subject)      # NSE can name a line twice
+        if x.get("symbol"):
+            seen.setdefault((x["symbol"], day), set()).add(subject)
     out = []
     for (symbol, day), subjects in sorted(seen.items()):
-        count = {}
+        count, had = {}, {}
         for subject in sorted(subjects):
+            here = {}
             for kind, rupees in parts(subject) or [("unclear", None)]:
+                same = (kind, float(rupees) if rupees else subject.lower())
+                here[same] = here.get(same, 0) + 1
+                if here[same] <= had.get(same, 0):
+                    continue             # another line of that day said it
+                had[same] = here[same]
                 count[kind] = count.get(kind, 0) + 1
                 out.append([symbol, day, kind, count[kind], rupees, subject[:300]])
     return out

@@ -89,7 +89,8 @@ export function pfDayWindow(state, holdings, pfValue, allPriced) {
       bars: dayBars(state, sym),
     };
   });
-  return dayValueLine({ nowValuePaise: pfValue, items, trades });
+  const dividends = (state.dividends || []).filter((d) => d.paid).map((d) => ({ paise: d.valuePaise, ts: d.ts }));
+  return dayValueLine({ nowValuePaise: pfValue, items, trades, dividends });
 }
 
 const istDay = (ms) => new Date(ms + 19_800_000).toISOString().slice(0, 10);
