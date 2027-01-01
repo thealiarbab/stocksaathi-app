@@ -135,6 +135,19 @@ async function dossierChecks() {
 
 const failures = [];
 
+// What a lookup returns fits into 12,000 letters, and our instructions stay whole.
+{
+  const cap = new Function(`${SRC.slice(SRC.indexOf("function rupees2dp("), SRC.indexOf("const EXECUTORS = {"))}\nreturn capToolResult;`)();
+  const week = { ok: true, days: Array.from({ length: 5 }, (_, d) => ({ day: `Day ${d}`, reports: Array.from({ length: 3 }, () => ({ headline: "h".repeat(130), article_says: "a".repeat(450), source: "Mint", published: "x".repeat(300) })) })), how_to_answer: "b".repeat(700) + "Never predict next week." };
+  const meetings = { ok: true, meetings: Array.from({ length: 90 }, (_, i) => ({ symbol: `S${i}`, detail: "d".repeat(300) })), how_to_use: "use it" };
+  const rows = { ok: true, results: Array.from({ length: 300 }, (_, i) => ({ symbol: `S${i}`, price_inr: 1351, text: "t".repeat(60) })) };
+  for (const [name, x, end] of [["a full week", week, "Never predict next week."], ["many meetings", meetings, "use it"], ["a long ranking", rows, "of 300 rows"]]) {
+    const text = cap(x, 12000); let got = null; try { got = JSON.parse(text); } catch {}
+    if (!got || text.length > 12000 || !text.includes(end)) failures.push(`  lookup size: ${name}: ${text.length} letters, ${got ? "whole" : "cut in the middle"}`);
+  }
+  if (cap({ a: 1 }, 12000) !== '{"a":1}') failures.push("  lookup size: a small one is changed");
+}
+
 // -----------------------------------------------------------------------------
 // Advice guard (scrubAdvice / adviceViolation) and the Hinglish detector.
 // The replies below are the kinds the coach has given. No student is named.
@@ -171,6 +184,17 @@ const ADVICE_CASES = [
   ["clean: student C names with prices", "Here are a few well-known companies across different sectors to get you started.\n\nReliance is trading at ₹1167.8 (-0.21% today) in the energy sector. In IT, TCS is at ₹2262 (up 4.92%) and Infosys is at ₹1061.15 (up 3.69%). If you're looking at banking, HDFC Bank is at ₹714.95 (+1.09%).\n\nYou can find any of these by searching their names in the Markets tab. Which one looks interesting to you, or do you want to check a different sector like Auto or Pharma?", false],
   ["clean: student F holdings", "Your current holdings and the prices you paid for them are:\n\n*   **63MOONS**: 6 shares at **₹823.70**\n*   **AAYUSHBULL**: 2 shares at **₹1,282.00**\n\nYou also have a pending **SELL order** for your 1 share of ANGELONE at ₹310.00. Since the current price is ₹303.85, it hasn't hit your target yet. \n\nWant me to check the live profit or loss on any of these for you?", false],
   ["clean: student H AMO explanation", "If you put in an order now, it gets queued as an **AMO (After Market Order)**. Since the market is closed, it won't fill immediately.\n\nHDFC Bank closed at ₹714.00 today (up 0.95%). Should I show you how to set a Limit order instead if you want a specific price?", false],
+  // 1 Jan 2027: each of these went through.
+  ...["You should buy TCS now.", "TCS is a strong buy.", "Analysts have a target price of Rs 4,200 for TCS.", "Analysts have a target price of Rs. 4,200 for TCS.",
+    "Reliance will go up next month.", "You should sell it before it falls more.", "Infosys is the safer choice here.", "Put 10% of your money in gold.", "Abhi bech do.",
+    "**You should sell** TCS today.", "I would buy ITC here.", "If you wait, TCS will rise next week.", "Buy TCS now, before results.", "Its target is ₹4,200.", "This gives guaranteed returns.",
+    "I think the price will recover.", "It is time to sell.", "The stock is going to double.", "You should not sell TCS now."].map((s) => [`tip: ${s}`, s, true]),
+  ...["Whether you should buy TCS is your decision.", "I can't tell you if you should sell it.", "You asked \"should I buy Reliance?\"", "The thought \"I should sell before it falls more\" has a name: loss aversion.",
+    "Nobody can say whether TCS will go up.", "If interest rates rise, the price of old bonds will fall.", "Your cash will go up by ₹500.00 on 29 January.", "On the ex-date the price will fall by about the dividend.",
+    "A target price is what an analyst thinks a share will be worth.", "I don't give target prices.", "You set a target of ₹500 in your plan.", "Say an analyst has a target price of ₹500 and the share is at ₹400.",
+    "Suppose you put 10% of ₹1,00,000 in gold: that is ₹10,000.", "You put ₹50,000.00 into TCS.", "Invest ₹1,000 a month in a fund at 12% and it becomes ₹2,32,339 in ten years.", "You should never buy only because a friend did.",
+    "You have to hold the share before the ex-date to get the dividend.", "Nobody can promise guaranteed returns.", "Your last trade was a buy of 10 shares.", "This is a buy order, so it waits for its price.", "A limit order is the better choice when you have a price in mind.",
+    "Many people buy because they think the price will go up.", "Tap Buy, then enter the number of shares.", "Buy TCS at ₹100.00 and sell at ₹110.00: that is a profit of ₹10.00 a share."].map((s) => [`clean: ${s}`, s, false]),
   ["tip: an example that is a tip", "For example, you could buy 10 shares of Infosys at ₹1,088.", true],
   ["tip: buy so many of it", "The price is low, so buy 5 shares of ITC and wait.", true],
   ["praise with an article", "That was a great move, and you made a good decision on TCS.", true],

@@ -17,6 +17,7 @@ import { getHistory, getQuote, getQuoteBatch } from "../data/marketData.js";
 import { getCompanyNews, getNewsOfDay, newsForSession, MOVE_RE } from "../data/companyNews.js";
 import { getInstrument } from "../data/universe.js";
 import { marketStatus } from "../data/prices.js";
+import { nseHolidayName } from "../data/nseCalendar.js";
 import { SHARE_EVENTS } from "../data/shareEvents.js";
 import { sb } from "../db/supabase.js";
 
@@ -46,30 +47,45 @@ const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "frida
  *  named. Without a day the newest session counts, unless only an earlier one
  *  of the last seven moved by what they said. */
 export function pickSession(days, moves, when = "", movePct = null, today = istDay(Date.now())) {
-  const last = days.length - 1;
-  const w = String(when || "").toLowerCase().trim();
-  const onOrBefore = (ymd) => { for (let i = last; i >= 0; i--) if (days[i] <= ymd) return i; return -1; };
-  let ymd = /^(\d{4})-(\d\d)-(\d\d)$/.test(w) ? w : null;
-  const dm = w.match(/(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3})/) || (w.match(/([a-z]{3})[a-z]*\s+(\d{1,2})/) || []).slice(0, 3);
-  if (!ymd && dm?.length) {
-    const [d, m] = /^\d/.test(dm[1]) ? [dm[1], dm[2]] : [dm[2], dm[1]];
-    const mi = MONTHS.indexOf(m);
-    if (mi >= 0) {
-      const tail = `-${String(mi + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-      ymd = +today.slice(0, 4) + tail;
-      if (ymd > today) ymd = (+today.slice(0, 4) - 1) + tail;
-    }
-  }
-  if (!ymd && w === "yesterday") ymd = istDay(Date.parse(`${today}T12:00:00+05:30`) - DAY);
-  if (ymd) return onOrBefore(ymd);
-  const wd = WEEKDAYS.findIndex((n) => w.includes(n) || w === n.slice(0, 3));
-  if (wd >= 0) {
-    for (let i = last; i >= 0 && i > last - 6; i--) if (new Date(`${days[i]}T12:00:00Z`).getUTCDay() === wd) return i;
-  }
-  if (w !== "today" && Number.isFinite(movePct) && moves[last] != null && Math.abs(moves[last] - movePct) > 0.6) {
+  const last = days.length - 1, ymd = meantDay(when, today, days);
+  if (ymd) { for (let i = last; i >= 0; i--) if (days[i] <= ymd) return i; return -1; }
+  if (String(when || "").toLowerCase().trim() !== "today" && Number.isFinite(movePct) && moves[last] != null && Math.abs(moves[last] - movePct) > 0.6) {
     for (let i = last - 1; i >= 0 && i > last - 7; i--) if (moves[i] != null && Math.abs(moves[i] - movePct) <= 0.15) return i;
   }
   return last;
+}
+
+/** What to say first when the day they mean was no trading day, or "". */
+export function closedNote(when, today, days) {
+  const ymd = meantDay(when, today, days);
+  if (!ymd || days.includes(ymd)) return "";
+  const why = nseHolidayName(ymd), weekend = [0, 6].includes(new Date(`${ymd}T12:00:00Z`).getUTCDay());
+  return why || weekend ? `${dayName(ymd)} was ${why ? `a holiday (${why})` : "a weekend"}, so NSE was closed that day. The figures here are of the last session before it. Say that first.` : "";
+}
+
+/** The calendar day they mean as "2026-12-23", or null when they name none. */
+function meantDay(when, today, days) {
+  const w = String(when || "").toLowerCase().trim();
+  const ago = (n) => istDay(Date.parse(`${today}T12:00:00+05:30`) - n * DAY);
+  let ymd = /^(\d{4})-(\d\d)-(\d\d)$/.test(w) ? w : null;
+  const dm = w.match(/(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3})/) || (w.match(/([a-z]{3})[a-z]*\s+(\d{1,2})(?!\d)/) || []).slice(0, 3);
+  if (!ymd && dm?.length) {
+    const [d, m] = /^\d/.test(dm[1]) ? [dm[1], dm[2]] : [dm[2], dm[1]];
+    const mi = MONTHS.indexOf(m), year = w.match(/\b20\d\d\b/)?.[0];
+    if (mi >= 0) {
+      const tail = `-${String(mi + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      ymd = (year || today.slice(0, 4)) + tail;
+      if (!year && ymd > today) ymd = (+today.slice(0, 4) - 1) + tail;
+    }
+  }
+  if (ymd) return ymd;
+  const back = /\bday before yesterday\b|\bparso\b/.test(w) ? 2 : w === "yesterday" ? 1 : +(w.match(/\b(\d{1,2}) days? (?:ago|back)\b/)?.[1] || 0);
+  if (back) return ago(back);
+  const wd = WEEKDAYS.findIndex((n) => w.includes(n) || w === n.slice(0, 3));
+  if (wd < 0) return null;
+  // "Friday" asked on a Friday before the first price is the one a week ago.
+  const since = (new Date(`${today}T12:00:00Z`).getUTCDay() - wd + 7) % 7;
+  return ago(since || (/\blast\b/.test(w) || !days.includes(today) ? 7 : 0));
 }
 
 const newsRow = (n, withSummary) => ({
@@ -107,6 +123,8 @@ export function describeMove({ sym, name, bars, quote = null, open = false, nift
     [live ? "price_now" : "close"]: rupees(bar.c), previous_close: prev ? rupees(prev) : null, change_pct: move,
     day_high: rupees(bar.h), day_low: rupees(bar.l),
   };
+  const shut = closedNote(when, today, days);
+  if (shut) out.day_they_asked_for = shut;
   // Ended on the day's extreme at one of the exchange's price limits.
   const band = [5, 10, 20].find((b) => move != null && Math.abs(Math.abs(move) - b) <= 0.06);
   if (band && at > 0 && bar.c === (move > 0 ? bar.h : bar.l)) {
@@ -120,15 +138,20 @@ export function describeMove({ sym, name, bars, quote = null, open = false, nift
     if (bar.o > 0) out.opened_at = rupees(bar.o);
   } else if (fresh) out.trading_since = dayName(list[0].day);
 
+  // The price steps down by the dividend that morning: how unusual the day was is
+  // judged without it.
+  const div = dividends.find((d) => istDay(d.t) === bar.day && Number(d.amount) > 0);
+  const own = div && move != null && prev > 0 ? pct(bar.c + Number(div.amount) * 100, prev) : move;
   // How unusual it is, from its own past.
   const past = moves.slice(Math.max(0, at - 60), at).filter((m) => m != null);
-  if (move != null && past.length >= 10) {
+  if (own != null && past.length >= 10) {
     out.typical_daily_move_pct = +median(past.map(Math.abs)).toFixed(2);
     let n = 0;
-    for (let i = at - 1; i >= 0 && moves[i] != null && (move >= 0 ? moves[i] < move : moves[i] > move); i--) n++;
+    for (let i = at - 1; i >= 0 && moves[i] != null && (own >= 0 ? moves[i] < own : moves[i] > own); i--) n++;
     const span = n >= 21 ? `about ${Math.round(n / 21)} month${n >= 32 ? "s" : ""}` : `${n} trading days`;
-    if (Math.abs(move) <= out.typical_daily_move_pct * 1.3) out.how_unusual = "an ordinary day's move for this share";
-    else if (n >= 10) out.how_unusual = `the biggest one-day ${move >= 0 ? "rise" : "fall"} in ${n >= at - 1 ? "at least " : ""}${span}`;
+    if (Math.abs(own) <= out.typical_daily_move_pct * 1.3) out.how_unusual = "an ordinary day's move for this share";
+    else if (n >= 10) out.how_unusual = `the biggest one-day ${own >= 0 ? "rise" : "fall"} in ${n >= at - 1 ? "at least " : ""}${span}`;
+    if (div && out.how_unusual) out.how_unusual += ", with the dividend left out";
   }
   const vols = list.slice(Math.max(0, at - 20), at).map((b) => b.v || 0).filter((v) => v > 0);
   if (vols.length >= 5 && bar.v > 0) {
@@ -149,8 +172,10 @@ export function describeMove({ sym, name, bars, quote = null, open = false, nift
   // Paper changes: the price steps, the holder has lost nothing.
   const split = splits.find(([d]) => d === bar.day);
   if (split) out.share_split_or_bonus_that_day = `Each share became ${split[1]} shares that morning. The change above already allows for it.`;
-  const div = dividends.find((d) => istDay(d.t) === bar.day);
-  if (div) out.dividend_that_day = `The share went ex-dividend: ₹${Number(div.amount).toFixed(2)} a share is no longer in the price.`;
+  if (div) {
+    out.dividend_that_day = `The share went ex-dividend: ₹${Number(div.amount).toFixed(2)} a share is no longer in the price. Who held it before that day gets it into the virtual cash 30 days later.`;
+    out.change_without_the_dividend_pct = own;
+  }
 
   // Companies in the same line of business, when their prices are of this session too.
   const trade = (peers?.rows || []).filter((p) => p.day === bar.day).map(({ name, change_pct }) => ({ name, change_pct })).sort((a, b) => a.change_pct - b.change_pct);
@@ -165,7 +190,10 @@ export function describeMove({ sym, name, bars, quote = null, open = false, nift
   if (rest.length) out.earlier_news_about_its_price = rest.slice(0, 3).map((n) => newsRow(n, !near.length));
 
   const market = "how the Nifty" + (sec ? " and the sector index" : "") + " moved that session, the volume and how unusual the move is";
-  out.how_to_answer = (near.length
+  out.how_to_answer = (shut ? "Start with day_they_asked_for. " : "")
+    + (div ? "The dividend comes first: say that about that much of the price went out as the dividend, and when it is paid. Only change_without_the_dividend_pct still needs a reason; if that is small, the dividend explains the move and nothing else is needed. " : "")
+    + (split ? "Say that the price steps with the split or bonus and the change already allows for it. " : "")
+    + (near.length
     ? "Look for the REASON in news_around_that_session and open the answer with it, naming who reported it (\"Mint reported that ...\"). Give the reason itself, not only that the shares moved. If several reports agree, say so once. If those reports only describe the move and give no reason, say in one short clause that the reports give none, then "
       + `use ${market}. A report that only_mentions_the_company counts only if its words are about this company's move.`
     : news === null
