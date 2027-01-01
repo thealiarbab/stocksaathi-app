@@ -36,7 +36,7 @@ export function fundHasEnded(inst, nowMs = Date.now()) {
 // list that stops coming in closes no fund. The server has the same rule
 // (_fund_quiet_since).
 export const QUIET_DAYS = 10;
-/** The newest NAV day of the list. A day that has not come yet is a typing mistake. */
+/** The newest NAV day of the list up to today. Liquid funds publish those of a weekend before it. */
 export function newestNavDay(list, nowMs = Date.now()) {
   const today = new Date(nowMs + 19800000).toISOString().slice(0, 10);
   let day = "";
@@ -59,13 +59,26 @@ export function fundCutoff(inst, side) {
   return overnight || c.includes("liquid") ? 13 * 60 + 30 : 15 * 60;
 }
 
+/** Is the NAV a waiting order gets out already? Then it cannot be cancelled (cancel_limit_order has the same rule). */
+export function orderNavIsOut(order, inst, nowMs = Date.now()) {
+  const day = order?.nav_from_date, have = inst?.nav_date;
+  if (!day || !have || !String(order.symbol).startsWith("MF_")) return false;
+  return have >= day && have <= new Date(nowMs + 19800000 + 7 * 86400000).toISOString().slice(0, 10);
+}
+
 /** What the page says about the day an order placed now counts for. clock24: "13:30", else "1:30 PM". */
-export function fundOrderNote(inst, side, { minute, shut, clock24 = false }) {
+export function fundOrderNote(inst, side, { minute, shut, clock24 = false, nowMs = Date.now() }) {
   const cut = fundCutoff(inst, side), h = Math.floor(cut / 60), m = String(cut % 60).padStart(2, "0");
   const at = clock24 ? `${h}:${m} IST` : `${h > 12 ? h - 12 : h}:${m} ${h >= 12 ? "PM" : "AM"} IST`;
   const by = clock24 ? "23:00 IST" : "11 PM IST";
   // Real money for these two arrives in the morning and gets the price of the day before.
   const daily = /liquid|overnight/i.test(inst?.category || ""), early = side === "BUY" && daily;
+  // On Saturday the page can show Sunday's NAV already, and that can be the one the order gets.
+  const from = new Date(nowMs + 19800000 + (minute >= cut ? 86400000 : 0)).toISOString().slice(0, 10);
+  if (shut && daily && inst.nav_date >= from) {
+    const day = (d) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+    return `Markets are shut today. This order gets this fund's first NAV of ${day(from)} or later. The one of ${day(inst.nav_date)} on this page can be it.`;
+  }
   if (shut) return `Markets are shut today, so this order gets the next ${daily ? "NAV this fund publishes" : "business day's NAV"} (declared by ${by} per SEBI).`;
   const real = early ? " A real liquid or overnight fund usually gives the NAV of the day before." : "";
   return minute < cut
@@ -377,6 +390,9 @@ export function goalFunds(fams, goal, kind = "all") {
  * The versions a fund's page offers, Direct first, plain growth before payouts.
  * Empty when there is nothing to choose. The one on screen is always in it.
  */
+/** Does this version take money from anyone new? Not the ones for unclaimed or old money. */
+export const takesNewMoney = (inst) => readVersion(splitFundName(inst?.name || "").version).forNewMoney;
+
 export function versionChoices(fams, inst) {
   const list = (fams.of(inst.symbol)?.versions || []).filter(v => v.forNewMoney || v.inst.symbol === inst.symbol);
   return list.length < 2 ? [] : list.sort((a, b) => (a.plan === "Direct" ? 0 : 1) - (b.plan === "Direct" ? 0 : 1) || a.growthRank - b.growthRank || a.keyLength - b.keyLength);

@@ -128,6 +128,21 @@ def test_without_an_opening_price_the_order_waits(run):
     assert calls == [] and r["no_price_symbols"] == ["A"] and r["errors"] == []
 
 
+def test_without_an_opening_price_a_limit_order_waits_too(run):
+    # Limit 100.00 since the evening, opened at 95.00, now 99.00: 950.00, not 990.00.
+    limit = lambda oid, side, at, **k: order(oid, side=side, limit=at, kind="LIMIT", **k)  # noqa: E731
+    r, calls, _ = run([limit("buy", "BUY", 10000), limit("sell", "SELL", 9000), limit("away", "BUY", 9000)], price=9900, opening=None)
+    assert calls == [] and r["no_price_symbols"] == ["A"] and r["waiting"] == 1
+    # Placed while the market is open: the price of now, as before.
+    _, calls, _ = run([limit("today", "BUY", 10000, placed=OPENED + MINUTE)], price=9900, opening=None)
+    assert calls == [("admin_fill_limit_order", "today", None)]
+
+
+def test_an_order_held_back_for_a_split_waits(run):
+    r, _, _ = run([order("a")], answer=lambda n: (True, {"ok": False, "waiting": True, "reason": "split_not_on_file"}))
+    assert (r["filled"], r["closed"], r["errors"], r["no_price_symbols"]) == (0, [], [], ["A"])
+
+
 def test_a_price_from_before_the_open_says_nothing_about_the_opening_price():
     # At 09:08 the exchange still collects orders: the bar of that minute can
     # hold a price nobody trades at in the end.

@@ -123,8 +123,8 @@ async function sendMfOrder(inst, side, units, navPaise, amountPaise, sellAll, te
     : null;
   headsUpPlaced(inst.symbol, side);
   await tell(side === "BUY"
-    ? `Order placed: ${formatPrice(amountPaise)} into ${inst.name}. Units are allotted at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`
-    : `Redemption placed: ${formatQty(Number(res?.qty) || units, "MF")} units. Paid out at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it.`);
+    ? `Order placed: ${formatPrice(amountPaise)} into ${inst.name}. Units are allotted at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it. They come on the next trading day, from 9:15 AM.`
+    : `Redemption placed: ${formatQty(Number(res?.qty) || units, "MF")} units. Paid out at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it. The money comes on the next trading day, from 9:15 AM.`);
   await reloadAfterOrder();
   if (location.pathname === from) go("/portfolio");       // not if the student went on reading elsewhere
   offerPushLater({ symbol: inst.symbol, path: "mf" });

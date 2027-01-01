@@ -29,6 +29,7 @@ import { ensureUniverseLoaded, ensureMfUniverseLoaded } from "../data/universeLo
 import { marketStatus } from "../data/prices.js";
 import { getQuoteBatch, getDataSource, subscribeToQuotes, getCachedQuotes } from "../data/marketData.js";
 import { listPendingOrders, cancelOrder, onOrdersChanged } from "../features/limitOrders.js";
+import { orderNavIsOut } from "../data/funds.js";
 import { go } from "../navigation.js";
 import { getNews, nameCompanies, storiesTouching, fmtRelativeTime, labelSentiment } from "../data/news.js";
 import { openStory, storySymbol } from "./news/view2.js";
@@ -1157,6 +1158,10 @@ export function renderPortfolio(main) {
         // redraw does not close it; leaving the page does.
         const o = pendingOrders.find((x) => String(x.id) === String(id));
         const w = o ? orderWords(o) : null;
+        if (o && orderNavIsOut(o, getInstrument(o.symbol))) {
+          toast({ kind: "info", message: "The NAV for this order is out, so it can no longer be cancelled. It is booked while the market is open, from 9:15 AM.", duration: 6000 });
+          return;
+        }
         const pick = await askChoice({
           title: "Cancel this order?",
           body: w ? `${w.label} ${w.name}: ${w.what}.${w.aside ? ` The ${w.aside} set aside goes back to your cash.` : ""}` : "",

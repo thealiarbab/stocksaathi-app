@@ -4,7 +4,7 @@
 // =============================================================================
 
 import { getInstrument, canonicalSymbol, ensureMfUniverseLoaded, ensureUniverseLoaded, isMfUniverseLoaded, getNewestNavDay, fundFamiliesReady, getFundFamilies } from "../data/universe.js";
-import { categoryWord, fundCategory, fundOrderNote, fundQuietSince, versionChoices, versionIn, versionLabel } from "../data/funds.js";
+import { categoryWord, fundCategory, fundOrderNote, fundQuietSince, takesNewMoney, versionChoices, versionIn, versionLabel } from "../data/funds.js";
 import { track } from "../features/track.js";
 import { getQuote, getHistory, getMfHistory, historyNow, subscribeToQuotes, getFundamentals, getFreshCachedQuote } from "../data/marketData.js";
 import { buildOrderBook, buildRecentTrades } from "../data/orderBook.js";
@@ -2359,6 +2359,9 @@ function isTerminatedFund(inst) {
 function fundShut(inst) {
   const wound = isTerminatedFund(inst).terminated;
   const since = wound ? inst.nav_date : fundQuietSince(inst, getNewestNavDay());
+  if (!wound && !since && !takesNewMoney(inst)) {
+    return { wound, version: true, why: "This version of the fund takes no new money.", redeem: fundOrderRules(inst, true).note("SELL", true) };
+  }
   if (!wound && !since) return null;
   const day = since ? fmtNavDate(since) : "";
   return {
@@ -2570,7 +2573,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
     return `
       <div class="trade-head">
         <h3>No new money</h3>
-        <p class="dim text-sm">${escapeHtml(shut.why)} A fund stops like this when it has ended or was merged into another one.</p>
+        <p class="dim text-sm">${escapeHtml(shut.why)}${shut.version ? "" : " A fund stops like this when it has ended or was merged into another one."}</p>
       </div>
       <button class="btn btn-block" disabled>Not open</button>
     `;

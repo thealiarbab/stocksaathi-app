@@ -76,3 +76,61 @@ def test_the_server_reads_the_fund_list_like_the_page():
     js = (ROOT / "js/data/funds.js").read_text(encoding="utf-8")
     table = re.findall(r'^  \[/(.+)/, "(.+)", "(.+)"\],$', js, re.M)
     assert len(table) > 20 and table == sync._BENCHMARKS
+
+
+def matcher():
+    spec = importlib.util.spec_from_file_location("mo_funds", ROOT / "handlers/match-orders.py")
+    mo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mo)
+    return mo
+
+
+def test_the_nav_of_a_day_the_list_had_gone_past(monkeypatch):
+    """UTI Liquid, Friday 18 December: the list had Saturday's NAV already."""
+    mo = matcher()
+    from datetime import datetime
+    monday = datetime(2026, 12, 21, 9, 16)
+    friday = json.dumps({"data": [{"date": "20-12-2026", "nav": "473.86"}, {"date": "19-12-2026", "nav": "473.7669"},
+                                  {"date": "18-12-2026", "nav": "473.6719"}, {"date": "17-12-2026", "nav": "473.5"}]}).encode()
+    assert mo._navs_between(friday, "2026-12-18", "2026-12-19") == [("2026-12-18", "473.6719")]
+    assert mo._navs_between(friday, "2026-12-26", "2026-12-28") is None and mo._navs_between(b"no", "2026-12-18", "2026-12-19") is None
+    # No NAV on that day, and the source is as far as we are: nothing to bring.
+    assert mo._navs_between(json.dumps({"data": [{"date": "28-12-2026", "nav": "5"}]}), "2026-12-26", "2026-12-28") == []
+
+    class Kept:
+        rows = []
+        def __enter__(self): return self                 # noqa: E704
+        def __exit__(self, *a): return False             # noqa: E704
+        def read(self): return json.dumps(self.rows).encode()   # noqa: E704
+    saved, asked = [], []
+    monkeypatch.setattr(mo, "SUPA_URL", "http://db")
+    monkeypatch.setattr(mo, "SUPA_SRV", "k")
+    monkeypatch.setattr(mo.urllib.request, "urlopen", lambda *a, **k: Kept())
+    monkeypatch.setattr(mo, "_rpc", lambda name, p, timeout=10: (saved.append((name, p)), (True, 1))[1])
+    answer = [friday]
+    monkeypatch.setattr(mo, "_ask_navs", lambda code, s: asked.append(code) or (lambda left: answer[0]))
+    orders = [{"id": "a", "symbol": "MF_120304", "nav_from_date": "2026-12-18"}, {"id": "b", "symbol": "MF_1", "nav_from_date": "2026-12-19"},
+              {"id": "c", "symbol": "TCS", "nav_from_date": None}]
+    navs = {"MF_120304": "2026-12-19", "MF_1": "2026-12-19"}
+    assert mo.bring_missing_navs(orders, navs, monday) == set() and asked == ["120304"]
+    assert saved == [("admin_keep_order_navs", {"p_rows": [["MF_120304", "2026-12-18", "473.6719"]]})]
+    # No answer: it waits until 11, then it takes the NAV we have. Kept already: nobody is asked.
+    answer[0] = None
+    assert mo.bring_missing_navs(orders, navs, monday) == {"a"} and mo.bring_missing_navs(orders, navs, monday.replace(hour=11)) == set()
+    asked.clear()
+    Kept.rows = [{"symbol": "MF_120304", "nav_date": "2026-12-18"}]
+    assert mo.bring_missing_navs(orders, navs, monday) == set() and asked == []
+
+
+def test_no_cancelling_once_the_nav_is_out():
+    a = sql("2027-01-07a_fund_orders_and_their_nav")
+    words = "The NAV for this order is out, so it can no longer be cancelled. It is booked while the market is open, from 9:15 AM."
+    assert words in a and words in (ROOT / "js/pages/portfolio.js").read_text(encoding="utf-8")
+    assert "::date + 7)" in a and "between o.nav_from_date" in a
+    helpers_are_closed(a)
+    b = sql("2027-01-07b_fills_after_splits_and_missed_days")
+    helpers_are_closed(b)
+    assert "or v_nav_date > (now() at time zone 'Asia/Kolkata')::date then" in b
+    # Every file has its way back.
+    for f in (ROOT / "supabase/migrations").glob("2027-01-07*.sql"):
+        assert (ROOT / "supabase/undo" / (f.stem + ".undo.sql")).exists(), f.name
