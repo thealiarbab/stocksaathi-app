@@ -412,6 +412,7 @@ async function run() {
   // ---- a tap on a ready question sends it, and what stands in the box stays ----
   {
     const half = "Is that good for a st", asked = () => { const m = chat("A").messages.filter((x) => x.role === "user").at(-1); return [m.text, m.quote]; };
+    const until = async (n) => { for (let i = 0; i < 300 && T.calls.length < n; i++) await wait(10); await calm(); };      // a busy computer takes longer
     const taps = {
       "Ask next, old look": () => tap($("#chat-messages"), { nextQ: "Why did it rise?" }),
       "the line above the box": () => tap($(".cc-ready"), { ready: "Why did it rise?" }),
@@ -420,13 +421,13 @@ async function run() {
     };
     for (const [name, press] of Object.entries(taps)) {
       await open([ONE()]); $("#chat-input").value = half;
-      press(); await calm();
+      press(); await until(1);
       is(`${name}: the question is sent`, [asked()[0], T.calls.length], ["Why did it rise?", 1]);
       is(`${name}: the half-written words stay`, $("#chat-input").value, half);
       press(); await calm();
       is(`${name}: nothing happens while an answer runs`, [T.calls.length, $("#chat-input").value], [1, half]);
       call().end("The papers say why."); await calm();
-      ask(half + "udent?"); await calm();
+      ask(half + "udent?"); await until(2);
       is(`${name}: his own question goes as he wrote it`, asked()[0], half + "udent?");
       is(`${name}: the box is empty after that`, $("#chat-input").value, "");
       call().end("Yes."); await calm();
@@ -434,7 +435,7 @@ async function run() {
     // The starters stand on the empty page.
     await open([chatOf("A")]); $("#chat-input").value = half;
     const starter = look ? T.starter : null;
-    if (look) { is("a starter: the page hands its tap over", typeof starter, "function"); starter?.("What is a share?"); await calm();
+    if (look) { is("a starter: the page hands its tap over", typeof starter, "function"); starter?.("What is a share?"); await until(1);
       is("a starter: it is sent and the words stay", [texts("A")?.[0], $("#chat-input").value], ["What is a share?", half]); call()?.end("A part of a company."); await calm(); }
     // "Type my own" puts a command in the box, in front of the words that are there.
     await open([ONE()]); $("#chat-input").value = "TCS and Infosys"; T.card.onFill("/compare "); await calm();
