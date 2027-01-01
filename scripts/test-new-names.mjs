@@ -60,9 +60,9 @@ same("every NSE share that left the list and is there under another name, but fo
 // ---- the sectors and the order of the ETFs go by the name of now
 const { getCanonicalCategory } = await import("../js/data/universeLoader.js");
 same("Bajaj Nivesh and Raj Consumer Care have their sector", ["BAJAJNIV", "RAJCC"].map((s) => getCanonicalCategory(all.find((r) => r.symbol === s))), ["Financial Services", "FMCG"]);
-const first = readFileSync(new URL("../js/pages/stocks.js", import.meta.url), "utf8").match(/ETF_PROMINENCE = \{([^}]+)\}/)[1].match(/[A-Z][A-Z0-9]+(?=:)/g);
-same("stocks.js, the best known ETFs: read", first.length > 15, true);
-same("stocks.js, the best known ETFs: none under an old name", first.filter((s) => newName(s, NOW)).map((s) => `${s}, now ${newName(s, NOW).symbol}`), []);
+const best = readFileSync(new URL("../js/pages/stocks.js", import.meta.url), "utf8").match(/ETF_PROMINENCE = \{([^}]+)\}/)[1].match(/[A-Z][A-Z0-9]+(?=:)/g);
+same("stocks.js, the best known ETFs: read", best.length > 15, true);
+same("stocks.js, the best known ETFs: none under an old name", best.filter((s) => newName(s, NOW)).map((s) => `${s}, now ${newName(s, NOW).symbol}`), []);
 
 // ---- the search, Saathi and the news know the old name
 const { search } = await import("../js/features/stockSearch.js");
