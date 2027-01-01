@@ -1407,7 +1407,7 @@ function paintBrowserRows(body) {
   }
   const cols = Object.keys(dbState.browseRows[0]), columns = dbState.browseColumns || [], hasKey = columns.some((c) => c.key);
   host.innerHTML = `
-    ${hasKey ? "" : `<div class="muted text-sm" style="margin-bottom: 6px;">This table has no primary key, so a single row cannot be picked: reading only.</div>`}
+    ${hasKey ? "" : `<div class="muted text-sm">This table has no primary key, so a single row cannot be picked: reading only.</div>`}
     <div class="dim text-xs" style="margin-bottom: 6px;">
       Showing ${dbState.browseOffset + 1}–${dbState.browseOffset + dbState.browseRows.length} of ${dbState.browseTotal}
       <button class="btn btn-ghost btn-sm" data-browse-prev ${dbState.browseOffset === 0 ? "disabled" : ""}>← prev</button>
@@ -1739,7 +1739,7 @@ async function renderDeployDeployments(body) {
               <td>
                 <button class="btn btn-ghost btn-sm" data-view-logs="${escapeAttr(x.uid || x.id)}">logs</button>
                 <button class="btn btn-ghost btn-sm" data-redeploy="${escapeAttr(x.uid || x.id)}">redeploy</button>
-                ${(x.uid || x.id) === data.liveId ? `<span class="pill pill-green" style="font-size:10px;">live now</span>`
+                ${(x.uid || x.id) === data.liveId ? `<span class="pill pill-green">live now</span>`
                   : x.state === "READY" && (x.target !== "production" || data.liveId) ? `<button class="btn btn-ghost btn-sm" data-promote="${escapeAttr(x.uid || x.id)}" data-back="${x.target === "production" ? 1 : ""}" style="color:var(--warning);">${x.target === "production" ? "go back to this one" : "promote"}</button>` : ""}
               </td>
             </tr>`).join("")}
