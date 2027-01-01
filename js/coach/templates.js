@@ -38,7 +38,7 @@ const NORMAL_BUY = [
     suggested_q: "Is this position meant to be held for weeks, months, or years? Answer now — future-you will drift.",
   }),
   (tick) => ({
-    reflection: `Bought ${tick.name}. The research shows beginners who write down WHY they bought outperform those who don't — by a lot.`,
+    reflection: `Bought ${tick.name}. Writing down why you bought makes it easier to check later whether you were right.`,
     suggested_q: "In one sentence: what's the thesis?",
   }),
 ];
@@ -148,8 +148,7 @@ const OVERTRADING_VARIANTS = [
 // ---- PORTFOLIO / MACRO EVENTS -------------------------------------------
 const PORTFOLIO_DIP_5PCT = [
   (tick) => ({
-    reflection: `Your portfolio is down ${tick.dipPct}% over the past few sessions. A 5% drop feels big when you're watching it live. For context: the Nifty has had 48 such moves in the last 10 years — and each one recovered.`,
-    historical_context: "48 dips ≥5% in 10 years of Nifty data; median recovery: 22 trading days.",
+    reflection: `Your portfolio is down ${tick.dipPct}% over the past few sessions. A 5% drop feels big when you're watching it live.`,
     warning_level: "info",
     suggested_q: "If you stopped checking for 2 weeks, what decision could you make better?",
   }),

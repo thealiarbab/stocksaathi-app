@@ -3,7 +3,8 @@
 Migration 2026-10-24c: weekly_report_due() lists users active in the last 30
 days who left recap emails on, with this week's portfolio value against last
 week's (daily_snapshot rows), trades this week, and their best and worst
-holding over the week on official NSE closes. After a batch is accepted by
+holding over the week on official NSE closes. weekly_report_days() (2027-01-03c)
+says which day "last week" was for each of them. After a batch is accepted by
 Resend, mark_weekly_report_sent() logs each user for this week (so a rerun
 skips them) and leaves the same summary in the bell, which push carries to
 devices that take recaps.
@@ -107,7 +108,9 @@ def inr(paise, signed=False):
 
 
 def pct(x, signed=True):
-    x = float(x or 0)
+    x = round(float(x or 0), 2)
+    if not x:
+        return "0.00%"
     return (("−" if x < 0 else "+") if signed else ("−" if x < 0 else "")) + f"{abs(x):.2f}%"
 
 
@@ -131,7 +134,9 @@ def summary(u):
     title = "Your week: flat" if ch == 0 else f"Your week: {inr(ch, True)} ({pct(p)})"
     t = int(u.get("trades") or 0)
     bits = [f"{t} trade{'s' if t != 1 else ''}" if t else "No trades"]
-    if u.get("best_symbol") is not None and u.get("best_pct") is not None:
+    if u.get("best_symbol") is not None and u["best_symbol"] == u.get("worst_symbol"):
+        bits.append(mover_lines(u, "", False))
+    elif u.get("best_symbol") is not None and u.get("best_pct") is not None:
         bits.append(f"{'Best' if float(u['best_pct']) >= 0 else 'Held up best'}: {u['best_symbol']} {pct(u['best_pct'])}")
     bits.append("Your report card is ready.")
     return ch, p, title, ". ".join(bits[:-1]) + ". " + bits[-1]
@@ -143,18 +148,44 @@ def mover_lines(u, sep, as_html):
     sym = (lambda x: f"<b>{e(x)}</b>") if as_html else e
     best, worst = u["best_symbol"], u["worst_symbol"]
     if best == worst:
-        return f"Your stock: {sym(best)} {e(pct(u['best_pct']))}"
+        # Of several, only one may have been held and priced the whole week.
+        return f"{'Your stock' if u.get('held') == 1 else 'One of your stocks'}: {sym(best)} {e(pct(u['best_pct']))}"
     label = "Best" if float(u["best_pct"]) >= 0 else "Held up best"
+    lowest = round(float(u["worst_pct"]), 2)
     return sep.join([f"{label}: {sym(best)} {e(pct(u['best_pct']))}",
-                     f"{'Worst' if float(u['worst_pct']) < 0 else 'Smallest gain'}: {sym(worst)} {e(pct(u['worst_pct']))}"])
+                     f"{'Worst' if lowest < 0 else 'Smallest gain' if lowest else 'Unchanged'}: {sym(worst)} {e(pct(u['worst_pct']))}"])
+
+
+def coming_line(u):
+    """Dividends on their way: not in "Portfolio now", and the price fell by about
+    as much on the day before which the share had to be held."""
+    if not int(u.get("coming_paise") or 0):
+        return ""
+    d = datetime.strptime(u["coming_on"], "%Y-%m-%d")
+    share = f"{u['coming_symbol']} on {d.day} {d:%B}"
+    return f"{inr(u['coming_paise'])} of dividends is on its way, {share if u.get('coming_n') == 1 else 'the next is ' + share}."
+
+
+def then_words(u):
+    """(label, "since ...") for the value this week is compared with: a nightly
+    one from a week ago or earlier, or the starting money of a younger account."""
+    try:
+        d = datetime.strptime(u.get("since") or "", "%Y-%m-%d")
+        day = f"{d.day} {d:%b}"
+    except ValueError:
+        day = ""
+    if u.get("from_start"):
+        return (f"At the start, {day}", f"since you started on {day}") if day else ("At the start", "since you started")
+    return (f"On {day}", f"since {day}") if day else ("Before", "lately")
 
 
 def render(u, eid=None):
+    then, since = then_words(u)
     ch, p, title, _ = summary(u)
     name = html.escape(first_name(u.get("display_name")))
     colour = "#00B386" if ch >= 0 else "#E5484D"
     t = int(u.get("trades") or 0)
-    rows = [("Portfolio now", inr(u["value_now"])), ("A week ago", inr(u["value_then"])),
+    rows = [("Portfolio now", inr(u["value_now"])), (then, inr(u["value_then"])),
             ("Trades this week", str(t) if t else "None")]
     subject = f"Your week on StockSaathi: {inr(ch, True)} ({pct(p)})" if ch else "Your week on StockSaathi"
     fig = html.escape(inr(ch, True))
@@ -163,10 +194,12 @@ def render(u, eid=None):
     if u.get("best_symbol") is not None:
         pairs += [(html.escape(l.split(": ", 1)[0].upper()), html.escape(l.split(": ", 1)[1]))
                   for l in mover_lines(u, "|", False).split("|")]
+    coming = coming_line(u)
     blocks = [
         L.heading("Your week on StockSaathi",
-                  f"Hi {name}, here's how your virtual portfolio did over the last 7 days."),
+                  f"Hi {name}, here's how your virtual portfolio did {since}."),
         L.ticket("WEEKLY REPORT", "READY", [(k.upper(), v) for k, v in pairs]),
+        *([L.note(html.escape(coming))] if coming else []),
         L.button("Open your report card", _link("/report-card", eid)),
         L.note("<strong>A week says little on its own.</strong> Your report card shows the habits behind the number."),
         L.small(f'Virtual money only: nothing real was bought or sold. <a href="{SETTINGS}" style="color:#00875A;">Turn off weekly emails</a>.'),
@@ -176,8 +209,9 @@ def render(u, eid=None):
                   "You're receiving this because you have a StockSaathi portfolio.")
     text = "\n".join([f"Hi {first_name(u.get('display_name'))}, here's your week.", "",
                       f"{inr(ch, True)} ({pct(p)})", f"Portfolio now: {inr(u['value_now'])}",
-                      f"A week ago: {inr(u['value_then'])}", f"Trades this week: {t or 'None'}"]
+                      f"{then}: {inr(u['value_then'])}", f"Trades this week: {t or 'None'}"]
                      + ([mover_lines(u, chr(10), False)] if u.get("best_symbol") is not None else [])
+                     + ([coming] if coming else [])
                      + ["", f"Your report card: {_link('/report-card', eid)}", "", f"Turn off weekly emails: {SETTINGS}"])
     return subject, body, text
 
@@ -209,7 +243,15 @@ def _again(call, tries=3, pause=1.5, until=None):
 def _due():
     # The list takes about 4 s and the database stops a question at 8 s, so a
     # slow morning can fail the first time.
-    return _again(lambda: _rpc("weekly_report_due", {"p_limit": MAX_USERS})) or []
+    due = _again(lambda: _rpc("weekly_report_due", {"p_limit": MAX_USERS})) or []
+    # Without the first the email says "Before", without the second nothing of dividends.
+    for more in ("weekly_report_days", "weekly_report_dividends"):
+        try:
+            rows = {d["user_id"]: d for d in _rpc(more, {"p_users": [u["user_id"] for u in due]}) or []} if due else {}
+        except Exception:
+            rows = {}
+        due = [{**u, **rows.get(u["user_id"], {})} for u in due]
+    return due
 
 
 def run(send=False, preview=False):
@@ -225,8 +267,16 @@ def run(send=False, preview=False):
     week = datetime.now(IST).date().isoformat()
     sent = 0
     errors = []
-    skipped = _rpc("log_weekly_skips", {})
+    skipped = _quiet("log_weekly_skips", {})      # a note for the statistics only
     tried = set()
+    # What an earlier run wrote down and did not finish: again with the same key and
+    # the same emails, so that Resend sends nothing twice.
+    for b in _quiet("weekly_batches_open", {}) or []:
+        if time.monotonic() <= stop_at:
+            sent += _send_batch(b["rows"], week, errors, stop_at, b["key"])
+        tried.update(u["user_id"] for u in b["rows"])
+    full = len(due) >= PAGE
+    due = [u for u in due if u["user_id"] not in tried]
     while due:
         sent, errors = _send_round(due, week, sent, errors, stop_at)
         tried.update(u["user_id"] for u in due)
@@ -234,44 +284,69 @@ def run(send=False, preview=False):
         # exactly 1,000 went out and the rest were never asked for. Sent users
         # drop out of weekly_report_due, so ask again until a short page;
         # users from a failed batch are not retried in the same run.
-        if len(due) < PAGE or time.monotonic() > stop_at:
+        if not full or time.monotonic() > stop_at:
             break
-        due = [u for u in _due() if u["user_id"] not in tried]
+        due = _due()
+        full = len(due) >= PAGE
+        due = [u for u in due if u["user_id"] not in tried]
     return {"ok": not errors, "sent_users": sent, "due_users": len(tried), "skips_logged": skipped, "errors": errors}, None
+
+
+def _quiet(name, args):
+    """An RPC the email can do without."""
+    try:
+        return _rpc(name, args, timeout=9)
+    except Exception as e:
+        print(f"weekly-report: {name}: {str(e)[:200]}")
+        return None
 
 
 def _send_round(due, week, sent, errors, stop_at):
     for i in range(0, len(due), BATCH):
         if time.monotonic() > stop_at:
             break
-        chunk = due[i:i + BATCH]
-        items, marks = [], []
-        for u in chunk:
-            eid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"weekly:{week}:{u['user_id']}"))
-            subject, body, text = render(u, eid)
-            _, _, title, bell = summary(u)
-            items.append({"from": FROM, "to": [u["email"]], "reply_to": REPLY_TO, "subject": subject,
-                          "html": body, "text": text,
-                          "headers": {"List-Unsubscribe": f"<mailto:{REPLY_TO}?subject=unsubscribe>, <{SETTINGS}>"}})
-            marks.append({"user_id": u["user_id"], "email_id": eid, "subject": subject, "title": title, "body": bell})
-        key = f"weekly-{week}-" + hashlib.sha256(",".join(sorted(m["user_id"] for m in marks)).encode()).hexdigest()[:32]
-        try:
-            res = _again(lambda: _resend_batch(items, key), until=stop_at)
-        except Exception as e:
-            errors.append(str(e)[:200])
-            try:
-                _rpc("log_send_failed", {"p_kind": "weekly_report",
-                                         "p_rows": [{"user_id": m["user_id"], "error": str(e)[:300]} for m in marks]})
-            except Exception:
-                pass
-            continue
-        # Resend answers the batch in order: {"data": [{"id": ...}, ...]}.
-        rids = [d.get("id") for d in (res.get("data") or [])] if isinstance(res, dict) else []
-        for m, rid in zip(marks, rids + [None] * len(marks)):
-            m["resend_id"] = rid
-        _again(lambda: _rpc("mark_weekly_report_sent", {"p_rows": marks}, timeout=5))
-        sent += len(chunk)
+        sent += _send_batch(due[i:i + BATCH], week, errors, stop_at)
     return sent, errors
+
+
+def _send_batch(chunk, week, errors, stop_at, key=None):
+    """Sends one batch and marks it. How many got it."""
+    items, marks = [], []
+    for u in chunk:
+        eid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"weekly:{week}:{u['user_id']}"))
+        subject, body, text = render(u, eid)
+        _, _, title, bell = summary(u)
+        items.append({"from": FROM, "to": [u["email"]], "reply_to": REPLY_TO, "subject": subject,
+                      "html": body, "text": text,
+                      "headers": {"List-Unsubscribe": f"<mailto:{REPLY_TO}?subject=unsubscribe>, <{SETTINGS}>"}})
+        marks.append({"user_id": u["user_id"], "email_id": eid, "subject": subject, "title": title, "body": bell})
+    if key is None:
+        key = f"weekly-{week}-" + hashlib.sha256(",".join(sorted(m["user_id"] for m in marks)).encode()).hexdigest()[:32]
+        _quiet("weekly_batch_start", {"p_key": key, "p_rows": chunk})
+    try:
+        res = _again(lambda: _resend_batch(items, key), until=stop_at)
+    except Exception as e:
+        # Resend refuses the whole batch for one bad address, and then sent none of
+        # it: in halves, down to the student whose address it is.
+        if isinstance(e, urllib.error.HTTPError) and e.code in (400, 422):
+            _quiet("weekly_batch_done", {"p_key": key})
+            if len(chunk) > 1:
+                half, n = len(chunk) // 2, 0
+                for part in (chunk[:half], chunk[half:]):
+                    if time.monotonic() <= stop_at:
+                        n += _send_batch(part, week, errors, stop_at)
+                return n
+        errors.append(str(e)[:200])
+        _quiet("log_send_failed", {"p_kind": "weekly_report",
+                                   "p_rows": [{"user_id": m["user_id"], "error": str(e)[:300]} for m in marks]})
+        return 0
+    # Resend answers the batch in order: {"data": [{"id": ...}, ...]}.
+    rids = [d.get("id") for d in (res.get("data") or [])] if isinstance(res, dict) else []
+    for m, rid in zip(marks, rids + [None] * len(marks)):
+        m["resend_id"] = rid
+    _again(lambda: _rpc("mark_weekly_report_sent", {"p_rows": marks}, timeout=5))
+    _quiet("weekly_batch_done", {"p_key": key})
+    return len(chunk)
 
 
 class handler(BaseHTTPRequestHandler):
