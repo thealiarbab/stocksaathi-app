@@ -1,4 +1,4 @@
--- How waiting orders are booked (1 January 2027, NOT RUN YET).
+-- How waiting orders are booked (1 January 2027, live since 1 January 2027, 20:15).
 --
 -- 1. A share that moved 1.7 times or more since its last close, with no split on
 --    file: its orders wait and the owner is told. 100 shares at 10.00 became 10 at

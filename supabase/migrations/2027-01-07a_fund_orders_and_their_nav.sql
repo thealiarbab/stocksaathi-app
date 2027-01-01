@@ -1,4 +1,4 @@
--- Fund orders and the NAV they get (1 January 2027, NOT RUN YET).
+-- Fund orders and the NAV they get (1 January 2027, live since 1 January 2027, 20:15).
 --
 -- 1. An order cannot be cancelled any more once the NAV it gets is out. It could:
 --    50,000.00 on Friday at 14:59, the NAV came at 21:15, the order was booked on

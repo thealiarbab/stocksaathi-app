@@ -1,4 +1,4 @@
--- The weekly email names the true day (NOT RUN YET).
+-- The weekly email names the true day (live since 1 January 2027, 20:15).
 --
 -- weekly_report_due() compares with the last nightly value from a week ago or
 -- earlier, or with the starting money of a younger account. The email called

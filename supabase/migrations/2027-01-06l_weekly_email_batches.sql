@@ -1,4 +1,4 @@
--- The weekly email: a batch is written down before it is sent (1 January 2027, NOT RUN YET).
+-- The weekly email: a batch is written down before it is sent (1 January 2027, live since 1 January 2027, 20:15).
 --
 -- 1. The mail service sends a batch once for each key, and the key is made of the
 --    students in it. When a run was cut off between sending and marking and one of

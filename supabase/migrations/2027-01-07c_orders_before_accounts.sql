@@ -1,5 +1,5 @@
 -- Everybody locks the waiting orders first and the account after that (1 January
--- 2027, NOT RUN YET).
+-- 2027, live since 1 January 2027, 20:15).
 --
 -- 1. The split run of 09:14 took the accounts first and the orders later. A cancel or
 --    a fill does it the other way round. When both met, the database ended one of

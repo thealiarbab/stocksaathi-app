@@ -1,5 +1,5 @@
 -- The weekly email: what a reset, an old refund and a coming dividend do to it
--- (1 January 2027, NOT RUN YET).
+-- (1 January 2027, live since 1 January 2027, 20:15).
 --
 -- 1. After a reset the email compared with the money from before it: "+₹1,80,000.00"
 --    for somebody who had just started again. A nightly value from before the first

@@ -1,4 +1,4 @@
--- Buys that are stuck since a split (1 January 2027, NOT RUN YET).
+-- Buys that are stuck since a split (1 January 2027, not needed: no order was stuck on 1 January 2027).
 --
 -- 1,000 at a limit of 12.36 held 12,360.00. After a split of 1 to 10 the order was
 -- 10,000 at 1.24 and needed 12,400.00, so it was refused every minute. The limit goes

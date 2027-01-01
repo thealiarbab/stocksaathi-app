@@ -1,5 +1,5 @@
 -- Versions of a fund that hold unclaimed or old money take no new money (1 January
--- 2027, NOT RUN YET).
+-- 2027, live since 1 January 2027, 20:15).
 --
 -- "BANDHAN LIQUID Fund - Unclaimed IDCW More than 3 years" was left out of the choice
 -- of versions, but by its own address 500.00 went in and stayed at a NAV of 1.00. The
