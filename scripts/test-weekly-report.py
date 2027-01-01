@@ -25,6 +25,7 @@ spec = importlib.util.spec_from_file_location("weekly", ROOT / "handlers" / "wee
 W = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(W)
 W.SEND_ON, W.RESEND_KEY = True, "made-up"
+W.print = lambda *a: None      # its notes for the log
 
 bad = []
 
@@ -43,6 +44,7 @@ class World:
         self.people = [{"user_id": f"u{i:05d}", "email": f"u{i}@example.com", "display_name": "Asha", "value_now": 10200000,
                         "value_then": 10000000, "trades": 2, "best_symbol": "TCS", "best_pct": 3.1,
                         "worst_symbol": "ITC", "worst_pct": -1.2} for i in range(people)]
+        self.open, self.bad_address, self.old_database = {}, set(), False
         self.marked, self.inbox, self.keys, self.calls, self.failed = set(), {}, {}, {}, 0
 
     def fault(self, what):
@@ -55,6 +57,17 @@ class World:
             if (e := self.fault("due")):
                 raise e
             return [p for p in self.people if p["user_id"] not in self.marked][:min(args["p_limit"], W.PAGE)]
+        if name == "log_weekly_skips" and (e := self.fault("skips")):
+            raise e
+        if name.startswith("weekly_batch"):
+            if self.old_database:
+                raise urllib.error.HTTPError("x", 404, "no such function", {}, None)
+            if name == "weekly_batch_start":
+                self.open.setdefault(args["p_key"], json.loads(json.dumps(args["p_rows"])))
+            elif name == "weekly_batch_done":
+                self.open.pop(args["p_key"], None)
+            else:
+                return [{"key": k, "rows": r} for k, r in self.open.items()]
         if name == "mark_weekly_report_sent":
             if (e := self.fault("mark")):
                 raise e
@@ -68,6 +81,8 @@ class World:
         e = self.fault("send")
         if e and e != "answer lost":
             raise e
+        if any(i["to"][0] in self.bad_address for i in items):
+            raise urllib.error.HTTPError("x", 422, "invalid to", {}, None)
         if key not in self.keys:              # Resend: same key, same emails, sent once
             self.keys[key] = [i["to"][0] for i in items]
             for to in self.keys[key]:
@@ -123,6 +138,39 @@ check("Resend is down: the run still ends in time", max(w.took) < 58, True)
 
 w = World(); w.runs(1); n = w.calls["send"]; w.runs(2)
 check("the later runs send nothing when all have it", w.calls["send"], n)
+
+# The run ends between sending and marking, and one of the 100 turns the email off.
+for old in (False, True):
+    w = World(faults={("mark", i): slow for i in (7, 8, 9)}); w.old_database = old; w.runs(1)
+    w.people = [p for p in w.people if p["user_id"] != "u00605"]; w.runs(2)
+    if not old:
+        check("cut off before the mark, one left: nobody gets two", w.once(), (3200, 1))
+        check("no batch stays written down", w.open, {})
+    else:
+        check("the functions for it are not there yet: still sent to all", len(w.inbox), 3200)
+
+w = World(); w.bad_address = {"u250@example.com"}; out = w.runs(3)
+check("one address is refused: all others get it", w.once(), (3199, 1))
+check("and the last run asks only for that one", out[2]["due_users"], 1)
+check("only that student is logged as failed", w.failed, 3)
+
+w = World(faults={("skips", i): slow for i in range(1, 9)}); w.runs(1)
+check("the note for the statistics fails: the email goes out", w.once(), (3200, 1))
+
+# The words.
+one = World(people=1).people[0]
+check("a change of less than 0.01% has no sign", W.summary({**one, "value_now": 9999960, "value_then": 10000000})[2], "Your week: −₹0.40 (0.00%)")
+check("nothing moved", W.mover_lines({**one, "best_pct": 0, "worst_pct": "0.00"}, "|", False), "Best: TCS 0.00%|Unchanged: ITC 0.00%")
+check("a small gain", W.mover_lines({**one, "worst_pct": 0.5}, "|", False), "Best: TCS +3.10%|Smallest gain: ITC +0.50%")
+single = {**one, "worst_symbol": "TCS", "worst_pct": 3.1}
+check("one of three has data", W.mover_lines({**single, "held": 3}, "|", False), "One of your stocks: TCS +3.10%")
+check("the only one", W.mover_lines({**single, "held": 1}, "|", False), "Your stock: TCS +3.10%")
+check("the true day", "On 24 Dec: ₹1,00,000.00" in W.render({**one, "since": "2026-12-24"})[2], True)
+div = {**one, "coming_paise": 500000, "coming_n": 1, "coming_symbol": "ITC", "coming_on": "2027-01-29"}
+for where in (1, 2):
+    check("a dividend on its way", "₹5,000.00 of dividends is on its way, ITC on 29 January." in W.render(div)[where], True)
+    check("none on its way", "dividends" in W.render(one)[where], False)
+check("two of them", W.coming_line({**div, "coming_n": 2}), "₹5,000.00 of dividends is on its way, the next is ITC on 29 January.")
 
 crons = [c["schedule"] for c in json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))["crons"]
          if c["path"] == "/api/weekly-report?send=1"]
