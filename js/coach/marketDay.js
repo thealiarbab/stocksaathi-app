@@ -18,7 +18,7 @@ import { getAllInstruments, getInstrument, ensureUniverseLoaded } from "../data/
 import { marketStatus } from "../data/prices.js";
 import { isTip } from "../data/newsTips.js";
 import { sb } from "../db/supabase.js";
-import { istDay, pickSession } from "./whyMove.js";
+import { istDay, pickSession, closedNote } from "./whyMove.js";
 
 const HOUR = 3_600_000;
 const within = (p, ms) => Promise.race([Promise.resolve(p).catch(() => null), new Promise((r) => setTimeout(() => r(null), ms))]);
@@ -89,10 +89,10 @@ export function storiesOf(items, day, dayBefore) {
 }
 
 /** How the shares of the Nifty 50 stand against yesterday's close. */
-export function breadth(symbols, quotes, nameOf = (s) => s) {
+export function breadth(symbols, quotes, nameOf = (s) => s, day = "") {
   const moved = symbols.map((s) => {
     const q = quotes?.[s];
-    if (!q || q.source === "synthetic" || !(q.pricePaise > 0) || !(q.prevClosePaise > 0)) return null;
+    if (!q || q.source === "synthetic" || !(q.pricePaise > 0) || !(q.prevClosePaise > 0) || (day && istDay(q.ts || 0) !== day)) return null;
     return { symbol: s, name: nameOf(s), change_pct: pct(q.pricePaise, q.prevClosePaise) };
   }).filter(Boolean).sort((a, b) => a.change_pct - b.change_pct);
   if (moved.length < symbols.length * 0.8 || moved.length < 20) return null;       // too few prices to count
@@ -117,6 +117,8 @@ export function describeDay({ main, sectors = [], nifty50 = null, flows = null, 
     indices: main.map((x) => moveOn(x, day)).filter(Boolean),
     nifty_that_day: { opened: level(bar.o), high: level(bar.h), low: level(bar.l), [live ? "now" : "close"]: level(bar.c), close_before: level(was.c) },
   };
+  const shut = closedNote(when, today, days);
+  if (shut) out.day_they_asked_for = shut;
   const past = moves.slice(Math.max(1, at - 20), at).map(Math.abs).sort((a, b) => a - b);
   if (past.length >= 8) {
     const mid = past[Math.floor(past.length / 2)];
@@ -135,7 +137,7 @@ export function describeDay({ main, sectors = [], nifty50 = null, flows = null, 
   const near = storiesOf(topic?.items, day, was.day);
   if (near.length) out.reports_of_that_session = near.slice(0, 7).map((x, i) => row(x, i < 2 ? 1100 : 600));
   const word = move < 0 ? "fell" : "rose";
-  out.how_to_answer = (near.length
+  out.how_to_answer = (shut ? "Start with day_they_asked_for. " : "") + (near.length
     ? `Open with one sentence: how much the Nifty and Sensex moved and the main reason reported. Then a bulleted list "what pulled it ${move < 0 ? "down" : "up"}": three to five reasons taken from reports_of_that_session (read article_says closely, the reasons are in there), each with a **bold label**, what happened with its figure, how that moves share prices in a few words, and the paper's name in brackets. Use a reason only if a report gives it for this session.`
     : `No report about this session could be loaded: say that in one short clause, then show what the numbers do say.`)
     + ` Then one line on who ${word} most: sectors, and the companies if given. If the day turned around (compare opened, high and now), say so. Reports of the morning can be out of date by the afternoon: where a report and these figures disagree, the figures win.${settling(day, live, now) ? SETTLING : ""} World prices and institutions are background unless a report ties them to the move. Never predict what comes next, and never say "various factors" or "market sentiment" without saying what.`;
@@ -200,7 +202,7 @@ export async function getMarketReason({ day: when = "" } = {}) {
     fifty.length >= 40 ? within(getQuoteBatch(fifty), 7000) : null, within(flowsOf(), 5000), within(getTopic("market"), 13000),
   ]);
   const facts = { main: main.filter(Boolean), sectors: sectors.filter(Boolean), flows, when: asked, open: marketStatus().open,
-    nifty50: quotes ? breadth(fifty, quotes, (s) => getInstrument(s)?.name || s) : null };
+    nifty50: quotes ? breadth(fifty, quotes, (s) => getInstrument(s)?.name || s, main[0]?.list.at(-1)?.day) : null };
   if (!main[0]) facts.main = [];
   const out = describeDay({ ...facts, topic });
   // An earlier day has its own search: the newest stories do not reach back.

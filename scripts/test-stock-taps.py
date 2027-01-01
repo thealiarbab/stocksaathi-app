@@ -1494,8 +1494,11 @@ def fund_rules(browser):
         # The page's clock stands on 29 December 2026: count from the day of the real list instead.
         made = json.loads((ROOT / "js/data/mfFull.meta.json").read_text(encoding="utf-8"))["generated_at"]
         came = page.evaluate("async (made) => (await import('/js/data/universeLoader.js')).refreshFundList(Date.parse(made) + 86400000)", made)
-        page.wait_for_timeout(700)
         new = "{:,.2f}".format(both["nav"] + 1.5)
+        for _ in range(25):   # a busy PC needs more than a moment
+            page.wait_for_timeout(200)
+            if new.replace(",", "") in page.locator(".s2-price .big, .price-block .price").first.inner_text().replace("\n", "").replace(",", ""):
+                break
         shown = page.locator(".s2-price .big, .price-block .price").first.inner_text().replace("\n", "")
         check("%s: the new NAV stands there without a reload" % name, came and page.evaluate("() => window.__same === 1") and new.replace(",", "") in shown.replace(",", ""), [came, new, shown])
         check("%s: no script errors at the end" % name, not page.errors, page.errors)

@@ -9,6 +9,7 @@
 // producing hero values that disagreed with the holdings-table sum. We now
 // derive these locally from the same quoteCache-first holdings array the
 // table displays, so the two views AGREE.
+import { yearIfOld } from "../dates.js";
 import { getState, subscribe, accountKnown, setReservedCashPaise, getReservedCashPaise, getReturnSummary } from "../state.js";
 import { formatRupees, formatPrice, formatPct, deltaClass, formatQty } from "../money.js";
 import { isUi2, u2View } from "../features/ui2.js";
@@ -29,6 +30,7 @@ import { ensureUniverseLoaded, ensureMfUniverseLoaded } from "../data/universeLo
 import { marketStatus } from "../data/prices.js";
 import { getQuoteBatch, getDataSource, subscribeToQuotes, getCachedQuotes } from "../data/marketData.js";
 import { listPendingOrders, cancelOrder, onOrdersChanged } from "../features/limitOrders.js";
+import { orderNavIsOut } from "../data/funds.js";
 import { go } from "../navigation.js";
 import { getNews, nameCompanies, storiesTouching, fmtRelativeTime, labelSentiment } from "../data/news.js";
 import { openStory, storySymbol } from "./news/view2.js";
@@ -1157,6 +1159,10 @@ export function renderPortfolio(main) {
         // redraw does not close it; leaving the page does.
         const o = pendingOrders.find((x) => String(x.id) === String(id));
         const w = o ? orderWords(o) : null;
+        if (o && orderNavIsOut(o, getInstrument(o.symbol))) {
+          toast({ kind: "info", message: "The NAV for this order is out, so it can no longer be cancelled. It is booked while the market is open, from 9:15 AM.", duration: 6000 });
+          return;
+        }
         const pick = await askChoice({
           title: "Cancel this order?",
           body: w ? `${w.label} ${w.name}: ${w.what}.${w.aside ? ` The ${w.aside} set aside goes back to your cash.` : ""}` : "",
@@ -1411,7 +1417,7 @@ function actRow(t, plById) {
     ac = ""; label = "invested"; cashLine = "";
   }
   const d = new Date(t.ts);
-  const when = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone: "Asia/Kolkata" }) + " · " + d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
+  const when = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", ...yearIfOld(d), timeZone: "Asia/Kolkata" }) + " · " + d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
   const name = inst ? escapeHtml(inst.name) : escapeHtml(t.symbol);
   return `
     <div class="pf-act-row">
@@ -1575,7 +1581,7 @@ function escapeAttr(s) { return String(s ?? "").replace(/"/g, "&quot;").replace(
 
 // Human-readable "X ago" for Pending-orders queued timestamps.
 function orderDay(d) {
-  return new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+  return new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", ...yearIfOld(d), timeZone: "Asia/Kolkata" });
 }
 // A queued order in words: the new look's row and the box that asks before
 // cancelling, in both looks.

@@ -26,7 +26,7 @@ Object.assign(globalThis, {
 // Node 20 (GitHub) has no navigator, newer Node has a read-only one.
 Object.defineProperty(globalThis, "navigator", { value: { userAgent: "test", language: "en-IN", languages: ["en-IN"], onLine: true, maxTouchPoints: 0 }, configurable: true, writable: true });
 const { keepAbout, newsForSession, latestSession, reportedMove, MOVE_RE } = await import("../js/data/companyNews.js");
-const { pickSession, describeMove } = await import("../js/coach/whyMove.js");
+const { pickSession, describeMove, closedNote } = await import("../js/coach/whyMove.js");
 const { askedPrefixes } = await import("../js/coach/turnSystem.js");
 const { companyNamed } = await import("../js/features/stockSearch.js");
 
@@ -74,6 +74,17 @@ ok("a date", pick("2026-12-22"), "2026-12-22");
 ok("a holiday: the session before it", pick("2026-12-25"), "2026-12-24");
 ok("a weekday", pick("wednesday"), "2026-12-23");
 ok("23 Dec", pick("23 Dec"), "2026-12-23");
+const from = (when, today, list = days) => list[pickSession(list, list.map(() => 0), when, null, today)];
+ok("a year in words", pickSession(days, moves, "1 January 2026", null, "2027-01-01"), -1);
+ok("... with a month first", pickSession(["2026-01-14", "2027-01-15"], [0, 0], "January 15, 2026", null, "2027-01-20"), 0);
+ok("no year: the last one there was", from("31 Dec", "2027-01-01", ["2026-12-30", "2026-12-31", "2027-01-01"]), "2026-12-31");
+const xmas = ["2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28", "2026-12-29", "2026-12-30"];
+ok("Friday was Christmas: the session before, not today", from("Friday", "2026-12-30", xmas), "2026-12-24");
+ok("today on a Saturday: the weekend is said", /Saturday,? 2 Jan 2027 was a weekend/.test(closedNote("today", "2027-01-02", xmas)), true);
+ok("... and it is said", [/Friday,? 25 Dec 2026 was a holiday/.test(closedNote("friday", "2026-12-30", xmas)), closedNote("tuesday", "2026-12-30", xmas)], [true, ""]);
+ok("day before yesterday, 2 days ago", [from("day before yesterday", "2026-12-30", xmas), from("2 days ago", "2026-12-30", xmas)], ["2026-12-28", "2026-12-28"]);
+ok("prices that lag a day are no holiday", closedNote("yesterday", "2026-12-30", xmas.slice(0, -2)), "");
+ok("Friday asked on a Friday morning", from("friday", "2026-12-18", ["2026-12-10", "2026-12-11", "2026-12-17"]), "2026-12-11");
 ok("only the size of the move", pick("", 7.9), "2026-12-23");
 
 // ---- What the model is given
@@ -102,6 +113,13 @@ ok("no report: said in one clause", [none.news_around_that_session, /No report a
 const failed = describeMove({ ...base, news: null });
 ok("news not loaded is not the same as no news", /could not be loaded/.test(failed.how_to_answer) && !/No report/.test(failed.how_to_answer));
 for (const r of [withNews, none, failed]) ok("a guess is never allowed, nor the News page", /Never present a guess as the cause/.test(r.how_to_answer) && /do not send the student to the News page/.test(r.how_to_answer));
+
+// A fall that is the dividend: 50 rupees of 1,000.
+const fell = bars([...calm.map((c) => c * 10), 95_100]);
+const paid = describeMove({ ...base, bars: fell, now: fell.at(-1).t + 12 * 3_600_000, news: [], dividends: [{ t: fell.at(-1).t, amount: 50 }] });
+ok("the dividend comes first", /^The dividend comes first/.test(paid.how_to_answer) && /30 days later/.test(paid.dividend_that_day));
+ok("... and no biggest fall is named", [paid.change_without_the_dividend_pct, paid.how_unusual], [-0.4, "an ordinary day's move for this share, with the dividend left out"]);
+ok("without a dividend nothing is said of one", /dividend/i.test(none.how_to_answer), false);
 
 const nifty = { name: "Nifty 50", bars: bars([...calm.map(() => 2_500_000), 2_550_000]) };
 ok("the market in the same session", describeMove({ ...base, news: [], nifty }).market_same_session, { index: "Nifty 50", change_pct: 2 });

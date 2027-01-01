@@ -69,39 +69,44 @@ jobs:
                   print(f"  {day}: {e}")
                   return None
 
-          # Latest published trading day within the last week.
+          # The last two trading days of the last week, oldest first: a day whose
+          # runs all failed gets its evening check of the waiting orders after all.
+          found = []
           for back in range(0, 8):
               day = today - dt.timedelta(days=back)
               if day.weekday() >= 5:
                   continue
               rows = fetch(day)
               if rows:
+                  found.append(rows)
+              if len(found) == 2:
                   break
-          else:
+          if not found:
               print("::error::no bhavcopy found in the last 8 days"); sys.exit(1)
 
-          trade_date = rows[0]["TradDt"]
-          payload = [[r["TckrSymb"], r["SctySrs"], r["OpnPric"], r["HghPric"], r["LwPric"], r["ClsPric"],
-                      r["PrvsClsgPric"], r["TtlTradgVol"]] for r in rows]
-          print(f"bhavcopy {trade_date}: {len(payload)} rows")
+          for rows in reversed(found):
+              trade_date = rows[0]["TradDt"]
+              payload = [[r["TckrSymb"], r["SctySrs"], r["OpnPric"], r["HghPric"], r["LwPric"], r["ClsPric"],
+                          r["PrvsClsgPric"], r["TtlTradgVol"]] for r in rows]
+              print(f"bhavcopy {trade_date}: {len(payload)} rows")
 
-          req = urllib.request.Request(
-              "https://stocksaathi.co.in/api/admin-ingest-eod",
-              data=json.dumps({"trade_date": trade_date, "rows": payload}).encode(),
-              headers={"Authorization": "Bearer " + os.environ["CRON_SECRET"], "Content-Type": "application/json"},
-              method="POST")
-          try:
-              with urllib.request.urlopen(req, timeout=120) as r:
-                  res = json.loads(r.read())
-          except urllib.error.HTTPError as e:
-              print(f"::error::ingest HTTP {e.code}: {e.read()[:400]}"); sys.exit(1)
-          print(json.dumps({k: v for k, v in res.items() if k != "divergent"}))
-          if not res.get("ok"):
-              print("::error::ingest failed"); sys.exit(1)
-          # A same-day Yahoo price >15% away from the exchange's own close is a
-          # feed error, not a market move. Loud, so it cannot rot unnoticed.
-          for d in res.get("divergent") or []:
-              print(f"::warning::{d['symbol']}: Yahoo {d['yahoo']} vs NSE close {d['nse_close']} ({d['ratio']}x)")
+              req = urllib.request.Request(
+                  "https://stocksaathi.co.in/api/admin-ingest-eod",
+                  data=json.dumps({"trade_date": trade_date, "rows": payload}).encode(),
+                  headers={"Authorization": "Bearer " + os.environ["CRON_SECRET"], "Content-Type": "application/json"},
+                  method="POST")
+              try:
+                  with urllib.request.urlopen(req, timeout=120) as r:
+                      res = json.loads(r.read())
+              except urllib.error.HTTPError as e:
+                  print(f"::error::ingest HTTP {e.code}: {e.read()[:400]}"); sys.exit(1)
+              print(json.dumps({k: v for k, v in res.items() if k != "divergent"}))
+              if not res.get("ok"):
+                  print("::error::ingest failed"); sys.exit(1)
+              # A same-day Yahoo price >15% away from the exchange's own close is a
+              # feed error, not a market move. Loud, so it cannot rot unnoticed.
+              for d in (res.get("divergent") or []) if rows is found[0] else []:
+                  print(f"::warning::{d['symbol']}: Yahoo {d['yahoo']} vs NSE close {d['nse_close']} ({d['ratio']}x)")
           PY
 
       # FII/DII flows and the IPO list for the coach (migration 2026-11-24j).

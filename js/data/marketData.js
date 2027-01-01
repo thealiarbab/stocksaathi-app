@@ -561,6 +561,12 @@ async function _getQuoteBatchInner(symbols) {
 }
 
 export async function getHistory(symbol, range = "1y", interval = "1d", opts = {}) {
+  // The source's own "ytd" begins on 1 January: one single bar on the first days of
+  // a year, and never the close the year is counted from.
+  if (range === "ytd") {
+    const year = await getHistory(symbol, "1y", interval, opts);
+    return { ...year, ohlc: _sliceYtd(year.ohlc) };
+  }
   // Hotfix48a: custom date-range support. Caller can pass opts.from /
   // opts.to as YYYY-MM-DD strings; the API receives them and returns the
   // exact window. Cache key includes the custom range so different
@@ -729,10 +735,12 @@ function _sliceLastDays(ohlc, days) {
   return out.length >= 2 ? out : ohlc.slice(-2);
 }
 
-function _sliceYtd(ohlc) {
+export function _sliceYtd(ohlc) {
   if (!Array.isArray(ohlc) || ohlc.length === 0) return ohlc;
   const yearStart = Date.parse(`${new Date(Date.now() + 19800000).getUTCFullYear()}-01-01T00:00:00+05:30`);
-  return ohlc.filter(k => k && typeof k.t === "number" && k.t >= yearStart);
+  const good = ohlc.filter(k => k && typeof k.t === "number"), at = good.findIndex(k => k.t >= yearStart);
+  // The last price of the old year comes first: the year is counted from it.
+  return at < 0 ? good.slice(-1) : good.slice(Math.max(0, at - 1));
 }
 
 export async function getMfHistory(symbol, tf = "1Y") {
@@ -777,7 +785,7 @@ export async function getMfHistory(symbol, tf = "1Y") {
   // 5Y data so other timeframes that share the cache don't re-fetch,
   // but the YTD-specific cache key gets a sliced ohlc array.
   if (tf === "YTD" && result.ohlc?.length) {
-    result = { ...result, ohlc: _sliceYtd(result.ohlc) };
+    result = { ...result, lastTwo: result.ohlc.slice(-2), ohlc: _sliceYtd(result.ohlc) };   // lastTwo: for the day change
   } else if ((tf === "1W" || tf === "1D") && result.ohlc?.length) {
     result = { ...result, ohlc: _sliceLastDays(result.ohlc, 7) };
   }

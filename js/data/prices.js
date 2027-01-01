@@ -435,6 +435,7 @@ export function marketStatus(opts = {}) {
     shortLabel: state === "open" ? "LIVE" : state === "pre-open" ? "PRE-OPEN" : "CLOSED",
     istTime: `${labelIstTime(nowParts.minutes)} IST`,
     istDate: `${weekdayCap}, ${parseInt(nowParts.d, 10)} ${monthName}`,
+    istYear: nowParts.ymd.slice(0, 4),
     istDay: nowParts.weekday,
     isHoliday,
     holidayName,
