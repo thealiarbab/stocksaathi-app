@@ -34,6 +34,7 @@ import { renderFunnelTab } from "./adminFunnel.js";
 import { renderIssuesTab } from "./adminIssues.js";
 import { renderAchievementsTab } from "./adminAchievements.js";
 import { renderSplitsCard } from "./adminSplits.js";
+import { renderDividendsCard } from "./adminDividends.js";
 import { renderHeardTab } from "./adminHeard.js";
 import { toast } from "../components/toast.js";
 import { layerSwitch } from "../layers.js";
@@ -1913,6 +1914,7 @@ const ageText = (ms) => ms == null ? "\u2014" : ms < 90_000 ? Math.floor(ms / 10
 async function renderMarketsTab(host, main) {
   host.innerHTML = `
     <div data-splits></div>
+    <div data-dividends></div>
     <div class="card" style="margin-bottom: var(--sp-3);">
       <div class="card-head">
         <h3>Saved answers and prices</h3>
@@ -1923,6 +1925,7 @@ async function renderMarketsTab(host, main) {
       <div id="mkt-body"></div>
     </div>`;
   renderSplitsCard(host.querySelector("[data-splits]"), { adminGet, adminPost });
+  renderDividendsCard(host.querySelector("[data-dividends]"), { adminGet, adminPost });
   host.querySelectorAll("[data-mkt-view]").forEach(b => b.addEventListener("click", () => { marketsState.view = b.dataset.mktView; renderMarketsTab(host, main); }));
   const body = host.querySelector("#mkt-body");
   if (marketsState.view === "ai-cache") return renderAiCacheView(body);

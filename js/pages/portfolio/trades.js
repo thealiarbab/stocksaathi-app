@@ -152,6 +152,12 @@ const SORT = [
 const mem = { side: "all", stock: "", month: "", sort: "new", find: "", finding: false, shown: PAGE };
 const clearFilters = () => Object.assign(mem, { side: "all", stock: "", month: "", sort: "new", find: "", shown: PAGE });
 const filtered = () => mem.side !== "all" || !!mem.stock || !!mem.month || !!mem.find.trim();
+/** The months of the picker: every one with a trade or with a dividend that came, the newest first. */
+export function monthsOf(trades, dividends) {
+  const paid = received(dividends), at = (list, m) => list.filter((x) => monthKey(x.ts) === m).length;
+  return [...new Set([...trades, ...paid].map((x) => monthKey(x.ts)))].sort().reverse()
+    .map((m) => ({ value: m, label: monthName(m), meta: [at(trades, m) && plural(at(trades, m), "trade"), at(paid, m) && plural(at(paid, m), "dividend")].filter(Boolean).join(", ") }));
+}
 /** Which chip is on. "Dividends" is only there for someone who has one. */
 const side = () => (mem.side === "divs" && !(getState().dividends || []).length ? "all" : mem.side);
 const SIDES = { divs: () => false, all: () => true, buys: (t) => t.side === "BUY", sells: (t) => t.side === "SELL", notes: (t) => !!patternOf(t) };
@@ -507,7 +513,7 @@ export function renderTrades(main) {
     const n = (f) => plural(all.filter(f).length, "trade");
     const options = {
       stock: () => [{ value: "", label: "All stocks", meta: plural(all.length, "trade") }, ...syms().map((s) => ({ value: s, label: tradeName(s), meta: n((t) => t.symbol === s) })).sort((a, b) => a.label.localeCompare(b.label))],
-      month: () => [{ value: "", label: "Any month", meta: plural(all.length, "trade") }, ...[...new Set(all.map((t) => monthKey(t.ts)))].map((m) => ({ value: m, label: monthName(m), meta: n((t) => monthKey(t.ts) === m) }))],
+      month: () => [{ value: "", label: "Any month", meta: plural(all.length, "trade") }, ...monthsOf(all, getState().dividends)],
       sort: () => SORT.map(([value, label]) => ({ value, label })),
     }[key]();
     const got = await openPickSheet({ title: { stock: "Show trades for", month: "Month", sort: "Sort by" }[key], options, value: mem[key], searchPlaceholder: "Search your stocks" });

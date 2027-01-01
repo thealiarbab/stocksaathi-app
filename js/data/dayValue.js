@@ -27,10 +27,12 @@ const at = (day, hm) => Date.parse(`${day}T${hm}:00+05:30`);
  *   { sym, qty (held now, 0 when all sold), pxPaise (now), prevPaise (close of
  *     the session before, null when not known), fund, quoteTs, bars [{t, c}] }
  * @param trades { sym, side, qty, pricePaise, valuePaise, ts }
+ * @param dividends { paise, ts } that came into the cash: one of this session is not
+ *   there before its moment, as with a trade
  * @returns { pts: [{t, v}], fromMs, toMs } with the first point at the close of
  *   the session before, or null
  */
-export function dayValueLine({ nowValuePaise, items = [], trades = [], now = Date.now() }) {
+export function dayValueLine({ nowValuePaise, items = [], trades = [], dividends = [], now = Date.now() }) {
   if (!Number.isFinite(nowValuePaise)) return null;
   let last = 0;
   for (const it of items) if (!it.fund) for (const b of it.bars || []) if (b.t > last && b.t <= now) last = b.t;
@@ -64,8 +66,10 @@ export function dayValueLine({ nowValuePaise, items = [], trades = [], now = Dat
   // Cash and what was set aside for orders, as one: queueing an order moves
   // money between the two and changes nothing here.
   const cashNow = nowValuePaise - book.reduce((n, { it }) => n + (it.qty > 0 ? it.qty * it.pxPaise : 0), 0);
+  const came = dividends.filter((d) => d.ts > fromMs && d.ts <= Math.min(now, toMs));
   const valueAt = (t, priceOf) => {
     let v = cashNow;
+    for (const d of came) if (d.ts > t) v -= d.paise;
     for (const b of book) {
       let qty = b.it.qty || 0;
       for (const x of b.mine) {

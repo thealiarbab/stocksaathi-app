@@ -1837,6 +1837,8 @@ async function route(req) {
       case "admin-achievements-set": if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminAchievementsSet(req, origin);
       case "admin-share-events":  return await opAdminShareEvents(req, origin);
       case "admin-share-events-set": if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminShareEvents(req, origin);
+      case "admin-dividends":     return await opAdminDividends(req, origin);
+      case "admin-dividends-set": if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminDividends(req, origin);
       case "admin-heard":         return await opAdminHeard(req, origin);
       case "admin-heard-set":     if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminHeardSet(req, origin);
       case "signup-count":        return await opSignupCount(req, origin);
@@ -2276,6 +2278,35 @@ async function opAdminShareEvents(req, origin) {
   const res = await sbAdminFetch(`/rest/v1/rpc/admin_share_event_by_hand`, { method: "POST", body: JSON.stringify({ p }) });
   if (!res.ok) return j(502, { error: "query_failed", detail: `admin_share_event_by_hand ${res.status}: ${(await res.text()).slice(0, 200)}` }, origin);
   return j(200, await res.json(), origin);
+}
+
+// Dividends (Tools, Markets): what is on its way, and an amount the owner enters
+// himself (2027-01-08k). Every check is in the database. What moves money is in
+// the audit log.
+async function opAdminDividends(req, origin) {
+  const gate = checkAdmin(req);
+  if (!gate.ok) return j(401, { error: gate.reason }, origin);
+  let p = null;
+  if (req.method === "POST") {
+    let b; try { b = await req.json(); } catch { return j(400, { error: "bad_body" }, origin); }
+    p = { symbol: String(b?.symbol || "").slice(0, 30), day: String(b?.day || "").slice(0, 10), rupees: String(b?.rupees ?? "").slice(0, 20), dry: b?.dry === true, sure: b?.sure === true, remove: b?.remove === true };
+    if (p.remove) delete p.rupees;
+  }
+  const call = async () => {
+    const res = await sbAdminFetch(`/rest/v1/rpc/admin_dividend_by_hand`, { method: "POST", body: JSON.stringify({ p }) });
+    if (!res.ok) throw new Error(`admin_dividend_by_hand ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    return res.json();
+  };
+  try {
+    if (!p || p.dry) return j(200, await call(), origin);
+    let d;
+    await auditWrap(req, { action: p.remove ? "dividend_taken_out" : "dividend_by_hand", targetKind: "dividend", targetId: `${p.symbol} ${p.day}` }, async () => {
+      d = await call();
+      const { rows, ...after } = d;
+      return { beforeState: p, afterState: after };
+    });
+    return j(200, d, origin);
+  } catch (e) { return j(502, { error: "query_failed", detail: String(e?.message || e) }, origin); }
 }
 
 // "How did you hear" card switches (heard_settings, 2026-11-22b): read on /a
