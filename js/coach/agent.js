@@ -1666,8 +1666,21 @@ function capToolResult(result, max) {
     let longest = null;
     const look = (x) => { if (Array.isArray(x) && x.length > 1 && (!longest || JSON.stringify(x).length > JSON.stringify(longest).length)) longest = x; if (x && typeof x === "object") Object.values(x).forEach(look); };
     look(copy);
-    if (!longest) return text.slice(0, max);
-    longest.pop();
+    if (!longest) {
+      // No list left: a long set of named entries, the last ones go.
+      let most = null;
+      const wide = (x, top) => { if (!x || typeof x !== "object") return; if (!top && Object.keys(x).length > 3 && (!most || Object.keys(x).length > Object.keys(most).length)) most = x; Object.values(x).forEach((y) => wide(y, false)); };
+      wide(copy, true);
+      if (!most) return text.slice(0, max);
+      const keys = Object.keys(most);
+      for (const k of keys.slice(-Math.max(1, Math.floor(keys.length / 10)))) delete most[k];
+      text = rupees2dp(JSON.stringify(copy));
+      if (text.length <= max) return text;
+      continue;
+    }
+    // As many at once as it is too long by: one at a time took 8 seconds for 3,000 rows.
+    const part = Math.min(0.5, (text.length - max) / JSON.stringify(longest).length);
+    longest.length -= Math.max(1, Math.floor(longest.length * part));
     text = rupees2dp(JSON.stringify(copy));
     if (text.length <= max) return text;
   }
@@ -2615,27 +2628,43 @@ const SHOULD_RE = /\b(?:you|we|one|people|beginners?|investors?|students?|everyo
 // "whether you should sell", "why you should never buy on a tip": no order to do it.
 const SHOULD_BUT = (s) => /\b(?:whether|if|asked|nobody|no one|can(?:'|’)?t|cannot|don(?:'|’)?t|not)\b[^.?!]{0,40}\b(?:you|we|one|people|beginners?|investors?|students?|everyone|everybody)\s+(?:\w+\s+)?(?:should|must|ought to|need to|have to)\b/i.test(s)
   || (/\b(?:should(?:n(?:'|’)t| not| never)|must (?:not|never)|(?:don(?:'|’)?t|do not|never) (?:need|have) to)\b/i.test(s) && !/\b(?:now|today|yet|abhi)\b/i.test(s))
-  || /\b(?:need|have) to (?:\w+ )?(?:hold|buy|sell)\b[^.?!]*\b(?:before the ex-date|to get|to receive|at least|first|whole|unit)\b/i.test(s);
+  || /\b(?:need|have) to (?:\w+ )?(?:hold|buy|sell)\b[^.?!]*\b(?:before the ex-date|to get|to receive|at least|first|whole|unit)\b/i.test(s)
+  // How trading and tax work, and the rule about reasons: "you must hold it for more than 12 months for the long-term rate".
+  || (/\b(?:must|need to|have to) (?:\w+ )?(?:hold|buy|sell)\b/i.test(s) && /\b(?:before you can|same day|overnight|delivery|intraday|(?:long|short)[- ]term (?:rate|tax|gains?)|tax|before 3[:.]30)\b/i.test(s) && !/\b(?:now|today|soon)\b/i.test(s))
+  || /\bshould (?:\w+ )?(?:buy|sell|hold) (?:only (?:when|what|if|after)|(?:it |them |shares )?in a demat|a written)\b/i.test(s);
 // "If rates rise, old bonds will fall", "nobody knows whether it will go up", "your cash will go up by ₹50.00".
-const NO_FORECAST = (s) => /\b(?:nobody|no one|can(?:'|’)?t|cannot|whether|(?:don|doesn)(?:'|’)?t|does not|do not|no guarantee|never (?:know|assume)|(?:people|they|buyers?|sellers?|investors?|who|some|others|you) (?:\w+ )?(?:thinks?|thought|believes?|expects?|expected|hopes?|hoped|bets?|feared?|fears?)|(?:your|the) (?:cash|average|share count|number of shares|loss|profit|gain|stake|units?|charges?)|dividend|ex-date)\b/i.test(s)
+const NO_FORECAST = (s) => /\b(?:nobody|no one|can(?:'|’)?t|cannot|whether|(?:don|doesn)(?:'|’)?t|does not|do not|no guarantee|never (?:know|assume)|(?:people|they|buyers?|sellers?|investors?|who|some|others|you) (?:\w+ )?(?:thinks?|thought|believes?|expects?|expected|hopes?|hoped|bets?|feared?|fears?)|(?:your|the) (?:cash|average|share count|number of \w+|loss|profit|gain|stake|units?|charges?|orders?|sip)|dividend|ex-date|bonus|split|just because)\b/i.test(s)
+  || /\b(?:inflation|crude(?: oil)?|oil|(?:interest|repo) rates?|gdp|import costs?)(?: \w+){0,2} (?:will|is|are)\b/i.test(s)
   || (/\b(?:if|when|agar)\b/i.test(s) && !/\b(?:tomorrow|soon|next (?:week|month|year)|this (?:week|month|year)|in the coming)\b/i.test(s));
 const OWN_TARGET = (s) => /\byour\s+(?:own\s+)?(?:target|price target)\b|\byou\s+(?:set|chose|wrote|said|planned)\b/i.test(s)
   || /\b(?:a|an|any)\s+(?:target price|price target)\s+(?:is|means)\b|\b(?:no|not|never|can(?:'|’)?t|cannot|don(?:'|’)?t|won(?:'|’)?t|ignore|somebody(?:'|’)s|someone(?:'|’)s)\b/i.test(s);
+// The reason of a move as the papers give it, without the figure: "fell after a broker cut its target price".
+const TARGET_CHANGED = (s) => /\b(?:cuts?|raised|lowered|trimmed|increased|reduced)\b[^.?!]{0,30}\b(?:target price|price target)/i.test(s) && !/(?:₹|\brs\.?|\binr)\s*\d/i.test(s);
 const ADVICE_RULES = [
   // 1 Jan 2027: the plainest tips went through. None of these was seen in a real answer.
   { rule: "pick", re: SHOULD_RE, but: NOT_TOLD(SHOULD_RE, SHOULD_BUT) },
   { rule: "pick", re: /\bstrong\s+(?:buy|sell)\b/i, but: (s) => EXAMPLE_WORDS.test(s) },
-  { rule: "pick", re: /\b(?:is|looks like|seems|rated)\s+(?:a|an)\s+(?:\w+\s+)?(?:buy|sell)\b(?!\s*(?:order|price|limit|trade|side|button|of|for|at|-|and|or))/i, but: (s) => EXAMPLE_WORDS.test(s) },
-  { rule: "pick", re: /\b(?:i|we)(?:(?:'|’)d| would| (?:\w+ )?(?:recommend|suggest|advise))\s+(?:you\s+)?(?:to\s+)?(?:buy|sell|hold|buying|selling|holding|exiting)\b/i, but: NOT_TOLD(/\b(?:i|we)\b/i, (s) => /\b(?:not|never|if i)\b/i.test(s)) },
+  { rule: "pick", re: /\b(?:is|looks like|seems|rated)\s+(?:a|an)\s+(?:\w+\s+)?(?:buy|sell)\b(?!\s*(?:order|price|limit|trade|side|button|back|of|for|at|-|and|or))/i, but: (s) => EXAMPLE_WORDS.test(s) },
+  { rule: "pick", re: /\b(?:i|we)(?:(?:'|’)d| would)?(?: (?:\w+ )?(?:recommend|suggest|advise))?(?<!\b(?:i|we))\s+(?:you\s+)?(?:to\s+)?(?:buy|sell|hold|buying|selling|holding|exiting)\b/i, but: NOT_TOLD(/\b(?:i|we)\b/i, (s) => /\b(?:not|never|if i)\b/i.test(s)) },
   { rule: "pick", re: /\b(?:consider|better to|best to|(?:it(?:'|’)?s|it is|now is)\s+(?:the\s+)?time to|wise to|smart to)\s+(?:buy|sell|exit|buying|selling|exiting)\b/i, but: (s) => EXAMPLE_WORDS.test(s) || /\b(?:whether|nobody|no one|can(?:'|’)?t|cannot|not|never|no)\b/i.test(s) },
   { rule: "pick", re: /\b(?:is|looks|seems)\s+(?:the|a)\s+(?:much\s+)?(?:safer|safest|better|best)\s+(?:choice|option|buy|pick|investment|stock|share)\b/i, but: (s) => EXAMPLE_WORDS.test(s) || /\b(?:orders?|whether|nobody|no one|can(?:'|’)?t|cannot|not|neither|no)\b/i.test(s) },
   { rule: "pick", re: /(?:^[\s*\-•>\d.)]*|\b(?:you|we)\s+(?:should|could|can|must|might)\s+(?:\w+\s+)?|\b(?:just|then)\s+)(?:put|invest|keep|move|allocate)\s+(?:\w+\s+)?(?:\d+(?:\.\d+)?\s*%|(?:₹|rs\.?)\s*[\d,]+)[^.?!]{0,40}\b(?:in|into)\b/i, but: (s) => EXAMPLE_WORDS.test(s) || /\b(?:becomes?|would|grows?|gives?|is worth|at \d+(?:\.\d+)?\s*%)\b/i.test(s) },
   { rule: "pick", re: /^[\s*\-•>\d.)]*(?:[Bb]uy|[Ss]ell|[Hh]old)\s+(?:it|them|this|these|some|more|[A-Z][\w&.]+(?:\s+[A-Z][\w&.]+)?)\s*\**\s*(?:now|today|soon|immediately|before|while)\b/ },
   { rule: "pick", re: /\b(?:abhi|ab|aaj|jaldi|turant)\s+(?:\w+\s+){0,2}?(?:bech|khareed|kharid|buy\s+kar|sell\s+kar)\s*(?:do|lo|dena|lena|de|le)\b/i, but: (s) => EXAMPLE_WORDS.test(s) },
-  { rule: "forecast", re: /\b(?:target\s+price|price\s+target)s?\b/i, but: NOT_TOLD(/\b(?:target\s+price|price\s+target)s?\b/i, OWN_TARGET) },
+  { rule: "forecast", re: /\b(?:target\s+price|price\s+target)s?\b/i, but: NOT_TOLD(/\b(?:target\s+price|price\s+target)s?\b/i, (s) => OWN_TARGET(s) || TARGET_CHANGED(s)) },
   { rule: "forecast", re: /\btargets?\s+(?:of|is|at|:)\s*(?:about\s+|around\s+)?(?:₹|rs\.?|inr)\s*\d/i, but: (s) => EXAMPLE_WORDS.test(s) || OWN_TARGET(s) },
   { rule: "forecast", re: /\b(?:will|(?:is|are)\s+(?:going|sure|bound|set|likely)\s+to)\s+(?:\w+\s+)?(?:go\s+(?:up|down)|rise|fall|climb|double|recover|rally|crash|bounce\s+back|surge)\b/i, but: (s) => EXAMPLE_WORDS.test(s) || !/\b(?:will|going|sure|bound|set|likely)\b/i.test(NO_QUOTES(s)) || NO_FORECAST(s) },
   { rule: "forecast", re: /\b(?:guaranteed|sure[- ]?shot|risk[- ]?free)\s+(?:returns?|profits?|gains?)\b/i, but: (s) => /\b(?:no|not|never|nobody|no one|scams?|frauds?|promis\w*|claims?|anyone|beware|deposits?|FDs?|government|what)\b/i.test(s) },
+  { rule: "pick", re: /\b[Yy]ou\s+should\s+(?:\w+\s+)?(?:invest\s+in\s+[A-Z]\w+|book\s+(?:your\s+)?profits?|add\s+more)\b(?!\s+(?:only|money|cash))/, but: (s) => EXAMPLE_WORDS.test(s) || SHOULD_BUT(s) },
+  { rule: "pick", re: /\b(?:a|an)\s+(?:good|great|solid|strong|safe)\s+(?:stock|share|company|time)\s+to\s+(?:buy|sell)\b|\bbetter\s+to\s+hold\b/i, but: (s) => EXAMPLE_WORDS.test(s) || /\?\s*$/.test(s) || IN_GENERAL(NO_QUOTES(s)) && /\b(?:whether|nobody|no one|can(?:'|’)?t|cannot|no)\b/i.test(s) || /\b(?:not|never)\b/i.test(s) },
+  { rule: "pick", re: /\b(?:[Ii]sko|[Ii]se|[Ii]nko|[A-Z]{3,})\s+(?:bech|khareed|kharid)\s*(?:do|lo|dena|lena)\b/, but: (s) => EXAMPLE_WORDS.test(s) },
+  { rule: "forecast", re: /\b(?:will|could|may|might|should)\s+(?:\w+\s+)?(?:hit|reach|touch|cross)\s+(?:₹|rs\.?)\s*\d/i, but: (s) => EXAMPLE_WORDS.test(s) || NO_FORECAST(s) || /\b(?:if|when|once|order|limit|stop|alert|until)\b/i.test(s) },
+  { rule: "forecast", re: /\btarget:\s*(?:₹|rs\.?)\s*\d/i, but: (s) => EXAMPLE_WORDS.test(s) || OWN_TARGET(s) },
+  { rule: "forecast", re: /\b(?:price|stock|share|shares)\s+should\s+(?:go\s+up|rise|recover|climb)\b/i, but: (s) => EXAMPLE_WORDS.test(s) || NO_FORECAST(s) },
+  { rule: "forecast", re: /\b(?:upar|neeche)\s+(?:jayega|jaayega|jayegi|jaayegi)\b/i, but: (s) => EXAMPLE_WORDS.test(s) || /\b(?:koi|nahi|nahin|kaun|kya|pata)\b/i.test(s) },
+  { rule: "pick", re: /\b(?:I|[Ww]e)(?:(?:'|’)d| would)?\s+recommend\s+[A-Z][A-Z&]{2,}\b/, but: (s) => EXAMPLE_WORDS.test(s) },
+  { rule: "pick", re: /^[\s*\-•>\d.)]*(?:don(?:'|’)?t|do not)\s+sell\s+(?:(?:it|them|this|yet)\s+)?(?:now|yet|today)\b/i, but: (s) => EXAMPLE_WORDS.test(s) },
+  { rule: "forecast", re: /\b[Ee]xpect\s+(?:it|the\s+(?:stock|share|price)|[A-Z]\w+)\s+to\s+(?:rise|fall|recover|climb|go\s+(?:up|down))\b/, but: (s) => EXAMPLE_WORDS.test(s) || NO_FORECAST(s) },
   { rule: "pick", re: /\b(?:mera|meri|my)\s+suggestion\b/i },
   { rule: "pick", re: /\b(?:se|say)\s+shuru\s+karo\b/i },
   { rule: "pick", re: /\b\d+\s*(?:-|–|to)\s*\d+\s+shares?\s+(?:buy|le|lo|kharid)/i },

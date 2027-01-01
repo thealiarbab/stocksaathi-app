@@ -79,6 +79,7 @@ function meantDay(when, today, days) {
     }
   }
   if (ymd) return ymd;
+  if (w === "today") return today;
   const back = /\bday before yesterday\b|\bparso\b/.test(w) ? 2 : w === "yesterday" ? 1 : +(w.match(/\b(\d{1,2}) days? (?:ago|back)\b/)?.[1] || 0);
   if (back) return ago(back);
   const wd = WEEKDAYS.findIndex((n) => w.includes(n) || w === n.slice(0, 3));

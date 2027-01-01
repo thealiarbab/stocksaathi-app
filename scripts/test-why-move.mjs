@@ -80,6 +80,7 @@ ok("... with a month first", pickSession(["2026-01-14", "2027-01-15"], [0, 0], "
 ok("no year: the last one there was", from("31 Dec", "2027-01-01", ["2026-12-30", "2026-12-31", "2027-01-01"]), "2026-12-31");
 const xmas = ["2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28", "2026-12-29", "2026-12-30"];
 ok("Friday was Christmas: the session before, not today", from("Friday", "2026-12-30", xmas), "2026-12-24");
+ok("today on a Saturday: the weekend is said", /Saturday,? 2 Jan 2027 was a weekend/.test(closedNote("today", "2027-01-02", xmas)), true);
 ok("... and it is said", [/Friday,? 25 Dec 2026 was a holiday/.test(closedNote("friday", "2026-12-30", xmas)), closedNote("tuesday", "2026-12-30", xmas)], [true, ""]);
 ok("day before yesterday, 2 days ago", [from("day before yesterday", "2026-12-30", xmas), from("2 days ago", "2026-12-30", xmas)], ["2026-12-28", "2026-12-28"]);
 ok("prices that lag a day are no holiday", closedNote("yesterday", "2026-12-30", xmas.slice(0, -2)), "");

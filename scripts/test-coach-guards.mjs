@@ -145,6 +145,10 @@ const failures = [];
     const text = cap(x, 12000); let got = null; try { got = JSON.parse(text); } catch {}
     if (!got || text.length > 12000 || !text.includes(end)) failures.push(`  lookup size: ${name}: ${text.length} letters, ${got ? "whole" : "cut in the middle"}`);
   }
+  const t0 = Date.now(), many = cap({ ok: true, bars: Array.from({ length: 5000 }, (_, i) => ({ d: i, close_inr: 1351, x: "abcdefgh" })), how_to_use: "use it" }, 12000);
+  if (Date.now() - t0 > 3000 || !many.includes("use it") || many.length < 6000) failures.push(`  lookup size: 5,000 rows took ${Date.now() - t0} ms, ${many.length} letters`);
+  const named = cap({ ok: true, map: Object.fromEntries(Array.from({ length: 900 }, (_, i) => [`S${i}`, { a: 1, b: "abcdefg" }])), how_to_use: "use it" }, 12000);
+  try { JSON.parse(named); } catch { failures.push("  lookup size: a long set of names is cut in the middle"); }
   if (cap({ a: 1 }, 12000) !== '{"a":1}') failures.push("  lookup size: a small one is changed");
 }
 
@@ -188,12 +192,16 @@ const ADVICE_CASES = [
   ...["You should buy TCS now.", "TCS is a strong buy.", "Analysts have a target price of Rs 4,200 for TCS.", "Analysts have a target price of Rs. 4,200 for TCS.",
     "Reliance will go up next month.", "You should sell it before it falls more.", "Infosys is the safer choice here.", "Put 10% of your money in gold.", "Abhi bech do.",
     "**You should sell** TCS today.", "I would buy ITC here.", "If you wait, TCS will rise next week.", "Buy TCS now, before results.", "Its target is ₹4,200.", "This gives guaranteed returns.",
-    "I think the price will recover.", "It is time to sell.", "The stock is going to double.", "You should not sell TCS now."].map((s) => [`tip: ${s}`, s, true]),
+    "I think the price will recover.", "You should invest in TCS now.", "You should book profits now.", "I'd recommend buying TCS.", "I recommend TCS.", "TCS is a good stock to buy.", "Don't sell now, hold on.",
+    "TCS could reach ₹4,500 by March.", "The price should go up soon.", "Expect TCS to rise next week.", "Isko bech do.", "TCS khareed lo.", "Ye stock upar jayega.", "Target: ₹4,200.", "It is time to sell.", "The stock is going to double.", "You should not sell TCS now."].map((s) => [`tip: ${s}`, s, true]),
   ...["Whether you should buy TCS is your decision.", "I can't tell you if you should sell it.", "You asked \"should I buy Reliance?\"", "The thought \"I should sell before it falls more\" has a name: loss aversion.",
     "Nobody can say whether TCS will go up.", "If interest rates rise, the price of old bonds will fall.", "Your cash will go up by ₹500.00 on 29 January.", "On the ex-date the price will fall by about the dividend.",
     "A target price is what an analyst thinks a share will be worth.", "I don't give target prices.", "You set a target of ₹500 in your plan.", "Say an analyst has a target price of ₹500 and the share is at ₹400.",
     "Suppose you put 10% of ₹1,00,000 in gold: that is ₹10,000.", "You put ₹50,000.00 into TCS.", "Invest ₹1,000 a month in a fund at 12% and it becomes ₹2,32,339 in ten years.", "You should never buy only because a friend did.",
     "You have to hold the share before the ex-date to get the dividend.", "Nobody can promise guaranteed returns.", "Your last trade was a buy of 10 shares.", "This is a buy order, so it waits for its price.", "A limit order is the better choice when you have a price in mind.",
+    "You need to sell your shares before you can use that cash.", "You must hold an equity share for more than 12 months for the long-term rate.", "To short a share you must buy it back the same day.",
+    "You should sell only when your reason changes.", "People should buy only what they understand.", "The bonus issue means the price will fall by half but you will have twice the shares.", "The shares fell after a brokerage cut its target price.",
+    "Inflation is set to rise, the RBI said.", "Your order will fall to the next day.", "The price will not rise just because you bought it.", "You could set an alert for when it will reach ₹500.00.",
     "Many people buy because they think the price will go up.", "Tap Buy, then enter the number of shares.", "Buy TCS at ₹100.00 and sell at ₹110.00: that is a profit of ₹10.00 a share."].map((s) => [`clean: ${s}`, s, false]),
   ["tip: an example that is a tip", "For example, you could buy 10 shares of Infosys at ₹1,088.", true],
   ["tip: buy so many of it", "The price is low, so buy 5 shares of ITC and wait.", true],
