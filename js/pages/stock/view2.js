@@ -75,20 +75,20 @@ function clock(ts) {
 
 // The line under the price: when the price is from, and Refresh while the
 // market is open (a button that cannot change anything is not drawn).
-function freshLine(c) {
+export function freshLine(c) {
   const q = c.quote;
   if (c.inst.kind === "MF" || !q?.ts) return "";
   // Closed: the change line already carries "Market closed" (priceBlock).
   if (!c.ms.open) return c.refresh.note ? `<div class="s2-fresh"><span class="s2-fresh-note" role="status">${escapeHtml(c.refresh.note)}</span></div>` : "";
   const behind = q.source === "yahoo" ? ", can be 15 minutes behind" : "";
   return `<div class="s2-fresh">
-      <span>Price at ${escapeHtml(clock(q.ts))}${q.stale ? ", delayed" : behind}</span>
+      <span>Price at ${escapeHtml(clock(q.ts))}${c.moveDay ? ` on ${escapeHtml(c.moveDay)}` : ""}${q.stale ? ", delayed" : behind}</span>
       <button type="button" class="u-tap s2-refresh" id="price-refresh-btn" aria-label="Get the latest price" data-track="s2_refresh"${c.refresh.busy ? " disabled data-busy" : ""}>${icon("refresh", { size: 20 })}</button>
       ${c.refresh.note ? `<span class="s2-fresh-note" role="status">${escapeHtml(c.refresh.note)}</span>` : ""}
     </div>`;
 }
 
-function priceBlock(c) {
+export function priceBlock(c) {
   if (c.noPrice) return `<div class="s2-price none"><div class="big">Price not available</div><div class="chg">No real price could be loaded for this stock. It cannot be ordered until one arrives.</div></div>`;
   if (c.priceLoading) {
     return `<div class="s2-price"><div class="skeleton s2-sk-price" aria-label="Loading price"></div><div class="skeleton s2-sk-chg" aria-label="Loading change"></div></div>`;
@@ -101,7 +101,7 @@ function priceBlock(c) {
   } else {
     // Closed: the change is the last session's, and the order sheet says when it opens.
     const shut = !c.ms.open && !!c.quote?.ts;
-    chg = `<div class="s2-chgrow"><div class="chg ${deltaClass(c.change)} u-num">${formatPrice(c.dayChangeVal, { sign: true })} (${formatPct(c.change, { sign: true })}) <span class="s2-when">${shut ? "last session" : "today"}</span></div>${shut ? `<span class="s2-shut">Market closed</span>` : ""}</div>${freshLine(c)}`;
+    chg = `<div class="s2-chgrow"><div class="chg ${deltaClass(c.change)} u-num">${formatPrice(c.dayChangeVal, { sign: true })} (${formatPct(c.change, { sign: true })}) <span class="s2-when">${c.moveDay ? `on ${escapeHtml(c.moveDay)}` : shut ? "last session" : "today"}</span></div>${shut ? `<span class="s2-shut">Market closed</span>` : ""}</div>${freshLine(c)}`;
   }
   return `<div class="s2-price"><div class="big u-num" aria-label="${formatPrice(c.curPrice)}">${digits(formatPrice(c.curPrice))}</div>${chg}</div>`;
 }
@@ -207,7 +207,7 @@ function todayBlock(c) {
   const w = c.week52;
   // On a closed day, and before the market opens, these are not today's.
   const shut = !c.ms.open && !/today$/.test(c.ms.lastCloseLabel || "");
-  const day = shut ? "Last session's" : "Today's";
+  const day = c.moveDay || (shut ? "Last session's" : "Today's");
   return `
     <section class="s2-sec" aria-label="Low and high">
       <h2>Low and high</h2>

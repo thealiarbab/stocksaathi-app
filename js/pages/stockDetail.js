@@ -9,6 +9,7 @@ import { track } from "../features/track.js";
 import { getQuote, getHistory, getMfHistory, historyNow, subscribeToQuotes, getFundamentals, getFreshCachedQuote } from "../data/marketData.js";
 import { buildOrderBook, buildRecentTrades } from "../data/orderBook.js";
 import { getPriceAt, getTodayChange, marketStatus } from "../data/prices.js";
+import { beforeSession, priceDay } from "../data/portfolioDay.js";
 import { endTurn, endCame, seenOf } from "../data/dayEnd.js";
 import { loadLimitRange } from "../data/limitRange.js";
 import { fitting, perShareNow, quoteNow } from "../data/splitDay.js";
@@ -1016,6 +1017,8 @@ function render(inst, symbol) {
   if (huPanel) noteHeadsUp(symbol, ui.side, huNow, "panel");
   const huHtml = huPanel ? headsUpSlotHtml(huNow) : "";
 
+  // A saved price from before the last session: the move and the line under it name their day.
+  const moveDay = inst.kind === "MF" ? "" : beforeSession(liveQuote?.ts);
   const tfSpec = TF_MAP[ui.timeframe] || TF_MAP["1M"];
   // Pre-Hotfix5: historyLoading was forced to false for MFs because there
   // was no MF history fetch — the chart immediately rendered the synthetic
@@ -1275,7 +1278,7 @@ function render(inst, symbol) {
     heldPrice: holding && liveQuote ? fitting(state, symbol, [liveQuote])[0]?.pricePaise ?? null : curPrice,   // in the size of the shares this page has
     isAuthed: !!state.isAuthed,
     cashPaise: state.portfolio?.cashPaise ?? 0,
-    priceLoading, noPrice: priceLoading && _noPrice, curPrice, change, dayChangeVal, mfChange, mfDelta,
+    priceLoading, noPrice: priceLoading && _noPrice, curPrice, change, dayChangeVal, moveDay, mfChange, mfDelta,
     navDate: inst.kind === "MF" ? fmtNavDate(inst.nav_date || (history.length ? navDayKey(history[history.length - 1].t) : null)) : "",
     navMoveDay,
     quote: liveQuote, refresh: _refresh, openWhen: openWhen(ms), isWatched,
@@ -1368,7 +1371,7 @@ function render(inst, symbol) {
               <div class="dim text-xs" style="margin-top: 4px;">NAV for ${escapeHtml(fmtNavDate(inst.nav_date || (history.length ? navDayKey(history[history.length - 1].t) : null)))} · AMFI, published after the day ends</div>
             ` : `
             <div class="change ${deltaClass(change)} tabular">
-              ${formatRupees(dayChangeVal, { sign: true })} (${formatPct(change, { sign: true })}) today
+              ${formatRupees(dayChangeVal, { sign: true })} (${formatPct(change, { sign: true })}) ${moveDay ? `on ${escapeHtml(moveDay)}` : "today"}
             </div>
             ${renderPriceFreshness(liveQuote)}`}
           `}
@@ -2093,6 +2096,7 @@ function renderPriceFreshness(quote) {
     timeZone: "Asia/Kolkata",
     hour: "2-digit", minute: "2-digit", second: "2-digit",
   });
+  const day = priceDay(quote.ts);      // none for a price of today
   const src = quote.source || "—";
   // Caveat copy reflects the actual upstream. Yahoo's free NSE feed is
   // officially 15 min delayed; Dhan is real-time when configured;
@@ -2113,7 +2117,7 @@ function renderPriceFreshness(quote) {
   const canRefresh = marketStatus().open && src !== "mf-static";
   return `
     <div class="dim text-xs price-fresh">
-      <span>As of ${asOf} · ${srcLabel}${staleChip}${canRefresh ? "" : (src === "mf-static" ? "" : " · market closed")}</span>
+      <span>As of ${asOf}${day ? ` on ${escapeHtml(day)}` : ""} · ${srcLabel}${staleChip}${canRefresh ? "" : (src === "mf-static" ? "" : " · market closed")}</span>
       ${canRefresh ? `<button class="btn btn-ghost btn-sm price-refresh" id="price-refresh-btn" title="Get the latest price" ${_refresh.busy ? "disabled data-busy" : ""}>${_refresh.busy ? "Refreshing…" : "↻ Refresh"}</button>` : ""}
       ${_refresh.note ? `<span class="price-refresh-note" role="status">${escapeHtml(_refresh.note)}</span>` : ""}
     </div>

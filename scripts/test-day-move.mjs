@@ -85,5 +85,27 @@ is(["19T12:00", "21T09:00", "25T12:00", "18T09:15", "18T21:00"].map((s) => P.ses
 is(codaText([row("TCS", 500, 0.012), row("INFY", 400, -0.02)], true, false), "Your biggest holding, <strong>TCS</strong>, moved +1.20% in the last session. Of what you hold: 1 up, 1 down.", "on a Sunday no share moved today");
 is(codaText([row("TCS", 500, 0.012), row("INFY", 400, 0)], false, false), "Your top holding <strong>TCS</strong> +1.20% \u00b7 portfolio, last session: 1 up, 1 flat.", "the old look on a Sunday");
 
+// ---- a saved price of an earlier day says its day (TCS on 29 December, 18:29: the price of the 28th) ----
+{
+  const { readFileSync } = await import("node:fs");
+  const saved = t("28T15:39:51"), friday = t("18T15:29:00");
+  is([["28T18:29", saved], ["29T00:10", saved], ["29T18:29", saved], ["19T12:00", friday], ["29T18:29", null]].map(([now, ts]) => P.priceDay?.(ts, t(now))), ["", "28 Dec", "28 Dec", "18 Dec", ""], "the day of a price that is not from today");
+  is([["28T18:29", saved], ["29T09:00", saved], ["29T09:20", saved], ["29T18:29", saved], ["20T12:00", friday], ["29T18:29", null]].map(([now, ts]) => P.beforeSession?.(ts, t(now))), ["", "", "28 Dec", "28 Dec", "", ""], "the day of a price from before the last session");
+  document.addEventListener ??= () => {};
+  const V = await import("../js/pages/stock/view2.js");
+  const text = (html) => String(html).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const c = (open, moveDay) => ({ inst: { kind: "EQUITY" }, ms: { open }, quote: { ts: saved, stale: true, source: "yahoo" }, moveDay, refresh: {}, curPrice: 320000, change: 0.01, dayChangeVal: 3200 });
+  is([text(V.freshLine?.(c(true, "28 Dec"))), text(V.freshLine?.(c(true, "")))], ["Price at 15:39 on 28 Dec, delayed", "Price at 15:39, delayed"], "new look, market open");
+  is([/\(\+1\.00%\) on 28 Dec Market closed/.test(text(V.priceBlock?.(c(false, "28 Dec")))), /\(\+1\.00%\) last session Market closed/.test(text(V.priceBlock?.(c(false, ""))))], [true, true], "new look, market closed: the move has the day of its price");
+  // The old look's line, and the small mark on the cards: the code of the page with a clock.
+  const fn = (file, name) => { const src = readFileSync(new URL(`../js/pages/${file}`, import.meta.url), "utf8"); return src.slice(src.indexOf(`function ${name}(`)).split(/\r?\n\}\r?\n/)[0] + "\n}"; };
+  const at = (now) => (ts) => P.priceDay?.(ts, t(now));
+  const line = (now, open) => text(new Function("priceDay", "escapeHtml", "marketStatus", "_refresh", `${fn("stockDetail.js", "renderPriceFreshness")}; return renderPriceFreshness;`)(at(now), String, () => ({ open }), {})({ ts: saved, source: "nse_eod", stale: true }));
+  is([line("29T18:29", false), line("28T18:29", false)], ["As of 03:39:51 pm on 28 Dec \u00b7 NSE close \u00b7 stale \u00b7 market closed", "As of 03:39:51 pm \u00b7 NSE close \u00b7 stale \u00b7 market closed"], "old look: the day of an older price, none for today's");
+  const mark = (now, low) => new Function("priceDay", "escapeAttr", "_isLowVolumeStock", `${fn("stocks.js", "_stalenessBadge")}; return _stalenessBadge;`)(at(now), String, () => low)({ ts: saved }, {});
+  is([mark("29T09:20", true), mark("29T09:20", false), mark("28T15:45", false)].map(text), ["LAST 28 Dec", "LAGGING 28 Dec", "LAGGING 15:39"], "the mark on a card");
+  is(/Last tick at 15:39 IST on 28 Dec\./.test(mark("29T09:20", false)), true, "the mark's own words have both");
+}
+
 console.log(bad ? `test-day-move: ${bad} of ${n} FAILED` : `test-day-move: ok (${n} checks)`);
 process.exit(bad ? 1 : 0);
