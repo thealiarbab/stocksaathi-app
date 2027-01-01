@@ -1,7 +1,7 @@
 // js/data/shareEvents.js: a split or bonus must not draw as a crash, and a
 // real fall must stay a real fall.
 import assert from "node:assert/strict";
-import { SHARE_EVENTS, adjustBars, adjustPrevClose, inTodaysShares, missingPart, sharesSince } from "../js/data/shareEvents.js";
+import { SHARE_EVENTS, adjustBars, adjustPrevClose, inTodaysShares, learnEvents, missingPart, sharesSince } from "../js/data/shareEvents.js";
 import { computeTradeStats } from "../js/data/tradeStats.js";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const T = (s) => Date.parse(s + "T10:00:00+05:30");
@@ -95,4 +95,29 @@ ok(old.realisedPaise === 50000 && old.sells[0].qty === 10 && old.sells[0].priceP
 // A trade in today's shares, for Saathi's tax sum and trade notes: the money stays the same.
 const now2 = inTodaysShares(buy, now);
 ok(now2.qty === 20 && now2.pricePaise === 90000 && buy.qty === 10, "10 at 1,800 are 20 at 900, the trade itself untouched"); ok(inTodaysShares(sell, now) === sell, "a trade after the split comes back as it is");
+// A split found this morning that the file does not have yet comes with the prices (2027-01-06a).
+// Bought 10 at 143.95, split 1 to 5, all 50 sold at 28.80 on the same day: +0.50, not -1,151.50.
+const day = new Date(Date.now() + 19800000).toISOString().slice(0, 10), dayMs = Date.parse(day + "T00:00:00+05:30");
+const jo = [{ id: "a", ts: dayMs - 3 * 86400000, symbol: "FOUNDNOW", side: "BUY", qty: 10, pricePaise: 14395, valuePaise: 143950 },
+  { id: "b", ts: dayMs + 60000, symbol: "FOUNDNOW", side: "SELL", qty: 50, pricePaise: 2880, valuePaise: 144000 }];
+ok(learnEvents(null) === false && learnEvents({}) === false && learnEvents({ X: "no", Y: [["soon", 5]], Z: [[day, 0]] }) === false && !SHARE_EVENTS.Y, "nothing to learn");
+const yesterday = new Date(dayMs - 86400000 + 19800000).toISOString().slice(0, 10);
+ok(learnEvents({ FOUNDNOW: [[yesterday, 5]], BOSCHLTD: [["2026-12-22", 20]] }) === true && SHARE_EVENTS.BOSCHLTD.length === 1, "a new one; one the file has for a day close by counts once");
+ok(computeTradeStats(jo).realisedPaise === 50, "sold on the morning of the split: +0.50");
+ok(learnEvents({ FOUNDNOW: [[yesterday, 5]] }) === false && SHARE_EVENTS.FOUNDNOW.length === 1, "named again: once");
+// The morning of the split on the page: the server has divided the close before (size_day) and
+// the next page knows every split the last answer named, not one that was taken back.
+const kept = new Map(); globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k), key: () => null, length: 0 };
+let answer = { PAGEA: [[day, 1.25]], PAGEB: [[day, 5]] };
+globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true, splits: answer, quotes: {
+  PAGEA: { symbol: "PAGEA", price: 92.13, prev_close: 115.16, change_pct: -0.2, ts_ms: Date.now(), size_day: day, source: "yahoo" } } }) });
+const { getQuoteBatch } = await import("../js/data/marketData.js");
+const q1 = (await getQuoteBatch(["PAGEA"])).PAGEA;
+ok(q1.prevClosePaise === 11516 && q1.changePct === -0.2, "a fall of 20% on the day of a bonus is -20%, not 0%");
+const names = () => Object.keys(JSON.parse(kept.get("ss.splits.v1") || '{"found":{}}').found).sort().join();
+ok(names() === "PAGEA,PAGEB", "both are kept for the next page");
+answer = { PAGEA: [[day, 1.25]] }; await getQuoteBatch(["OTHERONE"]);
+ok(names() === "PAGEA", "PAGEB was taken back: the next page does not begin with it");
+answer = {}; await getQuoteBatch(["OTHERTWO"]);
+ok(names() === "", "all in the site's own list: nothing kept");
 console.log(`test-share-events: ok (${n} checks)`);

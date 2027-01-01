@@ -40,9 +40,11 @@ export const SHARE_EVENTS = {
   "HARDWYN": [["2026-07-28", 1.4]],
   "HEALTHADD": [["2026-07-03", 10]],
   "IDEALTECHO": [["2026-09-11", 2]],
+  "INDUSFINL": [["2026-12-01", 1.555556]],
   "INTERARCH": [["2026-11-30", 5]],
   "IVZINNIFTY": [["2026-07-31", 10]],
   "JLHL": [["2026-07-24", 5]],
+  "JOJO": [["2026-12-11", 5]],
   "JSWDULUX": [["2026-10-22", 10]],
   "KAPSTON": [["2026-12-10", 5]],
   "KIRLPNU": [["2026-08-18", 2]],
@@ -96,6 +98,24 @@ const DAY = 86400000;
 /** From two minutes before the open of its day an event counts (splitDay.js). */
 export const TURN_MS = 2 * 60000;
 const istDay = (ms) => new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10);
+
+/** Splits the server found this morning and the list above does not have yet, as
+ *  /api/live-quote names them: { SYM: [[day, factor], ...] }. Until the list is written
+ *  that evening the sums on this page need them too: 10 bought at 143.95 and sold as
+ *  50 at 28.80 is no loss. One within 5 days of a known one is the same. True when
+ *  there was a new one. */
+export function learnEvents(found) {
+  let any = false;
+  for (const [symbol, rows] of Object.entries(found || {})) {
+    for (const [day, factor] of Array.isArray(rows) ? rows : []) {
+      const at = Date.parse(day), had = SHARE_EVENTS[symbol] || [];
+      if (!(at > 0) || !(factor > 0) || factor === 1 || had.some(([d]) => Math.abs(Date.parse(d) - at) <= 5 * DAY)) continue;
+      SHARE_EVENTS[symbol] = [...had, [day, factor]].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+      any = true;
+    }
+  }
+  return any;
+}
 
 // The part of the event still missing: the whole-number divisor of the factor
 // (or the factor itself) that explains the step best. "Nothing is missing" is

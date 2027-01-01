@@ -154,7 +154,7 @@ def _close_ms(day):
 
 def _in_size_of(symbol, close, day, session):
     """A close of `day` in the share size of a later session, in rupees."""
-    return ev.divided(round(close * 100), ev.factor(symbol, day.isoformat(), session.isoformat())) / 100.0
+    return ev.divided(round(close * 100), ev.factor(symbol.removesuffix(".BO"), day.isoformat(), session.isoformat())) / 100.0
 
 
 def eod_prev_closes(quotes):
@@ -167,6 +167,37 @@ def eod_prev_closes(quotes):
 
 
 _bse_names = None
+
+
+_found_until = 0.0
+_FOUND_TTL_S = 60
+_FOUND_PAGE_S = 5 * 60
+
+
+def learn_bse_events(quotes, page=False):
+    """Splits of BSE-only shares that the database found by itself (2027-01-06a) and
+    the site's file does not have yet. Without them the price of the new share would
+    look wrong and be taken out (JOJO, 11 December 2026: 143.95 to 28.80). One small
+    read a minute for an instance, and only when a BSE-only share is asked for.
+    page: the answer names them to the page as well (ev.unfiled()). Who sold all of it
+    asks for other prices only, so then also without one, every five minutes."""
+    global _found_until
+    now = time.monotonic()
+    bse = any(s.endswith(".BO") or str((q or {}).get("ticker") or "").endswith(".BO") for s, q in quotes.items())
+    if not bse and not page or _found_until and now < _found_until + (0 if bse else _FOUND_PAGE_S - _FOUND_TTL_S):
+        return
+    rows = _rest("/rest/v1/share_events?select=symbol,ex_date,factor&by_hand=eq.true&ex_date=gte."
+                 + ev.day_of(int(time.time() * 1000) - 30 * ev.DAY), timeout=1.5)
+    _found_until = now + (_QUIET_S if rows is None else _FOUND_TTL_S)
+    if rows is None:
+        return                      # what was known stays
+    got = {}
+    for r in rows:
+        try:
+            got.setdefault(r["symbol"], []).append((r["ex_date"], float(r["factor"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    ev.found, ev.asked = got, True
 
 
 def _listed_at_bse(symbol):
@@ -215,6 +246,7 @@ def apply_eod_prev(quotes):
     that cannot belong to the share is taken out. Then the shares with a split
     near today are brought to one size (settle)."""
     live = {s: q for s, q in quotes.items() if q and q.get("price") and s and not s.startswith("MF_")}
+    learn_bse_events(live)
     keys = {s: _key(s, q.get("ts_ms")) for s, q in live.items()}
     rows = _official(set(keys.values()))
     # A BSE share asked for without the ending (orders do that).
@@ -442,15 +474,18 @@ def settle(quotes, now_ms=None):
     split_done says whether the database has changed the shares and orders.
     """
     now = now_ms or int(time.time() * 1000)
-    todo = {s: ev.near(s, now) for s in quotes}
+    todo = {s: ev.near(s.removesuffix(".BO"), now) for s in quotes}
     todo = {s: e for s, e in todo.items() if e}
     if not todo:
         return quotes
-    rows = _newest_rows(list(todo), ev.day_of(now + ev.DAY))
+    rows = _newest_rows([s for s in todo if not s.endswith(".BO")], ev.day_of(now + ev.DAY))
     for s, near in todo.items():
         q = quotes[s] if quotes[s] and quotes[s].get("price") else None
         ts = (q.get("ts_ms") or 0) if q else 0
         past = [d for d, _ in near if ev.turns(d) <= now]
+        # Before its first trade NSE has no closes of a BSE share to work with.
+        if s.endswith(".BO") and (ev.day_of(ts) not in past or ts < ev.opens(past[-1]) or len(past) < len(near)):
+            continue
         if past and ts < ev.opens(past[-1]):
             day = past[-1]
             base = _base(s, rows.get(s), q, now, day)
@@ -460,6 +495,8 @@ def settle(quotes, now_ms=None):
         elif past and ev.day_of(ts) in past:
             # Traded on the day of the event: the close before it, divided.
             prev = eod_prev_closes({s: q}).get(s)
+            if not prev and "." not in s:      # a BSE share asked for without the ending
+                prev = eod_prev_closes({s + ".BO": q}).get(s + ".BO")
             if prev:
                 q.update(prev_close=prev, change_pct=(q["price"] - prev) / prev, size_day=ev.day_of(ts))
         if q and len(past) < len(near):

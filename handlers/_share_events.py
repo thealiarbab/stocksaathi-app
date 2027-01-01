@@ -5,6 +5,10 @@ shares after for each share before]. A price from before an event is for the
 old share, so it is divided by the factor from 09:13 on the day of the event.
 At 09:14 the database changes holdings, waiting orders and quote_cache (job
 share-events, migration 2026-12-24b).
+
+A split of a share that only BSE has is found on its own morning (migration
+2027-01-06a), hours before the list in this file is written and deployed. Those
+come out of the database: _prev_close.learn_bse_events() puts them into `found`.
 """
 
 import json
@@ -17,6 +21,8 @@ IST = timezone(timedelta(hours=5, minutes=30))
 _DIRS = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "js", "data"),
          os.path.join(os.getcwd(), "js", "data"), "/var/task/js/data"]
 _events = None   # {symbol: [(ex-date, factor), ...]}, oldest first
+found = {}       # the same, out of the database: see learn_bse_events()
+asked = False    # has the database answered yet
 
 MINUTE = 60_000
 DAY = 24 * 60 * MINUTE
@@ -64,9 +70,26 @@ def turns(day):
     return at(day, 9 * 60 + 13)
 
 
+def of(symbol):
+    """The events of a share. One that is in the file as well counts once: the two
+    can lie some days apart when NSE or the owner named another day."""
+    filed = events().get(symbol) or []
+    more = [e for e in found.get(symbol, ()) if not any(abs(at(e[0], 0) - at(d, 0)) <= 5 * DAY for d, _ in filed)]
+    return sorted([*filed, *more]) if more else filed
+
+
+def unfiled():
+    """{symbol: [[ex-date, factor], ...]}: what the database has and the file the
+    pages read does not, for the answer to a page. None: not known yet."""
+    if not asked:
+        return None
+    out = {s: [[d, f] for d, f in found[s] if (d, f) in of(s) and (d, f) not in (events().get(s) or [])] for s in found}
+    return {s: rows for s, rows in out.items() if rows}
+
+
 def near(symbol, now_ms):
     """The events of a share whose morning matters now."""
-    return [(d, f) for d, f in events().get(symbol, ())
+    return [(d, f) for d, f in of(symbol)
             if opens(d) - EARLY_MS <= now_ms < opens(d) + WINDOW_MS]
 
 
@@ -79,7 +102,7 @@ def size_day(now_ms):
 def factor(symbol, after_day, upto_day):
     """How many shares of upto_day one share of after_day has become."""
     out = 1.0
-    for d, f in events().get(symbol, ()):
+    for d, f in of(symbol):
         if after_day < d <= upto_day:
             out *= f
     return out
