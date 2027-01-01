@@ -84,7 +84,10 @@ async function reloadAfterOrder() {
 }
 // The answer is about an earlier try that got none (limitOrders.js).
 const earlierLine = (res) => res?.earlier ? " This is the order from your first try. No second one was placed." : "";
-const ORDER_TIMEOUT_MS = 30_000;
+// Only for a call that hangs: looking for an earlier order (6 s) and sending
+// (22 s, twice when the earlier one was cancelled) end by themselves before.
+// Given up sooner, the order went in later and nobody said so.
+const ORDER_TIMEOUT_MS = 60_000;
 const ORDER_TIMEOUT_MSG = "The server didn't answer in time, so we couldn't confirm this order. Check pending orders on your Portfolio before placing it again.";
 
 // Fund buys and redemptions are orders at any hour: units are allotted at

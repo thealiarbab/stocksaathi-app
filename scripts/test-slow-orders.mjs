@@ -124,6 +124,8 @@ function server({ cash = 10000000, holdings = {}, steps = [], orderSteps = [] } 
     const [step, n] = String((name === "apply_trade" ? S.steps : S.orderSteps).shift() || "ok").split(":");
     if (step === "never") return never();
     if (step === "broken") return DEAD;
+    if (step === "jwt") return { data: null, status: 401, error: { code: "PGRST301", message: "JWT expired" } };
+    if (step === "stale") return answer({ refuse: "The price is more than a minute old" });
     if (step === "lands") { wait(+n).then(() => act(a)); return never(); }
     const r = act(a);
     if (step === "lost") return never();
@@ -234,6 +236,21 @@ for (const how of ["double", "poor"]) {
   has("a real no stays a no", await p.order("BUY", 5), /^not: .*cash/i);
   is("and no reading of the account tells him otherwise", [S.trades.length, T.toasts.length], [0, 0]); }
 
+// The repeat gets a no, and nobody can say what became of the first copy.
+{ const S = fresh({ steps: ["lost", "poor"] }), p = await openPage(); S.fail = { transactions: true };
+  has("the repeat is refused and the look for the trade fails: not called refused", await p.order("BUY", 5), /^not: .*couldn't confirm/);
+  S.fail = {}; await wait(30000); has("then he is told that it went in", T.toasts.join("|"), /success: .*bought 5 TCS/); }
+// The server wants a newer price first: the same key goes out a second time.
+{ const S = fresh({ steps: ["stale", ...LOST] }), p = await openPage();
+  has("a newer price first, then no answer", await p.order("BUY", 5), /^not: .*couldn't confirm/);
+  await wait(15000); has("he is told that it went in", T.toasts.join("|"), /success: .*bought 5 TCS/); }
+// Sent again with a sign-in that has run out: that says nothing about the first.
+{ const S = fresh({ steps: [...LOST, "jwt"] }), p = await openPage();
+  await p.order("BUY", 5); S.fail = { transactions: true }; await p.order("BUY", 5);
+  const r = await p.order("BUY", 6);
+  is("first without an answer, the repeat without a sign-in, then another number: nothing more is bought", [S.trades.length, r.slice(0, 4)], [1, "not:"]);
+  S.fail = {}; await wait(60000); has("and he is told about the first", T.toasts.join("|"), /success: .*bought 5 TCS/); }
+
 // ---- waiting orders: limit, for the open, funds ----------------------------------------
 const LIMIT = { path: "limit", limitPaise: 290000 };
 /** Sent, and neither the answer nor the look for it comes through. */
@@ -249,6 +266,13 @@ async function unclearLimit(p, S) {
   has("and he is told so", r, /^in: BUY limit placed.*first try/);
   await wait(4000); is("the cash set aside is on the screen", [p.state.getState().portfolio.cashPaise, p.state.getState().portfolio.reservedCashPaise], [8550000, 1450000]);
   await p.order("BUY", 5, LIMIT); is("once that is clear, the same again is a new order", S.orders.length, 2); }
+{ const S = fresh(), p = await openPage();
+  await unclearLimit(p, S); S.orderSteps = ["jwt"]; S.fail = { limit_orders: true };
+  await p.order("BUY", 5, LIMIT); const r = await p.order("BUY", 6, LIMIT);
+  is("the repeat had no sign-in, then another number: one order waits", [S.orders.length, r.slice(0, 4)], [1, "not:"]); }
+{ const S = fresh(), p = await openPage(), at = S.reads;
+  await p.order("BUY", 5, LIMIT); await wait(6000);
+  is("a limit order: the list and one reading of the account", [S.reads - at, p.state.getState().portfolio.reservedCashPaise], [9, 1450000]); }
 { const S = fresh(), p = await openPage();
   await unclearLimit(p, S); await wait(40000);
   has("left alone: he is told that it is in", T.toasts.join("|"), /success: Your order went in: buy 5 TCS, now waiting/); }
@@ -286,6 +310,17 @@ for (const [name, side, qty, start, want] of [["buys 5", "BUY", 5, {}, [5, 85000
   const two = await openPage(), r = await two.order("BUY", 5); await wait(4000);
   is("the same order in a second tab while the first has no answer: one trade", [S.trades.length, r.slice(0, 3)], [1, "in:"]);
   is("the second tab shows it once", two.held(), [5, 85000, 1]); }
+
+{ const S = fresh({ steps: [...LOST] }), p = await openPage();
+  const go = p.order("BUY", 5); while (!S.trades.length) await wait(10);
+  const two = await openPage(); await wait(8000);
+  has("a second tab finds the order first and says so", T.toasts.join("|"), /bought 5 TCS/); is("and has it", two.held()[0], 5);
+  await go; await p.order("BUY", 5);
+  is("the first tab, not told yet, sends the same again: still one trade", S.trades.length, 1); }
+{ const S = fresh({ steps: [...LOST] }), p = await openPage();
+  const go = p.order("BUY", 5); while (!S.trades.length) await wait(10);
+  await openPage(); await wait(8000); T.toasts = []; await go; await wait(20000);
+  has("left alone, the first tab says it too", T.toasts.join("|"), /success: .*bought 5 TCS/); }
 
 // ---- 5. a waiting order that is over ------------------------------------------------------
 const wealth = (p) => { const s = p.state.getState(); return (s.portfolio.cashPaise + s.portfolio.reservedCashPaise + (s.holdings.TCS?.qty || 0) * 300000) / 100; };

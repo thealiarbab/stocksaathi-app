@@ -12,8 +12,8 @@
 import { currentUser } from "./auth/accounts.js";
 import { dbApplyTrade, dbAddWatchlist, dbRemoveWatchlist, dbAddCoachMessage, ensureAuthedOrRedirect, handleSessionLost, loadAllFromDb } from "./db/sync.js";
 import { sb } from "./db/supabase.js";
-import { duringOrder, keepOrder, noteTold } from "./features/orderWay.js";
-import { keyFromBefore, orderClear, followUp } from "./features/unclearOrders.js";
+import { duringOrder } from "./features/orderWay.js";
+import { keyFromBefore, orderLeaves, orderClear, orderTold, followUp } from "./features/unclearOrders.js";
 import { setCompactKeepsPaise } from "./money.js";
 
 // The default an account starts with. One account can be given a different
@@ -429,17 +429,17 @@ export async function applyTrade({ symbol, side, qty, pricePaise, biasFlags = []
     // The same order may have gone out before without an answer: then it goes
     // with the key of that one, and the server cannot book it twice.
     const uid = s.user.id, what = String(qty);
-    const before = await keyFromBefore({ uid, kind: "trade", symbol, side, what });
-    const key = before || idempotencyKey || genId();
+    const first = await keyFromBefore({ uid, kind: "trade", symbol, side, what });
+    const key = first?.key || idempotencyKey || genId();
     const inList = () => getState().transactions.find((t) => t.idempotencyKey === key);
     const there = inList();
     if (there) { orderClear(key); return { ...there, earlier: true }; }
-    keepOrder({ uid, key, kind: "trade", symbol, side, what, text: `${Number(qty).toLocaleString("en-IN", { maximumFractionDigits: 4 })} ${symbol}` });
+    orderLeaves({ uid, key, kind: "trade", symbol, side, what, text: `${Number(qty).toLocaleString("en-IN", { maximumFractionDigits: 4 })} ${symbol}` });
     try {
       return await duringOrder(async () => {
-        const res = await dbApplyTrade({ symbol, side, qty, pricePaise, idempotencyKey: key, biasFlags });
+        const res = await dbApplyTrade({ symbol, side, qty, pricePaise, idempotencyKey: key, biasFlags, sentBefore: !!first && !first.told });
         orderClear(key);
-        const earlier = !!before && !!res?.idempotent;
+        const earlier = !!first && !!res?.idempotent;
         // The account was read meanwhile and has it: adding it would count it twice.
         const read = inList();
         if (read) return { ...read, earlier };
@@ -463,7 +463,9 @@ export async function applyTrade({ symbol, side, qty, pricePaise, biasFlags = []
       }
       // A clear no. An earlier copy without an answer could still arrive: then
       // the key stays, for the same order only.
-      if (before || e?.sentBefore) noteTold(key); else orderClear(key);
+      if (e?.sentBefore || first?.told) orderTold(key);
+      else if (first) followUp(key, uid, () => _activeUserId === uid);      // this try did not get through: nothing new about the first
+      else orderClear(key);
       // Only dbApplyTrade's own sentence for a sign-in that is gone. "auth" or
       // "permission" inside a refusal used to log the student out and hide the
       // reason.

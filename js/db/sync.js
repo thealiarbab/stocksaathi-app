@@ -433,9 +433,10 @@ async function fetchAllTransactions(client, uid) {
   return { data: rows, error: null };
 }
 
-// The trade with this key, or null when it is not there or nobody answers.
+// The trade with this key, false when it is not there, null when nobody answers.
 async function findBookedTrade(client, idempotencyKey) {
   if (!idempotencyKey) return null;
+  let seen = null;
   for (const pause of [1_500, 4_000]) {
     await new Promise((r) => setTimeout(r, pause));
     const { data } = await Promise.race([
@@ -443,12 +444,13 @@ async function findBookedTrade(client, idempotencyKey) {
       new Promise((r) => setTimeout(() => r({ data: null }), 10_000)),
     ]);
     if (data?.length) return data[0];
+    seen = Array.isArray(data) ? false : null;
   }
-  return null;
+  return seen;
 }
 
-/** Apply a trade via the apply_trade RPC (atomic) */
-export async function dbApplyTrade({ symbol, side, qty, pricePaise, idempotencyKey, biasFlags }) {
+/** Apply a trade via the apply_trade RPC (atomic). sentBefore: it went out before with this key, without an answer. */
+export async function dbApplyTrade({ symbol, side, qty, pricePaise, idempotencyKey, biasFlags, sentBefore = false }) {
   const client = await sb();
   if (!client) throw new Error("Backend not configured.");
   await ensureAuthedOrRedirect(client);
@@ -474,7 +476,7 @@ export async function dbApplyTrade({ symbol, side, qty, pricePaise, idempotencyK
   const timed = (p, ms) => Promise.race([
     p, new Promise((_, reject) => setTimeout(() => reject(new Error("trade_timeout")), ms)),
   ]);
-  let res, sentBefore = false;
+  let res;
   for (let attempt = 0; ; attempt++) {
     try {
       res = await timed(call(), attempt === 0 ? 12_000 : 15_000);
@@ -495,7 +497,7 @@ export async function dbApplyTrade({ symbol, side, qty, pricePaise, idempotencyK
     if (!sentBefore) try { window.dispatchEvent(new CustomEvent("ss:trade-slow", { detail: { attempt: 1 } })); } catch {}
     const seen = await findBookedTrade(client, idempotencyKey);
     if (seen) return { ok: true, txn_id: seen.id, price_paise: seen.price_paise, idempotent: true };
-    if (broke || saysNothing(error)) throw new Error("trade_timeout");
+    if (broke || seen === null || saysNothing(error)) throw new Error("trade_timeout");
   }
   if (error) {
     // Refused for its sign-in, so nothing was booked. state.js logs out only

@@ -31,9 +31,9 @@ import { currentUser } from "../auth/accounts.js";
 import { toast } from "../components/toast.js";
 import { formatPrice } from "../money.js";
 import { getState, accountKnown, getReservedCashPaise } from "../state.js";
-import { sendWaitingOrder, newOrderKey, ORDER_NO_ANSWER } from "./orderCall.js";
-import { duringOrder, keepOrder, noteTold } from "./orderWay.js";
-import { keyFromBefore, orderClear, followUp } from "./unclearOrders.js";
+import { sendWaitingOrder, newOrderKey, saysNothing, ORDER_NO_ANSWER } from "./orderCall.js";
+import { duringOrder } from "./orderWay.js";
+import { keyFromBefore, orderLeaves, orderClear, orderTold, followUp } from "./unclearOrders.js";
 
 async function withRpcTimeout(promiseFactory, timeoutMs, label) {
   let timer = null;
@@ -190,18 +190,19 @@ export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orde
   const byAmount = side === "BUY" && amountPaise > 0;
   const what = [orderType, orderType === "LIMIT" ? Math.round(limitPricePaise) : "", sellAll ? "all" : byAmount ? Math.round(amountPaise) : qty].join("|");
   const before = await keyFromBefore({ uid, kind: "waiting", symbol, side, what });
+  const follow = (key) => followUp(key, uid, () => currentUser()?.id === uid);
   const send = (key) => {
-    keepOrder({ uid, key, kind: "waiting", symbol, side, what, text: byAmount ? `${formatPrice(amountPaise)} of ${label}` : `${_qty(qty)} ${orderType === "MF" ? "units of " : ""}${label}` });
+    orderLeaves({ uid, key, kind: "waiting", symbol, side, what, text: byAmount ? `${formatPrice(amountPaise)} of ${label}` : `${_qty(qty)} ${orderType === "MF" ? "units of " : ""}${label}` });
     return duringOrder(() => sendWaitingOrder(
       (name, args) => client.rpc(name, args),
       { symbol, side, qty, limitPricePaise, orderType, amountPaise, sellAll }, { key },
     )).catch((e) => {
-      if (e?.isTimeout && e.key) followUp(key, uid, () => currentUser()?.id === uid);
+      if (e?.isTimeout && e.key) follow(key);
       else orderClear(key);
       throw e;
     });
   };
-  let key = before || newOrderKey();
+  let key = before?.key || newOrderKey();
   let { data, error } = await send(key);
   // He cancelled that one since: this is a new order.
   if (before && data?.idempotent && (data.status === "cancelled" || data.status === "expired")) {
@@ -209,7 +210,9 @@ export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orde
     key = newOrderKey();
     ({ data, error } = await send(key));
   } else if (before && data?.idempotent) data = { ...data, earlier: true };
-  if (error && before && !/another order/.test(error.message || "")) noteTold(key); else orderClear(key);
+  if (!error || !before || /another order/.test(error.message || "")) orderClear(key);
+  else if (before.told || !saysNothing(error)) orderTold(key);
+  else follow(key);                  // this try did not get through: nothing new about the first
   console.info(`[limit] RPC done in ${Date.now() - t0}ms`, { ok: !error, hasData: !!data });
   if (error) {
     console.error("[limit] RPC error:", error);
@@ -308,9 +311,10 @@ function notePendingOrders(list) {
   // holdings changed on the server too. Only both together make a right total.
   const aside = list.reduce((n, o) => n + (o.side === "BUY" ? Number(o.reserved_cash || 0) : 0), 0);
   const s = getState();
-  if (left || (accountKnown(s) && aside !== getReservedCashPaise(s))) readAccount();
+  if (left) readAccount();
+  else if (accountKnown(s) && aside !== getReservedCashPaise(s)) readAccount({ afterOrder: true });   // the reading after an order of his own may be running
 }
-const readAccount = () => import("../db/sync.js").then((m) => m.loadAllFromDb({ fresh: true }))
+const readAccount = (how = { fresh: true }) => import("../db/sync.js").then((m) => m.loadAllFromDb(how))
   .catch((e) => console.warn("[orders] reading the account failed:", e?.message || e));
 
 function _syncChannel() {

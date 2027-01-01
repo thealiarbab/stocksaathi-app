@@ -6,7 +6,7 @@
 // =============================================================================
 import { sbSignedIn } from "../db/supabase.js";
 import { formatPrice } from "../money.js";
-import { keptOrders, dropOrder, noteTold, ordersOnWay } from "./orderWay.js";
+import { keptOrders, keepOrder, dropOrder, noteTold, ordersOnWay } from "./orderWay.js";
 
 // The last copy of a request is given up after about 65 s. Before that "not
 // there" can still change.
@@ -41,40 +41,52 @@ async function tell(kind, message) {
 // The order box may still show the order as not placed: it starts again.
 const settled = (e) => { try { window.dispatchEvent(new CustomEvent("ss:order-settled", { detail: { symbol: e.symbol, side: e.side } })); } catch {} };
 
+// The orders of this page without a clear answer. Another tab may find one in
+// and cross it out of the shared list: he has not read that here, so here it
+// still counts as open.
+const _mine = new Map(), _clear = new Set();
+function openOrders(uid) {
+  const kept = keptOrders(uid);
+  return [...kept, ...[..._mine.values()].filter((e) => e.uid === uid && !kept.some((x) => x.key === e.key))];
+}
+/** It leaves now (again): written down, whatever was known about its key before. */
+export function orderLeaves(e) { _clear.delete(e.key); _mine.set(e.key, { ...e, at: Date.now() }); keepOrder(e); }
+/** The order with this key got a clear answer. */
+export function orderClear(key) { _clear.add(key); _mine.delete(key); dropOrder(key); }
+/** It is not in, and he was told: only the same order still goes out with its key. */
+export function orderTold(key) { _mine.delete(key); noteTold(key); }
+
 const _following = new Set();
 /** Look until it is clear. stillMe(): the same student is signed in. */
 export async function followUp(key, uid, stillMe) {
   if (_following.has(key)) return;
   _following.add(key);
   try {
-    let e = keptOrders(uid).find((x) => x.key === key);
+    let e = openOrders(uid).find((x) => x.key === key);
     for (let i = 0; e; i++) {
       await pauseOrOnline(PAUSES[i] ?? 60_000);
       if (!stillMe()) return;
-      const now = keptOrders(uid).find((x) => x.key === key);
-      if (_clear.has(key) || now?.told) return;
+      const now = openOrders(uid).find((x) => x.key === key);
+      if (_clear.has(key) || (now?.told && !_mine.has(key))) return;
       if (now) e = now;                    // another tab may have crossed it out; this page has not read it yet
       if (ordersOnWay()) continue;         // sent again: that answer comes first
       const row = await lookUp(e);
       if (row === null || _clear.has(key) || !stillMe()) continue;
       if (row) {
-        dropOrder(key);
+        orderClear(key);
         settled(e);
         await readAccount();
         if (!gone(row)) tell("success", `Your order went in: ${wentIn(e, row)}.`);
         return;
       }
       if (Date.now() - e.at < LANDS_MS) continue;
-      noteTold(key);
+      orderTold(key);
       await readAccount();
       tell("info", `Your order did not go in: ${e.side === "BUY" ? "buy" : "sell"} ${e.text}. You can place it again.`);
       return;
     }
   } finally { _following.delete(key); }
 }
-const _clear = new Set();
-/** The order with this key got a clear answer. */
-export function orderClear(key) { _clear.add(key); dropOrder(key); }
 
 function pauseOrOnline(ms) {
   return new Promise((done) => {
@@ -86,18 +98,19 @@ function pauseOrOnline(ms) {
 
 /** After the page was opened: what an earlier page or another tab left open. */
 export function followKept(uid, stillMe) {
-  for (const e of keptOrders(uid)) if (!e.told) followUp(e.key, uid, stillMe);
+  for (const e of openOrders(uid)) if (!e.told) followUp(e.key, uid, stillMe);
 }
 
 /**
- * Before an order leaves. The same order without an answer: its key, to send it
- * with again. Another one of the same share and side without an answer: look
- * first, and stop this one unless it is clear that the first did not go in.
+ * Before an order leaves. The same order without an answer: what was written
+ * down about it, to send it with its key again. Another one of the same share
+ * and side without an answer: look first, and stop this one unless it is clear
+ * that the first did not go in.
  */
 export async function keyFromBefore({ uid, kind, symbol, side, what }) {
-  const open = keptOrders(uid).filter((e) => e.symbol === symbol && e.side === side);
+  const open = openOrders(uid).filter((e) => e.symbol === symbol && e.side === side);
   const same = open.find((e) => e.kind === kind && e.what === what);
-  if (same) return same.key;
+  if (same) return same;
   for (const e of open) {
     if (e.told) continue;
     const row = await lookUp(e);
@@ -110,7 +123,7 @@ export async function keyFromBefore({ uid, kind, symbol, side, what }) {
     if (row === null || Date.now() - e.at < LANDS_MS) {
       throw new Error(`We are still checking your last order: ${side === "BUY" ? "buy" : "sell"} ${e.text}. This one was not placed. Try again in a minute.`);
     }
-    noteTold(e.key);
+    orderTold(e.key);
   }
   return null;
 }

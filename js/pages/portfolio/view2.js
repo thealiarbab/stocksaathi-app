@@ -50,6 +50,7 @@ function totalBlock(c) {
       <div class="big long">${PRICE_ON_ITS_WAY}</div>
       ${realityBadge(c)}
       <div class="day">${escapeHtml(onWayWords(c.onWay))}</div>
+      ${c.old ? `<div class="day" role="status">${c.old}</div>` : ""}
       ${acts}
     </div>`;
   return `
