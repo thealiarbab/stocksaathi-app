@@ -11,7 +11,8 @@
 --    paid for it, and 11.4567 as 11.46.
 -- 3. saved_prices(symbols): the same rule for the report card on the server.
 -- 4. Growth, "Traded": only who was there in those days too, so it is never more than
---    "active". admin_machines: waiting orders were asked for as 'PENDING', always 0.
+--    "active". Growth reads from admin_growth_cohort_cache and admin_growth_adoption_cache
+--    on the live server (made there, not in these files). admin_machines: waiting orders were asked for as 'PENDING', always 0.
 --
 -- Each text changes where it stands and every function is put in once. It stops when it
 -- does not find a piece. Running it twice changes nothing, no row changes.
@@ -43,17 +44,17 @@ declare
     [$t$public.admin_signup_stats()$t$, $t$1$t$, $t$from user_events where kind = 'page_view' and$t$, $t$from user_events where (user_id is null or user_id not in (select uid from public.ops_test_accounts)) and kind = 'page_view' and$t$],
     [$t$public.admin_signup_stats()$t$, $t$1$t$, $t$from transactions where created_at >$t$, $t$from transactions where user_id not in (select uid from public.ops_test_accounts) and created_at >$t$],
     [$t$public.admin_signup_stats()$t$, $t$1$t$, $t$from coach_messages where created_at >$t$, $t$from coach_messages where user_id not in (select uid from public.ops_test_accounts) and created_at >$t$],
-    [$t$public.admin_growth(integer)$t$, $t$1$t$, $t$(select count(distinct t.user_id) from public.transactions t where t.created_at >= w.since) as traded,$t$, $t$(select count(*) from (select distinct t.user_id from public.transactions t where t.created_at >= w.since and t.user_id not in (select uid from public.ops_test_accounts)) y
-        where exists (select 1 from public.user_events e where e.user_id = y.user_id and e.occurred_at >= w.since)) as traded,$t$],
-    [$t$public.admin_growth(integer)$t$, $t$1$t$, $t$select w.days, count(distinct e.user_id) as n from win w join public.user_events e on e.occurred_at >= w.since group by$t$, $t$select w.days, count(distinct e.user_id) as n from win w join public.user_events e on e.occurred_at >= w.since and e.user_id not in (select uid from public.ops_test_accounts) group by$t$],
-    [$t$public.admin_growth(integer)$t$, $t$1$t$, $t$from public.limit_orders o where coalesce(o.order_type, 'LIMIT') = 'LIMIT' and$t$, $t$from public.limit_orders o where o.user_id not in (select uid from public.ops_test_accounts) and coalesce(o.order_type, 'LIMIT') = 'LIMIT' and$t$],
-    [$t$public.admin_growth(integer)$t$, $t$1$t$, $t$from public.limit_orders o where o.order_type = 'AMO_MARKET' and$t$, $t$from public.limit_orders o where o.user_id not in (select uid from public.ops_test_accounts) and o.order_type = 'AMO_MARKET' and$t$],
-    [$t$public.admin_growth(integer)$t$, $t$1$t$, $t$from public.limit_orders o where o.order_type = 'MF' and$t$, $t$from public.limit_orders o where o.user_id not in (select uid from public.ops_test_accounts) and o.order_type = 'MF' and$t$],
-    [$t$public.admin_growth(integer)$t$, $t$1$t$, $t$(select count(distinct e.user_id) from public.user_events e where e.kind = 'replay_start' and$t$, $t$(select count(distinct e.user_id) from public.user_events e where e.user_id not in (select uid from public.ops_test_accounts) and e.kind = 'replay_start' and$t$],
-    [$t$public.admin_growth(integer)$t$, $t$1$t$, $t$(select count(distinct e.user_id) from public.user_events e where e.kind = 'replay_finish' and$t$, $t$(select count(distinct e.user_id) from public.user_events e where e.user_id not in (select uid from public.ops_test_accounts) and e.kind = 'replay_finish' and$t$],
-    [$t$public.admin_growth(integer)$t$, $t$1$t$, $t$(select count(distinct e.user_id) from public.user_events e where e.kind = 'watchlist_add' and$t$, $t$(select count(distinct e.user_id) from public.user_events e where e.user_id not in (select uid from public.ops_test_accounts) and e.kind = 'watchlist_add' and$t$],
-    [$t$public.admin_growth(integer)$t$, $t$2$t$, $t$(select count(distinct e.user_id) from public.user_events e where e.kind = 'page_view' and$t$, $t$(select count(distinct e.user_id) from public.user_events e where e.user_id not in (select uid from public.ops_test_accounts) and e.kind = 'page_view' and$t$],
-    [$t$public.admin_growth(integer)$t$, $t$3$t$, $t$(select count(distinct c.user_id) from public.coach_messages c where$t$, $t$(select count(distinct c.user_id) from public.coach_messages c where c.user_id not in (select uid from public.ops_test_accounts) and$t$],
+    [$t$public.admin_growth(integer)$t$, $t$1$t$, $t$    WHERE c.signup_day >= p.start_day
+$t$, $t$    WHERE c.signup_day >= p.start_day AND c.user_id NOT IN (select uid from public.ops_test_accounts)
+$t$],
+    [$t$public.admin_growth(integer)$t$, $t$1$t$, $t$count(*) FILTER (WHERE traded_7d) AS traded,$t$, $t$count(*) FILTER (WHERE traded_7d AND active_7d) AS traded,$t$],
+    [$t$public.admin_growth(integer)$t$, $t$1$t$, $t$count(*) FILTER (WHERE traded_30d),$t$, $t$count(*) FILTER (WHERE traded_30d AND active_30d),$t$],
+    [$t$public.admin_growth(integer)$t$, $t$1$t$, $t$    FROM public.admin_growth_adoption_cache
+    UNION ALL$t$, $t$    FROM public.admin_growth_adoption_cache WHERE user_id NOT IN (select uid from public.ops_test_accounts)
+    UNION ALL$t$],
+    [$t$public.admin_growth(integer)$t$, $t$1$t$, $t$    FROM public.admin_growth_adoption_cache
+  )$t$, $t$    FROM public.admin_growth_adoption_cache WHERE user_id NOT IN (select uid from public.ops_test_accounts)
+  )$t$],
     [$t$public.admin_day_replay(date)$t$, $t$2$t$, $t$from public.transactions where created_at >=$t$, $t$from public.transactions where user_id not in (select uid from public.ops_test_accounts) and created_at >=$t$],
     [$t$public.admin_day_replay(date)$t$, $t$2$t$, $t$from public.coach_messages where created_at >=$t$, $t$from public.coach_messages where user_id not in (select uid from public.ops_test_accounts) and created_at >=$t$],
     [$t$public.admin_day_replay(date)$t$, $t$3$t$, $t$from public.profiles where created_at >=$t$, $t$from public.profiles where id not in (select uid from public.ops_test_accounts) and created_at >=$t$],
