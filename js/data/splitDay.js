@@ -16,7 +16,7 @@
 //
 // Tests: scripts/test-split-day.mjs, scripts/test-split-day-page.py.
 // =============================================================================
-import { SHARE_EVENTS, TURN_MS, adjustBars, missingPart, sharesSince } from "./shareEvents.js";
+import { GIVEN_BEFORE, SHARE_EVENTS, TURN_MS, adjustBars, missingPart, sharesSince } from "./shareEvents.js";
 import { serverNow } from "./serverTime.js";
 
 export const PRICE_ON_ITS_WAY = "Price on its way";
@@ -36,9 +36,12 @@ const paise = (v) => Math.floor(v + 0.5 + 1e-9);
 
 /** Is this number of shares from after the event? readAt: when the holdings were
  *  read from the server. updatedAt: when the server last changed this one. */
-function sharesAfter(day, h, readAt, now) {
+function sharesAfter(symbol, day, h, readAt, now) {
   const turn = turnOf(day);
   if (now < turn) return false;
+  // Got it on the old day, before the exchange moved it: the server does not change his
+  // shares again. Who sold all and bought anew since gets it today, like everybody else.
+  if (h?.firstBoughtAt > 0 && (GIVEN_BEFORE[symbol]?.[day] || []).some((old) => h.firstBoughtAt < opens(old))) return true;
   if (h?.updatedAt >= turn) return true;      // changed or traded since, even if the page asked before
   if ((readAt ?? now) < turn) return false;
   // The change can come a little late, or be waiting for a person to look at it.
@@ -127,7 +130,7 @@ export function betterQuote(symbol, q, was, now = realNow(), events = SHARE_EVEN
 export function sharesBehindBy(state, symbol, now = realNow(), events = SHARE_EVENTS) {
   let f = 1;
   for (const [day, factor] of events[symbol] || [])
-    if (now >= turnOf(day) && !sharesAfter(day, state.holdings?.[symbol], state.holdingsAt, now)) f *= factor;
+    if (now >= turnOf(day) && !sharesAfter(symbol, day, state.holdings?.[symbol], state.holdingsAt, now)) f *= factor;
   return f;
 }
 
@@ -221,7 +224,7 @@ export function orderStop(state, symbol, q, madeAt = null, now = realNow(), even
   for (const [day] of events[symbol] || []) {
     if (istDay(now) !== day || now < turnOf(day)) continue;
     const held = Number(state.holdings?.[symbol]?.qty) > 0;
-    if (now < opens(day) && (!q?.splitDone || (held && !sharesAfter(day, state.holdings[symbol], state.holdingsAt, now))))
+    if (now < opens(day) && (!q?.splitDone || (held && !sharesAfter(symbol, day, state.holdings[symbol], state.holdingsAt, now))))
       return `The number of shares of ${symbol} is changing right now. Try again in a minute.`;
     if (madeAt != null && madeAt < turnOf(day)) return `${symbol} had a split or bonus this morning. Check the number and the price again.`;
   }

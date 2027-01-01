@@ -17,7 +17,9 @@ ratio and day on his page (Tools, Markets).
 
 An event that is moved or called off leaves NSE's list. The database gets the
 days the list covers and takes such an event out (migration 2027-01-04c); its
-answer takes it out here. A list that came only in part takes nothing out.
+answer takes it out here. A list that came only in part takes nothing out. When
+students had got it before it was moved, the answer says so ("given_before"), and the
+page does not count their shares a second time on the new day.
 
 An ETF stands on the site twice, as a share (GOLDADD) and in the fund list
 (MF_151737). Its unit splits (NSE's list "mf") are stored for both.
@@ -43,6 +45,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FILE = ROOT / "js" / "data" / "shareEvents.js"
 START, END = "// <events> written by scripts/sync_share_events.py", "// </events>"
+GIVEN_START, GIVEN_END = "// <given> written by scripts/sync_share_events.py", "// </given>"
 NAMES_FILE = ROOT / "js" / "data" / "newNames.js"
 NAMES_START, NAMES_END = "// <names> written by scripts/sync_share_events.py --names", "// </names>"
 NAMES_SINCE = dt.date(2025, 1, 1)      # older names nobody searches for any more
@@ -111,7 +114,8 @@ def nse(a, b, seen):
 
 
 def combine(rows, warn, seen=None):
-    """One row per share and day. A split and a bonus on one day multiply."""
+    """One row per share and day. A split and a bonus on one day multiply; the same
+    split in two wordings counts once, two different splits are not clear."""
     seen = {} if seen is None else seen
     seen["unclear"] = []
     days = {}
@@ -120,12 +124,13 @@ def combine(rows, warn, seen=None):
             days.setdefault((sym, day), {})[subject] = ratio(subject)
     out = {}
     for (sym, day), parts in days.items():
-        if any(f is None for f in parts.values()):
+        each = {(bool(BONUS.search(w)), bool(FACE.search(w)), f) for w, f in parts.items()}
+        if any(f is None for f in parts.values()) or any(sum(e[k] for e in each) > 1 for k in (0, 1)):
             warn("%s %s: no clear ratio in %s" % (sym, day, "; ".join(parts)))
             seen["unclear"].append([sym, day.isoformat()])
             continue
         f = Fraction(1)
-        for p in parts.values():
+        for _, _, p in each:
             f *= p
         out[(sym, day)] = (f, ", and ".join(parts))
     return out
@@ -257,6 +262,19 @@ def write_file(events, gone=()):
     return sorted(k for k in {**have, **new} if new.get(k) != have.get(k))
 
 
+def write_given(rows):
+    """[[symbol, new day, [old days]], ...]: the whole block, as the database has it."""
+    t = FILE.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    i, j = t.index(GIVEN_START), t.index(GIVEN_END)
+    by = {}
+    for s, day, old in sorted(rows):
+        by.setdefault(s, []).append('"%s": %s' % (day, json.dumps(sorted(old))))
+    lines = ["export const GIVEN_BEFORE = {"] + ['  "%s": { %s },' % (s, ", ".join(v)) for s, v in by.items()] + ["};"]
+    new = t[:i] + GIVEN_START + "\n" + "\n".join(lines) + "\n" + t[j:]
+    if new != t:
+        FILE.write_bytes(new.encode("utf-8"))
+
+
 def by_hand(res):
     """The owner's own entries out of the answer of the database."""
     events = {(s, dt.date.fromisoformat(d)): (Fraction(str(f)), "by hand") for s, d, f in res.get("by_hand") or []}
@@ -286,6 +304,8 @@ def main():
         res = post({"share_events": to_send(events, seen, since, until)}, secret)
         taken = res is not None
         added += [k for k in write_file(*by_hand(res or {})) if k not in added]
+        if res and res.get("given_before") is not None:      # the database before 2027-01-04c does not say
+            write_given(res["given_before"])
     summary = ", ".join("%s %s" % k for k in added)
     print("site file: %s" % (summary or "unchanged"))
     if os.environ.get("GITHUB_OUTPUT"):

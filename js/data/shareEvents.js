@@ -95,6 +95,14 @@ export const SHARE_EVENTS = {
 };
 // </events>
 
+// A split that students got and whose day the exchange moved after that:
+// { symbol: { new day: [the days it stood for before] } }. Who had the share before one
+// of those days has the new number already (splitDay.js).
+// <given> written by scripts/sync_share_events.py
+export const GIVEN_BEFORE = {
+};
+// </given>
+
 const DAY = 86400000;
 /** From two minutes before the open of its day an event counts (splitDay.js). */
 export const TURN_MS = 2 * 60000;
