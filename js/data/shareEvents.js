@@ -99,6 +99,24 @@ const DAY = 86400000;
 export const TURN_MS = 2 * 60000;
 const istDay = (ms) => new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10);
 
+/** Splits the server found this morning and the list above does not have yet, as
+ *  /api/live-quote names them: { SYM: [[day, factor], ...] }. Until the list is written
+ *  that evening the sums on this page need them too: 10 bought at 143.95 and sold as
+ *  50 at 28.80 is no loss. One within 5 days of a known one is the same. True when
+ *  there was a new one. */
+export function learnEvents(found) {
+  let any = false;
+  for (const [symbol, rows] of Object.entries(found || {})) {
+    for (const [day, factor] of Array.isArray(rows) ? rows : []) {
+      const at = Date.parse(day), had = SHARE_EVENTS[symbol] || [];
+      if (!(at > 0) || !(factor > 0) || factor === 1 || had.some(([d]) => Math.abs(Date.parse(d) - at) <= 5 * DAY)) continue;
+      SHARE_EVENTS[symbol] = [...had, [day, factor]].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+      any = true;
+    }
+  }
+  return any;
+}
+
 // The part of the event still missing: the whole-number divisor of the factor
 // (or the factor itself) that explains the step best. "Nothing is missing" is
 // one of the answers and the nearest wins: with a bonus of 1 for 5 a step of

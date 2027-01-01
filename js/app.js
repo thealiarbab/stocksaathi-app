@@ -11,7 +11,7 @@ import { installAds } from "./ads.js";
 import { currentUser, refreshCurrentUser } from "./auth/accounts.js";
 import { bootSync, loadAllFromDb } from "./db/sync.js";
 import { sharesBehind } from "./data/splitDay.js";
-import { getCachedQuotes, onQuotesUpdated } from "./data/marketData.js";
+import { getCachedQuotes, onQuotesUpdated, onSplitFound } from "./data/marketData.js";
 import { startOrderEvents } from "./features/limitOrders.js";
 import { startTelemetry } from "./features/telemetry.js";
 import { installHumanCheck } from "./features/humanCheck.js";
@@ -156,6 +156,8 @@ const splitCheck = () => {
   loadAllFromDb().catch(() => {});
 };
 onQuotesUpdated(splitCheck);
+// A split found this morning: read again, so that the sums on the page count with it.
+onSplitFound(() => { splitReadAt = Date.now(); loadAllFromDb().catch(() => {}); });
 window.addEventListener("ss:navigate", splitCheck);
 
 // PRIVACY: drop any cached coach transcript that does not belong to whoever

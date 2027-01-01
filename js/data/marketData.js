@@ -15,7 +15,7 @@ import { getSeries as synthSeries, getPriceAt as synthPriceAt } from "./prices.j
 import { serverNow } from "./serverTime.js";
 import { getInstrument } from "./universe.js";
 import { nseHolidayName } from "./nseCalendar.js";
-import { adjustBars, adjustPrevClose } from "./shareEvents.js";
+import { adjustBars, adjustPrevClose, learnEvents } from "./shareEvents.js";
 import { navToPaise } from "./valuation.js";
 import { askTime, endMissing, seenOf } from "./dayEnd.js";
 import { barsMayBeOld, barsNow, betterQuote, navBefore, quoteNow } from "./splitDay.js";
@@ -145,6 +145,28 @@ function loadPersistedQuotes() {
       _quoteCache.set(sym, { data: { ...data, stale: true }, ts: savedAt });
     }
   } catch {}
+}
+// Splits found today that the site's own list does not have yet (learnEvents), from
+// the last answer: the first paint of the next page counts with them.
+const SPLITS_KEY = "ss.splits.v1";
+let _splitsSaved = "";
+try {
+  _splitsSaved = localStorage.getItem(SPLITS_KEY) || "";
+  const { at, found } = JSON.parse(_splitsSaved || "{}");
+  if (Date.now() - at < PERSIST_MAX_AGE_MS) learnEvents(found);
+} catch {}
+const _splitListeners = new Set();
+/** Called when an answer named a split this page did not know. */
+export function onSplitFound(fn) { _splitListeners.add(fn); }
+function _learnSplits(found) {
+  if (!found) return;      // the server has not looked yet
+  const any = learnEvents(found), none = !Object.keys(found).length;
+  try {
+    if (none && _splitsSaved) localStorage.removeItem(SPLITS_KEY);
+    else if (any) localStorage.setItem(SPLITS_KEY, JSON.stringify({ at: Date.now(), found }));
+    _splitsSaved = none ? "" : "1";
+  } catch {}
+  if (any) for (const fn of _splitListeners) { try { fn(); } catch {} }
 }
 loadPersistedQuotes();
 
@@ -486,6 +508,7 @@ async function _getQuoteBatchInner(symbols) {
     const liveUrl = `/api/live-quote?symbols=${encodeURIComponent(wireSyms.join(","))}`;
     const live = await fetchJsonWithTimeout(liveUrl).catch(() => null);
     if (live?.ok && live.quotes) {
+      _learnSplits(live.splits);
       let any = false;
       for (const w of wireSyms) {
         const q = live.quotes[w];
