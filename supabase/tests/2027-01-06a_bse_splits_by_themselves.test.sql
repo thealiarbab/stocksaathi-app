@@ -76,8 +76,25 @@ begin
   perform pg_temp.say('RARE', w0, 1, 5, 143.95, 144, -2, '15:00', 6, '09:17');
   insert into t_check values ('4 no trade yet: open, nobody is told', concat_ws(' ', (select state from public.split_claims where symbol = 'RARE'), pg_temp.told('RARE')), 'open 0');
   insert into t_check values ('4 and still asked about', pg_temp.asked('RARE', 6, '09:30')::text, 'true');
+  -- Until that first trade everybody saw the old price: orders and graph values are of the old size.
+  insert into public.limit_orders (user_id, symbol, side, qty, limit_price_paise, created_at) values (u, 'RARE', 'BUY', 10, 13000, pg_temp.at(3, '12:00')) returning id into h;
+  insert into public.portfolio_history (user_id, ts, total_value_paise, cash_paise, holdings_value_paise, source) values (u, pg_temp.at(3, '16:00'), 10143950, 10000000, 143950, 'daily_snapshot') returning id into x;
   perform pg_temp.say('RARE', w0, 1, 5, 28.8, 28.8, 6, '11:00', 6, '11:10');
-  insert into t_check values ('4 the first trade decides, for Yahoo''s day', concat_ws(' ', pg_temp.has(u, 'RARE'), pg_temp.event('RARE')), '50 ' || w0 || ' 5');
+  insert into t_check values ('4 the first trade decides, and the split counts from its day', concat_ws(' ', pg_temp.has(u, 'RARE'), pg_temp.event('RARE')), '50 ' || pg_temp.day(6) || ' 5');
+  insert into t_check values ('4 an order from the days without a trade', (select concat_ws(' ', trim_scale(l.qty), l.limit_price_paise) from public.limit_orders l where l.id = h), '50 2600');
+  perform pg_temp.close('RARE', 6, 28.8, 28.8); perform public.admin_run_share_events();   -- the run of the next morning
+  insert into t_check values ('4 a graph value from the days without a trade stays', (select g.holdings_value_paise::text from public.portfolio_history g where g.id = x), '143950');
+  insert into t_check values ('4 no alarm about a split that is not on file', (select count(*)::text from public.admin_share_event_gaps(15) g where g.symbol = 'RARE'), '0');
+  begin
+    perform pg_temp.say('RARE', pg_temp.day(1), 1, 5, 28.8, 28.8, 6, '11:00', 6, '11:20'); s := (select string_agg(k.state, ' ' order by k.yahoo_day) from public.split_claims k where k.symbol = 'RARE');
+  exception when others then s := sqlerrm;
+  end;
+  insert into t_check values ('4 Yahoo moves its day afterwards: nothing twice', concat_ws(' ', s, pg_temp.has(u, 'RARE'), pg_temp.event('RARE')), 'taken known 50 ' || pg_temp.day(6) || ' 5');
+
+  -- 4b. Students bought between Yahoo's day and the first close we have: it did trade, in the new size.
+  perform pg_temp.close('NOROW', -2, 144, 143.95); u := pg_temp.student('NOROW', 10, 140, -6); v := pg_temp.student('NOROW', 7, 28.8, 2);
+  perform pg_temp.say('NOROW', w0, 1, 5, 28.8, 28.8, 6, '11:00', 6, '11:10');
+  insert into t_check values ('4b who bought in the new size keeps his number', concat_ws(' ', pg_temp.has(u, 'NOROW'), pg_temp.has(v, 'NOROW'), pg_temp.event('NOROW')), '50 7 ' || w0 || ' 5');
 
   -- 5. (old) Not traded yet at 09:16: asked again in some minutes, not in an hour.
   perform pg_temp.close('SLEEPY', -2, 100, 100), pg_temp.close('SLEEPY', -1, 100, 100); u := pg_temp.student('SLEEPY', 9, 100, -6);

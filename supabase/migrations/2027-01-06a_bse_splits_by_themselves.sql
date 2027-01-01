@@ -9,7 +9,7 @@
 --      (or close). A drop alone is never a split: CUPID fell 1.47 times on
 --      31 December 2026 and was none.
 -- A fall on any other day counts for nothing, and before Yahoo's day has traded nothing
--- is decided. When the first day does not show it, or the ratio is odd, nobody gets
+-- is decided. It is entered for the day of that first price. When the first day does not show it, or the ratio is odd, nobody gets
 -- shares and the owner is told once.
 --
 -- On time: cron jobs bse-splits and bse-splits-open, every minute from 08:45 to 10:29
@@ -82,7 +82,8 @@ $$;
 --   no         - that day is over and its close does not show it
 --   not today  - today is that day, the market is closed and it does not show; the close may still
 --   null       - no price yet, or the list of closes of Yahoo's day is missing: wait
-create or replace function public._split_shown(p_symbol text, p_day date, p_factor numeric, p_now timestamptz default now()) returns text
+-- day: the day looked at.
+create or replace function public._split_shown(p_symbol text, p_day date, p_factor numeric, p_now timestamptz default now(), out shown text, out day date)
 language sql stable security definer set search_path = public, pg_temp as $$
   with t as (select (p_now at time zone 'Asia/Kolkata')::date as d),
   was as (
@@ -109,7 +110,7 @@ language sql stable security definer set search_path = public, pg_temp as $$
      and (coalesce(f.o, 0) <= 0 or abs(ln(was.c::numeric / f.o / p_factor)) < least(0.22, abs(ln(p_factor)) / 2)) then 'yes'
     when f.is_close then 'no'
     when p_now >= (t.d + time '15:40') at time zone 'Asia/Kolkata' then 'not today'
-  end from t cross join f left join was on true
+  end, f.d from t cross join f left join was on true
 $$;
 
 -- Which shares to ask Yahoo about now: ["JOJO", ...], most urgent first.
@@ -172,7 +173,7 @@ create or replace function public._take_split_claims(p_now timestamptz default n
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   v_today constant date := (p_now at time zone 'Asia/Kolkata')::date;
-  r record; v_f numeric; v_shown text; v_taken text[] := '{}'; v_odd text[] := '{}'; v_due boolean := false; v_run jsonb;
+  r record; v_f numeric; v_shown text; v_day date; v_taken text[] := '{}'; v_odd text[] := '{}'; v_due boolean := false; v_run jsonb;
 begin
   perform pg_advisory_xact_lock(hashtext('share_events'));
   for r in select k.* from public.split_claims k where k.state = 'open' order by k.yahoo_day, k.symbol loop
@@ -187,13 +188,25 @@ begin
       continue;
     end if;
     v_f := round(r.after::numeric / r.before, 6);
-    v_shown := case when r.after is not null then public._split_shown(r.symbol, r.yahoo_day, v_f, p_now) end;
+    v_shown := null; v_day := null;
+    if r.after is not null then select x.shown, x.day into v_shown, v_day from public._split_shown(r.symbol, r.yahoo_day, v_f, p_now) x; end if;
     if v_shown = 'yes' then
+      -- It counts from the day of that first price. Until then everybody saw the old one,
+      -- so orders, saved prices and graph values of the days before it are of the old
+      -- size. Who traded in between had a price we have no close of: then Yahoo's day.
+      if exists (select 1 from public.transactions t where t.symbol = r.symbol and t.created_at >= public._share_event_open(r.yahoo_day) and t.created_at < public._share_event_open(v_day)) then v_day := r.yahoo_day; end if;
+      if exists (select 1 from public.share_events e where e.symbol = r.symbol and abs(e.ex_date - v_day) <= 5) then
+        update public.split_claims k set state = 'known', note = 'on file already', decided_at = now() where k.symbol = r.symbol and k.yahoo_day = r.yahoo_day;
+        continue;
+      elsif exists (select 1 from public.share_events_taken_out t where t.symbol = r.symbol and abs(t.ex_date - v_day) <= 5) then
+        update public.split_claims k set state = 'refused', note = 'taken out by the owner', decided_at = now() where k.symbol = r.symbol and k.yahoo_day = r.yahoo_day;
+        continue;
+      end if;
       insert into public.share_events (symbol, ex_date, factor, subject, by_hand)
-        values (r.symbol, r.yahoo_day, v_f, format('Yahoo and our own prices: %s become %s', r.before, r.after), true);
-      update public.split_claims k set state = 'taken', ex_date = r.yahoo_day, note = null, decided_at = now() where k.symbol = r.symbol and k.yahoo_day = r.yahoo_day;
-      v_taken := v_taken || format('%s %s: %s become %s', r.symbol, r.yahoo_day, r.before, r.after);
-      v_due := v_due or public._share_event_open(r.yahoo_day) <= p_now + interval '2 minutes';
+        values (r.symbol, v_day, v_f, format('Yahoo and our own prices: %s become %s', r.before, r.after), true);
+      update public.split_claims k set state = 'taken', ex_date = v_day, note = null, decided_at = now() where k.symbol = r.symbol and k.yahoo_day = r.yahoo_day;
+      v_taken := v_taken || format('%s %s: %s become %s', r.symbol, v_day, r.before, r.after);
+      v_due := v_due or public._share_event_open(v_day) <= p_now + interval '2 minutes';
       continue;
     end if;
     -- An odd ratio is told at once, the others when the day has not shown them.
@@ -393,7 +406,7 @@ insert into public.share_events (symbol, ex_date, factor, subject, by_hand)
   select x.symbol, x.day, round(x.after::numeric / x.before, 6),
          format('Yahoo and our own prices: %s become %s', x.before, x.after), true
     from (values ('JOJO', date '2026-12-11', 1, 5), ('INDUSFINL', date '2026-12-01', 9, 14)) x(symbol, day, before, after)
-   where public._split_shown(x.symbol, x.day, round(x.after::numeric / x.before, 6)) = 'yes'
+   where (public._split_shown(x.symbol, x.day, round(x.after::numeric / x.before, 6))).shown = 'yes'
      and not exists (select 1 from public.share_events e where e.symbol = x.symbol and abs(e.ex_date - x.day) <= 5)
      and not exists (select 1 from public.share_events_taken_out t where t.symbol = x.symbol and abs(t.ex_date - x.day) <= 5);
 
