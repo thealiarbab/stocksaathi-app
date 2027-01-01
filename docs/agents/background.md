@@ -88,10 +88,13 @@ on a schedule. The user does **not** need the app open.
   → `pg_net` POST to `/api/match-orders`, bearer from Vault secret `cron_secret`
   (migration `2026-09-26b`). Responses: `net._http_response`; runs:
   `cron.job_run_details`. Same pattern ticks `portfolio-snapshot`.
-- **Splits of BSE-only shares:** `bse-splits` and `bse-splits-day` (migration `2027-01-06a`)
+- **Splits of BSE-only shares:** `bse-splits`, `bse-splits-open` and `bse-splits-day` (migration `2027-01-06a`)
   call `split_watch()`, which posts to `/api/admin-split-watch` only when a share has to be
   asked about. Taken only when Yahoo names it and our own prices show the same ratio, for the
-  opening price too. A fall alone is never a split. Wrong one: `admin_undo_share_event()`.
+  opening price too, on the day Yahoo names or the first one with a trade after it. A fall
+  alone or on another day is never a split; what is not clear is told to the owner. Until the
+  site's list is written that evening `/api/live-quote` names it to the pages (`splits`,
+  `learnEvents()`). Wrong one: `admin_undo_share_event()`.
 - **Backstop tick:** `.github/workflows/order-matcher.yml`. It *says* every 5 min
   but GitHub drops most `*/5` runs: measured 2026-09-21..25 it ran **2x/day**,
   ~08:00 UTC and after 13:00 UTC (market closed → skip), and every workflow

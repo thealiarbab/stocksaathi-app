@@ -260,6 +260,8 @@ begin
   if exists (select 1 from public.share_events s where s.symbol = p_symbol and s.ex_date > p_day and s.orders_done_at is not null) then
     return jsonb_build_object('ok', false, 'why', 'A later split of this share has been applied. Take that one back first.');
   end if;
+  -- Waiting orders before accounts, like everybody since 2027-01-07c.
+  if not p_dry then perform 1 from public.limit_orders l where l.status = 'pending' and l.symbol = p_symbol order by l.id for update; end if;
   -- First out of the list: the students' own trades are then counted without it.
   delete from public.share_events s where s.symbol = p_symbol and s.ex_date = p_day;
   for r in select a.* from public.holding_adjustments a where a.symbol = p_symbol and a.ex_date = p_day order by a.user_id loop
