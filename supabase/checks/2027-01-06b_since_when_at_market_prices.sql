@@ -11,10 +11,12 @@
 -- not fit. Then one line for each day. It is clear when the days go from nearly all
 -- "at cost" to nearly none. Otherwise the file stops by itself and changes nothing.
 with buys as materialized (
-  -- What was paid for all shares, as long as nothing was sold.
-  select t.user_id, t.created_at, sum(t.value_paise) over w as cost, sum(t.qty) over w as qty, count(*) over w as n,
+  -- What was paid for all shares, as long as nothing was sold. A refund put the right
+  -- price into the trade, the points from before it still have the one that was paid.
+  select t.user_id, t.created_at, sum(t.value_paise + coalesce(r.refund_paise, 0)) over w as cost, sum(t.qty) over w as qty, count(*) over w as n,
          bool_or(t.side <> 'BUY') over w as sold, min(t.created_at) over w as first_at
     from public.transactions t
+    left join public.price_refunds r on r.txn_id = t.id and r.side = 'BUY' and r.status = 'taken'
    where not exists (select 1 from public.holding_adjustments a where a.user_id = t.user_id)
   window w as (partition by t.user_id order by t.created_at, t.id rows unbounded preceding)
 ), point as materialized (
