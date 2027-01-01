@@ -733,7 +733,7 @@ function wireRowClicks(host, main) {
       e.stopPropagation();
       const userId = btn.dataset.quickReset;
       const u = (state.overview?.users || []).find((x) => x.id === userId);
-      if (!u?.username) return;
+      if (!u?.username) { toast({ kind: "error", message: "This account has no username here. Press Refresh and try again." }); return; }
       const typed = prompt(resetQuestion(u));
       if (typed == null) return;
       if (typed.trim() !== u.username) { toast({ kind: "error", message: "That is not the username. Nothing was done." }); return; }
@@ -897,7 +897,7 @@ function paintUserModal() {
       <div class="admin-kv"><span>Cash</span><span>${formatRupees(cashRupees * 100)}</span></div>
       <div class="admin-kv"><span>Held for waiting orders</span><span>${formatRupees(heldRupees * 100)}</span></div>
       <div class="admin-kv"><span>Holdings at what was paid</span><span>${formatRupees(m ? m.costPaise : totalHoldValue * 100)}</span></div>
-      ${m ? `<div class="admin-kv"><span>Holdings at the last price</span><span>${formatRupees(m.worthPaise)}</span></div>
+      ${m ? `<div class="admin-kv"><span>Holdings at the last price${m.unpriced ? ` (${m.unpriced} without a price, at what was paid)` : ""}</span><span>${formatRupees(m.worthPaise)}</span></div>
       <div class="admin-kv"><span>Dividends received, in the cash</span><span>${formatRupees(m.dividendPaise)}</span></div>` : ""}
       <div class="admin-kv"><span>Starting cash</span><span>${formatRupees(portfolio?.starting_cash_paise || 10000000)}</span></div>
       <div class="admin-kv" style="border-top:1px solid var(--divider); padding-top: 6px; margin-top: 6px;">
@@ -1374,28 +1374,34 @@ async function renderDbBrowser(body) {
   }
   body.querySelector("#db-order")?.addEventListener("change", e => { dbState.browseOrderBy = e.target.value; });
   body.querySelector("#db-filter")?.addEventListener("change", e => { dbState.browseFilter = e.target.value; });
-  body.querySelector("#db-browse-go")?.addEventListener("click", () => fetchBrowserRows(body));
+  body.querySelector("#db-browse-go")?.addEventListener("click", () => { dbState.browseOffset = 0; fetchBrowserRows(body); });
   if (t && dbState.browseRows.length === 0) fetchBrowserRows(body);
   else if (t) paintBrowserRows(body);
 }
 async function fetchBrowserRows(body) {
+  const table = dbState.browseTable, turn = (fetchBrowserRows.turn = (fetchBrowserRows.turn || 0) + 1);
   const resultHost = body.querySelector("#db-browse-result");
   resultHost.innerHTML = `<div class="muted">Loading rows…</div>`;
   try {
     const q = new URLSearchParams({
       op: "admin-db-browse",
-      table: dbState.browseTable,
+      table,
       limit: dbState.browseLimit,
       offset: dbState.browseOffset,
     });
     if (dbState.browseOrderBy) { q.set("orderBy", dbState.browseOrderBy); q.set("orderDir", dbState.browseOrderDir); }
     if (dbState.browseFilter) q.set("filter", dbState.browseFilter);
     const r = await adminGet("/api/ai?" + q);
+    // Another table or page was picked since: these rows must not stand under its name.
+    if (turn !== fetchBrowserRows.turn || table !== dbState.browseTable) return;
+    // The last row of the last page is gone: the page before it.
+    if (!r.rows?.length && dbState.browseOffset > 0) { dbState.browseOffset = Math.max(0, dbState.browseOffset - dbState.browseLimit); return fetchBrowserRows(body); }
     dbState.browseRows = r.rows || [];
     dbState.browseTotal = r.total || 0;
     dbState.browseColumns = r.columns || [];
     paintBrowserRows(body);
   } catch (e) {
+    if (turn !== fetchBrowserRows.turn) return;
     resultHost.innerHTML = `<div style="color:var(--negative);">${escapeHtml(e.message)}</div>`;
   }
 }

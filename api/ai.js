@@ -3796,6 +3796,8 @@ async function opAdminDbBrowse(req, origin, url) {
       headers: { "Prefer": "count=exact", "Range-Unit": "items", "Range": `${offset}-${offset + limit - 1}` },
     });
     // An error said as "no rows" looks as if the table had been emptied.
+    // 416: the page asked for begins behind the last row.
+    if (r.status === 416) return j(200, { rows: [], total: totalOf(r, []), offset, limit, columns: await tableColumns(table) }, origin);
     if (!r.ok) { const d = await r.json().catch(() => ({})); return j(502, { error: d.message || `table_http_${r.status}` }, origin); }
     const rows = await r.json();
     const columns = await tableColumns(table);

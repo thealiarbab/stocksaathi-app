@@ -47,6 +47,7 @@ globalThis.fetch = async (input, init = {}) => {
   if (method === "DELETE") { db[t] = db[t].filter((r) => !list.includes(r)); return json(undefined, 204); }
   if (method === "PATCH") { for (const r of list) Object.assign(r, body); return json(list); }
   if (method === "POST") { db[t].push(body); return json(undefined, 201); }
+  if (Number(u.searchParams.get("offset")) > list.length) return json({ message: "Requested range not satisfiable" }, 416, { "content-range": `*/${list.length}` });
   const at = Number(u.searchParams.get("offset") || 0), n = Math.min(1000, Number(u.searchParams.get("limit") || 1000));
   return json(list.slice(at, at + n), 200, { "content-range": `${at}-${at + n}/${list.length}` });
 };
@@ -99,6 +100,19 @@ await check("the browser hands the key out, and says an error as an error", asyn
   const e = await ask("admin-db-browse&table=watchlist&orderBy=created_at"); rpc = {};
   assert.equal(e.status, 502); assert.equal(e.body.error, "column holdings.created_at does not exist");
 });
+await check("a page behind the last row is empty, not an error", async () => {
+  const r = await ask("admin-db-browse&table=watchlist&offset=50"); assert.deepEqual([r.status, r.body.rows, r.body.total, r.body.columns.length], [200, [], 3, 2]);
+});
+await check("rows that come late never stand under the name of another table; behind the last row it steps back", async () => {
+  const s = src("js/pages/admin.js"), from = s.indexOf("async function fetchBrowserRows"), text = s.slice(from, s.indexOf("\n}\n", from) + 2);
+  const st = { browseTable: "watchlist", browseRows: [], browseOffset: 0, browseLimit: 50 }, open = [], painted = [];
+  const get = (q) => new Promise((ok) => open.push([new URLSearchParams(q.split("?")[1]), ok]));
+  const load = new Function("dbState", "adminGet", "paintBrowserRows", "escapeHtml", text + "return fetchBrowserRows;")(st, get, () => painted.push(st.browseTable), String), body = { querySelector: () => ({}) };
+  const a = load(body); st.browseTable = "ipo_watch"; const b = load(body);
+  open[1][1]({ rows: [{ id: 2 }], total: 1, columns: [] }); await b; open[0][1]({ rows: [{ id: 1 }], total: 1, columns: [] }); await a;
+  assert.deepEqual([st.browseRows, painted], [[{ id: 2 }], ["ipo_watch"]]);
+  st.browseOffset = 50; const c = load(body); open[2][1]({ rows: [], total: 50 }); await new Promise((r) => setTimeout(r)); assert.equal(open[3][0].get("offset"), "0"); open[3][1]({ rows: [{ id: 3 }], total: 50 }); await c; assert.deepEqual(st.browseRows, [{ id: 3 }]);
+});
 await check("the SQL page runs its own example", async () => {
   await ask("admin-db-sql", { sql: "select * from profiles limit 10; " }); assert.equal(sqls[0], "select * from profiles limit 10\n");
 });
@@ -130,6 +144,7 @@ await check("key and value of a cell", () => {
   const c = keys.watchlist; assert.deepEqual(A.keyOf({ user_id: U1, symbol: "TCS", added_at: 1 }, c), { user_id: U1, symbol: "TCS" });
   assert.equal(A.keyOf({ user_id: U1, symbol: null }, c), null); assert.equal(A.keyOf({ a: 1 }, keys.log), null); assert.equal(A.keyOf({ a: 1 }, undefined), null);
   assert.deepEqual(A.cellValue('{"on": true}', "jsonb"), { on: true }); assert.throws(() => A.cellValue("{on}", "jsonb"), /takes JSON/); assert.equal(A.cellValue("null", "text"), null); assert.equal(A.cellValue("5", "integer"), "5");
+  assert.deepEqual(A.cellValue(A.cellText(["a", "b"]), "text[]"), ["a", "b"]); assert.throws(() => A.cellValue('"a"', "text[]"), /takes a list/); assert.throws(() => A.cellValue("{a}", "text[]"), /takes a list/);
 });
 await check("Cancel at \"Why not?\" leaves the draft as it is", () => {
   const s = src("js/pages/adminAchievements.js"), h = s.slice(s.indexOf("[data-reject]"), s.indexOf("[data-retire]"));

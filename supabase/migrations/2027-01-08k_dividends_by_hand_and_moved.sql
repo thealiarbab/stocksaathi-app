@@ -12,6 +12,7 @@
 --    into the cash, what was too much goes out, as far as there is cash. The student
 --    gets a line in his inbox. Taking back works the same way, with 0.
 -- 4. NSE moves the day of a dividend the owner entered (up to 5 days): it counts once.
+--    A second dividend close by that NSE had named before stays one of its own.
 -- 5. NSE writes the new name of a share that is not moved here yet: who still has the
 --    old name keeps his dividend. The check against the last close finds the old name.
 --
@@ -81,8 +82,12 @@ begin
      where h.by_hand and h.gone_at is null
        and not exists (select 1 from _nse_dividends o where o.symbol = h.symbol and o.ex_date = h.ex_date)
        and not exists (select 1 from public.share_dividends o where o.symbol = h.symbol and o.ex_date = n.ex_date and o.by_hand and o.gone_at is null)
+       -- His day too old by now to stand in the list, and the other one known before: two dividends, not one moved.
+       and (h.ex_date between v_from and v_to
+            or not exists (select 1 from public.share_dividends o where o.symbol = h.symbol and o.ex_date = n.ex_date and o.gone_at is null))
      order by h.symbol, h.ex_date, abs(n.ex_date - h.ex_date)
   loop
+    if not exists (select 1 from _nse_dividends n where n.symbol = own.symbol and n.ex_date = own.nse_day) then continue; end if;   -- it was another one of his
     if own.used then
       delete from _nse_dividends n where n.symbol = own.symbol and n.ex_date = own.nse_day;
       continue;
@@ -97,9 +102,11 @@ begin
     end if;
   end loop;
 
+  -- Also NSE's line beside one of his: the two can meet when a share gets its new name.
   update public.share_dividends d set gone_at = now()
    where d.ex_date between v_from and v_to and not d.by_hand and d.gone_at is null
-     and not exists (select 1 from _nse_dividends n where (n.symbol, n.ex_date, n.kind, n.nr) = (d.symbol, d.ex_date, d.kind, d.nr));
+     and (not exists (select 1 from _nse_dividends n where (n.symbol, n.ex_date, n.kind, n.nr) = (d.symbol, d.ex_date, d.kind, d.nr))
+       or exists (select 1 from public.share_dividends h where h.symbol = d.symbol and h.ex_date = d.ex_date and h.by_hand and h.gone_at is null));
 
   -- What the owner entered himself counts for that share and day.
   insert into public.share_dividends as d (symbol, ex_date, kind, nr, rupees, words)
@@ -188,6 +195,8 @@ $$;
 -- Brings a day that was paid to the right amount a share, 0 for none. Every student
 -- once: what is missing comes in, what was too much goes out, never more than his cash.
 -- The old rows stay as "taken_back" when it gets less, so it can be read what was paid.
+-- So does the row of a student who was not paid yet because his account could not be
+-- written: the next run leaves it alone, and a later correction still finds him.
 create or replace function public._dividend_correct(p_symbol text, p_ex_date date, p_rupees numeric, p_dry boolean) returns jsonb
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare r record; v_cash bigint; v_go bigint; v_kept bigint; v_in numeric := 0; v_out numeric := 0; v_n int := 0; v_short int := 0;
@@ -205,7 +214,7 @@ begin
     v_go := round(r.qty * p_rupees * 100)::bigint - r.paid;
     if v_go < 0 and v_cash + v_go < 0 then v_go := -greatest(v_cash, 0); v_short := v_short + 1; end if;
     if not p_dry then
-      update public.dividend_payouts p set status = 'void' where p.user_id = r.user_id and p.symbol = p_symbol and p.ex_date = p_ex_date and p.status = 'coming';
+      update public.dividend_payouts p set status = 'taken_back' where p.user_id = r.user_id and p.symbol = p_symbol and p.ex_date = p_ex_date and p.status = 'coming';
     end if;
     if v_go = 0 then continue; end if;
     v_n := v_n + 1; v_in := v_in + greatest(v_go, 0); v_out := v_out + greatest(-v_go, 0);
@@ -290,10 +299,11 @@ begin
 
     if v_why is null and not coalesce((p->>'remove')::boolean, false) then
       select c.close_paise into v_close from (
-          select n.trade_date, n.close_paise from public.nse_eod_prices n where n.symbol = v_sym and n.trade_date < v_day and n.close_paise > 0
+          select n.trade_date, n.close_paise from public.nse_eod_prices n
+           where n.symbol = any (array(select v_sym union all select g.old_symbol from public.symbol_changes g where g.new_symbol = v_sym)) and n.trade_date < v_day and n.close_paise > 0
           union all select b.trade_date, b.close_paise from public.bse_eod_prices b where b.symbol = v_sym and b.trade_date < v_day and b.close_paise > 0) c
        order by c.trade_date desc limit 1;
-      select sum(d.rupees) filter (where d.rupees is not null and d.doubt is null), bool_or(d.rupees is null) into v_clear, v_open
+      select sum(d.rupees) filter (where d.rupees is not null and d.doubt is null), bool_or(d.rupees is null or d.doubt is not null) into v_clear, v_open
         from public.share_dividends d where d.symbol = v_sym and d.ex_date = v_day and d.gone_at is null and not d.by_hand;
       if v_rs * 100 > v_close * 0.2 then
         v_ask := format('%s a share is more than a fifth of the last close, %s.', to_char(v_rs, 'FM999999990.009999'), to_char(v_close / 100.0, 'FM999999990.00'));
@@ -344,6 +354,9 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 declare v jsonb;
 begin
   perform pg_advisory_xact_lock(hashtext('dividends'));
+  if not exists (select 1 from public.dividend_payouts x where x.symbol = upper(trim(p_symbol)) and x.ex_date = p_ex_date and x.status = 'paid') then
+    return jsonb_build_object('ok', true, 'dry', p_dry, 'taken_back', 0, 'paise', 0, 'short', 0);   -- nothing is paid yet
+  end if;
   v := public._dividend_correct(upper(trim(p_symbol)), p_ex_date, 0, p_dry);
   return jsonb_build_object('ok', true, 'dry', p_dry, 'taken_back', v->'students', 'paise', v->'out_paise', 'short', v->'short');
 end $$;

@@ -40,7 +40,12 @@ export const keyWords = (key) => Object.entries(key).map(([c, v]) => `${c} = ${v
 /** What was typed for a cell, as its column needs it. The word null empties it. Throws on text that is no JSON. */
 export function cellValue(typed, type = "") {
   if (typed.trim() === "null") return null;
-  if (/^jsonb?$/.test(type)) { try { return JSON.parse(typed); } catch { throw new Error("This column takes JSON, for example {\"on\": true}. Nothing was changed."); } }
+  const list = type.endsWith("[]");   // shown as JSON too: ["a","b"]
+  if (list || /^jsonb?$/.test(type)) {
+    let v; try { v = JSON.parse(typed); } catch { /* said below */ }
+    if (v === undefined || (list && !Array.isArray(v))) throw new Error(`This column takes ${list ? 'a list, for example ["a", "b"]' : 'JSON, for example {"on": true}'}. Nothing was changed.`);
+    return v;
+  }
   return typed;
 }
 export const cellText = (v) => (v == null ? "null" : typeof v === "object" ? JSON.stringify(v) : String(v));
