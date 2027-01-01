@@ -205,6 +205,15 @@ jobs:
       - name: A limit order asks first
         run: node scripts/test-order-asks.mjs
 
+      # A weak line: no order twice, no trade counted twice, the account read
+      # again until it is clear, no reload in the middle of an order.
+      - name: Orders and the account on a weak line
+        run: |
+          node scripts/test-slow-orders.mjs
+          node scripts/test-order-reload.mjs
+          node scripts/test-saved-page.mjs
+          node scripts/test-chat-silence.mjs
+
       # Cancel an order, reverse a trade, the list of winners and losers.
       - name: Money on the admin page
         run: node scripts/test-admin-money.mjs

@@ -246,6 +246,7 @@ let _offShort = null;   // the one page-wide shortcut listener, replaced on ever
 // Select any text in the chat: a small bar offers "Quote" (a chip above the
 // box; your next message goes out replying to it) and "Explain" (asks right
 // away). The reply button under an answer quotes the whole answer.
+const UNREACHED = "Couldn't reach Saathi right now. Try again in a moment.";
 const QUOTE_ICON = `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>`;
 let pendingQuote = null;
 function clipQuote(t) {
@@ -2482,6 +2483,7 @@ async function answerTurn(userText, turn, ownerSession, live) {
       onReasoning,
       onStep: (st) => {
         if (st.action === "unfinished") { unfinished = true; return; }
+        if (st.action === "unreachable") { errorText = UNREACHED; return; }
         collectLookupStep(st);
         traceStep(trace, st);
         if (st.action === "tool_calls" || st.action === "figure_check") trace.answerAt = 0;
@@ -2494,7 +2496,7 @@ async function answerTurn(userText, turn, ownerSession, live) {
     if (!signal.aborted) console.warn("coach chat tool path error:", e);
     errorText = signal.aborted
       ? STOPPED
-      : "Couldn't reach Saathi right now. Try again in a moment.";
+      : UNREACHED;
   }
   if (signal.aborted) errorText = STOPPED;
   // The answer is there; let the page finish writing it. Stop ends it at once.

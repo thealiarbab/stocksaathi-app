@@ -23,7 +23,7 @@
 // code changes: the build id changes by itself whenever a served file does.
 // Change SW_VERSION only when this file's own logic changes.
 const BUILD = null;
-const SW_VERSION = "v480-20261101";
+const SW_VERSION = "v481-20270101";
 const BUILD_ID = BUILD ? BUILD.id : "dev";
 const ASSET_CACHE = "stocksaathi-assets-v1";
 const STATIC_CACHE = `stocksaathi-${SW_VERSION}-${BUILD_ID}`;
@@ -51,6 +51,7 @@ const isImmutable = (path) =>
 // of them available, with no limit. Deleted with the build like the rest.
 const PAGES_CACHE = STATIC_CACHE + "-pages";
 const MAX_PAGES = 50;
+const PAGE_WAIT_MS = 3500;
 async function putPage(request, response) {
   try {
     const cache = await caches.open(PAGES_CACHE);
@@ -171,11 +172,22 @@ self.addEventListener("fetch", (event) => {
                  || (event.request.headers.get("accept") || "").includes("text/html");
 
   if (isHTML) {
+    const fromNet = fetch(event.request).then(res => {
+      if (res.ok) event.waitUntil(putPage(event.request, res.clone()));
+      return res;
+    });
+    event.waitUntil(fromNet.catch(() => {}));      // a late page is still saved for the next visit
+    // A line can be dead without breaking: the fetch then fails only after a
+    // minute or more. Show this build's saved copy before that. Not when the
+    // page is loaded again on purpose (cache "no-cache" or "reload").
+    const first = event.request.cache === "default"
+      ? Promise.race([fromNet, new Promise((show) => setTimeout(async () => {
+          const saved = await caches.open(PAGES_CACHE).then((c) => c.match(event.request)).catch(() => null);
+          if (saved) show(saved);
+        }, PAGE_WAIT_MS))])
+      : fromNet;
     event.respondWith(
-      fetch(event.request).then(res => {
-        if (res.ok) event.waitUntil(putPage(event.request, res.clone()));
-        return res;
-      }).catch(() => caches.match(event.request)
+      first.catch(() => caches.match(event.request)
         .then(c => c || caches.match("./app-shell"))      // offline deep link: SPA shell renders the route
         .then(c => c || caches.match("./")))
     );

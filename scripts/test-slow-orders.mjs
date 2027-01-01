@@ -326,5 +326,14 @@ for (const table of ["portfolios", "holdings", "transactions", "limit_orders"]) 
 { const S = fresh({ holdings: TEN }), p = await openPage(); S.holdings = {}; S.fail = { coach_messages: true };
   await p.sync.loadAllFromDb(); is("the chats did not come: the account is new all the same", [p.held()[0], p.sync.accountOld?.() ?? null], [0, null]); }
 
+// ---- 10. the star ------------------------------------------------------------------------------
+{ fresh(); const p = await openPage(), star = () => p.state.getState().watchlist.join(); await wait(5000);
+  p.state.addToWatchlist("TCS"); is("the star is on at once", star(), "TCS"); await wait(3000);
+  is("saved: it stays, no message", [star(), T.toasts.length], ["TCS", 0]);
+  const was = T.client.auth.getSession; T.client.auth.getSession = async () => ({ data: { session: null } });
+  p.state.addToWatchlist("INFY"); await wait(5000);
+  is("the sign-in cannot be renewed: the star goes back and he is told", [star(), T.toasts], ["TCS", ["error: Your watchlist was not saved. Try again."]]);
+  p.state.removeFromWatchlist("TCS"); await wait(5000); is("taking it off: the same", [star(), T.toasts.length], ["TCS", 2]); T.client.auth.getSession = was; }
+
 say(bad ? `test-slow-orders: ${bad} of ${checks} failed` : `test-slow-orders: ok (${checks} checks)`);
 process.exit(bad ? 1 : 0);

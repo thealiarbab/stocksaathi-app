@@ -361,21 +361,27 @@ async function sessionUserId(client) {
   try { return (await client.auth.getSession())?.data?.session?.user?.id || null; } catch { return null; }
 }
 
+/** The client and who is signed in, for the watchlist. null in local mode; an
+ *  error when the star cannot be saved, so that it goes back (state.js). */
+async function forWatchlist() {
+  const client = await sb();
+  if (!client && !hasServer()) return null;
+  const uid = client && await sessionUserId(client);
+  if (!uid) throw new Error("no connection or no sign-in");
+  return { client, uid };
+}
+
 /** Add a stock to watchlist */
 export async function dbAddWatchlist(symbol) {
-  const client = await sb();
+  const { client, uid } = await forWatchlist() || {};
   if (!client) return;
-  const uid = await sessionUserId(client);
-  if (!uid) return;
   const { error } = await client.from("watchlist").upsert({ user_id: uid, symbol }).select();
   if (error) throw new Error(error.message);
 }
 
 export async function dbRemoveWatchlist(symbol) {
-  const client = await sb();
+  const { client, uid } = await forWatchlist() || {};
   if (!client) return;
-  const uid = await sessionUserId(client);
-  if (!uid) return;
   const { error } = await client.from("watchlist").delete().eq("user_id", uid).eq("symbol", symbol);
   if (error) throw new Error(error.message);
 }
