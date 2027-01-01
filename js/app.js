@@ -25,6 +25,7 @@ import { upgradeLegacyHash } from "./navigation.js";
 import { ensureCoachStyles, ensureStylesheet, reloadForNewBuild } from "./features/styles.js";
 import { toast } from "./components/toast.js";
 import { captureOpen } from "./features/openTracking.js";
+import { orderBusy, whenNoOrder } from "./features/orderWay.js";
 import { applyRmLook, rmOwnerSwitch, rmLookOn, rmEnterPending, setOwnerRm } from "./features/realityLook.js";
 
 // Old "#/…" links (bookmarks, shared URLs, emails sent before clean URLs) →
@@ -329,6 +330,7 @@ if ("serviceWorker" in navigator) {
       });
       let reloaded = false;
       let reloadWaitingForChat = false;
+      let reloadWaitingForOrder = false;
       // Only an UPDATE should reload. On a visitor's very first load the page
       // starts uncontrolled; the new worker's clients.claim() still fires
       // controllerchange, which used to reload the page a few seconds after
@@ -338,6 +340,14 @@ if ("serviceWorker" in navigator) {
         if (!hadController) return;
         if (reloaded) return;
         const ae = document.activeElement;
+        // Never in the middle of an order: the page would start afresh and say
+        // nothing about it.
+        if (orderBusy()) {
+          if (reloadWaitingForOrder) return;
+          reloadWaitingForOrder = true;
+          whenNoOrder(() => { reloadWaitingForOrder = false; safeReload(); });
+          return;
+        }
         if (document.getElementById("chat-stop")) {
           if (reloadWaitingForChat) return;
           reloadWaitingForChat = true;
@@ -351,7 +361,6 @@ if ("serviceWorker" in navigator) {
           observer.observe(document.body, { childList: true, subtree: true });
           return;
         }
-        reloaded = true;
         const typing = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.isContentEditable);
         if (typing) {
           if (ae.id === "chat-input" && typeof ae.value === "string") {
@@ -363,18 +372,19 @@ if ("serviceWorker" in navigator) {
                 end: ae.selectionEnd,
               }));
             } catch {
-              ae.addEventListener("blur", () => window.location.reload(), { once: true });
+              ae.addEventListener("blur", reloadSoon, { once: true });
               return;
             }
-            window.location.reload();
           } else {
-            ae.addEventListener("blur", () => window.location.reload(), { once: true });
+            ae.addEventListener("blur", reloadSoon, { once: true });
             return;
           }
-        } else {
-          window.location.reload();
         }
+        reloaded = true;
+        window.location.reload();
       };
+      // He often leaves a field by tapping the order button: let that tap come first.
+      const reloadSoon = () => setTimeout(safeReload, 1000);
       navigator.serviceWorker.addEventListener("controllerchange", safeReload);
     } catch (err) {
       console.warn("SW registration failed (non-critical):", err);

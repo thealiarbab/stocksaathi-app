@@ -40,9 +40,17 @@ const READ_MS = 6000;
 const ON_SCREEN = "#confirm-overlay, #choice-overlay, .o2[data-step='2']";
 /** Is an order being checked, open in front of the student, on its way or just answered? */
 export function orderBusy() {
-  if (_open || _checking || Date.now() - _busyAt < READ_MS) return true;
+  if (orderSending()) return true;
   // Up to 900 px the order form is a sheet over the page, above that it stands beside it.
   try { return !!document.querySelector(ON_SCREEN) || (innerWidth < 900 && !!document.querySelector(".s2.sheet-open")); } catch { return false; }
+}
+
+/** Is an order being checked, on its way or just answered? */
+export const orderSending = () => _open > 0 || _checking || Date.now() - _busyAt < READ_MS;
+/** Run fn once the page may load again. sendingOnly: a box he left open does not count. */
+export function whenNoOrder(fn, { sendingOnly = false } = {}) {
+  const look = () => { if ((sendingOnly ? orderSending : orderBusy)()) setTimeout(look, 1000); else fn(); };
+  look();
 }
 
 // ---- 2. the keys ------------------------------------------------------------------
