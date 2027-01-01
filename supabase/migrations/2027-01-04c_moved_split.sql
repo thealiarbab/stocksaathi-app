@@ -274,8 +274,12 @@ begin
        and not exists (select 1 from public.symbol_changes c where e.symbol in (c.old_symbol, c.new_symbol) and c.changed_on > v_today - 90)
      order by left(e.symbol, 3) = 'MF_', e.symbol, e.ex_date      -- an ETF's share before its fund
   loop
-    -- The closes show that it did take place: a gap in the list changes nothing.
-    if g.orders_done_at is not null and public._split_in_prices(g.symbol, g.ex_date, g.factor) then continue; end if;
+    -- The closes show that it did take place: a gap in the list changes nothing. Was it
+    -- marked as called off before the closes were there, orders and prices turn once more.
+    if g.orders_done_at is not null and public._split_in_prices(g.symbol, g.ex_date, g.factor) then
+      update public.share_events e set off_list = false, orders_done_at = null where e.symbol = g.symbol and e.ex_date = g.ex_date and e.off_list;
+      continue;
+    end if;
     -- The days on which somebody got it.
     v_days := g.moved_from || case when g.holders > 0 then array[g.ex_date] else '{}'::date[] end;
     -- The new day: entered by the owner, or on the list. Only with the same ratio. Another
