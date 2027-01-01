@@ -386,13 +386,13 @@ export function goalFunds(fams, goal, kind = "all") {
   return sortByName(fams.all.filter(f => want.has(fundKind(f.versions[0].inst))));
 }
 
+/** Does this version take money from anyone new? Not the ones for unclaimed or old money. */
+export const takesNewMoney = (inst) => readVersion(splitFundName(inst?.name || "").version).forNewMoney;
+
 /**
  * The versions a fund's page offers, Direct first, plain growth before payouts.
  * Empty when there is nothing to choose. The one on screen is always in it.
  */
-/** Does this version take money from anyone new? Not the ones for unclaimed or old money. */
-export const takesNewMoney = (inst) => readVersion(splitFundName(inst?.name || "").version).forNewMoney;
-
 export function versionChoices(fams, inst) {
   const list = (fams.of(inst.symbol)?.versions || []).filter(v => v.forNewMoney || v.inst.symbol === inst.symbol);
   return list.length < 2 ? [] : list.sort((a, b) => (a.plan === "Direct" ? 0 : 1) - (b.plan === "Direct" ? 0 : 1) || a.growthRank - b.growthRank || a.keyLength - b.keyLength);

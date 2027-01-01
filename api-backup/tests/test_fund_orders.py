@@ -131,6 +131,8 @@ def test_no_cancelling_once_the_nav_is_out():
     b = sql("2027-01-07b_fills_after_splits_and_missed_days")
     helpers_are_closed(b)
     assert "or v_nav_date > (now() at time zone 'Asia/Kolkata')::date then" in b
+    # A rights entitlement moves that much on an ordinary day.
+    assert "p_symbol !~ '-RE[0-9]*$' and exists" in b
     # Every file has its way back.
     for f in (ROOT / "supabase/migrations").glob("2027-01-07*.sql"):
         assert (ROOT / "supabase/undo" / (f.stem + ".undo.sql")).exists(), f.name

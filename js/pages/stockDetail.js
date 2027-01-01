@@ -2581,7 +2581,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
   if (shut) ui.side = "SELL";   // held: only a redemption is left
   const cat = (inst.category_bucket || inst.category || "").toLowerCase();
   const { note, smallStart, defaultAmount, minInitial, minMore, amtStep } = fundOrderRules(inst, holding);
-  const navNote = escapeHtml(shut ? shut.redeem : note(ui.side === "SELL" && holding ? "SELL" : "BUY"));
+  const navNote = escapeHtml(shut && !shut.version ? shut.redeem : note(ui.side === "SELL" && holding ? "SELL" : "BUY"));
 
   // Holding card (only when user holds the fund).
   const holdingHtml = holding ? (() => {

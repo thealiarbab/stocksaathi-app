@@ -24,7 +24,8 @@ set local lock_timeout = '3s';
 -- Did the price of this share jump like a split since the order was placed, with
 -- none on file? p_price: what the order would be booked at today. The closes of the
 -- last week count too, so the order does not go through a day later. Half or double
--- is a split; 1.7 leaves room for the move of the day itself.
+-- is a split; 1.7 leaves room for the move of the day itself. A rights entitlement
+-- (ABC-RE) is never split and has wide days of its own, so it never waits.
 create or replace function public._split_not_on_file(p_symbol text, p_price numeric, p_since timestamptz)
  returns boolean
  language sql
@@ -41,7 +42,7 @@ as $$
          where p_price > 0 and not exists (select 1 from n where n.trade_date >= t.d) and not exists (select 1 from b where b.trade_date >= t.d)),
   s as (select c.trade_date, c.close_paise::numeric as p, lag(c.close_paise) over w as was, lag(c.trade_date) over w as was_on
           from c window w as (order by c.trade_date))
-  select exists (select 1 from s, today t
+  select p_symbol !~ '-RE[0-9]*$' and exists (select 1 from s, today t
     where s.was > 0 and s.trade_date >= t.d - 7 and s.trade_date - s.was_on <= 10
       and p_since < public._share_event_open(s.trade_date)
       and (s.p / s.was > 1.7 or s.was / s.p > 1.7)
