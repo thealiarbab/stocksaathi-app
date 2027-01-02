@@ -68,6 +68,14 @@ old.finalDelta = Math.round((old.heldEnd - old.panicEnd) / old.panicEnd * 1000) 
 ok(await crashRowProblem({ key: await queryHash(phrase), display: phrase, payload: old }) === "starts after the fall", "the old saved one is not served any more");
 saved = old;
 ok((await generateCustomCrash(phrase)).dates[0] === "2009-01-06", "nor taken, where a server still hands it out");
+// Another question with that word, or the word inside another: taken, not built and paid for at every visit.
+for (const [q, day] of [["Satyam and covid 2020", "2020-02-20"], ["Satyamev Jayate 2009", "2009-01-07"]]) {
+  const k = await queryHash(q), p = { ...old, id: old.id.replace(/_[a-f0-9]{12}$/, "_" + k.slice(0, 12)), dates: old.dates.map(() => day), frames: old.frames.map(({ n, ...f }) => f) };
+  ok(await crashRowProblem({ key: k, display: q, payload: p }) !== "starts after the fall", `${q}: not refused`);
+  saved = p;
+  ok((await generateCustomCrash(q)).id === p.id, `${q}: the saved one is taken`);
+}
+saved = old;
 shelf.set("ss.customCrashes.v1", JSON.stringify({ [old.id]: old }));
 saved = null;
 ok((await generateCustomCrash(phrase)).dates[0] === "2009-01-06", "nor the copy in this browser");

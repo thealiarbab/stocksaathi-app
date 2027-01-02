@@ -440,8 +440,13 @@ function rememberQuery(key, scenarioId) {
 }
 
 // A replay of Satyam saved before 2 January 2027 begins on the day after the
-// fall, and a few are of the Nifty. The same rule in api/_crashGate.js.
-const isTooLate = (description, s) => /satyam/i.test(description) && !(s?.dates?.[0] <= "2009-01-06");
+// fall, and a few are of the Nifty. Only the word itself and only that month: the
+// dates of any other question are not ours, and a refused one is paid for again
+// at every visit. The same rule in api/_crashGate.js.
+const isTooLate = (description, s) => {
+  const from = s?.dates?.[0] || "2009-01-07";
+  return /(?:^|[^a-z])satyam(?![a-z])/i.test(description) && from > "2009-01-06" && from < "2009-02-01";
+};
 
 // Public: return scenario id for a query string if we've generated one before
 // AND it still exists in the custom-crash cache. Lets the UI avoid calling

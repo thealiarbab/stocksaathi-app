@@ -80,6 +80,8 @@ EASEMYTRIP SPICEJET | Flight cancelled but no alert? Consumer forum orders Spice
 - | Gold rates today in Chennai | Tanishq sold 22K gold at Rs 12,000 a gram.
 TITAN | Titan shares slip 3% as gold rate hits a record |
 TITAN | Gold rate at a record: Titan shares slip 3% |
+HINDZINC | Silver price jump boosts Hindustan Zinc |
+MANAPPURAM MUTHOOTFIN | Gold price rally lifts Muthoot Finance, Manappuram Finance |
 - | Are SBI, HDFC, ICICI and PNB branches closed on New Year's Day? |
 - | FD Interest Rates 2027: 5 private banks that beat SBI, HDFC Bank, ICICI Bank |
 SBIN | SBI cuts FD interest rates by 25 basis points |

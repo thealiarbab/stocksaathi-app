@@ -73,7 +73,8 @@ function isSpeaking(text, hit) {
 // A headline about the market or about a number of things nobody named.
 const ROUNDUP = /\b(?:sensex|nifty|markets|stock market|d-street|dalal street|wall street)\b|\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|several|these|top|best)\s+(?:[\w-]+\s+){0,3}(?:stocks|funds|companies|firms|banks|nbfcs|lenders|ipos|airlines|picks|names)\b/i;
 // A list of prices, rates or opening days: the shops and banks in it are examples.
-const PRICE_LIST = /^(?:today['’]s\s+)?(?:gold|silver)(?:\s*(?:,|&|and)\s*(?:gold|silver))?\s+(?:rates?|prices?)\b|^(?:bank\s+)?(?:fds?|fixed deposits?)\s+(?:interest\s+)?rates?\b|\bbranches\s+(?:closed|open)\b|\bbank\s+holidays?\b/i;
+// "Gold price rally lifts Muthoot Finance" is no list.
+const PRICE_LIST = /^(?!.*\b(?:lifts?|boosts?|helps?|hurts?|drags?|weighs?|pushes|benefits?|(?:raised|hiked|cut|revised) by)\b)(?:(?:today['’]s\s+)?(?:gold|silver)(?:\s*(?:,|&|and)\s*(?:gold|silver))?\s+(?:rates?|prices?)\b|^(?:bank\s+)?(?:fds?|fixed deposits?)\s+(?:interest\s+)?rates?\b)|\bbranches\s+(?:closed|open)\b|\bbank\s+holidays?\b/i;
 /** The company a sentence begins with: "Stylam Industries will split ...". */
 function isSubject(text, hit) {
   const start = Math.max(...[...text.slice(0, hit.from).matchAll(/[.!?|]\s+/g)].map((m) => m.index + m[0].length), 0);

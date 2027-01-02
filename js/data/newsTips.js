@@ -19,8 +19,8 @@ export const TIP_RULES = [
   String.raw`\b(?:should|must|can)\s+(?:you|i|we|investors?)\s+(?:[^\s:|]+\s+){0,4}(?:buy|sell|hold|invest|subscribe|apply|exit|accumulate|book)\b`,
   String.raw`\b(?:time|opportunity|chance|reasons?)\s+to\s+(?:buy|sell|accumulate|exit|invest|enter)\b|\b(?:value|good|strong|top|best)\s+buys?\b|\bbuying\s+opportunit|\bwhere\s+to\s+invest\b`,
   // "are better bets", "when investors should buy", "accumulate on dips", "best funds for 2027"
-  String.raw`\b(?:better|best|top|safe)\s+bets\b|\baccumulat(?:e|ing)\b.{0,40}\b(?:on dips|on declines|at lower levels)\b|\brecommended\s+(?:[^\s:|]+\s+){0,2}(?:portfolios?|funds?)\b|\bbest\s+(?:[^\s:|]+\s+){0,4}funds?\s+(?:for|to)\b`,
-  String.raw`\b(?:when|where|why)\s+(?:should\s+(?:[^\s:|]+\s+){0,2}(?:investors?|you|i|we)|(?:[^\s:|]+\s+){0,2}(?:investors?|you|i|we)\s+should)\s+(?:[^\s:|]+\s+){0,2}(?:buy|sell|invest|accumulate)\b`,
+  String.raw`\b(?:better|best|top|safe)\s+bets\b|\baccumulat(?:e|ing)\b[^.;:|]{0,40}\b(?:on dips|on declines|at lower levels)\b|\brecommended\s+(?:(?:model|mutual|index|equity|debt|gold)\s+)?(?:portfolios|funds?)\b|\bbest\s+(?:[^\s:|]+\s+){0,4}(?:funds\s+(?:for|to)|fund\s+for)\b`,
+  String.raw`\b(?:when|where|why)\s+(?:should\s+(?:[^\s:|]+\s+){0,2}(?:investors?|you|i|we)|(?:[^\s:|]+\s+){0,2}(?:investors?|you)\s+should)\s+(?:[^\s:|]+\s+){0,2}(?:buy|sell|invest|accumulate)\b`,
   // "stock picks", "stock recommendations", "Broker's Call: Honasa (Buy)"
   String.raw`\b(?:stocks?|shares?|top|sector|funds?|intraday|(?:short|long)[- ]term|new year(?:\s+\d{4})?|\d{4}|diwali|muhurat|samvat(?:\s+\d{4})?|technical|experts?['’]?|analysts?['’]?|brokerages?['’]?)\s+picks?\b(?!\s+up)`,
   String.raw`\b(?:stocks?|shares?)\s+(?:recommendations?|recos?|ideas?)\b|\bintraday\s+(?:stocks?|ideas?|calls?|tips?)\b|\btrading\s+ideas?\b|\bbroker['’]?s['’]?\s+call\b|\bbrokerage\s+(?:views?|calls?|radar)\b|\bbrokerages?['’]?\s+radar\b`,

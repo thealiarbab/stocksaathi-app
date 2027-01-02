@@ -264,7 +264,7 @@ const MASK = [
   "bse midcap", "bse smallcap", "bse 500", "bse-listed", "bse listed",
   "coal stocks", "self-reliance", "self reliance", "reliance group", "reliance adag", "reliance anil", "reliance capital",
   "reliance communications", "reliance home", "reliance securities", "reliance general", "reliance mutual",
-  "anil ambani(?:['’]s|-led| led)? reliance(?! (?:power|infra))",
+  "anil ambani(?:['’]s|[- ](?:led|owned|backed|promoted|controlled|run))? reliance(?! (?:power|infra))",
   "kotak securities", "kotak institutional", "kotak mutual", "kotak amc", "kotak neo", "kotak alternate",
   "on bse", "on the bse", "nse and bse", "bse and nse", "nse, bse", "bse, nse",
 ];

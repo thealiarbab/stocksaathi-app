@@ -78,8 +78,10 @@ export async function crashRowProblem({ key, display, payload: p }) {
   if (typeof display !== "string" || !display.trim() || !textLooksSafe(display, 200)) return "query";
   if (key !== await crashQueryHash(display)) return "key";
   // Saved before 2 January 2027 it began on the day after the fall, or showed
-  // the Nifty. Read as a miss, so the next build takes its place.
-  if (/satyam/i.test(display) && !(p.dates?.[0] <= "2009-01-06")) return "starts after the fall";
+  // the Nifty. Read as a miss, so the next build takes its place. The same rule
+  // in js/features/customCrash.js.
+  const from = p.dates?.[0] || "2009-01-07";
+  if (/(?:^|[^a-z])satyam(?![a-z])/i.test(display) && from > "2009-01-06" && from < "2009-02-01") return "starts after the fall";
   if (!textLooksSafe(p.title, 80) || !p.title.trim()) return "title";
   for (const f of ["subtitle", "startLabel", "endLabel"]) if (p[f] != null && !textLooksSafe(p[f], 80)) return f;
   if (!textLooksSafe(p.description, 2000)) return "description";
