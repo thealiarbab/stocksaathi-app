@@ -652,7 +652,7 @@ export function warmSearchIndex(list) {
 export function search(query, list, opts = {}) {
   const keep = opts.filter || null;
   const t0 = performance.now();
-  const qn = norm(query).replace(/\b(price|rate) (?:today|now)\b/g, "$1");   // "tcs price today"
+  const qn = norm(query).replace(/\b(price|rate|share|stock) (?:today|now)\b/g, "$1");   // "tcs price today"
   const res = { results: [], chips: [], sortLabel: null, note: null, didYouMean: null, kind: null, needsSnapshot: false, strong: false, understood: false, ms: 0 };
   if (!String(query || "").trim()) { res.results = keep ? list.filter(keep) : list; return res; }
   // "रिलायंस", "???": nothing readable is left, and that is not every share.
@@ -895,7 +895,11 @@ export function search(query, list, opts = {}) {
 export function priceAskedOf(query, all) {
   if (!/\b(?:prices?|rate)\b/i.test(String(query || ""))) return null;
   const r = search(query, all, { filter: (it) => it.kind !== "MF" });   // the same list, so the index stays
-  return r.strong && !r.chips.length && !r.partial ? r.results[0] : null;
+  if (!r.strong || r.chips.length || r.partial) return null;
+  // Whole words only: "repo rate" is no Repono, "fair price" no Fairchem.
+  const ix = indexFor(all), id = ix.bySym.get(r.results[0].symbol);
+  const whole = (w) => (ix.vocab.get(w) || []).some((x, i) => i % 2 === 0 && x === id);
+  return nameWords(query).every((w) => whole(w) || STOP.has(w) || AFTER.test(w) || /^\d+$/.test(w)) || companyName(ix, norm(query))?.whole ? r.results[0] : null;
 }
 
 /**

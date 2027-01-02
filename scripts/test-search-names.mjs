@@ -130,6 +130,9 @@ for (const [q, sym] of [["tcs share price", "TCS"], ["what is the price of tcs",
 for (const [q, order] of [["share price", "desc"], ["highest share price", "desc"], ["lowest price stocks", "asc"], ["price below 50", "asc"], ["most expensive share", "desc"], ["cheapest share by price", "asc"]])
   check(`ask: ${q} is sorted`, () => { assert.deepEqual([sortedAsk(q)?.metric, sortedAsk(q)?.order], ["price", order]); assert.equal(priceAskedOf(q, all), null); });
 
+for (const q of ["repo rate", "interest rate", "fair price stock"]) check(`ask: ${q} is no company`, () => assert.equal(priceAskedOf(q, all), null));
+for (const [q, sym] of [["price of zomato share today", "ETERNAL"], ["jio share price", "JPL"], ["asian paints share price", "ASIANPAINT"], ["price of 10 shares of tcs", "TCS"], ["m&m share price", "M&M"]]) check(`ask: ${q}`, () => assert.equal(priceAskedOf(q, all)?.symbol, sym));
+
 // ---- The Markets page: other words drop Saathi's answer, a late one too
 {
   const page = read("js/pages/stocks.js").replace(/\r\n/g, "\n");
