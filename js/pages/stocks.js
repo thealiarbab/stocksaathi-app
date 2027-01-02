@@ -832,7 +832,7 @@ export function renderStocks(main) {
         continue;
       }
       if (q.pricePaise != null) {
-        priceEl.textContent = (viewMode === "rows" ? formatPrice : formatRupees)(q.pricePaise);
+        priceEl.textContent = formatPrice(q.pricePaise);
       }
       const changeEl = card.querySelector(".stock-change");
       if (changeEl && q.changePct != null) {
@@ -2742,7 +2742,7 @@ function renderStockCard(inst, state, wlSet) {
   // MF NAV fallback: MFs never get a live quote (they're filtered out of
   // symbolsToPoll() because Yahoo has no MF intraday data). Without this
   // fallback the card showed "—" + "NAV NAV" — visible nonsense.
-  // inst.nav is rupees from AMFI; convert to paise so formatRupees works.
+  // inst.nav is rupees from AMFI; convert to paise for formatPrice.
   const navFallbackPaise = inst.kind === KIND_MF ? navToPaise(inst.nav) : null;
   const price = hasLive ? quote.pricePaise : navFallbackPaise;
   const change = quote?.changePct ?? getTodayChange(inst.symbol);

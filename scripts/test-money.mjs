@@ -41,7 +41,7 @@ eq(formatQty(100, "MF"), "100", "whole units");
 // both decimals): "₹1,070" stood in the Markets list until 2 January 2027.
 for (const f of readdirSync(new URL("../js/pages/", import.meta.url), { recursive: true }).map((x) => String(x).replace(/\\/g, "/")).filter((x) => x.endsWith(".js") && !/^admin/.test(x))) {
   const bare = readFileSync(new URL(`../js/pages/${f}`, import.meta.url), "utf8")
-    .match(/formatRupees\((?:[\w.]*\.)?(?:price|curPrice|curPx|curNavPaise|pricePaise|avgCost|avgCostPaise|low|high|mfDelta|dayChangeVal)(?:\)|, \{ sign: true \}\))/g);
+    .match(/formatRupees\)\(|formatRupees\((?:[\w.]*\.)?(?:price|curPrice|curPx|curNavPaise|pricePaise|avgCost|avgCostPaise|low|high|mfDelta|dayChangeVal)(?:\)|, \{ sign: true \}\))/g);
   eq(bare, null, `js/pages/${f}: a share price without both decimals`);
 }
 
