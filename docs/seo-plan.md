@@ -95,7 +95,7 @@ from the repo and the production database on 2026-11-02.
 | "Invest in real Indian stocks and crypto" | onboarding | Crypto is not tradable. Fixed (Phase 2). |
 | "No third-party analytics" | privacy policy | Vercel Web Analytics is loaded. Flagged to owner. |
 | Masters' Union AI Buildathon | — | Owner instruction: never mention. |
-| Anything about lessons, courses, modules or quizzes | — | StockSaathi has none. Never imply a curriculum. |
+| Anything about lessons, courses, modules or quizzes | — | StockSaathi has no lessons, courses, modules or tests. The guides in /learn have short questions to ask yourself, without marks. Never imply a curriculum. |
 | "Send virtual cash to friends", redeem codes | llms.txt | Feature removed 2026-10-17. Removed from llms.txt (2026-11-02). |
 | "Pauses you before a panic-sell" | §2 claim 6, llms.txt, WebApplication featureList | Pause removed 2026-10-24. Reworded (2026-11-02). |
 | Any user count ("N users", "thousands of students", signup/trade/replay totals) | — | Owner, 2026-11-02: never publish counts. Percentages and rankings only (§2 claim 18). |
