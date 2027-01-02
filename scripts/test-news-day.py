@@ -90,5 +90,13 @@ store[("YESBANK", FULL)] = {"items": late[:12], "done": True, "clock": 2}
 items, final = news.company_day("YESBANK", FULL, at("2027-01-02 10:00"))
 check("a day saved with the wrong stories heals", (final, [h for h in heads(own) if h not in heads(items)], [h for h in heads(items) if h in heads(late)]), (True, [], []))
 
+# Saathi's notes: one under the same headline but older than the feeds is another story's.
+asked_for = []
+news._supa_key = lambda: "k"
+news._supa_http.request = lambda method, path, **kw: (asked_for.append(path), (200, b"[]"))[1]
+news.load_takes(["a_1"])
+since = news.urllib.parse.parse_qs(news.urllib.parse.urlparse(asked_for[0]).query).get("created_at", [""])[0]
+check("only notes of the last four days", since[:4] == "gte." and abs(datetime.fromisoformat(since[4:].replace("Z", "+00:00")).timestamp() - (news.time.time() - 4 * 86400)) < 60, True)
+
 print(f"{failed} faults" if failed else "news of a finished day: ok")
 sys.exit(1 if failed else 0)

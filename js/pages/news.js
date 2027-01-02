@@ -63,6 +63,9 @@ const VIEWPORT_DWELL_MS = 350;
 // v2: takes written from the articles. v1 held headline-only takes.
 const TAKES_LS = "ss_news_takes_v2";
 const TAKES_MAX = 800;
+// The feeds hold three days: an older note is about an older story that had the
+// same headline. Same limit in api/ai.js and handlers/news.py.
+const TAKE_MAX_AGE_MS = 4 * 86_400_000;
 try { localStorage.removeItem("ss_news_takes_v1"); } catch {}
 function loadStoredTakes() {
   try { return JSON.parse(localStorage.getItem(TAKES_LS) || "{}") || {}; } catch { return {}; }
@@ -91,7 +94,7 @@ function seedTakes(items) {
   const tag = langTag();
   for (const n of items) {
     const hk = headlineKey(n.headline);
-    const s = stored[tag + hk];
+    const s = Date.now() - (stored[tag + hk]?.at || 0) < TAKE_MAX_AGE_MS ? stored[tag + hk] : null;
     let take = aiTags.get(hk);
     if (!take?.tldr) {
       take = n.take?.tldr ? asTake(n.take.sentiment, n.take.tldr, n.take.impacts, n.take.about) : s?.t ? asTake(s.s, s.t, s.i, s.a) : null;

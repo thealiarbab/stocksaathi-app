@@ -247,10 +247,13 @@ def load_takes(keys):
         return {}
     headers = {"apikey": key, "Authorization": "Bearer " + key}
     found = {}
+    # An older note was written for an older story with the same headline.
+    since = (datetime.now(timezone.utc) - timedelta(days=4)).strftime("%Y-%m-%dT%H:%M:%SZ")
     for i in range(0, len(keys), TAKE_CHUNK):
         chunk = keys[i:i + TAKE_CHUNK]
         q = ("/rest/v1/ai_response_cache?select=cache_key,payload&bucket=eq.news_tldr"
-             "&cache_key=in.(" + ",".join(urllib.parse.quote(k) for k in chunk) + ")")
+             "&created_at=gte." + since
+             + "&cache_key=in.(" + ",".join(urllib.parse.quote(k) for k in chunk) + ")")
         try:
             status, body = _supa_http.request("GET", q, headers=headers, timeout=5)
         except Exception as e:
