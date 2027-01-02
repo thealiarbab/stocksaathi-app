@@ -159,7 +159,7 @@ function keepSessionWhenBusy(url, res) {
   if (json && res.status < 500 && res.status !== 429) return res;
   return new Response("", { status: 503, statusText: "Sign-in service busy" });
 }
-function sbFetch(input, init = {}) {
+export function sbFetch(input, init = {}) {
   const url = typeof input === "string" ? input : (input?.url || "");
   if (!/\/(auth|rest)\/v1\//.test(url)) return fetch(input, init);
   const ctrl = new AbortController();
@@ -217,7 +217,7 @@ async function createSb() {
 // A signed-in student keeps AI answers during an abuse lockdown (which then
 // covers logged-out traffic only) and is limited per account instead. The
 // token already sits in localStorage, so this adds no new exposure.
-function setApiAuthCookie(token) {
+export function setApiAuthCookie(token) {
   try {
     document.cookie = token
       ? `ss_at=${token}; Path=/api; Max-Age=3600; Secure; SameSite=Strict`

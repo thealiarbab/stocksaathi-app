@@ -24,7 +24,7 @@ const STUBS = {
   "components/morph.js": `export const morphHtml = (el, html) => { el.innerHTML = html; };`,
   "components/toast.js": `export const toast = (x) => { globalThis.__t.toasts.push(x.message); };`,
   "db/supabase.js": `const c = () => globalThis.__t.client;
-    export const sb = async () => c(), sbSignedIn = async () => (globalThis.__t.signedIn ? c() : null), isSupabaseEnabled = async () => true, hasServer = () => true,
+    export const sb = async () => c(), sbSignedIn = async () => (globalThis.__t.signedIn ? c() : null), isSupabaseEnabled = async () => true, hasServer = () => true, sbFetch = (...a) => fetch(...a), setApiAuthCookie = () => {},
       signInState = async () => "ok", sbRealtime = async () => null, sbUser = async () => null, sbProfile = async () => null,
       notDone = () => "", rupeesToPaise = (r) => Math.round(r * 100), NO_ANSWER = /x/;`,
 };

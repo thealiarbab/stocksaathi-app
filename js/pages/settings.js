@@ -332,8 +332,9 @@ export function renderSettings(main) {
     pwForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const cur = pwForm.querySelector("#pw-cur")?.value || "";
-      const nxt = pwForm.querySelector("#pw-new").value;
-      const rep = pwForm.querySelector("#pw-new2").value;
+      // Without blanks at the ends, as at sign-up and at a reset.
+      const nxt = pwForm.querySelector("#pw-new").value.trim();
+      const rep = pwForm.querySelector("#pw-new2").value.trim();
       const msg = root.querySelector("#pw-msg");
       const btn = pwForm.querySelector("button[type=submit]");
       if (user.hasPassword !== false && !cur) { msg.innerHTML = `<div class="error-msg">Enter your current password.</div>`; return; }

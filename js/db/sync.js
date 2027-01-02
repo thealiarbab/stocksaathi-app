@@ -93,7 +93,7 @@ export async function bootSync() {
   // to the tab and NOTHING reached Supabase again (no order, not even
   // telemetry): "The server didn't answer in time". Supabase's docs say the
   // same: defer the work with setTimeout. So the callback only schedules.
-  client.auth.onAuthStateChange((event, session) => {
+  const authChanged = (event, session) => {
     setTimeout(async () => {
       try {
         const wasSignedIn = !!currentUser() || unconfirmed;      // unconfirmed: a no that came after the 5 s below
@@ -117,6 +117,12 @@ export async function bootSync() {
         }
       } catch (e) { console.warn("[sync] auth change handling failed:", e?.message || e); }
     }, 0);
+  };
+  client.auth.onAuthStateChange(authChanged);
+  // Signed out in another tab without internet: the library tells nobody then,
+  // and only the stored sign-in is gone. This tab clears itself all the same.
+  window.addEventListener("storage", (e) => {
+    if (e.key === "ss.sb.session.v1" && e.newValue === null) authChanged("SIGNED_OUT", null);
   });
 
   // Initial boot — if already logged in, load everything. Bounded
@@ -206,6 +212,7 @@ async function loadOnce() {
     // populated by refreshCurrentUser(), which bootSync + the
     // onAuthStateChange handler both call.
     let uid = currentUser()?.id || null;
+    const known = !!uid;
     if (!uid) {
       try {
         const { data: userData } = await authWithTimeout(
@@ -254,6 +261,11 @@ async function loadOnce() {
         .select("id,symbol,ex_date,kind,nr,qty,rupees,value_paise,pay_on,status,paid_at")
         .eq("user_id", uid).in("status", ["coming", "paid"]).order("ex_date", { ascending: false }).limit(1000),
     ]);
+
+    // Signed out during the reading, here or in another tab: nothing of it may
+    // be kept in this browser any more. Somebody else is in: read for him.
+    const now = currentUser()?.id;
+    if (now ? now !== uid : known) { if (now) _again = true; return false; }
 
     // Every account has a portfolio row. None at all and nothing in the lists
     // means the sign-in could not be renewed and the reads went out as a

@@ -226,6 +226,10 @@ jobs:
       # in the browser; a new saved key must be listed as personal or device.
       - name: Logout clears the browser
         run: node scripts/test-logout-cleanup.mjs
+      # Google on a network that blocks the database, a sign-out without internet
+      # with a second tab open, leaving the code page, a lock for one account.
+      - name: Signing in on a shared computer and a weak line
+        run: node scripts/test-sign-in.mjs
       # Back closes the sheet or box on top and the page stays; a new one that
       # covers the page without js/layers.js fails.
       - name: Back closes what is on top
