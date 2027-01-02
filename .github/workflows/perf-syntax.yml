@@ -283,6 +283,9 @@ jobs:
       # Saathi's note. And one finished day's reports, kept for good.
       - name: News, which company a story is about
         run: node scripts/test-news-about.mjs && node scripts/test-news-notes.mjs && python3 scripts/test-news-day.py && python3 scripts/test-weekly-report.py
+      # The email about a filled order: a split, a new name, a reset since then.
+      - name: Order email, what changed since the fill
+        run: python3 scripts/test-fill-email.py
 
   prompt-version-sync:
     name: CURRENT_PROMPT_VERSION matches across customCrash.js and pregen-crashes.mjs
