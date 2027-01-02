@@ -33,8 +33,8 @@ function english(s) {
 
 const UNIT = String.raw`(?:lakh crores?|crores?|cr|lakhs?|lacs?|thousand|k)\b`;
 export const AMT = String.raw`(?:rs\.?\s*|inr\s*)?(\d+(?:\.\d+)?\s*(?:${UNIT})?)(?:\s*(?:rs|rupees?|inr)\b)?`;
-// "100 rupaye se kam", "100 ke andar": under 100. "3% se kam" as well.
-const THEN_UNDER = new RegExp(String.raw`((?:\brs\.?\s*|\b)\d+(?:\.\d+)?\s*(?:%|${UNIT})?(?:\s*(?:rs|rupees?)\b)?)\s*\b(?:se (?:kam|niche)|ke (?:andar|niche))\b`, "g");
+// "100 rupaye se kam", "100 se sasta", "100 ke andar": under 100. "3% se kam" as well.
+const THEN_UNDER = new RegExp(String.raw`((?:\brs\.?\s*|\b)\d+(?:\.\d+)?\s*(?:%|${UNIT})?(?:\s*(?:rs|rupees?)\b)?)\s*\b(?:se (?:kam|niche|sast[aei])|ke (?:andar|niche))\b`, "g");
 
 /** "5k", "2 lakh", "1.5 crore" in rupees; null for nothing or zero. */
 export function parseAmount(raw) {
