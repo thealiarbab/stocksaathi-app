@@ -2020,7 +2020,13 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
     on(mfAmt, "input", updateEstimate);
   }
   const mfRedeem = main.querySelector("#mf-redeem-input");
-  if (mfRedeem) on(mfRedeem, "input", () => { ui.mfTyped = { side: "SELL", text: mfRedeem.value }; paintHeadsUp(main, inst, symbol, curPrice); });
+  // Everything he holds, typed by hand, is no amount of its own: with another NAV
+  // it is another number, and the box shows that one.
+  if (mfRedeem) on(mfRedeem, "input", () => {
+    const all = holding ? Math.floor(holding.qty * curPrice / 100) : 0, amount = parseFloat(mfRedeem.value);
+    ui.mfTyped = all && amount >= all && amount < all + 1 ? null : { side: "SELL", text: mfRedeem.value };
+    paintHeadsUp(main, inst, symbol, curPrice);
+  });
 
   // MF Invest button — converts ₹ amount → unit count at current NAV,
   // then routes through the standard reviewTrade flow with that unit count.
