@@ -4319,7 +4319,7 @@ def _star_off(page, name):
 
 def watch_gone_old(browser):
     print("\n-- old look: a share that left the exchange in the Watchlist")
-    for w, h, view in ((360, 740, "tiles"), (420, 800, "cards"), (768, 900, "tiles"), (1280, 800, "tiles"), (1280, 800, "cards"), (768, 900, "cards"), (360, 740, "cards")):
+    for w, h, view in ((360, 740, "tiles"), (420, 800, "tiles"), (420, 800, "cards"), (768, 900, "tiles"), (1280, 800, "tiles"), (1280, 800, "cards"), (768, 900, "cards"), (360, 740, "cards")):
         name = "%s %d" % (view, w)
         page = _watchlist(browser, 0, w, h, view)
         _watch_checks(page, name)
@@ -4332,7 +4332,7 @@ def watch_gone_old(browser):
 
 def watch_gone_new(browser):
     print("\n-- new look: a share that left the exchange in the Watchlist, on Explore and in More")
-    for w, h in ((360, 740), (1280, 800)):
+    for w, h in ((360, 740), (420, 800), (1280, 800)):
         name = "rows %d" % w
         page = _watchlist(browser, 1, w, h)
         _watch_checks(page, name)
