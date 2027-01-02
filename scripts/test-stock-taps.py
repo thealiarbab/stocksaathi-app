@@ -5081,6 +5081,12 @@ def search_words(browser):
                 shot(page, "enter-" + words.replace(" ", "-"))
             if words == "uti nifty 50":
                 check(name + ": Enter on uti nifty 50 is the UTI fund, not Maruti", "MARUTI" not in at and (at.startswith("/stocks/MF_") or (len(s["rows"]) >= 2 and "UTI Nifty 50" in s["names"][0])), [at, s["names"][:3]])
+                page.locator("#stocks-search").click()
+                page.keyboard.press("End")
+                page.keyboard.type(" direct", delay=45)
+                page.wait_for_timeout(700)
+                s = page.evaluate(GRID)
+                check(name + ": one more word behind it keeps the funds on the screen", s["q"] == "uti nifty 50 direct" and s["focus"] and len(s["rows"]) >= 1 and "UTI Nifty 50" in s["names"][0], [s["q"], s["names"][:3], s["text"][:120]])
             elif words == "oil":
                 check(name + ": Enter on oil lists the industry with Oil India first", s["rows"][:1] == ["OIL"] and len(s["rows"]) > 10, [at, s["names"][:3]])
                 top = page.evaluate("document.querySelector('#stocks-grid-host').getBoundingClientRect().top - document.querySelector('#nav-root').getBoundingClientRect().bottom")

@@ -1190,13 +1190,15 @@ export function renderStocks(main) {
   // late-resolving callback that calls render() to decide whether
   // to skip a redundant render that would wipe hydrated cards.
   // Search helpers used by the box, the dropdown and the summary line.
-  let _wordTab = null;   // { from, to }: the tab typed words opened, and the one before
+  let _wordTab = null;   // { from, to, q }: the tab typed words opened, the one before, and the words when Enter did it
   function applyQueryKind(q) {
     const k = queryKind(q);
     if (k === "INDEX") ensureMfUniverseLoaded();   // the ETFs tab then lists the index mutual funds too
     const target = k === "MF" ? KIND_MF : k === "ETF" || k === "INDEX" ? KIND_ETF : null;
     // The words chose the tab ("index fund" opens ETFs). Other words give the
-    // student's own tab back, unless they tapped a tab since.
+    // student's own tab back, unless they tapped a tab since. More words behind
+    // the ones Enter was tapped on ("uti nifty 50", then "direct") stay there.
+    if (!target && _wordTab?.q && filter.kind === _wordTab.to && q.startsWith(_wordTab.q)) return false;
     const own = !target && _wordTab && filter.kind === _wordTab.to ? _wordTab.from : null;
     if (!target) _wordTab = null;
     const next = target || own;
@@ -1678,7 +1680,7 @@ export function renderStocks(main) {
         const by = !inTab.length && filter.kind === KIND_EQUITY && !onlyIndex(q) && _lastSearch?.elsewhere?.by;
         if (by && !by[KIND_EQUITY]) {
           filter.kind = (by[KIND_MF] || 0) > (by[KIND_ETF] || 0) ? KIND_MF : KIND_ETF;
-          _wordTab = { from: KIND_EQUITY, to: filter.kind };
+          _wordTab = { from: KIND_EQUITY, to: filter.kind, q };
           filter.q = q; filter.sector = "all"; visibleCount = PAGE_SIZE;
           if (filter.kind === KIND_MF) loadFunds(); else leaveGoal();
           render();
