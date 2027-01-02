@@ -619,7 +619,8 @@ function tierOf(it) {
   if (n & 1) return 5; if (n & 2) return 4; if (n & 8) return 3; if (n & 4) return 2; if (n & 16) return 1; return 0;
 }
 function prominence(it, s) {
-  return tierOf(it) * 4 + (s?.mc ? Math.log10(s.mc + 1) * 1.5 : 0) + (it.kind === "MF" ? -25 : 0);
+  return tierOf(it) * 4 + (s?.mc ? Math.log10(s.mc + 1) * 1.5 : 0) + (it.kind === "MF" ? -25 : 0)
+    - (it.kind === "EQUITY" && /DVR/.test(it.symbol) ? 1 : 0);   // the ordinary share before its twin with other votes
 }
 
 // ---------------------------------------------------------------------------

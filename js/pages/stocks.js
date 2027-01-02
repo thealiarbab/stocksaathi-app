@@ -235,6 +235,8 @@ export function renderStocks(main) {
     const urlQ = new URLSearchParams(location.search).get("q");
     if (urlQ && urlQ.trim()) { filter.q = urlQ.trim().slice(0, 80); filter.kind = "EQUITY"; filter.sector = "all"; }
   } catch {}
+  // Saathi's answer of the last visit was for other words than the link's.
+  if (aiSearch && filter.q.trim() !== aiSearchQuery) { aiSearch = null; aiSearchQuery = ""; }
   if (isUi2()) {
     // Back from a stock into the list lands on the entry openList() pushed.
     // Any other way in (the tab bar, a link, a reload) starts on Explore, with

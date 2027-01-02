@@ -65,6 +65,7 @@ for (const [q, sym] of [["nse", "NSE"], ["nse share price", "NSE"], ["bse", "BSE
   ["inox india", "INOXINDIA"], ["urban company", "URBANCO"], ["are&m", "ARE&M"], ["d-link india", "DLINKINDIA"], ["taj", "INDHOTEL"], ["taj hotels", "INDHOTEL"],
   ["gujarat gas", "GUJENERGY"], ["visa steel", "VISACHROME"], ["swan energy", "SWANCORP"], ["suven pharma", "COHANCE"], ["maharashtra scooters", "BAJAJNIV"], ["gujgasltd", "GUJENERGY"]])
   check(`${q} is ${sym}`, () => { assert.equal(first(q), sym); assert.ok(find(q).strong, "Enter does not open it"); });
+check("jain irrigation systems is the ordinary share", () => assert.equal(first("jain irrigation systems"), "JISLJALEQS"));
 check("icici prudential life", () => assert.equal(first("icici prudential life"), "ICICILIFE"));
 check("taj gvk keeps its page", () => assert.equal(first("taj gvk"), "KRISHNAGVK"));
 check("oil is the ticker of one company and an industry", () => { const r = find("oil"); assert.equal(r.results[0].symbol, "OIL"); assert.equal(r.strong, false); assert.deepEqual(r.chips.map((c) => c.label), ["Oil & Gas"]); assert.ok(r.results.length > 30); });
@@ -140,6 +141,7 @@ for (const [q, order] of [["share price", "desc"], ["highest share price", "desc
   check("an answer on its way is stopped", () => { assert.deepEqual(run({ aiSearch: null, aiSearchLoading: true, aiSearchQuery: "phones", aiSearchAbort: abort, q: "tata" }), { r: true, aiSearch: null, aiSearchLoading: false, aiSearchQuery: "" }); assert.equal(stopped, 1); });
   const typing = page.slice(page.indexOf('searchEl.addEventListener("input"'));
   check("typing goes through it", () => assert.match(typing.slice(0, 3000), /dropped = dropAnswer\(newQ\)[\s\S]*if \(dropped\) \{/));
+  check("a link with other words comes without the last answer", () => { const open = page.match(/\n {2}if \(aiSearch && filter\.q[^\n]+/)?.[0] || ""; const go = (q) => new Function("filter", "aiSearchQuery", `let aiSearch = 1;${open}\nreturn aiSearch;`)({ q }, "phones"); assert.equal(go("under 500"), null); assert.equal(go("phones "), 1); });
   // The best known ETFs stand near the top under a ticker that is still listed.
   const known = page.match(/ETF_PROMINENCE = \{([^}]+)\}/)[1].match(/[A-Z][A-Z0-9]+(?=:)/g), etfs = new Set(shares.filter((r) => r.kind === "ETF").map((r) => r.symbol));
   check("the best known ETFs are listed", () => assert.deepEqual(known.filter((s) => !etfs.has(s)), []));
