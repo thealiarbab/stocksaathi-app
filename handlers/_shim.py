@@ -81,6 +81,7 @@ ROUTES = {
     "admin-warm-quotes": "admin-warm-quotes",
     "admin-ingest-eod": "admin-ingest-eod",
     "admin-warm-funds": "admin-warm-funds",
+    "admin-split-watch": "admin-split-watch",
     "match-orders": "match-orders",
     "fill-email": "fill-email",
     "weekly-report": "weekly-report",

@@ -57,6 +57,8 @@ function storedConfig() {
     return c?.supabaseUrl && c?.supabaseAnonKey ? c : null;
   } catch { return null; }
 }
+/** Is there a server at all? sb() also gives null when its code did not load. */
+export const hasServer = () => !!(_config || pageConfig() || storedConfig());
 function fetchConfig() {
   return fetch("/api/config", { cache: "no-store" })
     .then(r => r.ok ? r.json() : {})

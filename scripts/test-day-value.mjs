@@ -23,6 +23,12 @@ const sold = { ...A, qty: 0, pxPaise: null };
 r = dayValueLine({ nowValuePaise: 152000, items: [sold, { ...A, sym: "B" , qty: 0 }], trades: [{ ...buy, side: "SELL", qty: 10, valuePaise: 102000 }], now: T("09:27") });
 ok("a sale counts from its own time", near(r, "09:20") === 50000 + 101000 && near(r, "09:25") === 152000 && r.pts[0].v === 150000, r.pts);
 
+// 1,000.00 of dividend comes at 09:16: not there at the close before, and no gain of the shares.
+r = dayValueLine({ nowValuePaise: 50000 + 103000 + 100000, items: [A], dividends: [{ paise: 100000, ts: T("09:16") }], now: T("09:27") });
+ok("a dividend counts from its own time", r.pts[0].v === 150000 && near(r, "09:20") === 251000 && r.pts.at(-1).v === 253000, r.pts);
+r = dayValueLine({ nowValuePaise: 253000, items: [A], dividends: [{ paise: 100000, ts: T("09:16", "2026-12-26") }], now: T("11:00", "2026-12-26") });
+ok("one that came after the session moves nothing in it", r.pts[0].v === 250000 && r.pts.at(-1).v === 253000, r.pts[0]);
+
 // Not possible without inventing a price.
 ok("moved, but no prices from the day: no line", dayValueLine({ nowValuePaise: 1, items: [A, { sym: "C", qty: 1, pxPaise: 500, prevPaise: 400, bars: [], quoteTs: T("10:00") }], now: T("10:00") }) === null);
 ok("yesterday's close not known: no line", dayValueLine({ nowValuePaise: 1, items: [{ ...A, prevPaise: null }], now: T("10:00") }) === null);

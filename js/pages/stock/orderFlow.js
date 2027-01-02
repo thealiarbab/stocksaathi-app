@@ -33,6 +33,8 @@ import { escapeHtml } from "./html.js";
 import { ui, qtySelectorHandle } from "./store.js";
 import { rememberWanted } from "../../features/wantedPage.js";
 import { openLayer } from "../../layers.js";
+import { setOrderChecking } from "../../features/orderWay.js";
+import { orderClear } from "../../features/unclearOrders.js";
 
 // The host page's redraw function. Until a page sets it, a redraw does nothing.
 let render = () => {};
@@ -63,6 +65,7 @@ async function withRequestTimeout(promiseFactory, { timeoutMs, timeoutMessage })
 async function orderLandedAfterTimeout(symbol, side, qty, key) {
   try {
     const row = key ? await orderByKey(key) : null;
+    if (row) orderClear(key);      // he is told here
     if (row != null) return row && row.status !== "cancelled" ? row : null;
     const list = await listPendingOrders();
     const since = Date.now() - 2 * 60_000;
@@ -75,11 +78,16 @@ async function orderLandedAfterTimeout(symbol, side, qty, key) {
 // so a slow connection does not hold the student on the page; the read goes on
 // and the portfolio page draws itself again when it lands.
 async function reloadAfterOrder() {
-  const load = import("../../db/sync.js").then((m) => m.loadAllFromDb({ fresh: true }))
+  const load = import("../../db/sync.js").then((m) => m.loadAllFromDb({ afterOrder: true }))
     .catch((e) => console.warn("[order] reload after the order failed:", e?.message || e));
   await Promise.race([load, new Promise((r) => setTimeout(r, 3000))]);
 }
-const ORDER_TIMEOUT_MS = 30_000;
+// The answer is about an earlier try that got none (limitOrders.js).
+const earlierLine = (res) => res?.earlier ? " This is the order from your first try. No second one was placed." : "";
+// Only for a call that hangs: looking for an earlier order (6 s) and sending
+// (22 s, twice when the earlier one was cancelled) end by themselves before.
+// Given up sooner, the order went in later and nobody said so.
+const ORDER_TIMEOUT_MS = 60_000;
 const ORDER_TIMEOUT_MSG = "The server didn't answer in time, so we couldn't confirm this order. Check pending orders on your Portfolio before placing it again.";
 
 // Fund buys and redemptions are orders at any hour: units are allotted at
@@ -89,7 +97,7 @@ const ORDER_TIMEOUT_MSG = "The server didn't answer in time, so we couldn't conf
 // after hours, and then as a price limit on the NAV.
 async function placeMfOrder(inst, side, units, navPaise, amountPaise, { sellAll = false } = {}) {
   if (_tradeInFlight) { orderEnd("ignored_in_flight"); return; }
-  _tradeInFlight = true;
+  inFlight(true);
   const btn = document.getElementById(side === "BUY" ? "mf-invest-btn" : "mf-redeem-btn");
   const label = btn?.textContent;
   if (btn) { btn.disabled = true; btn.textContent = "Placing…"; }
@@ -100,7 +108,7 @@ async function placeMfOrder(inst, side, units, navPaise, amountPaise, { sellAll 
     toast({ kind: "error", message: e?.message || "Couldn't place the fund order.", duration: 6000 });
     if (btn) { btn.disabled = false; btn.textContent = label; }
   } finally {
-    _tradeInFlight = false;
+    inFlight(false);
   }
 }
 
@@ -111,7 +119,7 @@ async function placeMfOrder(inst, side, units, navPaise, amountPaise, { sellAll 
 async function sendMfOrder(inst, side, units, navPaise, amountPaise, sellAll, tell) {
   const from = location.pathname;
   const res = await withRequestTimeout(
-    () => placeLimitOrder({ symbol: inst.symbol, side, qty: units, limitPricePaise: navPaise, orderType: "MF", amountPaise: side === "BUY" ? amountPaise : null, sellAll }),
+    () => placeLimitOrder({ symbol: inst.symbol, side, qty: units, limitPricePaise: navPaise, orderType: "MF", amountPaise: side === "BUY" ? amountPaise : null, sellAll, label: inst.name }),
     { timeoutMs: ORDER_TIMEOUT_MS, timeoutMessage: ORDER_TIMEOUT_MSG },
   ).catch(async (e) => {
     const row = e?.isTimeout || e?.message === ORDER_TIMEOUT_MSG ? await orderLandedAfterTimeout(inst.symbol, side, units, e.key) : null;
@@ -122,9 +130,9 @@ async function sendMfOrder(inst, side, units, navPaise, amountPaise, sellAll, te
     ? new Date(`${res.nav_from_date}T12:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })
     : null;
   headsUpPlaced(inst.symbol, side);
-  await tell(side === "BUY"
+  await tell((side === "BUY"
     ? `Order placed: ${formatPrice(amountPaise)} into ${inst.name}. Units are allotted at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it. They come on the trading day after that NAV, from 9:15 AM.`
-    : `Redemption placed: ${formatQty(Number(res?.qty) || units, "MF")} units. Paid out at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it. The money comes on the trading day after that NAV, from 9:15 AM.`);
+    : `Redemption placed: ${formatQty(Number(res?.qty) || units, "MF")} units. Paid out at the ${navDay ? `${navDay} NAV` : "next NAV"} or the next one published after it. The money comes on the trading day after that NAV, from 9:15 AM.`) + earlierLine(res));
   await reloadAfterOrder();
   if (location.pathname === from) go("/portfolio");       // not if the student went on reading elsewhere
   offerPushLater({ symbol: inst.symbol, path: "mf" });
@@ -248,6 +256,7 @@ async function promptSignupToTrade(symbol) {
 // double tap there placed two orders. Found 2026-09-27: two identical
 // Rs 10,000 liquid-fund orders from one user, created 50 ms apart.
 let _tradeInFlight = false;
+function inFlight(on) { _tradeInFlight = on; setOrderChecking(on); }
 
 // "Opens Tue 9:15 AM" -> "Tue 9:15 AM", for use inside a sentence.
 function openWhen(ms) {
@@ -350,7 +359,7 @@ async function reviewTrade(inst, symbol, curPrice, holding) {
     track("order_result", symbol, { outcome: "ignored_in_flight", ok: false, side: ui.side, path: orderPath(inst) });
     return;
   }
-  _tradeInFlight = true;
+  inFlight(true);
   // Busy from the first tap until this returns: the checks below can wait on
   // the network for several seconds before anything else shows.
   setTradeBusy("Checking…");
@@ -364,7 +373,7 @@ async function reviewTrade(inst, symbol, curPrice, holding) {
   try {
     return await _reviewTrade(inst, symbol, curPrice, holding);
   } finally {
-    _tradeInFlight = false;
+    inFlight(false);
     setTradeBusy(null);
   }
 }
@@ -399,10 +408,12 @@ function setTradeBusy(label) {
 const splitStop = (symbol, madeAt = null) => orderStop(getState(), symbol, getCachedQuotes([symbol])[symbol], madeAt);
 
 async function _reviewTrade(inst, symbol, curPrice, holding) {
+  const from = location.pathname;
   const plan = await checkOrder(inst, symbol, curPrice, holding, { askPast: false });
   if (!plan) return;
-  if (plan.path === "market" || plan.path === "limit") { showConfirm(inst, symbol, plan); return; }
-  await sendOrder(inst, symbol, plan);
+  // He went to another page during the checks: no box over that one.
+  if (location.pathname !== from) { orderEnd("cancelled", { at: "left_page" }); return; }
+  showConfirm(inst, symbol, plan);
 }
 
 // Every check before an order, and how it will go in. Returns a plan
@@ -471,7 +482,7 @@ async function checkOrder(inst, symbol, curPrice, holding, {
         : "Not enough cash to reserve for this AMO.", duration: 6000 });
       return null;
     }
-    return { path: "amo", madeAt, side, qty, atOpen, limitPaise, rounded: fit?.rounded, holdPaise, pricePaise: curPrice, when: openWhen(ms), openPrice: openPriceWords(ms) };
+    return { path: "amo", madeAt, side, qty, atOpen, limitPaise, rounded: fit?.rounded, holdPaise, pricePaise: curPrice, when: openWhen(ms), openPrice: openPriceWords(ms), opensAt: +(ms.nextOpenAt || 0) };
   }
 
   // ---- Limit order path — DB RPC reserves cash and records order --------
@@ -539,8 +550,8 @@ async function checkOrder(inst, symbol, curPrice, holding, {
   return { path: "market", madeAt, side, qty, pricePaise: curPrice };
 }
 
-// Send a plan from checkOrder. Market and limit orders go straight in here (the
-// old look asks in its Confirm box first, see showConfirm). o.quiet: the order
+// Send a plan from checkOrder. Every order goes straight in here (the old look
+// asks in its Confirm box first, see showConfirm). o.quiet: the order
 // steps say how it went in their own slider: o.onBooked(message, result) once
 // the order is in, o.onFailed(message) if it is not, and no toast either way.
 async function sendOrder(inst, symbol, plan, o = {}) {
@@ -577,9 +588,9 @@ async function sendOrder(inst, symbol, plan, o = {}) {
       console.log("[AMO] placed", res);
       if (!atOpen && res?.limit_price_paise > 0) limitPaise = Number(res.limit_price_paise);   // as it was booked
       headsUpPlaced(symbol, side);
-      const message = atOpen
+      const message = (atOpen
         ? `Queued: ${side} ${formatQty(qty, inst.kind)} ${symbol} at the open (${plan.when}).`
-        : `AMO queued: ${side} ${formatQty(qty, inst.kind)} ${symbol} @ ${formatPrice(limitPaise)}. Fills from the open (${plan.when}) once the price gets there.`;
+        : `AMO queued: ${side} ${formatQty(qty, inst.kind)} ${symbol} @ ${formatPrice(limitPaise)}. Fills from the open (${plan.when}) once the price gets there.`) + earlierLine(res);
       // The steps play their "queued" moment before the page changes.
       if (o.quiet) await o.onBooked?.(message, { pricePaise: atOpen ? plan.pricePaise : limitPaise });
       else toast({ kind: "success", message, duration: 5000 });
@@ -623,7 +634,7 @@ async function sendOrder(inst, symbol, plan, o = {}) {
     });
     if (res?.limit_price_paise > 0) limitPaise = Number(res.limit_price_paise);   // as it was booked
     headsUpPlaced(symbol, side);
-    const message = `${side} limit placed: ${formatQty(qty, inst.kind)} ${symbol} @ ${formatPrice(limitPaise)}. Fills automatically when market crosses.`;
+    const message = `${side} limit placed: ${formatQty(qty, inst.kind)} ${symbol} @ ${formatPrice(limitPaise)}. Fills automatically when market crosses.${earlierLine(res)}`;
     if (o.quiet) o.onBooked?.(message, { pricePaise: limitPaise });
     else toast({ kind: "success", message });
     reloadAfterOrder();           // the page stays: show the cash that is held
@@ -642,7 +653,7 @@ async function checkForSteps(inst, symbol, curPrice, holding, opts) {
     track("order_result", symbol, { outcome: "ignored_in_flight", ok: false, side: ui.side, path: orderPath(inst) });
     return null;
   }
-  _tradeInFlight = true;
+  inFlight(true);
   orderStart(symbol, {
     side: ui.side, path: orderPath(inst), qty: opts.qty, steps: true,
     price_paise: curPrice || null,
@@ -652,7 +663,7 @@ async function checkForSteps(inst, symbol, curPrice, holding, opts) {
   try {
     return await checkOrder(inst, symbol, curPrice, holding, opts);
   } finally {
-    _tradeInFlight = false;
+    inFlight(false);
   }
 }
 
@@ -660,9 +671,9 @@ async function checkForSteps(inst, symbol, curPrice, holding, opts) {
 // coach's reply after a fill, which can take seconds.
 async function sendFromSteps(inst, symbol, plan, { onBooked, onFailed } = {}) {
   if (_tradeInFlight) { onFailed?.("Another order is still being placed. Wait for it, then try again."); return; }
-  _tradeInFlight = true;
+  inFlight(true);
   let held = true;
-  const release = () => { if (held) { held = false; _tradeInFlight = false; } };
+  const release = () => { if (held) { held = false; inFlight(false); } };
   try {
     if (plan.path === "mf") {
       try {
@@ -699,16 +710,36 @@ function limitLine({ side, limitPaise, pricePaise, firesNow }) {
     ? `Virtual money. It buys once the price is ${limit} or lower. The cash is set aside until then.`
     : `Virtual money. It sells once the price is ${limit} or higher.`;
 }
+// The same for an order placed while the market is closed.
+function closedLine(plan) {
+  const buy = plan.side === "BUY";
+  if (!plan.atOpen) return `The market opens ${plan.when}. ${limitLine(plan)}`;
+  return `Virtual money. It ${buy ? "buys" : "sells"} at ${plan.openPrice} (${plan.when}).${buy ? ` Until then ${formatPrice(plan.holdPaise)} is set aside, 20% more than now, because the price can open higher. You get the rest back.` : ""}`;
+}
 
-// The old look's step between the button and the order, for market and limit
-// orders. The new look has its own two steps (./orderSteps.js).
+// Why the box no longer says what would happen, or "": the market opened or
+// closed while it was open, or the opening it names is over.
+function boxTooOld(plan) {
+  const ms = marketStatus(), again = "Nothing was ordered. Check the order and place it again.";
+  if (ms.open !== (plan.path !== "amo")) return `The market ${ms.open ? "opened" : "closed"} in the meantime. ${again}`;
+  if (ms.open) return "";
+  if (+(ms.nextOpenAt || 0) !== plan.opensAt) return `The market now opens ${openWhen(ms)}. ${again}`;
+  return plan.atOpen && openPriceWords(ms) !== plan.openPrice ? `It is too late for the opening price. ${again}` : "";
+}
+
+// The second tap of a double tap lands on the box that has just come up, often
+// right on Confirm. For this long the box takes no tap.
+const BOX_DEAF_MS = 350;
+
+// The old look's step between the button and the order, for every order. The
+// new look has its own two steps (./orderSteps.js).
 function showConfirm(inst, symbol, plan) {
   const modalRoot = document.getElementById("modal-root");
   const { side, qty } = plan;
-  const limit = plan.path === "limit";
+  const closed = plan.path === "amo", limit = plan.path === "limit" || (closed && !plan.atOpen);
   const curPrice = limit ? plan.limitPaise : plan.pricePaise;
   const total = Math.round(qty * curPrice);
-  const hu = headsUpFor(inst, symbol, { side, qty, pricePaise: curPrice });
+  const hu = headsUpFor(inst, symbol, { side, qty, pricePaise: curPrice, holdPaise: closed && plan.atOpen && side === "BUY" ? plan.holdPaise : null });
   noteHeadsUp(symbol, side, hu, "confirm");
 
   modalRoot.innerHTML = `
@@ -744,7 +775,7 @@ function showConfirm(inst, symbol, plan) {
             </div>
           </div>
           ${hu ? headsUpSlotHtml(hu, "trade-nudge-slot") : ""}
-          <p class="text-xs dim" style="text-align: center;">${limit ? [roundedLine(plan), limitLine(plan)].filter(Boolean).join(" ") : `Virtual money. Executes at the live price when you confirm (about ${formatPrice(curPrice)}). Coach reflection follows.`}</p>
+          <p class="text-xs dim" style="text-align: center;">${limit || closed ? [roundedLine(plan), closed ? closedLine(plan) : limitLine(plan)].filter(Boolean).join(" ") : `Virtual money. Executes at the live price when you confirm (about ${formatPrice(curPrice)}). Coach reflection follows.`}</p>
         </div>
         <div class="modal-foot">
           <button class="btn btn-outline" id="cancel-btn">Cancel</button>
@@ -755,7 +786,7 @@ function showConfirm(inst, symbol, plan) {
   `;
 
   const overlay = modalRoot.querySelector("#confirm-overlay");
-  const close = () => { gone(); modalRoot.innerHTML = ""; };
+  const close = () => { window.removeEventListener("ss:order-settled", onSettled); gone(); modalRoot.innerHTML = ""; };
   const gone = openLayer((how) => dismiss(how), { alive: () => overlay.isConnected });
   track("trade_modal", symbol, { action: "open", side });
   const dismiss = (how) => {
@@ -765,26 +796,49 @@ function showConfirm(inst, symbol, plan) {
     close();
     if (plan.firesNow && how === "cancel") { const el = document.getElementById("limit-price-input"); el?.focus(); el?.select?.(); }
   };
-  onBackdropClick(overlay, () => dismiss("backdrop"));
-  modalRoot.querySelector("#cancel-btn").addEventListener("click", () => dismiss("cancel"));
+  // This order was sent before without an answer, and now it is known to be in
+  // (features/unclearOrders.js tells him): Confirm would place a second one.
+  const onSettled = (e) => {
+    if (!overlay.isConnected) window.removeEventListener("ss:order-settled", onSettled);
+    else if (e.detail?.symbol === symbol && e.detail.side === side) dismiss("settled");
+  };
+  window.addEventListener("ss:order-settled", onSettled);
+  const upAt = performance.now(), deaf = () => performance.now() - upAt < BOX_DEAF_MS;
+  onBackdropClick(overlay, () => { if (!deaf()) dismiss("backdrop"); });
+  modalRoot.querySelector("#cancel-btn").addEventListener("click", () => { if (!deaf()) dismiss("cancel"); });
   modalRoot.querySelector("#confirm-btn").addEventListener("click", () => {
+    if (deaf()) return;
     track("trade_modal", symbol, { action: "confirm", side });
     close();
-    if (limit) { sendConfirmedLimit(inst, symbol, plan); return; }   // sendOrder notes the heads-up itself
+    const old = boxTooOld(plan);
+    if (old) { toast({ kind: "error", message: old, duration: 6000 }); return; }
+    if (limit || closed) { sendConfirmedLimit(inst, symbol, plan); return; }   // sendOrder notes the heads-up itself
     const stop = splitStop(symbol, plan.madeAt);
     if (stop) { toast({ kind: "error", message: stop, duration: 6000 }); return; }
     headsUpPlaced(symbol, side);
-    executeTrade(inst, side, qty, curPrice);
+    sendConfirmedTrade(inst, side, qty, curPrice);
   });
   setTimeout(() => modalRoot.querySelector("#confirm-btn")?.focus(), 50);
 }
 
-// The limit order after Confirm: one at a time, and the button stays busy.
+// The limit order, or one for the open, after Confirm: one at a time, and the button stays busy.
 async function sendConfirmedLimit(inst, symbol, plan) {
   if (_tradeInFlight) { orderEnd("ignored_in_flight"); return; }
-  _tradeInFlight = true;
+  inFlight(true);
   try { await sendOrder(inst, symbol, plan); }
-  finally { _tradeInFlight = false; setTradeBusy(null); }
+  finally { inFlight(false); setTradeBusy(null); }
+}
+
+// The market order after Confirm: the same, until it is booked or refused. Not
+// through Saathi's note after it, which can take seconds.
+async function sendConfirmedTrade(inst, side, qty, pricePaise) {
+  if (_tradeInFlight) { orderEnd("ignored_in_flight"); return; }
+  inFlight(true);
+  setTradeBusy("Placing your order…");
+  let held = true;
+  const release = () => { if (held) { held = false; inFlight(false); setTradeBusy(null); } };
+  try { await executeTrade(inst, side, qty, pricePaise, { onAnswer: release }); }
+  finally { release(); }
 }
 
 async function executeTrade(inst, side, qty, pricePaise, o = {}) {
@@ -805,6 +859,8 @@ async function executeTrade(inst, side, qty, pricePaise, o = {}) {
     // intent. If the RPC times out and any internal layer retries, the
     // same key dedupes on the server. Math.random() used to be in here,
     // which defeated idempotency entirely.
+    // After an order without an answer, the same one goes out with the key of
+    // that one instead (applyTrade, features/unclearOrders.js).
     const clickTs = Date.now();
     const idempotencyKey = `${clickTs}_${inst.symbol}_${side}_${qty}`;
 
@@ -856,7 +912,9 @@ async function executeTrade(inst, side, qty, pricePaise, o = {}) {
     const movedText = txn?.priceAdjusted
       ? ` (price moved from ${formatPrice(txn.shownPaise)})`
       : "";
-    const filled = `${side === "BUY" ? "Bought" : "Sold"} ${formatQty(qty, inst.kind)} ${inst.symbol} at ${formatPrice(bookedPaise)}${movedText}`;
+    const words = `${side === "BUY" ? "Bought" : "Sold"} ${formatQty(qty, inst.kind)} ${inst.symbol} at ${formatPrice(bookedPaise)}${movedText}`;
+    const filled = txn?.earlier ? `Your first order had gone in: ${words.charAt(0).toLowerCase()}${words.slice(1)}. No second one was placed.` : words;
+    o.onAnswer?.();
     if (o.quiet) o.onBooked?.(filled, { pricePaise: bookedPaise, moved: !!txn?.priceAdjusted });
     else toast({ kind: "success", message: filled, duration: 4500 });
 

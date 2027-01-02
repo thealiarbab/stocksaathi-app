@@ -67,6 +67,14 @@ has("one on its way", one, "₹85.00 of dividend is on its way", "Can Fin Homes,
 const two = page({ dividends: { paidPaise: 100, coming: [{ ...c1, name: "Can Fin Homes" }, { ...c2, name: "IOC" }] } });
 has("two on their way", two, "₹115.00 of dividends is on its way", "2 dividends. The next one is in your cash on 28 Jan 2027.", "₹1.00");
 has("a line in the recent trades", page({ activity: { total: 1, rows: [{ dividend: true, sym: "AARTECH", name: "Aartech Solonics", qty: 8, rupees: 0.125, valuePaise: 100, when: "22 Dec, 09:16" }] } }), "Dividend</i>", "22 Dec, 09:16, ₹0.125 a share on 8 shares", "+₹1.00", "in your cash");
+// The last reading of the account failed: from when the numbers are, also without a total.
+for (const onWay of [[], ["AARTECH"]]) has(`the account could not be read${onWay.length ? ", on the morning of a split" : ""}`, page({ onWay, old: "Your account as of 31 Dec, 15:40. Trying again." }), "Your account as of 31 Dec, 15:40. Trying again.");
+
+// The month picker of the history: also a month in which only a dividend came.
+put("screen", { width: 390, height: 800 });
+const { monthsOf } = await import("../js/pages/portfolio/trades.js");
+same("the months of the picker", monthsOf([{ ts: RealDate.parse("2026-12-10T10:00:00+05:30") }, { ts: RealDate.parse("2026-10-10T10:00:00+05:30") }], [p1, c1, row({ id: "j", status: "paid", paid_at: "2027-01-29T03:46:10Z" })]).map((m) => [m.value, m.meta]),
+  [["2027-01", "1 dividend"], ["2026-12", "1 trade, 1 dividend"], ["2026-10", "1 trade"]]);
 
 // ---- Every other place ------------------------------------------------------------------
 has("the share's page, both looks", src("js/pages/stock/view2.js") + src("js/pages/stockDetail.js"), "Dividends received", "comingWords(");

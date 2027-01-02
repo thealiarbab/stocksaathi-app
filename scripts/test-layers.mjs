@@ -8,7 +8,12 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const wait = (ms = 50) => new Promise((r) => setTimeout(r, ms));
+// The time, then twelve turns of the clock: a step back is a chain of short timers, and on
+// a busy PC the time alone can be over before the chain has run.
+const wait = async (ms = 50) => {
+  await new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 1));
+};
 let load = 0;
 
 /** A fresh tab: `before` is the page he came from, `state` what the entry on top holds. */

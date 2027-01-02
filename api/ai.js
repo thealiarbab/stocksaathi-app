@@ -1837,6 +1837,8 @@ async function route(req) {
       case "admin-achievements-set": if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminAchievementsSet(req, origin);
       case "admin-share-events":  return await opAdminShareEvents(req, origin);
       case "admin-share-events-set": if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminShareEvents(req, origin);
+      case "admin-dividends":     return await opAdminDividends(req, origin);
+      case "admin-dividends-set": if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminDividends(req, origin);
       case "admin-heard":         return await opAdminHeard(req, origin);
       case "admin-heard-set":     if (req.method !== "POST") return j(405, { error: "method_not_allowed" }, origin); return await opAdminHeardSet(req, origin);
       case "signup-count":        return await opSignupCount(req, origin);
@@ -2278,6 +2280,35 @@ async function opAdminShareEvents(req, origin) {
   return j(200, await res.json(), origin);
 }
 
+// Dividends (Tools, Markets): what is on its way, and an amount the owner enters
+// himself (2027-01-08k). Every check is in the database. What moves money is in
+// the audit log.
+async function opAdminDividends(req, origin) {
+  const gate = checkAdmin(req);
+  if (!gate.ok) return j(401, { error: gate.reason }, origin);
+  let p = null;
+  if (req.method === "POST") {
+    let b; try { b = await req.json(); } catch { return j(400, { error: "bad_body" }, origin); }
+    p = { symbol: String(b?.symbol || "").slice(0, 30), day: String(b?.day || "").slice(0, 10), rupees: String(b?.rupees ?? "").slice(0, 20), dry: b?.dry === true, sure: b?.sure === true, remove: b?.remove === true };
+    if (p.remove) delete p.rupees;
+  }
+  const call = async () => {
+    const res = await sbAdminFetch(`/rest/v1/rpc/admin_dividend_by_hand`, { method: "POST", body: JSON.stringify({ p }) });
+    if (!res.ok) throw new Error(`admin_dividend_by_hand ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    return res.json();
+  };
+  try {
+    if (!p || p.dry) return j(200, await call(), origin);
+    let d;
+    await auditWrap(req, { action: p.remove ? "dividend_taken_out" : "dividend_by_hand", targetKind: "dividend", targetId: `${p.symbol} ${p.day}` }, async () => {
+      d = await call();
+      const { rows, ...after } = d;
+      return { beforeState: p, afterState: after };
+    });
+    return j(200, d, origin);
+  } catch (e) { return j(502, { error: "query_failed", detail: String(e?.message || e) }, origin); }
+}
+
 // "How did you hear" card switches (heard_settings, 2026-11-22b): read on /a
 // (Signups tab), flipped there. 'off' | 'admin_only' | 'live'.
 const HEARD_MODES = new Set(["off", "admin_only", "live"]);
@@ -2603,15 +2634,15 @@ async function opAdminUser(req, origin, url) {
     }).catch(() => null);
 
     const [
-      profRes, portRes, holdRes, txRes, coachRes, histRes,
+      profRes, portRes, holdRes, allTrades, coachRes, newestFirst,
       watchRes, orderRes, auditRes, seenRes,
     ] = await Promise.all([
       sbAdminFetch(`/rest/v1/profiles?select=*&id=eq.${encodeURIComponent(userId)}&limit=1`),
       sbAdminFetch(`/rest/v1/portfolios?select=*&user_id=eq.${encodeURIComponent(userId)}&limit=1`),
       sbAdminFetch(`/rest/v1/holdings?select=*&user_id=eq.${encodeURIComponent(userId)}&limit=500`),
-      sbAdminFetch(`/rest/v1/transactions?select=*&user_id=eq.${encodeURIComponent(userId)}&order=created_at.desc&limit=500`),
+      sbAdminAll(`/rest/v1/transactions?select=*&user_id=eq.${encodeURIComponent(userId)}&order=created_at.desc,id.desc`),
       sbAdminFetch(`/rest/v1/coach_messages?select=*&user_id=eq.${encodeURIComponent(userId)}&order=created_at.desc&limit=500`),
-      sbAdminFetch(`/rest/v1/portfolio_history?select=ts,total_value_paise,cash_paise,holdings_value_paise,source&user_id=eq.${encodeURIComponent(userId)}&order=ts.asc&limit=2000`),
+      sbAdminAll(`/rest/v1/portfolio_history?select=ts,total_value_paise,cash_paise,holdings_value_paise,source&user_id=eq.${encodeURIComponent(userId)}&order=ts.desc`, 2000).catch(() => []),
       sbAdminFetch(`/rest/v1/watchlist?select=symbol,added_at&user_id=eq.${encodeURIComponent(userId)}&order=added_at.desc&limit=200`),
       sbAdminFetch(`/rest/v1/limit_orders?select=*&user_id=eq.${encodeURIComponent(userId)}&order=created_at.desc&limit=500`),
       sbAdminFetch(`/rest/v1/admin_audit_log?select=*&target_user_id=eq.${encodeURIComponent(userId)}&order=ts.desc&limit=200`),
@@ -2627,18 +2658,19 @@ async function opAdminUser(req, origin, url) {
     try { profile.last_seen_at = seenRes.ok ? ((await seenRes.json())[0]?.last_seen_at ?? null) : null; } catch { profile.last_seen_at = null; }
     const portfolio = portRes.ok ? (await portRes.json())[0] : null;
     const holdings = holdRes.ok ? await holdRes.json() : [];
-    const transactions = txRes.ok ? await txRes.json() : [];
+    const transactions = allTrades.slice(0, 500);   // shown; the sums take all of them
     const coachMessages = coachRes.ok ? await coachRes.json() : [];
-    const portfolioHistory = histRes.ok ? await histRes.json() : [];
+    const portfolioHistory = newestFirst.reverse();
     const watchlist = watchRes.ok ? await watchRes.json() : [];
     const limitOrders = orderRes.ok ? await orderRes.json() : [];
     const adminActionHistory = auditRes.ok ? await auditRes.json() : [];
 
     // Report card: the trade stats as before, plus the v2 card scored by the
     // same code the user's own page runs (js/coach/reportCardCore.js).
-    const reportCard = computeReportCardServerSide({ transactions, coachMessages });
+    const reportCard = computeReportCardServerSide({ transactions: allTrades, coachMessages });
+    let money = null;   // the numbers the student sees
     try {
-      reportCard.v2 = await adminReportCardV2(req, origin, { userId, profile, portfolio, holdings, transactions, limitOrders });
+      ({ money, ...reportCard.v2 } = await adminReportCardV2(req, origin, { userId, profile, portfolio, holdings, transactions: allTrades, limitOrders }));
     } catch (e) {
       reportCard.v2 = { error: String(e?.message || e).slice(0, 120) };
     }
@@ -2658,8 +2690,8 @@ async function opAdminUser(req, origin, url) {
           emailConfirmedAt: a.email_confirmed_at,
           bannedUntil: a.banned_until,
           phone: a.phone,
-          rawUserMetaData: a.raw_user_meta_data,
-          rawAppMetaData: a.raw_app_meta_data,
+          rawUserMetaData: a.user_metadata ?? a.raw_user_meta_data,
+          rawAppMetaData: a.app_metadata ?? a.raw_app_meta_data,
           createdAt: a.created_at,
           updatedAt: a.updated_at,
         };
@@ -2667,7 +2699,7 @@ async function opAdminUser(req, origin, url) {
     } catch {}
 
     return j(200, {
-      profile, portfolio, holdings, transactions, coachMessages,
+      profile, portfolio, holdings, transactions, tradeCount: allTrades.length, money, coachMessages,
       portfolioHistory, watchlist, limitOrders,
       adminActionHistory, reportCard, authMeta,
     }, origin);
@@ -2716,9 +2748,17 @@ async function scoreCardFor(req, origin, { userId, profile, portfolio, holdings,
   const mfs = held.map((h) => h.symbol).filter((s) => String(s).startsWith("MF_"));
   const px = {};
   if (syms.length) {
-    const r = await sbAdminFetch(`/rest/v1/quote_cache?select=symbol,price_paise&symbol=in.(${syms.map(encodeURIComponent).join(",")})`);
-    if (r.ok) { for (const q of await r.json()) if (Number(q.price_paise) > 0) px[q.symbol] = Number(q.price_paise); }
-    else missing.push("prices");
+    const r = await sbAdminFetch(`/rest/v1/quote_cache?select=symbol,price_paise,ts_ms&symbol=in.(${syms.map(encodeURIComponent).join(",")})`);
+    const old = new Set(syms);
+    if (r.ok) {
+      for (const q of await r.json()) if (Number(q.price_paise) > 0) { px[q.symbol] = Number(q.price_paise); if (!(Number(q.ts_ms) < Date.now() - 7 * 86400000)) old.delete(q.symbol); }
+    } else missing.push("prices");
+    // No quote, or none for a week: the last close, as the evening total takes it (2027-01-08m).
+    if (r.ok && old.size) {
+      const c = await sbAdminFetch(`/rest/v1/rpc/saved_prices`, { method: "POST", body: JSON.stringify({ p_symbols: [...old] }) });
+      if (c.ok) { for (const q of await c.json()) if (Number(q.price_paise) > 0) px[q.symbol] = Number(q.price_paise); }
+      else if (c.status !== 404) missing.push("prices");
+    }
   }
   if (mfs.length) {
     const r = await sbAdminFetch(`/rest/v1/mf_master?select=symbol,nav&symbol=in.(${mfs.map(encodeURIComponent).join(",")})`);
@@ -2777,19 +2817,23 @@ async function scoreCardFor(req, origin, { userId, profile, portfolio, holdings,
     profit: { plPaise: ret.plPaise, scorePlPaise: smoothedPl(ret.plPaise, valuePaise, curve, now) }, market,
   });
   if (rc.pillars.market.state === "pending") missing.push("nifty");
-  return { rc, tradesSeen: tx.length, missing };
+  const worth = positions.reduce((s, p) => s + p.valuePaise, 0), cost = held.reduce((s, h) => s + Math.round(own[h.symbol].avgCostPaise * Number(h.qty)), 0);
+  const money = { cashPaise: cash, heldPaise: reserved, worthPaise: worth, costPaise: cost, totalPaise: valuePaise, dividendPaise, plPaise: ret.plPaise, pct: ret.pct,
+    unpriced: held.filter((h) => !px[h.symbol]).length };
+  return { rc, tradesSeen: tx.length, missing, money };
 }
 
 async function adminReportCardV2(req, origin, who) {
-  const { rc, tradesSeen } = await scoreCardFor(req, origin, who);
+  const { rc, tradesSeen, missing, money } = await scoreCardFor(req, origin, who);
   return {
+    money: missing.some((m) => /price|dividends/.test(m)) ? null : money,
     grade: rc.overall.grade, score: rc.overall.score, state: rc.overall.state,
     summary: overallSummary(rc.overall),
     pillars: Object.values(rc.pillars).map((p) => ({
       key: p.key, name: pillarName(p.key), state: p.state, score: p.state === "scored" ? p.score : null, share: p.share,
       lines: p.state === "scored" ? p.facts.map((f) => factText(f)).filter(Boolean) : p.state === "locked" ? [unlockText(p.key, p.unlock)] : [],
     })),
-    tradesSeen, tradesCapped: tradesSeen >= 500,
+    tradesSeen, tradesCapped: false,
   };
 }
 
@@ -3084,6 +3128,9 @@ async function opAdminActivityFeed(req, origin, url) {
   const before = url.searchParams.get("before");
   const filter = url.searchParams.get("filter") || "all";
   const beforeQ = before ? `&created_at=lt.${encodeURIComponent(before)}` : "";
+  // The watcher's test account places and cancels an order every 10 minutes.
+  const tests = await sbAdminFetch(`/rest/v1/ops_test_accounts?select=uid`).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  const real = (col) => (Array.isArray(tests) && tests.length ? `&${col}=not.in.(${tests.map((t) => encodeURIComponent(t.uid)).join(",")})` : "");
 
   try {
     const wants = {
@@ -3093,9 +3140,9 @@ async function opAdminActivityFeed(req, origin, url) {
       signups:   filter === "all" || filter === "signups",
     };
     const [txRes, coachRes, orderRes, signupRes] = await Promise.all([
-      wants.trades    ? sbAdminFetch(`/rest/v1/transactions?select=id,user_id,symbol,side,qty,price_paise,value_paise,created_at&order=created_at.desc&limit=${limit}${beforeQ}`) : { ok: true, json: async () => [] },
-      wants.coach     ? sbAdminFetch(`/rest/v1/coach_messages?select=id,user_id,event_type,trigger_symbol,model,created_at&order=created_at.desc&limit=${limit}${beforeQ}`) : { ok: true, json: async () => [] },
-      wants.orders    ? sbAdminFetch(`/rest/v1/limit_orders?select=id,user_id,symbol,side,qty,status,created_at&order=created_at.desc&limit=${limit}${beforeQ}`) : { ok: true, json: async () => [] },
+      wants.trades    ? sbAdminFetch(`/rest/v1/transactions?select=id,user_id,symbol,side,qty,price_paise,value_paise,created_at&order=created_at.desc&limit=${limit}${beforeQ}${real("user_id")}`) : { ok: true, json: async () => [] },
+      wants.coach     ? sbAdminFetch(`/rest/v1/coach_messages?select=id,user_id,event_type,trigger_symbol,model,created_at&order=created_at.desc&limit=${limit}${beforeQ}${real("user_id")}`) : { ok: true, json: async () => [] },
+      wants.orders    ? sbAdminFetch(`/rest/v1/limit_orders?select=id,user_id,symbol,side,qty,status,created_at&order=created_at.desc&limit=${limit}${beforeQ}${real("user_id")}`) : { ok: true, json: async () => [] },
       wants.signups   ? sbAdminFetch(`/rest/v1/profiles?select=id,username,display_name,created_at&order=created_at.desc&limit=${limit}${beforeQ}`) : { ok: true, json: async () => [] },
     ]);
     const trades    = txRes.ok ? await txRes.json() : [];
@@ -3130,17 +3177,18 @@ async function opAdminAiCache(req, origin, url) {
   try {
     const r = await sbAdminFetch(`/rest/v1/ai_response_cache?select=bucket,cache_key,display_key,payload,created_at,hit_count&order=${sort}.desc&limit=${limit}${filter}`);
     const rows = r.ok ? await r.json() : [];
-    const bucketStats = {};
-    for (const row of rows) {
-      if (!bucketStats[row.bucket]) bucketStats[row.bucket] = { count: 0, totalHits: 0 };
-      bucketStats[row.bucket].count++;
-      bucketStats[row.bucket].totalHits += (row.hit_count || 0);
-    }
+    // Counted over the whole table, not over the rows of this page.
+    const all = await execSql("select bucket, count(*)::int as n, coalesce(sum(hit_count), 0)::bigint as hits from public.ai_response_cache group by bucket");
+    if (!r.ok || all.error) return j(502, { error: "query_failed", detail: String(all.error || `ai_response_cache ${r.status}`).slice(0, 120) }, origin);
+    const bucketStats = Object.fromEntries(all.rows.map((b) => [b.bucket, { count: Number(b.n), totalHits: Number(b.hits) }]));
     return j(200, { rows, bucketStats }, origin);
   } catch (e) {
     return j(502, { error: "query_failed", detail: String(e.message).slice(0, 120) }, origin);
   }
 }
+
+/** All rows that fit, from the answer's own count; one answer holds 1,000 at most. */
+const totalOf = (r, rows) => { const m = /\/(\d+)$/.exec(r.headers?.get("content-range") || ""); return m ? Number(m[1]) : rows.length; };
 
 // -----------------------------------------------------------------------------
 // op: admin-quote-cache — the market tape
@@ -3149,14 +3197,14 @@ async function opAdminQuoteCache(req, origin) {
   const gate = checkAdmin(req);
   if (!gate.ok) return j(401, { error: gate.reason }, origin);
   try {
-    const r = await sbAdminFetch(`/rest/v1/quote_cache?select=*&order=updated_at.desc&limit=2000`);
+    const r = await sbAdminFetch(`/rest/v1/quote_cache?select=*&order=updated_at.desc&limit=500`, { headers: { Prefer: "count=exact" } });
     const rows = r.ok ? await r.json() : [];
     const now = Date.now();
     const annotated = rows.map(row => ({
       ...row,
       staleMs: row.cached_at_ms ? now - Number(row.cached_at_ms) : null,
     }));
-    return j(200, { rows: annotated, count: rows.length }, origin);
+    return j(200, { rows: annotated, count: totalOf(r, rows) }, origin);
   } catch (e) {
     return j(502, { error: "query_failed", detail: String(e.message).slice(0, 120) }, origin);
   }
@@ -3318,9 +3366,13 @@ async function opAdminDhanCoverage(req, origin) {
   const gate = checkAdmin(req);
   if (!gate.ok) return j(401, { error: gate.reason }, origin);
   try {
-    const r = await sbAdminFetch(`/rest/v1/dhan_instruments?select=*&limit=5000`);
+    const count = { headers: { Prefer: "count=exact" } };
+    const [r, withId] = await Promise.all([
+      sbAdminFetch(`/rest/v1/dhan_instruments?select=*&order=symbol&limit=500`, count),
+      sbAdminFetch(`/rest/v1/dhan_instruments?select=symbol&security_id=not.is.null&limit=1`, count),
+    ]);
     const rows = r.ok ? await r.json() : [];
-    return j(200, { rows, count: rows.length }, origin);
+    return j(200, { rows, count: totalOf(r, rows), withId: totalOf(withId, withId.ok ? await withId.json() : []) }, origin);
   } catch (e) {
     return j(502, { error: "query_failed", detail: String(e.message).slice(0, 120) }, origin);
   }
@@ -3364,6 +3416,10 @@ async function opAdminUserReset(req, origin) {
   const { body, reason } = parsed;
   const userId = String(body?.userId || "").trim();
   if (!userId) return j(400, { error: "missing_userId" }, origin);
+  // Nothing of it comes back: the owner types the username, as for a deleted account.
+  const profile = await sbFetchOne(`/rest/v1/profiles?select=username&id=eq.${encodeURIComponent(userId)}`);
+  if (!profile) return j(404, { error: "not_found" }, origin);
+  if (!profile.username || String(body?.confirm || "").trim() !== profile.username) return j(400, { error: "confirm_mismatch", expected_form: "confirm must equal the user's username" }, origin);
 
   const result = await auditWrap(req, {
     action: "user_reset", targetKind: "user", targetUserId: userId, targetId: userId, reason,
@@ -3664,6 +3720,9 @@ async function opAdminCacheInvalidate(req, origin) {
 
 // Execute arbitrary SQL via the admin_exec_sql(text) RPC we created.
 async function execSql(sql) {
+  // The function puts the text into "select ... from (<text>) t": a last semicolon
+  // is an error there, and a last "--" would swallow the bracket.
+  sql = String(sql).replace(/[;\s]+$/, "") + "\n";
   const r = await sbAdminFetch(`/rest/v1/rpc/admin_exec_sql`, {
     method: "POST",
     body: JSON.stringify({ p_sql: sql }),
@@ -3693,6 +3752,28 @@ async function opAdminDbTables(req, origin) {
   return j(200, { tables: result.rows }, origin);
 }
 
+// [{ name, type, key }] of a table, key: part of its primary key. [] when it was not read.
+async function tableColumns(table) {
+  const r = await execSql(`select a.attname as name, format_type(a.atttypid, a.atttypmod) as type, coalesce(a.attnum = any (i.indkey), false) as key
+    from pg_catalog.pg_attribute a left join pg_catalog.pg_index i on i.indrelid = a.attrelid and i.indisprimary
+   where a.attrelid = to_regclass('public.${table}') and a.attnum > 0 and not a.attisdropped order by a.attnum`);
+  return r.error ? [] : r.rows;
+}
+
+// The filter for the one row with this key: every column of the table's primary key,
+// each with a value. Anything else is refused, so a write can never reach a second row.
+async function oneRowFilter(table, key) {
+  const pk = (await tableColumns(table)).filter((c) => c.key).map((c) => c.name);
+  if (!pk.length) return { no: "This table has no primary key, so a single row cannot be picked. Nothing was changed." };
+  if (!key || typeof key !== "object" || pk.some((c) => key[c] == null || typeof key[c] === "object") || Object.keys(key).some((c) => !pk.includes(c)))
+    return { no: `A row of this table is picked by ${pk.join(" and ")}. Nothing was changed.` };
+  const filter = pk.map((c) => `${c}=eq.${encodeURIComponent(String(key[c]))}`).join("&");
+  const r = await sbAdminFetch(`/rest/v1/${table}?${filter}&select=*&limit=2`), rows = r.ok ? await r.json() : null;
+  if (!Array.isArray(rows)) return { no: "The row could not be read. Nothing was changed." };
+  if (rows.length !== 1) return { no: rows.length ? "That is more than one row. Nothing was changed." : "The row is not there any more." };
+  return { filter, before: rows };
+}
+
 // Paginated browse of arbitrary table.
 // GET ?table=X&limit=&offset=&orderBy=&orderDir=&filter=col.eq.val
 async function opAdminDbBrowse(req, origin, url) {
@@ -3714,17 +3795,20 @@ async function opAdminDbBrowse(req, origin, url) {
     const r = await sbAdminFetch(path, {
       headers: { "Prefer": "count=exact", "Range-Unit": "items", "Range": `${offset}-${offset + limit - 1}` },
     });
-    const rows = r.ok ? await r.json() : [];
-    const cr = r.headers.get("content-range") || "";
-    const m = cr.match(/\/(\d+)$/);
-    const total = m ? parseInt(m[1], 10) : rows.length;
-    return j(200, { rows, total, offset, limit }, origin);
+    // An error said as "no rows" looks as if the table had been emptied.
+    // 416: the page asked for begins behind the last row.
+    if (r.status === 416) return j(200, { rows: [], total: totalOf(r, []), offset, limit, columns: await tableColumns(table) }, origin);
+    if (!r.ok) { const d = await r.json().catch(() => ({})); return j(502, { error: d.message || `table_http_${r.status}` }, origin); }
+    const rows = await r.json();
+    const columns = await tableColumns(table);
+    return j(200, { rows, total: totalOf(r, rows), offset, limit, columns }, origin);
   } catch (e) {
     return j(502, { error: "query_failed", detail: String(e.message).slice(0, 120) }, origin);
   }
 }
 
-// Update a single row in arbitrary table. Requires { table, filter, patch, reason }.
+// Update a single row in arbitrary table. Requires { table, key, patch, reason };
+// key names every column of the primary key.
 async function opAdminDbRowPatch(req, origin) {
   const gate = checkAdmin(req);
   if (!gate.ok) return j(401, { error: gate.reason }, origin);
@@ -3732,27 +3816,26 @@ async function opAdminDbRowPatch(req, origin) {
   if (parsed.err) return j(400, { error: parsed.err }, origin);
   const { body, reason } = parsed;
   const table = String(body?.table || "").trim();
-  const filter = String(body?.filter || "").trim();
   const patch = body?.patch;
   if (!/^[a-z_][a-z0-9_]{0,40}$/.test(table)) return j(400, { error: "bad_table" }, origin);
-  if (!filter) return j(400, { error: "missing_filter" }, origin);
   if (!patch || typeof patch !== "object") return j(400, { error: "missing_patch" }, origin);
+  const one = await oneRowFilter(table, body?.key);
+  if (one.no) return j(409, { error: one.no }, origin);
+  const { filter, before: beforeRows } = one;
 
   const result = await auditWrap(req, {
     action: "db_row_patch", targetKind: table, targetId: filter, reason,
     note: `fields=${Object.keys(patch).join(",")}`,
   }, async () => {
-    const before = await sbAdminFetch(`/rest/v1/${table}?${filter}&select=*`);
-    const beforeRows = before.ok ? await before.json() : [];
     const r = await sbAdminFetch(`/rest/v1/${table}?${filter}`, {
       method: "PATCH",
       headers: { "Prefer": "return=representation" },
       body: JSON.stringify(patch),
     });
-    const afterRows = r.ok ? await r.json() : [];
-    return { beforeState: beforeRows, afterState: afterRows, ok: r.ok };
+    const after = await r.json().catch(() => null);
+    return { beforeState: beforeRows, afterState: after, ok: r.ok };
   });
-  if (!result.ok) return j(502, { error: "patch_failed" }, origin);
+  if (!result.ok) return j(502, { error: result.afterState?.message || "patch_failed" }, origin);
   return j(200, { ok: true, rows: result.afterState }, origin);
 }
 
@@ -3763,15 +3846,14 @@ async function opAdminDbRowDelete(req, origin) {
   if (parsed.err) return j(400, { error: parsed.err }, origin);
   const { body, reason } = parsed;
   const table = String(body?.table || "").trim();
-  const filter = String(body?.filter || "").trim();
   if (!/^[a-z_][a-z0-9_]{0,40}$/.test(table)) return j(400, { error: "bad_table" }, origin);
-  if (!filter) return j(400, { error: "missing_filter" }, origin);
+  const one = await oneRowFilter(table, body?.key);
+  if (one.no) return j(409, { error: one.no }, origin);
+  const { filter, before: beforeRows } = one;
 
   const result = await auditWrap(req, {
     action: "db_row_delete", targetKind: table, targetId: filter, reason,
   }, async () => {
-    const before = await sbAdminFetch(`/rest/v1/${table}?${filter}&select=*`);
-    const beforeRows = before.ok ? await before.json() : [];
     const r = await sbAdminFetch(`/rest/v1/${table}?${filter}`, {
       method: "DELETE",
       headers: { "Prefer": "return=minimal" },
@@ -3938,13 +4020,13 @@ async function opAdminAuthUsers(req, origin, url) {
         invitedAt: u.invited_at,
         createdAt: u.created_at,
         updatedAt: u.updated_at,
-        rawUserMetaData: u.raw_user_meta_data,
-        rawAppMetaData: u.raw_app_meta_data,
+        rawUserMetaData: u.user_metadata ?? u.raw_user_meta_data,
+        rawAppMetaData: u.app_metadata ?? u.raw_app_meta_data,
         role: u.role,
         aud: u.aud,
         isAnonymous: u.is_anonymous,
       })),
-      page, perPage, count: users.length,
+      page, perPage, count: users.length, total: Number(r.headers.get("x-total-count")) || null,
     }, origin);
   } catch (e) {
     return j(502, { error: "auth_query_failed", detail: String(e.message).slice(0, 120) }, origin);
@@ -4644,6 +4726,21 @@ async function opAdminWebAnalytics(req, origin) {
   }, origin);
 }
 
+/** The deployment the site runs on now, or null. */
+async function liveDeploymentId() {
+  try { const r = await vercelFetch(`/v9/projects/${encodeURIComponent(vercelProjectId())}`); return r.ok ? (await r.json())?.targets?.production?.id || null : null; } catch { return null; }
+}
+/** A new build of an old deployment, as Vercel's own "redeploy" asks for it: in the same
+ *  project, for the same target. Without a target it would be a preview. */
+async function buildAgain(id, target) {
+  const d = await vercelFetch(`/v13/deployments/${encodeURIComponent(id)}`);
+  if (!d.ok) return { ok: false, body: { error: `vercel_http_${d.status}` } };
+  const from = await d.json(), to = target || from.target || undefined;
+  const r = await vercelFetch(`/v13/deployments?forceNew=1`, { method: "POST", body: JSON.stringify({ name: from.name, project: vercelProjectId() || undefined, deploymentId: id, target: to, meta: { action: target ? "promote" : "redeploy" } }) });
+  const body = r.ok ? await r.json() : await r.text();
+  return { ok: r.ok, body, target: to || "preview" };
+}
+
 async function opAdminVercelDeployments(req, origin, url) {
   const gate = checkAdmin(req);
   if (!gate.ok) return j(401, { error: gate.reason }, origin);
@@ -4654,10 +4751,10 @@ async function opAdminVercelDeployments(req, origin, url) {
   let path = `/v6/deployments?projectId=${encodeURIComponent(vercelProjectId())}&limit=${limit}`;
   if (target === "production") path += "&target=production";
   try {
-    const r = await vercelFetch(path);
+    const [r, liveId] = await Promise.all([vercelFetch(path), liveDeploymentId()]);
     if (!r.ok) return j(502, { error: `vercel_http_${r.status}`, detail: await r.text() }, origin);
     const body = await r.json();
-    return j(200, body, origin);
+    return j(200, { ...body, liveId }, origin);
   } catch (e) {
     return j(502, { error: "vercel_fetch_failed", detail: String(e.message).slice(0, 120) }, origin);
   }
@@ -4784,25 +4881,18 @@ async function opAdminVercelRedeploy(req, origin) {
   const parsed = await parseWriteBody(req);
   if (parsed.err) return j(400, { error: parsed.err }, origin);
   const { body, reason } = parsed;
-  const id = String(body?.deploymentId || "").trim();
+  // "live": the one the site runs on, so that a changed key gets into use.
+  const id = body?.deploymentId === "live" ? await liveDeploymentId() : String(body?.deploymentId || "").trim();
   if (!id) return j(400, { error: "missing_deploymentId" }, origin);
 
   const result = await auditWrap(req, {
     action: "vercel_redeploy", targetKind: "deployment", targetId: id, reason,
   }, async () => {
-    // Vercel's "redeploy" endpoint takes the source deployment and produces a new one.
-    const r = await vercelFetch(`/v13/deployments`, {
-      method: "POST",
-      body: JSON.stringify({
-        name: "stocksaathi-redeploy",
-        deploymentId: id,
-      }),
-    });
-    const rb = r.ok ? await r.json() : await r.text();
-    return { beforeState: { sourceId: id }, afterState: rb, ok: r.ok };
+    const made = await buildAgain(id);
+    return { beforeState: { sourceId: id }, afterState: made.body, ok: made.ok, target: made.target };
   });
   if (!result.ok) return j(502, { error: "redeploy_failed", detail: result.afterState }, origin);
-  return j(200, { ok: true, new_deployment: result.afterState }, origin);
+  return j(200, { ok: true, target: result.target, new_deployment: result.afterState }, origin);
 }
 
 async function opAdminVercelRollback(req, origin) {
@@ -4819,12 +4909,15 @@ async function opAdminVercelRollback(req, origin) {
   const result = await auditWrap(req, {
     action: "vercel_rollback", targetKind: "deployment", targetId: id, reason,
   }, async () => {
-    // Vercel "promote" / rollback uses the alias API to point production
-    // alias at an old deployment.
-    const env = globalThis.process?.env || {};
-    const r = await vercelFetch(`/v9/projects/${encodeURIComponent(vercelProjectId())}/promote/${encodeURIComponent(id)}`, {
-      method: "POST",
-    });
+    // One that was live before: the site's addresses point to it again, nothing is built.
+    // A preview has to be built for production first.
+    const d = await vercelFetch(`/v13/deployments/${encodeURIComponent(id)}`);
+    if (!d.ok) return { beforeState: { target_deployment: id }, afterState: { ok: false, status: d.status }, ok: false };
+    if ((await d.json()).target !== "production") {
+      const made = await buildAgain(id, "production");
+      return { beforeState: { target_deployment: id }, afterState: { ok: made.ok, built_again: true }, ok: made.ok };
+    }
+    const r = await vercelFetch(`/v10/projects/${encodeURIComponent(vercelProjectId())}/promote/${encodeURIComponent(id)}`, { method: "POST" });
     return { beforeState: { target_deployment: id }, afterState: { ok: r.ok, status: r.status }, ok: r.ok };
   });
   if (!result.ok) return j(502, { error: "rollback_failed" }, origin);

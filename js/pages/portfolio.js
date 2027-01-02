@@ -10,7 +10,8 @@
 // derive these locally from the same quoteCache-first holdings array the
 // table displays, so the two views AGREE.
 import { yearIfOld } from "../dates.js";
-import { getState, subscribe, accountKnown, setReservedCashPaise, getReservedCashPaise, getReturnSummary } from "../state.js";
+import { getState, subscribe, accountKnown, getReservedCashPaise, getReturnSummary } from "../state.js";
+import { loadAllFromDb, accountOld } from "../db/sync.js";
 import { formatRupees, formatPrice, formatPct, deltaClass, formatQty } from "../money.js";
 import { isUi2, u2View } from "../features/ui2.js";
 import { portfolioView2, portfolioWait2, readLine } from "./portfolio/view2.js";
@@ -65,12 +66,13 @@ let pendingOrders = [];
 const pfCancelling = new Set();
 let ordersUnavailable = false;
 let ordersKnown = false;   // the list was read at least once
-// Cash held for waiting buys. Until the list is here, the sum the account sync
-// brought along: from an empty list the total came out too small.
-function heldForOrders(state) {
-  return ordersKnown
-    ? pendingOrders.reduce((sum, o) => sum + (o.side === "BUY" ? Number(o.reserved_cash || 0) : 0), 0)
-    : getReservedCashPaise(state);
+// The last reading of the account failed: from when the numbers are (db/sync.js).
+function oldWords() {
+  const old = accountOld();
+  if (!old) return "";
+  if (!old.at) return "Your account could not be read just now. Trying again.";
+  const at = new Date(old.at), zone = { timeZone: "Asia/Kolkata" };
+  return `Your account as of ${at.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...zone })}, ${at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...zone })}. Trying again.`;
 }
 let aiDigest = null;      // { narrative, mood } | null
 let aiDigestLoading = false;
@@ -346,8 +348,11 @@ export function renderPortfolio(main) {
     clearTimeout(lateTimer);
     lateTimer = setTimeout(() => { if (cancelled || accountKnown(getState())) return; accountLate = true; render(); }, 12_000);
   };
-  const askAccountAgain = () => { waitForAccount(); render(); import("../db/sync.js").then((m) => m.loadAllFromDb()).catch(() => {}); };
+  const askAccountAgain = () => { waitForAccount(); render(); loadAllFromDb().catch(() => {}); };
   if (!accountKnown(getState())) waitForAccount();
+  // The reading failed, or works again: the line that says from when it is.
+  const onRead = () => { if (!cancelled) render(); };
+  window.addEventListener("ss:account-read", onRead);
 
   // Instant first paint: prefill cache from localStorage-backed in-memory cache
   const state0Syms = Object.keys(getState().holdings || {});
@@ -401,17 +406,9 @@ export function renderPortfolio(main) {
   }, 15_000);
 
 
-  // Mirror the reserved total into shared state so every OTHER consumer of
-  // getPortfolioValue() -- the nav badge, the report card, and the coach's
-  // get_user_portfolio tool -- agrees with what this page shows.
-  function syncReserved(orders) {
-    try {
-      const total = (orders || []).reduce(
-        (sum, o) => sum + (o.side === "BUY" ? Number(o.reserved_cash || 0) : 0), 0);
-      setReservedCashPaise(total);
-    } catch (e) { console.warn("[portfolio] syncReserved failed:", e); }
-  }
-
+  // The cash set aside in the total comes with the cash itself (db/sync.js),
+  // never from this list: an order that is gone from it has changed the cash
+  // and the holdings too. limitOrders.js reads the account again then.
   // Load pending limit orders (initial fetch)
   // listPendingOrders() now returns null when it could not load the list at
   // all (timeout / error), which is NOT the same as "you have no orders".
@@ -422,7 +419,6 @@ export function renderPortfolio(main) {
     ordersUnavailable = false;
     ordersKnown = true;
     pendingOrders = o;
-    syncReserved(o);
     render();
   }).catch(() => { if (!cancelled) { ordersUnavailable = true; render(); } });
 
@@ -443,7 +439,6 @@ export function renderPortfolio(main) {
       ordersUnavailable = false;
       ordersKnown = true;
       pendingOrders = o;
-      syncReserved(o);
       render();
     } catch (e) {
       console.warn("[portfolio] pending-orders refresh failed:", e?.message || e);
@@ -465,6 +460,7 @@ export function renderPortfolio(main) {
     // closure (which would either throw or silently rebuild a DOM that's
     // no longer mounted).
     window.removeEventListener("ss:universe-loaded", onUniLoaded);
+    window.removeEventListener("ss:account-read", onRead);
     window.removeEventListener("ss:mf-universe-loaded", onMfLoaded);
     window.removeEventListener("resize", onResize);
     clearTimeout(pfResizeT);
@@ -594,7 +590,7 @@ export function renderPortfolio(main) {
     let holdingsRupees = 0;
     for (const h of holdings) holdingsRupees += h.qty * h.curRupees;
     // Cash held for pending BUY orders is part of the total, as in the hero.
-    const reservedPaise = heldForOrders(state);
+    const reservedPaise = getReservedCashPaise(state);
     const totalRupees = (state.portfolio.cashPaise + reservedPaise) / 100 + holdingsRupees;
     // Return on the money put in (cash from outside a trade is not profit).
     const deltaPct = getReturnSummary(state).pct * 100;
@@ -725,7 +721,7 @@ export function renderPortfolio(main) {
     // money is in NEITHER bucket. Queueing a Rs 6,287 AMO on a Rs 1,00,019
     // portfolio rendered "Rs 93,732 -6.27% since start" -- telling a
     // teenager they lost 6% for placing an order they had not even filled.
-    const reserved = heldForOrders(state);
+    const reserved = getReservedCashPaise(state);
     const pfValue = cash + holdValue + reserved;
     // The "since start" number mixes two different things a teenager needs
     // kept apart: profit/loss already BOOKED by selling (it is in cash now)
@@ -803,8 +799,9 @@ export function renderPortfolio(main) {
     // New look: the same window as one point a day, with the words for it.
     const pfLine2 = !u2 || !pfSeries.length || !state.transactions.length ? null : pfLineModel(hasRealHistory && pfWin.pts.length ? pfWin : { pts: pfSeries }, pfDrawn, !!pfDayWin);
     const pfRanges = PF_RANGES.map(r => ({ key: r.key, label: r.key === "ALL" ? "All" : r.key, on: pfChart.range === r.key }));
-    const waiting2 = u2 && !accountKnown(state);
-    const html = waiting2 ? portfolioWait2(accountLate) : u2 ? portfolioView2({
+    const waiting2 = u2 && !accountKnown(state), old = oldWords();
+    const html = waiting2 ? portfolioWait2(accountLate) : !accountKnown(state) ? accountWait(accountLate) : u2 ? portfolioView2({
+      old,
       rm: { look: rmLookOn(state), owner: rmOwnerSwitch(state), enter: rmEnterPending(state), account: !!state.portfolio.realityMode },
       startingCashPaise: state.portfolio.startingCashPaise,
       cash, asidePaise: reserved, holdValue, pfValue, deltaPaise, returnPct, unpriced, dayPaise, dayWords, onWay,
@@ -848,6 +845,7 @@ export function renderPortfolio(main) {
             ${formatRupees(deltaPaise, { sign: true })} (${formatPct(returnPct, { sign: true })}) since start${unpriced ? `<span class="pf-unpriced" title="No live price yet for ${unpriced} holding${unpriced === 1 ? "" : "s"}: counted at what you paid until one arrives."> · ${unpriced} without a price yet</span>` : ""}
           </div>`}
           ${dayPaise != null ? `<div class="pf-day tabular">${marketStatus().open ? "Today" : "Last session"} <strong class="${deltaClass(dayPaise)}">${formatRupees(dayPaise, { sign: true })}</strong> ${dayWords}</div>` : holdings.length ? `<div class="pf-day" aria-hidden="true">&nbsp;</div>` : ""}
+          ${old ? `<div class="pf-capital dim text-xs" role="status">${old}</div>` : ""}
           ${ordersUnavailable && !ordersKnown && !reserved ? `<div class="pf-capital dim text-xs">Your waiting orders did not load. If you have any, the cash set aside for them is missing here.</div>` : ""}
           ${ret.outsidePaise > 100 ? `<div class="pf-capital dim text-xs">Return is on ${formatRupees(ret.capitalPaise, { compact: true })} put in: your ${formatRupees(state.portfolio.startingCashPaise, { compact: true })} start plus ${formatRupees(ret.outsidePaise, { compact: true })} that came in outside trades. Money received is not profit.</div>` : ""}
           ${state.transactions.length ? `
@@ -1202,8 +1200,7 @@ export function renderPortfolio(main) {
           // order's reserved cash should now be back in the wallet).
           try {
             await refreshPending();
-            const { loadAllFromDb } = await import("../db/sync.js");
-            await loadAllFromDb({ fresh: true });
+            await loadAllFromDb({ afterOrder: true });
           } catch {}
         } catch (e) {
           console.error("[portfolio] cancel order failed:", e);
@@ -1262,6 +1259,14 @@ export function renderPortfolio(main) {
       </div>
     `;
   }
+}
+
+// Old look: nothing of this account has arrived yet. The start values (₹1,00,000
+// and no holdings) would look like a new account.
+function accountWait(late) {
+  return late
+    ? `<div class="empty-state" role="alert"><h3>Your portfolio did not load</h3><p class="dim">Check your connection, then try again.</p><button type="button" class="btn btn-primary" data-pf-again>Try again</button></div>`
+    : `<div class="empty-state" role="status"><p class="dim">Loading your portfolio…</p></div>`;
 }
 
 function renderHoldingsTable(holdings) {

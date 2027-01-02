@@ -32,7 +32,7 @@ With the new look on (`docs/agents/design.md`), `render()` hands its numbers to 
 - The sheet is open while `ui.sheet` is true, so it outlives a redraw. The phone's Back button closes it and stays on the page (`js/layers.js`); Escape closes it too. While an order is being sent nothing closes it, for half a minute at most.
 - A placed order closes the sheet: `toast()` in `orderFlow.js` sends the window event `ss:order-placed` on success. A refusal leaves the sheet open with the form as typed.
 - The order form is two steps, `js/pages/stock/orderSteps.js` (the owner's pick, 21 Dec 2026). Step 1: how many, on a number pad with 25% / 50% / 75% / Max and the price choice. Step 2: the bill, Saathi's line (the heads-up if one fits, else the share of money after a buy or the profit on a sale), and a slider whose track is a price line. Let go before 90% and the knob springs back with nothing sent. The template draws only `<div id="o2" data-keep>`; `render()` calls `_steps.update(ctx)` and the steps patch text, so a price poll never rebuilds the pad or the slider. Funds keep the old box.
-- The steps use the same checks and sending as the old look. `checkOrder()` in `orderFlow.js` runs every check and returns a plan (`amo`, `limit` or `market`) or null; `sendOrder(plan, { quiet })` sends it. The old look shows the Confirm box for a market or limit plan, then sends (after hours an order is queued on the tap; `scripts/test-order-asks.mjs`). The steps call `checkForSteps` and `sendFromSteps`: quiet mode, so the slider shows "Bought 5 at ₹X" and the success toast (which closes the sheet) comes after it.
+- The steps use the same checks and sending as the old look. `checkOrder()` in `orderFlow.js` runs every check and returns a plan (`amo`, `limit` or `market`) or null; `sendOrder(plan, { quiet })` sends it. The old look shows the Confirm box for every plan, then sends (`scripts/test-order-asks.mjs`). The box takes no tap in its first 350 ms (double taps) and sends nothing if the market opened or closed while it was open. The steps call `checkForSteps` and `sendFromSteps`: quiet mode, so the slider shows "Bought 5 at ₹X" and the success toast (which closes the sheet) comes after it.
 - Sell with nothing held is not a dead button: it shows one line saying why (`[data-sell-why]`).
 - The fund invest box inside the sheet is still the old markup.
 - Under the chart: the range row, then the Ask Saathi row (`[data-s2-saathi]`, signed-in only), then the sections. The finish rules (bare chart, facts as rows, low and high as bars) are in `docs/agents/design.md`.
@@ -65,6 +65,12 @@ With the new look on (`docs/agents/design.md`), `render()` hands its numbers to 
 `python scripts/test-stock-taps.py <repo_root>` (the Playwright runtime `scripts\smoke.cmd` uses). It signs in a made-up student (`scripts/ui_stub.py`, nothing is written to production), taps the real controls at 360x668 and sits through a price-poll redraw mid-request. The `cancel_button` part does the same for the portfolio page's Cancel. `scripts/ui_shots.py` takes phone screenshots with the same student.
 
 The `order_paths` part places an order every way there is (market order through the Confirm box, limit order, mutual fund, signed out). The database call is held and then refused, so nothing is placed. Each way runs different functions in `orderFlow.js`, so run it after any change there: `python scripts/test-stock-taps.py <repo_root> order_paths`.
+
+## An order without an answer
+
+- `js/features/orderWay.js` writes every order down with its key before it leaves and crosses it out when the answer is clear. What is left is looked up by `js/features/unclearOrders.js` until it is clear, also after the page was opened again. The same order sent again goes out with the same key. Never make a new key for a repeat.
+- Every call that places or cancels an order runs inside `duringOrder()`. A reading of the account that overlaps it does not touch cash, holdings and trades (`js/db/sync.js`), and a new build or another look waits (`whenNoOrder()`).
+- Cash, the cash set aside, holdings and trades are taken from one reading together or not at all. Tested by `scripts/test-slow-orders.mjs` and `scripts/test-order-reload.mjs`.
 
 ## Why (week to 3 Dec 2026, rage clicks: 3 taps in 1 s on one spot)
 

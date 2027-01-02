@@ -30,7 +30,10 @@ import { sb, sbRealtime, signInState, notDone, NO_ANSWER } from "../db/supabase.
 import { currentUser } from "../auth/accounts.js";
 import { toast } from "../components/toast.js";
 import { formatPrice } from "../money.js";
-import { sendWaitingOrder, ORDER_NO_ANSWER } from "./orderCall.js";
+import { getState, accountKnown, getReservedCashPaise } from "../state.js";
+import { sendWaitingOrder, newOrderKey, saysNothing, ORDER_NO_ANSWER } from "./orderCall.js";
+import { duringOrder } from "./orderWay.js";
+import { keyFromBefore, orderLeaves, orderClear, orderTold, followUp } from "./unclearOrders.js";
 
 async function withRpcTimeout(promiseFactory, timeoutMs, label) {
   let timer = null;
@@ -150,7 +153,10 @@ function orderUnclear() {
 // server forces "MF" for any fund symbol.
 // amountPaise (fund buy) is the typed amount: the server holds exactly that.
 // sellAll (fund redemption) sells every unit held, whatever qty says.
-export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orderType = "LIMIT", amountPaise = null, sellAll = false }) {
+// label: what the student calls it, for a fund.
+// The answer has earlier: true when it is the order of an earlier try that got
+// no answer: nothing new was placed.
+export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orderType = "LIMIT", amountPaise = null, sellAll = false, label = symbol }) {
   console.info("[limit] placeLimitOrder start", { symbol, side, qty, limitPricePaise, orderType });
   const client = await sb();
   if (!client) throw new Error("Backend not configured — log in first.");
@@ -179,10 +185,34 @@ export async function placeLimitOrder({ symbol, side, qty, limitPricePaise, orde
   const t0 = Date.now();
   // Sent with a key, so a call without an answer is asked again and never
   // places a second order (orderCall.js). Throws isTimeout when nobody knows.
-  const { data, error } = await sendWaitingOrder(
-    (name, args) => client.rpc(name, args),
-    { symbol, side, qty, limitPricePaise, orderType, amountPaise, sellAll },
-  );
+  // The same order sent before without an answer: with the key of that one.
+  const uid = currentUser()?.id;
+  const byAmount = side === "BUY" && amountPaise > 0;
+  const what = [orderType, orderType === "LIMIT" ? Math.round(limitPricePaise) : "", sellAll ? "all" : byAmount ? Math.round(amountPaise) : qty].join("|");
+  const before = await keyFromBefore({ uid, kind: "waiting", symbol, side, what });
+  const follow = (key) => followUp(key, uid, () => currentUser()?.id === uid);
+  const send = (key) => {
+    orderLeaves({ uid, key, kind: "waiting", symbol, side, what, text: byAmount ? `${formatPrice(amountPaise)} of ${label}` : `${_qty(qty)} ${orderType === "MF" ? "units of " : ""}${label}` });
+    return duringOrder(() => sendWaitingOrder(
+      (name, args) => client.rpc(name, args),
+      { symbol, side, qty, limitPricePaise, orderType, amountPaise, sellAll }, { key },
+    )).catch((e) => {
+      if (e?.isTimeout && e.key) follow(key);
+      else orderClear(key);
+      throw e;
+    });
+  };
+  let key = before?.key || newOrderKey();
+  let { data, error } = await send(key);
+  // He cancelled that one since: this is a new order.
+  if (before && data?.idempotent && (data.status === "cancelled" || data.status === "expired")) {
+    orderClear(key);
+    key = newOrderKey();
+    ({ data, error } = await send(key));
+  } else if (before && data?.idempotent) data = { ...data, earlier: true };
+  if (!error || !before || /another order/.test(error.message || "")) orderClear(key);
+  else if (before.told || !saysNothing(error)) orderTold(key);
+  else follow(key);                  // this try did not get through: nothing new about the first
   console.info(`[limit] RPC done in ${Date.now() - t0}ms`, { ok: !error, hasData: !!data });
   if (error) {
     console.error("[limit] RPC error:", error);
@@ -219,13 +249,25 @@ export async function cancelOrder(orderId) {
   const client = await sb();
   if (!client) throw new Error("Backend not configured.");
   if (navigator.onLine === false) throw new Error(notDone("offline", "cancelled"));
-  const { data, error } = await withRpcTimeout(
+  const { data, error } = await duringOrder(() => withRpcTimeout(
     () => client.rpc("cancel_limit_order", { p_order_id: orderId }), 25_000, "cancel_limit_order"
-  ).catch((e) => { throw /timed out/.test(String(e?.message)) ? new Error(CANCEL_UNCLEAR) : e; });
+  )).catch((e) => { throw /timed out/.test(String(e?.message)) ? new Error(CANCEL_UNCLEAR) : e; });
+  if (error) listPendingOrders();    // it may have filled, or be cancelled after all: then the account is read too
   if (error && NO_SIGN_IN.test(error.message || "")) throw await signInError(client, "cancelled");
-  if (error) throw new Error(NO_ANSWER.test(error.message || "") ? CANCEL_UNCLEAR : prettifyErr(error.message));
-  listPendingOrders();          // may close the fill listener
+  // "Already cancelled": the first copy of this request did it (db/supabase.js
+  // sends a broken one again). No answer: look what became of the order.
+  const done = error && (/order already cancelled/i.test(error.message || "")
+    || (NO_ANSWER.test(error.message || "") && await isCancelled(client, orderId)));
+  if (error && !done) throw new Error(NO_ANSWER.test(error.message || "") ? CANCEL_UNCLEAR : prettifyErr(error.message));
+  if (!error) listPendingOrders();          // may close the fill listener
   return data;
+}
+
+async function isCancelled(client, orderId) {
+  try {
+    const { data } = await withRpcTimeout(() => client.from("limit_orders").select("status").eq("id", orderId).limit(1), 10_000, "order status");
+    return data?.[0]?.status === "cancelled";
+  } catch { return false; }
 }
 
 // ---- Order events: the server fills, the browser only listens -------------
@@ -260,10 +302,22 @@ function _emitOrders(row) {
 // so whichever page loaded the list also decides whether to stay connected.
 function notePendingOrders(list) {
   if (!Array.isArray(list)) return;            // null = unknown: keep state
+  const ids = new Set(list.map((o) => o.id));
+  const left = [..._pendingIds].some((id) => !ids.has(id));
   _hasPending = list.length > 0;
-  _pendingIds = new Set(list.map((o) => o.id));
+  _pendingIds = ids;
   _syncChannel();
+  // An order is gone from the list, or the cash set aside is another: cash and
+  // holdings changed on the server too. Only both together make a right total.
+  const aside = list.reduce((n, o) => n + (o.side === "BUY" ? Number(o.reserved_cash || 0) : 0), 0);
+  const s = getState();
+  if (left) readAccount();
+  else if (accountKnown(s) && aside !== getReservedCashPaise(s)) readAccount({ afterOrder: true }, () => aside !== getReservedCashPaise(getState()));
 }
+// still: asked just before the reading begins. The one after an order of his own
+// runs at the same time as this list and may have come in meanwhile.
+const readAccount = (how = { fresh: true }, still = () => true) => import("../db/sync.js").then((m) => still() ? m.loadAllFromDb(how) : null)
+  .catch((e) => console.warn("[orders] reading the account failed:", e?.message || e));
 
 function _syncChannel() {
   _syncing = _syncing.then(_syncChannelNow, _syncChannelNow).catch((error) => {
@@ -310,10 +364,8 @@ async function _onOrderChange(row) {
     });
   }
   // Cash and holdings changed on the server; pull them once.
-  try {
-    const { loadAllFromDb } = await import("../db/sync.js");
-    await loadAllFromDb({ fresh: true });
-  } catch (e) { console.warn("[orders] reload after order change failed:", e?.message || e); }
+  _pendingIds.delete(row.id);
+  await readAccount();
   _emitOrders(row);
   listPendingOrders();          // may close the channel if nothing is left
 }
@@ -326,10 +378,7 @@ async function _onVisible() {
   if (!Array.isArray(now)) { _syncChannel(); return; }   // not read: listen again all the same
   const stillThere = new Set(now.map((o) => o.id));
   if ([...before].some((id) => !stillThere.has(id))) {
-    try {
-      const { loadAllFromDb } = await import("../db/sync.js");
-      await loadAllFromDb({ fresh: true });
-    } catch {}
+    try { await (await import("../db/sync.js")).loadAllFromDb(); } catch {}      // joins the reading listPendingOrders asked for
     _emitOrders(null);
   }
 }

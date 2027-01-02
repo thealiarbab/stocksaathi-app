@@ -205,9 +205,18 @@ jobs:
       - name: A limit order asks first
         run: node scripts/test-order-asks.mjs
 
+      # A weak line: no order twice, no trade counted twice, the account read
+      # again until it is clear, no reload in the middle of an order.
+      - name: Orders and the account on a weak line
+        run: |
+          node scripts/test-slow-orders.mjs
+          node scripts/test-order-reload.mjs
+          node scripts/test-saved-page.mjs
+          node scripts/test-chat-silence.mjs
+
       # Cancel an order, reverse a trade, the list of winners and losers.
       - name: Money on the admin page
-        run: node scripts/test-admin-money.mjs
+        run: node scripts/test-admin-money.mjs && node scripts/test-admin-asks.mjs
 
       # How far a limit may lie from the last close, and in which price steps.
       - name: Range and steps of a limit order
@@ -235,7 +244,7 @@ jobs:
       - name: Share splits never draw as a crash
         run: node scripts/test-share-events.mjs && node scripts/test-new-names.mjs && node scripts/test-past-falls.mjs
       - name: A dividend is profit, and what is on its way is shown
-        run: node scripts/test-dividends.mjs
+        run: node scripts/test-dividends.mjs && node scripts/test-admin-dividends.mjs
       - name: On the morning of a split no old price meets the new number of shares
         run: node scripts/test-split-day.mjs
       - name: The 1D value chart is worked out from real prices

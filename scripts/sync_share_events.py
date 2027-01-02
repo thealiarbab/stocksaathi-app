@@ -8,10 +8,18 @@ market opens on the day.
 
 Ratios and dates come from the exchange only, never from a price move. An
 entry whose wording gives no clear ratio is printed as a warning and left out.
-BSE answers scripts with 403, so a share listed only there is not covered:
-admin_share_event_gaps() lists held shares whose close fell like a split with
-no event on file, and the database side warns the owner. He enters ratio and
-day on his page (Tools, Markets); the answer of the database brings them here.
+BSE answers scripts with 403. The splits of shares listed only there are found by
+the database on their own morning (split_watch(), migration 2027-01-06a: Yahoo
+names it and our own prices show the same ratio). This run only brings them into the
+site's file, out of the answer of the database ("by_hand"), for the charts. What
+nobody names stays an alarm to the owner (admin_share_event_gaps()); he can enter
+ratio and day on his page (Tools, Markets).
+
+An event that is moved or called off leaves NSE's list. The database gets the
+days the list covers and takes such an event out (migration 2027-01-04c); its
+answer takes it out here. A list that came only in part takes nothing out. When
+students had got it before it was moved, the answer says so ("given_before"), and the
+page does not count their shares a second time on the new day.
 
 An ETF stands on the site twice, as a share (GOLDADD) and in the fund list
 (MF_151737). Its unit splits (NSE's list "mf") are stored for both.
@@ -37,6 +45,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FILE = ROOT / "js" / "data" / "shareEvents.js"
 START, END = "// <events> written by scripts/sync_share_events.py", "// </events>"
+GIVEN_START, GIVEN_END = "// <given> written by scripts/sync_share_events.py", "// </given>"
 NAMES_FILE = ROOT / "js" / "data" / "newNames.js"
 NAMES_START, NAMES_END = "// <names> written by scripts/sync_share_events.py --names", "// </names>"
 NAMES_SINCE = dt.date(2025, 1, 1)      # older names nobody searches for any more
@@ -84,8 +93,8 @@ def with_funds(rows, funds):
     return out + [(by_isin[i], day, subject) for _, i, day, subject in rows if i in by_isin]
 
 
-def nse(a, b):
-    out = []
+def nse(a, b, seen):
+    out, count = [], {}
     for index in ("equities", "sme", "mf"):
         try:
             rows = get("https://www.nseindia.com/api/corporates-corporateActions?index=%s&from_date=%s&to_date=%s"
@@ -95,38 +104,47 @@ def nse(a, b):
             if index != "mf":
                 raise
             print("::warning::the list of ETFs was not read, the shares go on: %s" % e)
-            rows = []
-        for x in rows:
+            rows = None
+        count[index] = rows and len(rows)
+        for x in rows or []:
             out.append((x["symbol"], x.get("isin"), dt.datetime.strptime(x["exDate"], "%d-%b-%Y").date(), " ".join(x["subject"].split())))
+    # Shares and SME always have something in 55 days; ETFs may have nothing.
+    seen["whole"] = bool(count["equities"] and count["sme"] and count["mf"] is not None)
     return with_funds(out, json.loads((ROOT / "js" / "data" / "mfFull.json").read_text(encoding="utf-8")))
 
 
-def combine(rows, warn):
-    """One row per share and day. A split and a bonus on one day multiply."""
+def combine(rows, warn, seen=None):
+    """One row per share and day. A split and a bonus on one day multiply; the same
+    split in two wordings counts once, two different splits are not clear."""
+    seen = {} if seen is None else seen
+    seen["unclear"] = []
     days = {}
     for sym, day, subject in rows:
         if WORDS.search(subject):
             days.setdefault((sym, day), {})[subject] = ratio(subject)
     out = {}
     for (sym, day), parts in days.items():
-        if any(f is None for f in parts.values()):
+        each = {(bool(BONUS.search(w)), bool(FACE.search(w)), f) for w, f in parts.items()}
+        if any(f is None for f in parts.values()) or any(sum(e[k] for e in each) > 1 for k in (0, 1)):
             warn("%s %s: no clear ratio in %s" % (sym, day, "; ".join(parts)))
+            seen["unclear"].append([sym, day.isoformat()])
             continue
         f = Fraction(1)
-        for p in parts.values():
+        for _, _, p in each:
             f *= p
         out[(sym, day)] = (f, ", and ".join(parts))
     return out
 
 
-def fetch(a, b, warn):
+def fetch(a, b, warn, seen=None):
+    seen = {} if seen is None else seen
     try:
-        rows = nse(a, b)
+        rows = nse(a, b, seen)
     except Exception as e:
         print("::error::NSE's list not read: %s" % e)
         return None
     print("NSE: %d corporate actions" % len(rows))
-    return combine(rows, warn)
+    return combine(rows, warn, seen)
 
 
 def name_changes(text, today, back=120):
@@ -207,7 +225,15 @@ def sync_names(today, secret):
 
 
 def num(f):
-    return int(f) if f.denominator == 1 else round(float(f), 6)
+    """4/3 with all its digits: with six of them 30 shares became 39.99999."""
+    return int(f) if f.denominator == 1 else float(f)
+
+
+def to_send(events, seen, a, b):
+    """The events, and the days the list covers when it came whole. The first day of the
+    window does not count: it is not known whether NSE's list has its edge in it."""
+    rows = [[s, d.isoformat(), num(f), why[:300]] for (s, d), (f, why) in events.items()]
+    return {"rows": rows, "from": (a + dt.timedelta(days=1)).isoformat(), "to": b.isoformat(), "unclear": seen["unclear"]} if seen["whole"] else rows
 
 
 def read_file():
@@ -221,8 +247,8 @@ def read_file():
 
 
 def write_file(events, gone=()):
-    """Adds and corrects; an entry is never dropped, old charts still need it.
-    gone: what the owner had entered and took out again."""
+    """Adds and corrects; old charts need the old entries, so only "gone" is dropped:
+    what the exchange moved or called off, or the owner took out again."""
     text, i, j, have = read_file()
     new = {k: f for k, f in have.items() if k not in gone}
     new.update({(s, d.isoformat()): float(num(f)) for (s, d), (f, _) in events.items()})
@@ -234,6 +260,19 @@ def write_file(events, gone=()):
     lines = ["export const SHARE_EVENTS = {"] + ['  "%s": [%s],' % (s, ", ".join(v)) for s, v in by.items()] + ["};"]
     FILE.write_bytes((text[:i] + START + "\n" + "\n".join(lines) + "\n" + text[j:]).encode("utf-8"))
     return sorted(k for k in {**have, **new} if new.get(k) != have.get(k))
+
+
+def write_given(rows):
+    """[[symbol, new day, [old days]], ...]: the whole block, as the database has it."""
+    t = FILE.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    i, j = t.index(GIVEN_START), t.index(GIVEN_END)
+    by = {}
+    for s, day, old in sorted(rows):
+        by.setdefault(s, []).append('"%s": %s' % (day, json.dumps(sorted(old))))
+    lines = ["export const GIVEN_BEFORE = {"] + ['  "%s": { %s },' % (s, ", ".join(v)) for s, v in by.items()] + ["};"]
+    new = t[:i] + GIVEN_START + "\n" + "\n".join(lines) + "\n" + t[j:]
+    if new != t:
+        FILE.write_bytes(new.encode("utf-8"))
 
 
 def by_hand(res):
@@ -251,7 +290,8 @@ def main():
     since = today - dt.timedelta(days=BACK)
     if "--since" in sys.argv:
         since = dt.date.fromisoformat(sys.argv[sys.argv.index("--since") + 1])
-    events = fetch(since, today + dt.timedelta(days=AHEAD), warn)
+    seen, until = {}, today + dt.timedelta(days=AHEAD)
+    events = fetch(since, until, warn, seen)
     if events is None:
         return 1
     if "--print" in sys.argv:
@@ -261,9 +301,11 @@ def main():
     secret, taken = os.environ.get("CRON_SECRET"), True
     added = write_file(events)
     if secret:
-        res = post({"share_events": [[s, d.isoformat(), num(f), why[:300]] for (s, d), (f, why) in events.items()]}, secret)
+        res = post({"share_events": to_send(events, seen, since, until)}, secret)
         taken = res is not None
         added += [k for k in write_file(*by_hand(res or {})) if k not in added]
+        if res and res.get("given_before") is not None:      # the database before 2027-01-04c does not say
+            write_given(res["given_before"])
     summary = ", ".join("%s %s" % k for k in added)
     print("site file: %s" % (summary or "unchanged"))
     if os.environ.get("GITHUB_OUTPUT"):

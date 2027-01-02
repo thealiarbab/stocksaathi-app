@@ -1866,6 +1866,7 @@ function rememberReplyId(key, id) {
   if (lastReplyIdByChat.size > 20) lastReplyIdByChat.delete(lastReplyIdByChat.keys().next().value);
 }
 
+const SILENT_MS = 40_000;      // the server itself gives up sooner (api/chat.js)
 async function callLLM({ system, messages, tools, profile = "fast", reasoningEffort, onText, onReasoning, signal, prevMsgId }) {
   // Convert chat history (role/content string) to OpenAI format
   const openaiMessages = [
@@ -1921,13 +1922,21 @@ async function callLLM({ system, messages, tools, profile = "fast", reasoningEff
   // Through our backend proxy. With onText the reply streams:
   // text is shown as it arrives and tool calls are rebuilt from the chunks.
   if (onText) { body.stream = true; body.stream_tools = true; }
+  // A line can be dead without breaking: after this long without a byte it ends.
+  const line = new AbortController();
+  let timer;
+  const alive = () => { clearTimeout(timer); timer = setTimeout(() => line.abort(), SILENT_MS); };
+  const stop = () => line.abort();
+  if (signal?.aborted) stop(); else signal?.addEventListener("abort", stop, { once: true });
+  alive();
   try {
     const res = await fetch(BACKEND_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Saathi-Feature": "coach-agent", ...(onText ? { "Accept": "text/event-stream" } : {}) },
       body: JSON.stringify(body),
-      signal,
+      signal: line.signal,
     });
+    alive();
     noteChatModel(res);
     if (!res.ok) {
       const txt = await res.text().catch(() => "");
@@ -1935,19 +1944,22 @@ async function callLLM({ system, messages, tools, profile = "fast", reasoningEff
       return null;
     }
     if (onText && res.body && /event-stream/.test(res.headers.get("Content-Type") || "")) {
-      return await readToolStream(res, onText, signal, onReasoning);
+      return await readToolStream(res, onText, signal, onReasoning, alive);
     }
     return await res.json();
   } catch (e) {
     if (!signal?.aborted) console.warn("Backend /api/chat failed:", e);
     return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
   }
 }
 
 // Rebuilds one chat-completion reply from an SSE stream. Text goes to onText
 // (the whole cleaned text so far) until the first tool call shows up; tool
 // calls arrive in pieces keyed by index, with arguments split across chunks.
-async function readToolStream(res, onText, signal, onReasoning) {
+async function readToolStream(res, onText, signal, onReasoning, alive) {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "", text = "", finish = null, usage = null, upstreamBlocks = null, upstreamMsgId = null;
@@ -1967,6 +1979,7 @@ async function readToolStream(res, onText, signal, onReasoning) {
       }
       const { done, value } = part;
       if (done) break;
+      alive?.();
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split(String.fromCharCode(10));
       buffer = lines.pop() ?? "";
@@ -2111,6 +2124,7 @@ async function runAgentTurn({ system, messages, onStep, onText, onReasoning, pro
     rememberReplyId(chatKey, resp?.upstream_msg_id);
     if (!resp) {
       console.warn("LLM unreachable (attempt", loops, ")");
+      onStep?.({ stepIndex: loops, action: "unreachable" });
       return null;
     }
     if (resp.error) {

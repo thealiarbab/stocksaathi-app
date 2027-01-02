@@ -588,7 +588,7 @@ export function search(query, list, opts = {}) {
   if (!tokens.length && raw.length && !res.chips.length) {
     // Only filler words ("best stocks"): show the biggest companies and say so.
     res.chips.push({ id: "size", label: "Biggest companies first", phrase: raw.join(" ") });
-    res.note = "There's no single \"best\" stock. Here are the biggest companies; try \"best performing\", \"high dividend\" or \"under ₹500\".";
+    res.note ||= "There's no single \"best\" stock. Here are the biggest companies; try \"best performing\", \"high dividend\" or \"under ₹500\".";
   }
   res.understood = res.chips.length > 0;
 

@@ -3,6 +3,7 @@
 // The page itself: scripts/test-split-day-page.py.
 //   node scripts/test-split-day.mjs
 import assert from "node:assert/strict";
+import { GIVEN_BEFORE } from "../js/data/shareEvents.js";
 import { barsMayBeOld, barsNow, betterQuote, fitting, heldToday, navBefore, navToday, onWayWords, orderStop, perShareNow, priceOnWay, quoteNow, quotesNow, sharesBehind, sharesBehindBy, sharesToReadAgain, splitToday } from "../js/data/splitDay.js";
 
 let n = 0;
@@ -160,6 +161,25 @@ ok(per(facts, 20000, "28T10:00", { X: [["2026-11-30", 5]] }) === facts && per(fa
   is(Math.round(navBefore("MF_1", cutNavs, "2026-12-24", "2026-12-24", F) * 100), 1549612, "the history a day ahead of a page left open");
   is(barsNow("MF_1", navs, now, t("28T09:20"), F).map((k) => k.c), [1549.61, 1523.81], "the line on the morning");
   is(navBefore("MF_1", [], "2026-12-24", "2026-12-24", F), null, "no history");
+}
+
+// ---- a split that was moved after students had got it ------------------------
+// 10 at 1,000.00 became 50 on the 21st, then the exchange said the 28th. The server does
+// not change them again, so 50 at 200.00 are 10,000.00 and not 50,000.00.
+{
+  const got = { qty: 50, updatedAt: t("21T09:14:05"), firstBoughtAt: t("01T11:00") };          // on the old day
+  const between = { qty: 5, updatedAt: t("22T11:00"), firstBoughtAt: t("22T11:00") };           // bought after it: gets it today
+  const live = q("28T10:00", "28T10:00", 20000, { sizeDay: "2026-12-28" });
+  GIVEN_BEFORE.X = { "2026-12-28": ["2026-12-21"] };
+  for (const now of ["28T09:13", "28T09:14:30", "28T09:20", "28T18:00"]) is(worth(got, "28T09:05", marked, now), 1000000, `got it on the old day, ${now}: 10,000.00`);
+  is([worth(got, "28T09:59", live, "28T10:00"), worth(got, "27T10:00", live, "28T10:00")], [1000000, 1000000], "10:00, and a page left open from the day before");
+  is(heldToday(state(got, "28T09:05"), "X", t("28T10:00"), EV).qty, 50, "50 are held");
+  is([sharesBehind(state(got, "28T09:05"), t("28T10:00"), EV), sharesBehind(state(between, "28T09:05"), t("28T09:13"), EV)], [[], ["X"]], "only who bought since is waited for");
+  is(worth(between, "28T09:05", marked, "28T09:13"), 500000, "5 bought at 1,000.00 after the old day: 5,000.00");
+  is(worth({ qty: 25, updatedAt: t("28T09:14:05"), firstBoughtAt: t("22T11:00") }, "28T09:20", live, "28T10:00"), 500000, "and as 25 after the change");
+  is(orderStop(state(got, "28T09:05"), "X", { splitDone: true }, null, t("28T09:14:30"), EV), "", "he need not wait for a change that does not come");
+  delete GIVEN_BEFORE.X;
+  is(worth(SAME, "28T09:05", marked, "28T09:13"), 1000000, "a split that was not moved, as before");
 }
 
 // ---- the 1D line of the portfolio, still of the session before -------------

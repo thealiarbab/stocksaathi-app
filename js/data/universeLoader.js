@@ -203,8 +203,43 @@ export function ensureUniverseLoaded() {
 export function ensureMfUniverseLoaded() {
   if (_mfLoadPromise) { refreshFundList(); return _mfLoadPromise; }
   _mfLoadPromise = _readMeta("mfFull").then(_loadFunds);
-  _mfLoadPromise.then((ok) => { if (ok) _watchFundDay(); else _mfLoadPromise = null; });
+  _mfLoadPromise.then((ok) => { if (ok) _watchFundDay(); else { _mfLoadPromise = null; _askFundsAgain(); } });
   return _mfLoadPromise;
+}
+
+// 5.7 MB fail now and then on a weak line. Asked three times more on each
+// page; the funds are drawn at "ss:mf-universe-loaded", which also comes when
+// a later try brings them. The promise of the first one says false by then.
+const FUNDS_AGAIN_MS = [3000, 10000, 30000];
+let _fundsAgain = 0, _fundsTimer = null;
+function _askFundsAgain() {
+  if (_fundsTimer || _fundsAgain >= FUNDS_AGAIN_MS.length || typeof document === "undefined") return;
+  if (!_fundsAgain) window.addEventListener("ss:navigate", () => { _fundsAgain = 0; clearTimeout(_fundsTimer); _fundsTimer = null; }, { once: true });
+  _fundsTimer = setTimeout(() => { _fundsTimer = null; ensureMfUniverseLoaded(); }, FUNDS_AGAIN_MS[_fundsAgain++]);
+}
+
+/** Loads the names a page needs and draws when they come. Call the answer again
+ *  when the page has more symbols (the account read after the page opened): each
+ *  list is asked for once. off() ends it. */
+export function namesFor(draw) {
+  let shares = false, offFunds = null, gone = false;
+  const need = (symbols) => {
+    if (gone) return;
+    const funds = symbols.filter((s) => String(s).startsWith("MF_"));
+    if (!shares && funds.length < symbols.length) { shares = true; ensureUniverseLoaded().then(() => { if (!gone) draw(); }).catch(() => {}); }
+    if (!offFunds && funds.length) offFunds = onFundList(draw);
+  };
+  need.off = () => { gone = true; offFunds?.(); };
+  return need;
+}
+
+/** Asks for the fund list and calls draw() whenever it comes in. Returns the
+ *  function that ends it. */
+export function onFundList(draw) {
+  const came = () => draw();
+  window.addEventListener("ss:mf-universe-loaded", came);
+  ensureMfUniverseLoaded();
+  return () => window.removeEventListener("ss:mf-universe-loaded", came);
 }
 
 // A page left open overnight has the list of the day before. The list is made
@@ -488,7 +523,7 @@ const SYMBOL_CANONICAL_OVERRIDES = {
   // ── Move OUT of Oil & Gas (false positives caught by name regex) ──
   MEGASTAR:   "FMCG",        // Megastar Foods — snack food, not petroleum
   GOKUL:      "FMCG",        // Gokul Refoils & Solvent — edible oils
-  ROML:       "FMCG",        // Raj Oil Mills — edible cooking oil
+  RAJCC:      "FMCG",        // Raj Consumer Care (was Raj Oil Mills, ROML) — edible cooking oil
   GODAVARIB:  "Chemicals",   // Godavari Biorefineries — sugar/ethanol
   KIOCL:      "Metals",      // KIOCL — iron ore pellets, not petroleum
   SANDUMA:    "Metals",      // Sandur Manganese & Iron Ores — mining
@@ -548,7 +583,7 @@ const SYMBOL_CANONICAL_OVERRIDES = {
   MFSL:         "Financial Services",   // Max Financial Services (Max Life parent)
   BAJAJHLDNG:   "Financial Services",   // Bajaj Holdings & Investment
   TATAINVEST:   "Financial Services",   // Tata Investment Corp
-  MAHSCOOTER:   "Financial Services",   // Maharashtra Scooters (Bajaj invest holding)
+  BAJAJNIV:     "Financial Services",   // Bajaj Nivesh (was Maharashtra Scooters, MAHSCOOTER; Bajaj invest holding)
   BFINVEST:     "Financial Services",   // BF Investment (Bharat Forge holding)
   JSWHL:        "Financial Services",   // JSW Holdings
   KAMAHOLD:     "Financial Services",   // Kama Holdings (SRF parent)

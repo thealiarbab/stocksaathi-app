@@ -731,6 +731,10 @@ export function mountOrderSteps(el, first) {
   document.addEventListener("keydown", onKey);
   const onResize = () => { if (st.step === 2) { drawLine(); setP(st.done ? 1 : st.p); } };
   window.addEventListener("resize", onResize);
+  // An order of this box had no answer, and now it is known to be in
+  // (features/unclearOrders.js): do not leave it here, ready to slide again.
+  const onSettled = (e) => { if (st.step === 2 && !st.sending && !st.done && e.detail?.symbol === c.symbol && e.detail.side === st.plan?.side) reset(); };
+  window.addEventListener("ss:order-settled", onSettled);
 
   // ---- from the page ---------------------------------------------------------
   function reset() {
@@ -782,6 +786,7 @@ export function mountOrderSteps(el, first) {
     },
     destroy() {
       window.removeEventListener("resize", onResize);
+      window.removeEventListener("ss:order-settled", onSettled);
       document.removeEventListener("keydown", onKey);
       cancelAnimationFrame(st.anim);
       el.innerHTML = "";

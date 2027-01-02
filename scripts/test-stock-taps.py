@@ -154,6 +154,16 @@ def quantity_box(browser):
 PLACE = ("place_limit_order_v2", "place_limit_order")
 
 
+def until(page, script, arg=None, timeout=20000):
+    """Waits until an async script gives something true. wait_for_function takes
+    the promise itself for true, so it never waited for one."""
+    end = time.time() + timeout / 1000
+    while not page.evaluate(script, arg):
+        if time.time() > end:
+            raise TimeoutError("not true after %d ms: %s" % (timeout, script[:120]))
+        page.wait_for_timeout(100)
+
+
 def placed(log):
     return sum(log["rpc"].count(n) for n in PLACE)
 
@@ -181,11 +191,19 @@ def order_button(browser):
     btn = page.locator("#place-trade-btn")
     btn.scroll_into_view_if_needed()
     btn.tap()
+    page.wait_for_selector("#confirm-btn", timeout=12000)
+    page.wait_for_timeout(400)
+    box = page.evaluate("() => { const o = document.querySelector('#confirm-overlay'), m = o.querySelector('.modal').getBoundingClientRect(); return { text: o.innerText.replace(/\\s+/g, ' '), fits: m.top >= 0 && m.bottom <= innerHeight && m.left >= 0 && m.right <= innerWidth }; }")
+    check("market closed: the box asks first, nothing is sent yet", "Confirm your buy" in box["text"] and "is set aside" in box["text"] and not held, [box, len(held)])
+    check("market closed: the whole box is on the screen", box["fits"], box)
+    if os.environ.get("TAPS_SHOTS"):
+        page.screenshot(path=os.path.join(os.environ["TAPS_SHOTS"], "closed-confirm.png"))
+    page.locator("#confirm-btn").tap()
     page.wait_for_timeout(250)
     s = page.evaluate("""() => { const b = document.querySelector('#place-trade-btn');
       return { disabled: b.disabled, busy: b.hasAttribute('data-busy'), text: b.textContent.trim(),
                toasts: [...document.querySelectorAll('.toast')].map(t => t.textContent.trim()) }; }""")
-    check("busy within a quarter second of the tap", s["disabled"] and s["busy"] and s["text"] != idle, s)
+    check("busy within a quarter second of Confirm", s["disabled"] and s["busy"] and s["text"] != idle, s)
     check("no Processing toast", not any("Processing" in t for t in s["toasts"]), s["toasts"])
     for _ in range(2):
         page.evaluate("() => document.querySelector('#place-trade-btn').click()")
@@ -915,6 +933,7 @@ def order_paths(browser):
         box = ""
     check("market order: the Confirm box opens", "Confirm your buy" in box, box[:160] or page.evaluate(TOASTS))
     if box:
+        page.wait_for_timeout(400)      # the box takes no tap in its first 350 ms
         page.locator("#confirm-btn").tap()
         page.evaluate("() => document.querySelector('#confirm-btn')?.click()")
         page.wait_for_timeout(2500)
@@ -946,6 +965,7 @@ def order_paths(browser):
         box = ""
     check("limit order: the Confirm box opens and nothing is sent yet", "Confirm your limit buy" in box and placed(log) == before, box[:160] or page.evaluate(TOASTS))
     if box:
+        page.wait_for_timeout(400)
         page.locator("#confirm-btn").tap()
     page.wait_for_timeout(600)
     for _ in range(2):
@@ -977,7 +997,7 @@ def order_paths(browser):
     if fund:
         # The fund's price comes with the 5.7 MB fund list, which takes longer
         # than any fixed wait on a busy PC. Wait for the price itself.
-        page.wait_for_function("""async () => { const m = await import('/js/data/prices.js');
+        until(page, """async () => { const m = await import('/js/data/prices.js');
           return m.getPriceAt('MF_122639', 0) > 0; }""", timeout=40000)
         page.wait_for_timeout(1500)
         btn = page.locator("#mf-invest-btn")
@@ -1102,6 +1122,9 @@ def price_steps(browser):
             check("%s: the range stands under the price" % name, page.locator("#limit-range").inner_text() == want, page.locator("#limit-range").inner_text())
             page.fill("#limit-price-input", "1300.37")
             page.locator("#place-trade-btn").tap()
+            page.wait_for_selector("#confirm-btn", timeout=12000)
+            page.wait_for_timeout(400)
+            page.locator("#confirm-btn").tap()
             page.wait_for_timeout(1500)
             check("%s: the rounded price is sent" % name, [x.get("p_limit_price_paise") for x in sent] == [130000], sent)
         check("%s: no script errors" % name, not errors, errors[:2])
@@ -1271,6 +1294,95 @@ def new_look(browser):
     ctx.close()
 
 
+def fund_list_again(browser):
+    """The fund list (5.7 MB) fails once on a weak line. The page asks again by
+    itself, and shows the NAV too when the list comes in through someone else."""
+    print("\n-- a fund when the fund list fails at first")
+    for look2 in (False, True):
+        name = "new look" if look2 else "old look"
+        for other in (False, True):
+            how = "comes through someone else" if other else "fails once"
+            sent = []
+
+            def on_rpc(rpc, route):
+                if rpc not in PLACE:
+                    return False
+                sent.append(route.request.post_data_json or {})
+                json_route(route, {"message": "Test refusal"}, 400)
+                return True
+
+            ctx = new_context(browser, BASE, 360, 740, log={}, on_rpc=on_rpc)
+            if look2:
+                ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+            asked = []
+
+            def lists(r):
+                asked.append(r.request.url)
+                r.abort() if len(asked) == 1 else r.continue_()
+
+            ctx.route(re.compile(r"/mfFull(?!\.meta)[^/]*\.json"), lists)
+            page = ctx.new_page()
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+            page.goto(BASE + "/stocks/MF_122639", wait_until="domcontentloaded")
+            for _ in range(100):
+                if asked:
+                    break
+                page.wait_for_timeout(200)
+            page.wait_for_timeout(700)
+            if not look2:
+                # He types an amount and taps before the price is there.
+                page.fill("#mf-amount-input", "1234")
+                page.evaluate("() => { document.activeElement?.blur(); document.querySelector('#mf-invest-btn').click(); }")
+                page.wait_for_timeout(300)
+                said = page.evaluate(TOASTS)
+                check("%s: the list %s, without a price nothing is sent" % (name, how), not sent and any("NAV not available" in x for x in said), [sent, said])
+            if other:
+                page.evaluate("async () => (await import('/js/data/universeLoader.js')).ensureMfUniverseLoaded()")
+            shown = ""
+            for _ in range(60):
+                shown = page.evaluate("() => document.querySelector('#main').innerText.match(/NAV\\s+(₹[\\d,.]+)/)?.[1] || ''")
+                if "₹" in shown:
+                    break
+                page.wait_for_timeout(250)
+            check("%s: the list %s, the NAV comes by itself" % (name, how), "₹" in shown, [shown, len(asked)])
+            check("%s: the list %s, it is not asked for without end" % (name, how), len(asked) == 2, len(asked))
+            if not look2:
+                box = page.evaluate("() => ['#mf-amount-display', '#mf-units-estimate'].map((s) => document.querySelector(s).textContent.trim())")
+                box = [page.input_value("#mf-amount-input")] + box
+                check("%s: the list %s, the typed amount stays" % (name, how), box[:2] == ["1234", "₹1,234.00"] and box[2] != "—", box)
+                page.evaluate("() => document.querySelector('#mf-invest-btn').click()")
+                page.wait_for_timeout(1500)
+                check("%s: the list %s, the order is the typed amount" % (name, how), len(sent) == 1 and sent[0].get("p_amount_paise") == 123400, sent)
+                check("%s: the list %s, a refusal leaves the amount" % (name, how), page.input_value("#mf-amount-input") == "1234")
+            check("%s: the list %s, no script errors" % (name, how), not errors, errors[:2])
+            ctx.close()
+    # Names on More and Lately, drawn before the list came.
+    for view in ("lately", "more"):
+        ctx = new_context(browser, BASE, 360, 740, log={}, trades=[ui_stub.trade(1, "MF_119511", "BUY", 10, 5000, datetime.datetime.now(datetime.timezone.utc).isoformat())])
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+        tries = []
+
+        def first_fails(r):
+            tries.append(1)
+            r.abort() if len(tries) == 1 else r.continue_()
+
+        ctx.route(re.compile(r"/mfFull(?!\.meta)[^/]*\.json"), first_fails)
+        page = ctx.new_page()
+        page.goto(BASE + "/portfolio?view=" + view, wait_until="domcontentloaded")
+        has = "() => /119511/.test(document.querySelector('#main')?.innerText || '')"
+        code = named = False
+        for _ in range(100):
+            now = page.evaluate(has)
+            code = code or now
+            if code and not now:
+                named = True
+                break
+            page.wait_for_timeout(200)
+        check("new look, %s: the fund has its name once the list is there" % view, named and len(tries) == 2, [code, named, len(tries), page.evaluate("() => document.querySelector('#main').innerText.slice(0, 300)")])
+        ctx.close()
+
+
 def fund_chart_missing(browser):
     """mfapi.in is slow for hours now and then. The fund page says so instead of
     drawing an empty box, and a saved copy never makes up a day's move."""
@@ -1290,7 +1402,7 @@ def fund_chart_missing(browser):
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)[:200]))
             page.goto(BASE + "/stocks/MF_122639", wait_until="domcontentloaded")
-            page.wait_for_function("""async () => { const m = await import('/js/data/prices.js');
+            until(page, """async () => { const m = await import('/js/data/prices.js');
               return m.getPriceAt('MF_122639', 0) > 0 && document.querySelector('#stock-chart-host') && !document.querySelector('#stock-chart-host .skeleton'); }""", timeout=40000)
             page.wait_for_timeout(1500)
             text = page.evaluate("() => document.querySelector('#main').innerText")
@@ -1336,7 +1448,7 @@ def new_look_fund(browser):
         page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
         page.goto(BASE + "/stocks/MF_122639", wait_until="domcontentloaded")
         page.wait_for_selector(".s2-dock [data-open-side]", timeout=30000)
-        page.wait_for_function("""async () => { const m = await import('/js/data/prices.js');
+        until(page, """async () => { const m = await import('/js/data/prices.js');
           return m.getPriceAt('MF_122639', 0) > 0; }""", timeout=40000)
         page.wait_for_timeout(1200)
         nav = page.evaluate("async () => (await import('/js/data/prices.js')).getPriceAt('MF_122639', 0)")
@@ -1439,11 +1551,11 @@ def fund_rules(browser):
             page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
             page.clock.install(time=two)
             page.goto(BASE + "/stocks/" + row["symbol"], wait_until="domcontentloaded")
-            page.wait_for_function("async (s) => (await import('/js/data/prices.js')).getPriceAt(s, 0) > 0", arg=row["symbol"], timeout=40000)
+            until(page, "async (s) => (await import('/js/data/prices.js')).getPriceAt(s, 0) > 0", arg=row["symbol"], timeout=40000)
             page.wait_for_selector(".fundamentals .v", timeout=20000)
             page.wait_for_timeout(1500)
             if held:
-                page.wait_for_function("async (s) => !!(await import('/js/state.js')).getState().holdings?.[s]", arg=row["symbol"], timeout=20000)
+                until(page, "async (s) => !!(await import('/js/state.js')).getState().holdings?.[s]", arg=row["symbol"], timeout=20000)
             side = "SELL" if sell else "BUY"
             if look2 and page.locator('[data-open-side="%s"]' % side).count():
                 page.locator('[data-open-side="%s"]' % side).first.tap()
@@ -4120,7 +4232,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()

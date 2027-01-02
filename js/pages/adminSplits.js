@@ -1,7 +1,7 @@
 // =============================================================================
-// ADMIN · MARKETS: splits and bonuses entered by hand. NSE's list is read every
-// day (scripts/sync_share_events.py); BSE refuses our server, so a share that
-// trades only there needs its ratio and day from the owner.
+// ADMIN · MARKETS: splits and bonuses that are not in NSE's list. Those of shares
+// that trade only at BSE come in by themselves (split_watch(), migration
+// 2027-01-06a); the form is for one that nobody names.
 //
 // Data: /api/ai?op=admin-share-events, buttons go to op=admin-share-events-set
 // (both admin_share_event_by_hand(), migration 2027-01-02h). The database takes
@@ -17,8 +17,12 @@ export function renderSplitsCard(host, { adminGet, adminPost }) {
   host.innerHTML = `
     <style>.spl { margin-bottom: var(--sp-3); } .spl .input { width: auto; } .spl [data-list] { display: grid; gap: var(--sp-2); margin-top: var(--sp-2); }</style>
     <div class="card spl">
-      <h3>Splits and bonuses entered by hand</h3>
-      <p class="muted text-sm">For a share that trades only at BSE: symbol, day and ratio, best a day or more before. A bonus of 1 for 2 is "2 become 3". Charts and prices follow with the next daily run.</p>
+      <h3>Splits and bonuses of BSE shares</h3>
+      <p class="muted text-sm">They come in by themselves on their day, when Yahoo names one and our own prices show it. Charts follow with the next daily run.</p>
+      <div data-list></div>
+      <details>
+      <summary class="text-sm">Enter one by hand</summary>
+      <p class="muted text-sm">Only for one that is missing: symbol, day and ratio. A bonus of 1 for 2 is "2 become 3".</p>
       <form class="flex gap-2 wrap items-center">
         <input class="input" name="symbol" placeholder="Symbol" aria-label="Symbol" autocomplete="off" maxlength="30" required />
         <input class="input" name="day" type="date" aria-label="Day of the split" required />
@@ -27,8 +31,8 @@ export function renderSplitsCard(host, { adminGet, adminPost }) {
         <input class="input" name="after" inputmode="numeric" pattern="[0-9]{1,4}" size="4" placeholder="10" aria-label="Shares after" required />
         <button class="btn btn-primary btn-sm">Enter</button>
       </form>
+      </details>
       <div class="text-sm" data-say role="status"></div>
-      <div data-list></div>
     </div>`;
   const form = host.querySelector("form"), say = host.querySelector("[data-say]"), list = host.querySelector("[data-list]");
   let busy = false;
@@ -37,7 +41,8 @@ export function renderSplitsCard(host, { adminGet, adminPost }) {
     const rows = (d.rows || []).map((r) => `<div class="flex gap-2 wrap items-center"><b>${e(r.symbol)}</b><span>${e(dayText(r.day))}</span><span>${e(r.subject)}</span>
       <span class="muted">${r.done ? `done, ${e(r.holdings)} ${r.holdings === 1 ? "holding" : "holdings"} changed` : "waits for its day"}</span>
       ${r.done ? "" : `<button type="button" class="btn btn-ghost btn-sm" data-out="${e(r.symbol)}" data-day="${e(r.day)}">Take out</button>`}</div>`).join("");
-    list.innerHTML = gaps + (rows || `<div class="muted text-sm">Nothing entered yet.</div>`);
+    if (gaps) host.querySelector("details").open = true;
+    list.innerHTML = gaps + (rows || `<div class="muted text-sm">None yet.</div>`);
   };
   const send = async (body, done) => {
     if (busy) return;

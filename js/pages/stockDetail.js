@@ -9,6 +9,7 @@ import { track } from "../features/track.js";
 import { getQuote, getHistory, getMfHistory, historyNow, subscribeToQuotes, getFundamentals, getFreshCachedQuote } from "../data/marketData.js";
 import { buildOrderBook, buildRecentTrades } from "../data/orderBook.js";
 import { getPriceAt, getTodayChange, marketStatus } from "../data/prices.js";
+import { beforeSession, priceDay } from "../data/portfolioDay.js";
 import { endTurn, endCame, seenOf } from "../data/dayEnd.js";
 import { loadLimitRange } from "../data/limitRange.js";
 import { fitting, perShareNow, quoteNow } from "../data/splitDay.js";
@@ -520,7 +521,8 @@ export function renderStockDetail(main, params) {
     ensureMfUniverseLoaded().then(() => {
       if (myToken.cancelled) return;
       const fresh = getInstrument(symbol);
-      if (fresh && fresh.name && fresh.name !== symbol) {
+      // onFunds below has drawn it already when the list came in just now.
+      if (fresh && fresh !== activeInst && fresh.name && fresh.name !== symbol) {
         // Hotfix53b: also reassign activeInst so the periodic polls
         // below (subscribe + subscribeToQuotes) re-render with the
         // fresh inst on subsequent ticks. Without this the title
@@ -600,9 +602,10 @@ export function renderStockDetail(main, params) {
   // the title back to 'MF_100037'.
   let activeInst = inst;
   render(activeInst, symbol);
-  // The fund list came in anew: a page left open overnight shows the new NAV.
+  // The fund list came in: late, after a failed try, or anew for a page left
+  // open overnight.
   const onFunds = () => {
-    if (myToken.cancelled || !symbol.startsWith("MF_") || !activeInst.nav) return;
+    if (myToken.cancelled || !symbol.startsWith("MF_")) return;
     activeInst = getInstrument(symbol) || activeInst;
     if (!_gestureActive) render(activeInst, symbol);
   };
@@ -1016,6 +1019,8 @@ function render(inst, symbol) {
   if (huPanel) noteHeadsUp(symbol, ui.side, huNow, "panel");
   const huHtml = huPanel ? headsUpSlotHtml(huNow) : "";
 
+  // A saved price from before the last session: the move and the line under it name their day.
+  const moveDay = inst.kind === "MF" ? "" : beforeSession(liveQuote?.ts);
   const tfSpec = TF_MAP[ui.timeframe] || TF_MAP["1M"];
   // Pre-Hotfix5: historyLoading was forced to false for MFs because there
   // was no MF history fetch — the chart immediately rendered the synthetic
@@ -1275,7 +1280,7 @@ function render(inst, symbol) {
     heldPrice: holding && liveQuote ? fitting(state, symbol, [liveQuote])[0]?.pricePaise ?? null : curPrice,   // in the size of the shares this page has
     isAuthed: !!state.isAuthed,
     cashPaise: state.portfolio?.cashPaise ?? 0,
-    priceLoading, noPrice: priceLoading && _noPrice, curPrice, change, dayChangeVal, mfChange, mfDelta,
+    priceLoading, noPrice: priceLoading && _noPrice, curPrice, change, dayChangeVal, moveDay, mfChange, mfDelta,
     navDate: inst.kind === "MF" ? fmtNavDate(inst.nav_date || (history.length ? navDayKey(history[history.length - 1].t) : null)) : "",
     navMoveDay,
     quote: liveQuote, refresh: _refresh, openWhen: openWhen(ms), isWatched,
@@ -1368,7 +1373,7 @@ function render(inst, symbol) {
               <div class="dim text-xs" style="margin-top: 4px;">NAV for ${escapeHtml(fmtNavDate(inst.nav_date || (history.length ? navDayKey(history[history.length - 1].t) : null)))} · AMFI, published after the day ends</div>
             ` : `
             <div class="change ${deltaClass(change)} tabular">
-              ${formatRupees(dayChangeVal, { sign: true })} (${formatPct(change, { sign: true })}) today
+              ${formatRupees(dayChangeVal, { sign: true })} (${formatPct(change, { sign: true })}) ${moveDay ? `on ${escapeHtml(moveDay)}` : "today"}
             </div>
             ${renderPriceFreshness(liveQuote)}`}
           `}
@@ -1913,6 +1918,7 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
       }
       ui.side = btn.dataset.side;
       ui.qty = inst.kind === "MF" ? 0.5 : 1;
+      ui.mfTyped = null;
       render(inst, symbol);
     });
   });
@@ -1996,9 +2002,12 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
   // Live-update the units estimate + total as the user types in the
   // amount field. Approx-units math uses curPrice (paise) which for MFs
   // is set from inst.nav by the universeLoader fix.
+  // What he typed stays his amount: a redraw (the fund list, a price) used to
+  // put the suggested one back into the box, and the next tap ordered that.
   const mfAmt = main.querySelector("#mf-amount-input");
   if (mfAmt) {
     const updateEstimate = () => {
+      ui.mfTyped = { side: "BUY", text: mfAmt.value };
       const amount = parseFloat(mfAmt.value) || 0;
       const navRupees = curPrice > 0 ? curPrice / 100 : 0;
       const units = navRupees > 0 ? (amount / navRupees).toFixed(4) : "—";
@@ -2011,7 +2020,13 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
     on(mfAmt, "input", updateEstimate);
   }
   const mfRedeem = main.querySelector("#mf-redeem-input");
-  if (mfRedeem) on(mfRedeem, "input", () => paintHeadsUp(main, inst, symbol, curPrice));
+  // Everything he holds, typed by hand, is no amount of its own: with another NAV
+  // it is another number, and the box shows that one.
+  if (mfRedeem) on(mfRedeem, "input", () => {
+    const all = holding ? Math.floor(holding.qty * curPrice / 100) : 0, amount = parseFloat(mfRedeem.value);
+    ui.mfTyped = all && amount >= all && amount < all + 1 ? null : { side: "SELL", text: mfRedeem.value };
+    paintHeadsUp(main, inst, symbol, curPrice);
+  });
 
   // MF Invest button — converts ₹ amount → unit count at current NAV,
   // then routes through the standard reviewTrade flow with that unit count.
@@ -2093,6 +2108,7 @@ function renderPriceFreshness(quote) {
     timeZone: "Asia/Kolkata",
     hour: "2-digit", minute: "2-digit", second: "2-digit",
   });
+  const day = priceDay(quote.ts);      // none for a price of today
   const src = quote.source || "—";
   // Caveat copy reflects the actual upstream. Yahoo's free NSE feed is
   // officially 15 min delayed; Dhan is real-time when configured;
@@ -2113,7 +2129,7 @@ function renderPriceFreshness(quote) {
   const canRefresh = marketStatus().open && src !== "mf-static";
   return `
     <div class="dim text-xs price-fresh">
-      <span>As of ${asOf} · ${srcLabel}${staleChip}${canRefresh ? "" : (src === "mf-static" ? "" : " · market closed")}</span>
+      <span>As of ${asOf}${day ? ` on ${escapeHtml(day)}` : ""} · ${srcLabel}${staleChip}${canRefresh ? "" : (src === "mf-static" ? "" : " · market closed")}</span>
       ${canRefresh ? `<button class="btn btn-ghost btn-sm price-refresh" id="price-refresh-btn" title="Get the latest price" ${_refresh.busy ? "disabled data-busy" : ""}>${_refresh.busy ? "Refreshing…" : "↻ Refresh"}</button>` : ""}
       ${_refresh.note ? `<span class="price-refresh-note" role="status">${escapeHtml(_refresh.note)}</span>` : ""}
     </div>
@@ -2611,7 +2627,9 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
   // Approx units estimate at current NAV — informative only; actual units
   // get allotted at the day-end NAV after AMC processing.
   const navRupees = curNavPaise > 0 ? curNavPaise / 100 : 0;
-  const approxUnits = navRupees > 0 ? (defaultAmount / navRupees).toFixed(4) : "—";
+  const typed = ui.mfTyped?.side === ui.side ? ui.mfTyped.text : null;
+  const amount = typed != null ? parseFloat(typed) || 0 : defaultAmount;
+  const approxUnits = navRupees > 0 ? (amount / navRupees).toFixed(4) : "—";
 
   return `
     <div class="trade-head" style="margin-bottom: var(--sp-3);">
@@ -2630,7 +2648,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
       <div style="margin-bottom: var(--sp-3);">
         <label class="label" for="mf-amount-input">Amount (₹)</label>
         <input class="input" id="mf-amount-input" type="number" min="${holding ? minMore : minInitial}" step="${amtStep}"
-          value="${defaultAmount}" placeholder="min ₹${holding ? minMore : minInitial}" inputmode="decimal" />
+          value="${escapeAttr(typed ?? defaultAmount)}" placeholder="min ₹${holding ? minMore : minInitial}" inputmode="decimal" />
         <div class="dim text-xs" style="margin-top: 4px;">
           ${holding ? `Min ₹${minMore} additional purchase.` : `Min ₹${minInitial} first investment, ₹${minMore} additional.`}
         </div>
@@ -2638,7 +2656,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
       <div class="order-summary">
         <div class="row"><span>NAV</span><span class="num">${curNavPaise ? formatRupees(curNavPaise) : "—"}</span></div>
         <div class="row"><span>Approx units</span><span class="num dim" id="mf-units-estimate">${approxUnits}</span></div>
-        <div class="row total"><span>Investment</span><span class="num" id="mf-amount-display">${formatPrice(defaultAmount * 100)}</span></div>
+        <div class="row total"><span>Investment</span><span class="num" id="mf-amount-display">${formatPrice(Math.round(amount * 100))}</span></div>
       </div>
       ${huHtml}
       <button class="btn btn-block btn-buy" id="mf-invest-btn">${holding ? "Invest More" : "Invest"}</button>
@@ -2649,7 +2667,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
       <div style="margin-bottom: var(--sp-3);">
         <label class="label" for="mf-redeem-input">Redeem amount (₹)</label>
         <input class="input" id="mf-redeem-input" type="number" min="${smallStart ? 1 : 100}" step="${amtStep}"
-          value="${holding && curNavPaise ? Math.floor(holding.qty * curNavPaise / 100) : 0}" inputmode="decimal" />
+          value="${escapeAttr(typed ?? (holding && curNavPaise ? Math.floor(holding.qty * curNavPaise / 100) : 0))}" inputmode="decimal" />
         <div class="dim text-xs" style="margin-top: 4px; line-height: 1.5;">
           ${/equity|elss|small cap|mid cap|flexi cap|focused/i.test(cat) ? "1% exit load if redeemed within 1 year. " : ""}
           Money credited T+1 (liquid) to T+3 (equity) business days.

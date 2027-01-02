@@ -43,7 +43,11 @@
 import { sharesSince } from "./shareEvents.js";
 
 const DAY_MS = 86_400_000;
-const EPS = 1e-9;
+// The database keeps six decimals of a share. What is left below that is only
+// rounding: 13.333333 sold out of 10 that a bonus made 13.3333333333. Holdings
+// that got their bonus before the ratio was exact were a little short.
+const EPS = 1e-6, EPS_SPLIT = 1e-4;
+const none = (b) => b.qty <= (b.split ? EPS_SPLIT : EPS);
 
 export function computeTradeStats(transactions = []) {
   const book = {};          // symbol -> { qty, avg, open: roundTrip|null }
@@ -62,22 +66,23 @@ export function computeTradeStats(transactions = []) {
     const px = fund && Number(t.valuePaise) > 0 ? Number(t.valuePaise) / qty : (Number(t.pricePaise) || 0) / f;
     const value = Number.isFinite(Number(t.valuePaise)) ? Number(t.valuePaise) : Math.round(qty * px);
     if (t.side === "BUY") buyPaise += value; else if (t.side === "SELL") sellPaise += value;
-    const b = book[t.symbol] || (book[t.symbol] = { qty: 0, avg: 0, open: null });
+    const b = book[t.symbol] || (book[t.symbol] = { qty: 0, avg: 0, open: null, split: false });
+    if (f !== 1) b.split = true;
     if (t.side === "BUY") {
-      if (b.qty <= EPS) b.open = { symbol: t.symbol, openTs: t.ts, plPaise: 0, costPaise: 0 };
+      if (none(b)) b.open = { symbol: t.symbol, openTs: t.ts, plPaise: 0, costPaise: 0 };
       if (b.open) b.open.costPaise += Math.round(px * qty);
       const newQty = b.qty + qty;
       b.avg = newQty > 0 ? whole((b.avg * b.qty + px * qty) / newQty) : px;
       b.qty = newQty;
     } else if (t.side === "SELL") {
-      if (b.qty <= EPS) continue;          // nothing on the book to close
+      if (none(b)) continue;          // nothing on the book to close
       const closing = Math.min(qty, b.qty);
       const pl = Math.round((px - b.avg) * closing);
       realisedPaise += pl;
       sells.push({ id: t.id, ts: t.ts, symbol: t.symbol, qty: closing / f, pricePaise: px * f, avgCostPaise: f === 1 ? b.avg : Math.round(b.avg * f), plPaise: pl, winner: pl > 0 });
       if (b.open) b.open.plPaise += pl;
       b.qty = b.qty - closing;
-      if (b.qty <= EPS) {
+      if (none(b)) {
         b.qty = 0;
         if (b.open) {
           roundTrips.push({ ...b.open, closeTs: t.ts, holdDays: (t.ts - b.open.openTs) / DAY_MS });
@@ -105,7 +110,7 @@ export function computeTradeStats(transactions = []) {
     biggestLossPaise: losses.reduce((m, r) => Math.max(m, -r.plPaise), 0),
     avgHoldDays: roundTrips.length ? roundTrips.reduce((s, r) => s + r.holdDays, 0) / roundTrips.length : 0,
     // Open positions as the ledger sees them (avg cost per symbol).
-    openPositions: Object.fromEntries(Object.entries(book).filter(([, b]) => b.qty > EPS).map(([s, b]) => [s, { qty: b.qty, avgCostPaise: b.avg }])),
+    openPositions: Object.fromEntries(Object.entries(book).filter(([, b]) => !none(b)).map(([s, b]) => [s, { qty: b.qty, avgCostPaise: b.avg }])),
   };
 }
 

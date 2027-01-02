@@ -347,7 +347,7 @@ export async function verifyEmailLink({ tokenHash, type }) {
       throw e;
     }
     if (/expired|invalid|not found/i.test(error.message || "")) {
-      throw new Error("This link has expired or was already used. Links work once and last an hour.");
+      throw new Error("This link has expired or was already used. Links work once and last 10 minutes.");
     }
     throw new Error(prettifySbError(error.message));
   }

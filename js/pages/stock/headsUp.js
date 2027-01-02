@@ -62,7 +62,8 @@ function panelOrder(main, inst, curPrice, holding, { fromUi = false } = {}) {
     if (!nav) return null;
     const input = main?.querySelector?.(side === "BUY" ? "#mf-amount-input" : "#mf-redeem-input");
     const fallback = side === "BUY" ? (holding ? 1000 : 5000) : (holding ? Math.floor(holding.qty * nav / 100) : 0);
-    const amount = input && input === document.activeElement ? parseFloat(input.value || "0") : fallback;
+    const typed = ui.mfTyped?.side === side ? ui.mfTyped.text : null;
+    const amount = input && input === document.activeElement ? parseFloat(input.value || "0") : typed != null ? parseFloat(typed || "0") : fallback;
     if (!(amount > 0)) return null;
     return { side, qty: +(amount * 100 / nav).toFixed(4), pricePaise: nav };
   }

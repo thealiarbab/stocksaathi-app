@@ -30,7 +30,7 @@ const accounts = await import("../js/auth/accounts.js");
 const state = await import("../js/state.js");
 
 const PERSONAL = ["ss.portfolioDigest.v1", "ss.reportCardAi.v2", "ss.rcWeeks.v2", "ss.rcSignals.v1", "ss.chatlog.v1",
-  "ss.chat.sessions.v1", "ss.chat.meta.v1", "ss.coachchat.v1", "ss.chat.owner.v1", "ss.chat.projects.v1", "ss.search.recent.v1", "ss.guides.v1", "ss.refund.taken"];
+  "ss.chat.sessions.v1", "ss.chat.meta.v1", "ss.coachchat.v1", "ss.chat.owner.v1", "ss.chat.projects.v1", "ss.search.recent.v1", "ss.guides.v1", "ss.refund.taken", "ss.orders.unclear.v1"];
 const MARK = "MARK-private";
 const signIn = (id) => {
   local.setItem("ss.accounts.v1", JSON.stringify([{ id, username: "test", displayName: "Test" }]));
@@ -103,7 +103,7 @@ if (sweepDeviceData) {
 // ---- Every key the site uses is on one of the two lists ------------------------
 const DEVICE = [
   "ss.settings.v1", "ss.term.lang", "ss.ui2", "ss.coachfab.v1", "ss.coach.width.v1", "ss.chat.sideW.v1", "ss.stocks-view", "ss.bigchart", // choices
-  "ss.quotes.v1", "ss.quotes.v2", "ss.quotes.v3", "ss.nifty50.v1", "ss.range52w.v1",                                            // market data
+  "ss.quotes.v1", "ss.quotes.v2", "ss.quotes.v3", "ss.splits.v1", "ss.nifty50.v1", "ss.range52w.v1",                                            // market data
   "ss.customCrashes.v1", "ss.customCrashes.queryIndex.v1",                                                                    // replays made here
   "ss.memorial.buffett", "ss.notice.seen.", "ss.pushAsk.v1", "ss.pushBack.v1.", "ss.biasnote.v1", "ss.heard.backfill.v2", "ss.preview.headsup", "ss.static.reloaded", "ss.rm.owner.v1", "ss.instp.v1", // already shown
   "ss.vid.v1", "ss.sid.v1", "ss.perf", "ss.sw", "ss.chunkReload", "ss.sb.viaOwnDomain", "ss.googleOn",                            // plumbing

@@ -13,6 +13,7 @@
 // the source files, on in the deployed pages when NEW_LOOK_FOR_ALL in
 // build/bundle.mjs is true. A choice made here always wins.
 import { pageLoads } from "../layers.js";
+import { orderSending, whenNoOrder } from "./orderWay.js";
 
 export const UI2_KEY = "ss.ui2";
 
@@ -34,7 +35,16 @@ export function canSwitchLook() {
 }
 
 /** The student's own choice, kept in this browser. Loads the page again. */
+let lookWaits = false;
 export function chooseLook(on) {
+  // Not in the middle of an order: the new page would say nothing about it.
+  if (orderSending()) {
+    if (lookWaits) return;
+    lookWaits = true;
+    import("../components/toast.js").then(({ toast }) => toast({ message: "One moment for your order. The look changes right after.", duration: 5000 })).catch(() => {});
+    whenNoOrder(() => { lookWaits = false; chooseLook(on); }, { sendingOnly: true });
+    return;
+  }
   // telemetry.js writes the switch down before the page goes.
   try { dispatchEvent(new CustomEvent("ss:look", { detail: { from: isUi2() ? 2 : 1, to: on ? 2 : 1 } })); } catch {}
   try { localStorage.setItem(UI2_KEY, on ? "1" : "0"); } catch {}

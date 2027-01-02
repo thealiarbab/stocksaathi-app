@@ -4,9 +4,10 @@
 // 4 for the bonus) and it is late on small companies. Without this the chart
 // draws a crash that never happened.
 //
-// [ex-date, shares after for each share before], from NSE corporate actions.
+// [ex-date, shares after for each share before], from NSE corporate actions. A
+// bonus of 1 for 3 is 4/3 with all its digits: 30 shares are 40 then.
 // The holdings side is public.share_events in the database. The list is
-// written every day by a script; it only grows.
+// written every day by a script. An event the exchange moves or calls off goes out.
 // <events> written by scripts/sync_share_events.py
 export const SHARE_EVENTS = {
   "AASTHA": [["2026-09-28", 2]],
@@ -22,27 +23,29 @@ export const SHARE_EVENTS = {
   "BLSE": [["2026-10-06", 2]],
   "BNAGROCHEM": [["2026-11-16", 10]],
   "BOSCHLTD": [["2026-12-23", 20]],
-  "BRIGADE": [["2026-06-17", 1.333333]],
+  "BRIGADE": [["2026-06-17", 1.3333333333333333]],
   "BUILDPRO": [["2026-10-08", 5]],
   "CHAVDA": [["2026-09-24", 2]],
   "CHOICEIN": [["2026-12-18", 2]],
   "CKKRETAIL": [["2026-12-08", 6]],
   "CONCORDBIO": [["2026-11-04", 2]],
   "CORDELIA": [["2026-08-25", 10]],
-  "CUB": [["2026-06-12", 1.333333]],
+  "CUB": [["2026-06-12", 1.3333333333333333]],
   "DBEIL": [["2026-06-19", 10]],
   "DIVINEHIRA": [["2026-07-02", 3]],
   "E2E": [["2026-06-05", 10]],
   "GNRL": [["2026-11-05", 10]],
   "GOLDADD": [["2026-08-28", 10]],
-  "GOLDIAM": [["2026-07-10", 1.333333]],
+  "GOLDIAM": [["2026-07-10", 1.3333333333333333]],
   "GOODLUCK": [["2026-08-21", 3]],
   "HARDWYN": [["2026-07-28", 1.4]],
   "HEALTHADD": [["2026-07-03", 10]],
   "IDEALTECHO": [["2026-09-11", 2]],
+  "INDUSFINL": [["2026-12-01", 1.555556]],
   "INTERARCH": [["2026-11-30", 5]],
   "IVZINNIFTY": [["2026-07-31", 10]],
   "JLHL": [["2026-07-24", 5]],
+  "JOJO": [["2026-12-11", 5]],
   "JSWDULUX": [["2026-10-22", 10]],
   "KAPSTON": [["2026-12-10", 5]],
   "KIRLPNU": [["2026-08-18", 2]],
@@ -92,10 +95,36 @@ export const SHARE_EVENTS = {
 };
 // </events>
 
+// A split that students got and whose day the exchange moved after that:
+// { symbol: { new day: [the days it stood for before] } }. Who had the share before one
+// of those days has the new number already (splitDay.js).
+// <given> written by scripts/sync_share_events.py
+export const GIVEN_BEFORE = {
+};
+// </given>
+
 const DAY = 86400000;
 /** From two minutes before the open of its day an event counts (splitDay.js). */
 export const TURN_MS = 2 * 60000;
 const istDay = (ms) => new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10);
+
+/** Splits the server found this morning and the list above does not have yet, as
+ *  /api/live-quote names them: { SYM: [[day, factor], ...] }. Until the list is written
+ *  that evening the sums on this page need them too: 10 bought at 143.95 and sold as
+ *  50 at 28.80 is no loss. One within 5 days of a known one is the same. True when
+ *  there was a new one. */
+export function learnEvents(found) {
+  let any = false;
+  for (const [symbol, rows] of Object.entries(found || {})) {
+    for (const [day, factor] of Array.isArray(rows) ? rows : []) {
+      const at = Date.parse(day), had = SHARE_EVENTS[symbol] || [];
+      if (!(at > 0) || !(factor > 0) || factor === 1 || had.some(([d]) => Math.abs(Date.parse(d) - at) <= 5 * DAY)) continue;
+      SHARE_EVENTS[symbol] = [...had, [day, factor]].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+      any = true;
+    }
+  }
+  return any;
+}
 
 // The part of the event still missing: the whole-number divisor of the factor
 // (or the factor itself) that explains the step best. "Nothing is missing" is

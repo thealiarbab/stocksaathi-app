@@ -34,8 +34,10 @@ import { renderFunnelTab } from "./adminFunnel.js";
 import { renderIssuesTab } from "./adminIssues.js";
 import { renderAchievementsTab } from "./adminAchievements.js";
 import { renderSplitsCard } from "./adminSplits.js";
+import { renderDividendsCard } from "./adminDividends.js";
 import { renderHeardTab } from "./adminHeard.js";
 import { toast } from "../components/toast.js";
+import { askReason, resetQuestion, keyOf, keyWords, cellValue, cellText } from "./adminAsk.js";
 import { layerSwitch } from "../layers.js";
 import { mountThemedSelect } from "../components/themedSelect.js";
 import { ensureDeckStyle, renderDeckTab, renderMachinesTab, renderReplayTab, deckOnEvents, deckTrades, deckKey, deckRefresh, replayKey, tickerMount, tickerPush, openJump } from "./adminDeck.js";
@@ -187,7 +189,7 @@ async function adminGet(path) {
   const token = getToken();
   const r = await fetch(path, { headers: { "Authorization": "Bearer " + token } });
   if (r.status === 401) { setToken(""); throw new Error("Unauthorised — sign in again."); }
-  if (!r.ok) throw new Error("HTTP " + r.status);
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "HTTP " + r.status);
   return r.json();
 }
 async function adminPost(path, body) {
@@ -572,7 +574,7 @@ function renderUsersTab(host, main) {
 
     <div class="card">
       <div class="card-head">
-        <h3 id="u-count">Users (${list.length} of ${users.length})</h3>
+        <h3 id="u-count">${usersHead(list.length, users.length)}</h3>
         <div class="dim text-xs">Click header to sort · click row for drill-down</div>
       </div>
       <div class="admin-table-wrap">
@@ -591,7 +593,7 @@ function renderUsersTab(host, main) {
     const tbody = host.querySelector(".admin-table tbody");
     if (tbody) tbody.innerHTML = renderUsersRowsHtml(filtered);
     const count = host.querySelector("#u-count");
-    if (count) count.textContent = `Users (${filtered.length} of ${users.length})`;
+    if (count) count.textContent = usersHead(filtered.length, users.length);
     wireRowClicks(host, main);
   });
   mountThemedSelect(host.querySelector("#u-onboarded"), {
@@ -658,6 +660,7 @@ function renderUsersTab(host, main) {
   wireRowClicks(host, main);
 }
 
+const usersHead = (n, all) => `Users (${n} of ${all})${n > 500 ? ", the first 500 here" : ""}`;
 // 27-column sortable user table
 function renderUsersTable(list) {
   const cols = [
@@ -711,7 +714,7 @@ function renderUsersRowsHtml(list) {
       <td class="tabular">${u.daysSinceLastTrade != null ? u.daysSinceLastTrade + "d" : "—"}</td>
       <td class="dim text-xs" title="${escapeAttr(u.lastTradeAt ? formatDatePrecise(u.lastTradeAt) : "No trades")}">${u.lastTradeAt ? formatDateShort(u.lastTradeAt) : "—"}</td>
       <td class="dim text-xs" title="${escapeAttr(u.lastSeenAt ? "Last visit " + formatDatePrecise(u.lastSeenAt) : "No visit recorded; last trade or signup")}">${formatDateShort(u.lastActive)}${u.lastSeenAt ? "" : " ·"}</td>
-      <td><button class="btn btn-ghost btn-sm" data-quick-reset="${escapeAttr(u.id)}" title="Reset portfolio">⟲</button></td>
+      <td><button class="btn btn-ghost btn-sm" data-quick-reset="${escapeAttr(u.id)}" title="Reset this student: portfolio, watchlist and messages with Saathi">⟲</button></td>
     </tr>`).join("");
 }
 function colHead(col, label) {
@@ -729,10 +732,14 @@ function wireRowClicks(host, main) {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       const userId = btn.dataset.quickReset;
-      const reason = prompt("Reason for reset (≥ 8 chars, logged to audit):");
-      if (!reason || reason.trim().length < 8) return;
-      adminPost("/api/ai?op=admin-user-reset", { userId, reason })
-        .then(() => { toast({ kind: "success", message: "User reset." }); loadOverview().catch(() => {}).finally(() => renderTabBody(main)); })
+      const u = (state.overview?.users || []).find((x) => x.id === userId);
+      if (!u?.username) { toast({ kind: "error", message: "This account has no username here. Press Refresh and try again." }); return; }
+      const typed = prompt(resetQuestion(u));
+      if (typed == null) return;
+      if (typed.trim() !== u.username) { toast({ kind: "error", message: "That is not the username. Nothing was done." }); return; }
+      const reason = askReason("Reason for reset (≥ 8 chars, logged to audit):"); if (!reason) return;
+      adminPost("/api/ai?op=admin-user-reset", { userId, confirm: u.username, reason })
+        .then(() => { toast({ kind: "success", message: `@${u.username} was reset.` }); loadOverview().catch(() => {}).finally(() => renderTabBody(main)); })
         .catch(e => toast({ kind: "error", message: e.message }));
     });
   });
@@ -854,7 +861,9 @@ function paintUserModal() {
 
   const totalHoldValue = (holdings || []).reduce((a, h) => a + (Number(h.qty) || 0) * (Number(h.avg_cost_paise) || 0), 0) / 100;
   const cashRupees = (portfolio?.cash_paise || 0) / 100;
-  const totalValue = cashRupees + totalHoldValue;
+  // The numbers the student sees (money). Without them: what is known, at what was paid.
+  const m = d.money, heldRupees = m ? m.heldPaise / 100 : (limitOrders || []).filter((o) => o.status === "pending" && o.side === "BUY").reduce((a, o) => a + (Number(o.reserved_cash) || 0), 0) / 100;
+  const totalValue = m ? m.totalPaise / 100 : cashRupees + heldRupees + totalHoldValue;
 
   body.innerHTML = `
     <div class="admin-drill-nav">
@@ -886,11 +895,15 @@ function paintUserModal() {
 
     <div id="sec-money"><div class="admin-user-section-label">2. Money</div>
       <div class="admin-kv"><span>Cash</span><span>${formatRupees(cashRupees * 100)}</span></div>
-      <div class="admin-kv"><span>Holdings (cost-basis)</span><span>${formatRupees(totalHoldValue * 100)}</span></div>
+      <div class="admin-kv"><span>Held for waiting orders</span><span>${formatRupees(heldRupees * 100)}</span></div>
+      <div class="admin-kv"><span>Holdings at what was paid</span><span>${formatRupees(m ? m.costPaise : totalHoldValue * 100)}</span></div>
+      ${m ? `<div class="admin-kv"><span>Holdings at the last price${m.unpriced ? ` (${m.unpriced} without a price, at what was paid)` : ""}</span><span>${formatRupees(m.worthPaise)}</span></div>
+      <div class="admin-kv"><span>Dividends received, in the cash</span><span>${formatRupees(m.dividendPaise)}</span></div>` : ""}
       <div class="admin-kv"><span>Starting cash</span><span>${formatRupees(portfolio?.starting_cash_paise || 10000000)}</span></div>
       <div class="admin-kv" style="border-top:1px solid var(--divider); padding-top: 6px; margin-top: 6px;">
-        <span class="font-semi">Total portfolio</span><span class="font-semi">${formatRupees(totalValue * 100)}</span>
+        <span class="font-semi">Total portfolio${m ? "" : ", holdings at what was paid"}</span><span class="font-semi">${formatRupees(totalValue * 100)}</span>
       </div>
+      ${m ? `<div class="admin-kv"><span>Profit, as the student sees it</span><span>${formatRupees(m.plPaise)} (${(m.pct * 100).toFixed(2)}%)</span></div>` : ""}
     </div>
 
     <div id="sec-journey"><div class="admin-user-section-label">Journey: pages, clicks, searches, errors</div>
@@ -903,7 +916,7 @@ function paintUserModal() {
         ${holdings.map(h => `<tr><td>${escapeHtml(h.symbol)}</td><td class="tabular">${h.qty}</td><td class="tabular">${formatRupees(h.avg_cost_paise || 0)}</td><td class="tabular">${formatRupees((Number(h.qty) || 0) * (Number(h.avg_cost_paise) || 0))}</td><td class="dim text-xs">${formatDateShort(h.first_bought_at)}</td></tr>`).join("")}
       </tbody></table>` : `<div class="muted text-sm">No holdings.</div>`}</div>
 
-    <div id="sec-transactions"><div class="admin-user-section-label">5. Transactions (last ${transactions?.length || 0})</div>
+    <div id="sec-transactions"><div class="admin-user-section-label">5. Transactions (${d.tradeCount > transactions?.length ? `last ${transactions.length} of ${d.tradeCount}` : transactions?.length || 0}${transactions?.length > 100 ? ", the newest 100 here" : ""})</div>
       ${transactions?.length ? `<table class="admin-table"><thead><tr><th>When</th><th>Side</th><th>Symbol</th><th>Qty</th><th>Price</th><th>Value</th><th>Biases</th><th>Act</th></tr></thead><tbody>
         ${transactions.slice(0, 100).map(t => `<tr>
           <td class="dim text-xs">${formatDateShort(t.created_at)}</td>
@@ -1016,24 +1029,23 @@ function wireModalActions(profile) {
     });
   });
   host.querySelectorAll("[data-delete-trade]").forEach(b => b.addEventListener("click", async () => {
-    const reason = prompt("Reason for reversing this trade (≥ 8 chars):");
-    if (!reason || reason.trim().length < 8) return;
+    const reason = askReason("Reason for reversing this trade (≥ 8 chars):"); if (!reason) return;
     try { await adminPost("/api/ai?op=admin-trade-delete", { txnId: b.dataset.deleteTrade, reason }); toast({ kind: "success", message: "Trade reversed." }); openUserModal(profile.id); } catch (e) { toast({ kind: "error", message: e.message }); }
   }));
   host.querySelectorAll("[data-cancel-order]").forEach(b => b.addEventListener("click", async () => {
-    const reason = prompt("Reason for cancelling (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    const reason = askReason("Reason for cancelling (≥ 8 chars):"); if (!reason) return;
     try { await adminPost("/api/ai?op=admin-order-cancel", { orderId: b.dataset.cancelOrder, reason }); toast({ kind: "success", message: "Cancelled." }); openUserModal(profile.id); } catch (e) { toast({ kind: "error", message: e.message }); }
   }));
   host.querySelectorAll("[data-delete-coach]").forEach(b => b.addEventListener("click", async () => {
-    const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    const reason = askReason(); if (!reason) return;
     try { await adminPost("/api/ai?op=admin-coach-delete", { messageId: b.dataset.deleteCoach, reason }); toast({ kind: "success", message: "Deleted." }); openUserModal(profile.id); } catch (e) { toast({ kind: "error", message: e.message }); }
   }));
   host.querySelectorAll("[data-auth-reset]").forEach(b => b.addEventListener("click", async () => {
-    const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    const reason = askReason(); if (!reason) return;
     try { await adminPost("/api/ai?op=admin-auth-reset", { email: b.dataset.authReset, reason }); toast({ kind: "success", message: "Reset email sent." }); } catch (e) { toast({ kind: "error", message: e.message }); }
   }));
   host.querySelectorAll("[data-auth-magic]").forEach(b => b.addEventListener("click", async () => {
-    const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    const reason = askReason(); if (!reason) return;
     try { const r = await adminPost("/api/ai?op=admin-auth-magiclink", { email: b.dataset.authMagic, reason }); toast({ kind: "success", message: "Link: " + (r.link || "generated.") }); } catch (e) { toast({ kind: "error", message: e.message }); }
   }));
   host.querySelectorAll("[data-auth-set-password]").forEach(b => b.addEventListener("click", async () => {
@@ -1042,19 +1054,18 @@ function wireModalActions(profile) {
     if (!newPw) return;
     if (newPw.length < 8) { toast({ kind: "error", message: "Password must be at least 8 characters." }); return; }
     if (newPw.length > 128) { toast({ kind: "error", message: "Password must be 128 characters or less." }); return; }
-    const reason = prompt("Reason for setting this password (≥ 8 chars, audit-logged):");
-    if (!reason || reason.trim().length < 8) return;
+    const reason = askReason("Reason for setting this password (≥ 8 chars, audit-logged):"); if (!reason) return;
     try {
       await adminPost("/api/ai?op=admin-auth-set-password", { userId: b.dataset.authSetPassword, password: newPw, reason });
       toast({ kind: "success", message: `Password set for @${username}. They can now log in with it.` });
     } catch (e) { toast({ kind: "error", message: e.message }); }
   }));
   host.querySelectorAll("[data-ban]").forEach(b => b.addEventListener("click", async () => {
-    const reason = prompt("Reason for ban (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    const reason = askReason("Reason for ban (≥ 8 chars):"); if (!reason) return;
     try { await adminPost("/api/ai?op=admin-user-ban", { userId: b.dataset.ban, reason }); toast({ kind: "success", message: "Banned." }); openUserModal(profile.id); } catch (e) { toast({ kind: "error", message: e.message }); }
   }));
   host.querySelectorAll("[data-unban]").forEach(b => b.addEventListener("click", async () => {
-    const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    const reason = askReason(); if (!reason) return;
     try { await adminPost("/api/ai?op=admin-user-unban", { userId: b.dataset.unban, reason }); toast({ kind: "success", message: "Unbanned." }); openUserModal(profile.id); } catch (e) { toast({ kind: "error", message: e.message }); }
   }));
   host.querySelectorAll("[data-delete-user]").forEach(b => b.addEventListener("click", async () => {
@@ -1285,8 +1296,8 @@ function activityKey(ev) {
 // -----------------------------------------------------------------------------
 const dbState = {
   tables: null, schema: null, stats: null,
-  browseTable: null, browseRows: [], browseTotal: 0, browseOffset: 0, browseLimit: 50, browseOrderBy: "", browseOrderDir: "desc", browseFilter: "",
-  sqlInput: "select * from profiles limit 10;",
+  browseTable: null, browseColumns: [], browseRows: [], browseTotal: 0, browseOffset: 0, browseLimit: 50, browseOrderBy: "", browseOrderDir: "desc", browseFilter: "",
+  sqlInput: "select * from profiles limit 10",
   sqlResult: null, sqlRunning: false,
   rpcName: "", rpcParams: "{}", rpcResult: null,
   view: "browser",  // browser | sql | rpc | schema | stats
@@ -1349,9 +1360,9 @@ async function renderDbBrowser(body) {
     ],
     onChange: v => {
       dbState.browseTable = v || null;
-      dbState.browseOffset = 0;
+      dbState.browseOffset = 0; dbState.browseRows = [];
+      dbState.browseOrderBy = ""; dbState.browseFilter = "";   // columns of the table before
       renderDbBrowser(body);
-      if (dbState.browseTable) fetchBrowserRows(body);
     },
   });
   if (t) {
@@ -1363,27 +1374,34 @@ async function renderDbBrowser(body) {
   }
   body.querySelector("#db-order")?.addEventListener("change", e => { dbState.browseOrderBy = e.target.value; });
   body.querySelector("#db-filter")?.addEventListener("change", e => { dbState.browseFilter = e.target.value; });
-  body.querySelector("#db-browse-go")?.addEventListener("click", () => fetchBrowserRows(body));
+  body.querySelector("#db-browse-go")?.addEventListener("click", () => { dbState.browseOffset = 0; fetchBrowserRows(body); });
   if (t && dbState.browseRows.length === 0) fetchBrowserRows(body);
   else if (t) paintBrowserRows(body);
 }
 async function fetchBrowserRows(body) {
+  const table = dbState.browseTable, turn = (fetchBrowserRows.turn = (fetchBrowserRows.turn || 0) + 1);
   const resultHost = body.querySelector("#db-browse-result");
   resultHost.innerHTML = `<div class="muted">Loading rows…</div>`;
   try {
     const q = new URLSearchParams({
       op: "admin-db-browse",
-      table: dbState.browseTable,
+      table,
       limit: dbState.browseLimit,
       offset: dbState.browseOffset,
     });
     if (dbState.browseOrderBy) { q.set("orderBy", dbState.browseOrderBy); q.set("orderDir", dbState.browseOrderDir); }
     if (dbState.browseFilter) q.set("filter", dbState.browseFilter);
     const r = await adminGet("/api/ai?" + q);
+    // Another table or page was picked since: these rows must not stand under its name.
+    if (turn !== fetchBrowserRows.turn || table !== dbState.browseTable) return;
+    // The last row of the last page is gone: the page before it.
+    if (!r.rows?.length && dbState.browseOffset > 0) { dbState.browseOffset = Math.max(0, dbState.browseOffset - dbState.browseLimit); return fetchBrowserRows(body); }
     dbState.browseRows = r.rows || [];
     dbState.browseTotal = r.total || 0;
+    dbState.browseColumns = r.columns || [];
     paintBrowserRows(body);
   } catch (e) {
+    if (turn !== fetchBrowserRows.turn) return;
     resultHost.innerHTML = `<div style="color:var(--negative);">${escapeHtml(e.message)}</div>`;
   }
 }
@@ -1393,8 +1411,9 @@ function paintBrowserRows(body) {
   if (!dbState.browseRows.length) {
     host.innerHTML = `<div class="muted text-sm">Empty result.</div>`; return;
   }
-  const cols = Object.keys(dbState.browseRows[0]);
+  const cols = Object.keys(dbState.browseRows[0]), columns = dbState.browseColumns || [], hasKey = columns.some((c) => c.key);
   host.innerHTML = `
+    ${hasKey ? "" : `<div class="muted text-sm">This table has no primary key, so a single row cannot be picked: reading only.</div>`}
     <div class="dim text-xs" style="margin-bottom: 6px;">
       Showing ${dbState.browseOffset + 1}–${dbState.browseOffset + dbState.browseRows.length} of ${dbState.browseTotal}
       <button class="btn btn-ghost btn-sm" data-browse-prev ${dbState.browseOffset === 0 ? "disabled" : ""}>← prev</button>
@@ -1406,8 +1425,8 @@ function paintBrowserRows(body) {
         <tbody>
           ${dbState.browseRows.map((row, i) => `<tr>
             ${cols.map(c => `<td class="dim text-xs" style="max-width: 240px; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(typeof row[c] === "object" ? JSON.stringify(row[c]).slice(0, 80) : String(row[c] ?? ""))}</td>`).join("")}
-            <td><button class="btn btn-ghost btn-sm" data-edit-row="${i}">edit</button>
-                <button class="btn btn-ghost btn-sm" data-delete-row="${i}" style="color:var(--negative);">del</button></td>
+            <td>${keyOf(row, columns) ? `<button class="btn btn-ghost btn-sm" data-edit-row="${i}">edit</button>
+                <button class="btn btn-ghost btn-sm" data-delete-row="${i}" style="color:var(--negative);">del</button>` : ""}</td>
           </tr>`).join("")}
         </tbody>
       </table>
@@ -1423,16 +1442,18 @@ function paintBrowserRows(body) {
   host.querySelectorAll("[data-edit-row]").forEach(b => b.addEventListener("click", async () => {
     const idx = parseInt(b.dataset.editRow, 10);
     const row = dbState.browseRows[idx];
-    const pkCol = row.id ? "id" : Object.keys(row)[0];
-    const pkVal = row[pkCol];
-    const col = prompt("Column to edit:");
+    const key = keyOf(row, columns);
+    const col = prompt(`Column to edit, in the row with\n${keyWords(key)}`)?.trim();
     if (!col) return;
-    const newVal = prompt(`New value for ${col} (current: ${row[col]}):`);
-    if (newVal == null) return;
-    const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    if (!(col in row)) { toast({ kind: "error", message: `There is no column ${col}.` }); return; }
+    const typed = prompt(`New value for ${col}. The word null empties it.`, cellText(row[col]));
+    if (typed == null) return;
+    let newVal;
+    try { newVal = cellValue(typed, columns.find((c) => c.name === col)?.type); } catch (e) { toast({ kind: "error", message: e.message }); return; }
+    const reason = askReason(); if (!reason) return;
     try {
       await adminPost("/api/ai?op=admin-db-row-patch", {
-        table: dbState.browseTable, filter: `${pkCol}=eq.${encodeURIComponent(pkVal)}`, patch: { [col]: newVal }, reason,
+        table: dbState.browseTable, key, patch: { [col]: newVal }, reason,
       });
       toast({ kind: "success", message: "Row updated." });
       fetchBrowserRows(body);
@@ -1441,13 +1462,12 @@ function paintBrowserRows(body) {
   host.querySelectorAll("[data-delete-row]").forEach(b => b.addEventListener("click", async () => {
     const idx = parseInt(b.dataset.deleteRow, 10);
     const row = dbState.browseRows[idx];
-    const pkCol = row.id ? "id" : Object.keys(row)[0];
-    const pkVal = row[pkCol];
-    if (!confirm(`Delete row where ${pkCol}=${pkVal}?`)) return;
-    const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    const key = keyOf(row, columns);
+    if (!confirm(`Delete this one row of ${dbState.browseTable}?\n\n${keyWords(key)}`)) return;
+    const reason = askReason(); if (!reason) return;
     try {
       await adminPost("/api/ai?op=admin-db-row-delete", {
-        table: dbState.browseTable, filter: `${pkCol}=eq.${encodeURIComponent(pkVal)}`, reason,
+        table: dbState.browseTable, key, reason,
       });
       toast({ kind: "success", message: "Row deleted." });
       fetchBrowserRows(body);
@@ -1457,7 +1477,7 @@ function paintBrowserRows(body) {
 
 function renderDbSql(body) {
   body.innerHTML = `
-    <div class="db-sql-warn">⚠ Raw SQL via admin_exec_sql RPC. Mutations are audited. Triple-check before running DDL.</div>
+    <div class="db-sql-warn">For reading: one statement that begins with select. To change rows use the tables, or Supabase itself. A function called in a select can still change something.</div>
     <textarea class="input db-sql-input" id="db-sql-input" rows="8">${escapeHtml(dbState.sqlInput)}</textarea>
     <div class="flex gap-2" style="margin: var(--sp-3) 0;">
       <button class="btn btn-primary" id="db-sql-run">Execute</button>
@@ -1470,12 +1490,7 @@ function renderDbSql(body) {
     const reason = body.querySelector("#db-sql-reason").value.trim();
     if (!sql) return;
     if (reason.length < 8) { toast({ kind: "error", message: "Reason must be ≥ 8 chars." }); return; }
-    // DDL confirmation
-    const isDDL = /^\s*(drop|alter|create|truncate|grant|revoke)\s/i.test(sql);
-    if (isDDL) {
-      const ok = prompt("This looks like DDL. Type 'I understand RLS' to proceed:");
-      if (ok !== "I understand RLS") return;
-    }
+    if (!/^(\s|--[^\n]*\n|\()*(select|with|values|table)\b/i.test(sql)) { toast({ kind: "error", message: "This page only reads. Begin with select." }); return; }
     dbState.sqlRunning = true;
     body.querySelector("#db-sql-result").innerHTML = `<div class="muted">Running…</div>`;
     try {
@@ -1586,13 +1601,19 @@ async function renderDbStats(body) {
 // -----------------------------------------------------------------------------
 // Auth tab — Supabase Auth users admin
 // -----------------------------------------------------------------------------
-const authState = { users: null, loading: false };
+const authState = { users: null, loading: false, page: 1, total: null };
+const AUTH_PAGE = 500;
+/** "1 to 500 of 12,500", or the plain number when all of them are here. */
+function authRange() {
+  const n = authState.users?.length || 0, from = (authState.page - 1) * AUTH_PAGE, nr = (x) => x.toLocaleString("en-IN");
+  return from === 0 && n < AUTH_PAGE ? nr(n) : `${nr(from + 1)} to ${nr(from + n)}${authState.total ? ` of ${nr(authState.total)}` : ""}`;
+}
 async function renderAuthTab(host, main) {
   if (!authState.users) {
     host.innerHTML = `<div class="card"><div class="muted">Loading auth users…</div></div>`;
     if (authState.loading) return;
     authState.loading = true;
-    try { authState.users = (await adminGet("/api/ai?op=admin-auth-users&perPage=500")).users || []; }
+    try { const r = await adminGet(`/api/ai?op=admin-auth-users&perPage=${AUTH_PAGE}&page=${authState.page}`); authState.users = r.users || []; authState.total = r.total; }
     catch (e) {
       if (currentTab === "auth") host.innerHTML = `<div class="card"><div style="color:var(--negative);">${escapeHtml(e.message)}</div></div>`;
       return;
@@ -1605,8 +1626,12 @@ async function renderAuthTab(host, main) {
   host.innerHTML = `
     <div class="card">
       <div class="card-head">
-        <h3>Supabase Auth users (${authState.users?.length || 0})</h3>
-        <button class="btn btn-ghost btn-sm" id="auth-refresh">↻ Refresh</button>
+        <h3>Logins (${authRange()})</h3>
+        <div class="flex gap-2">
+          <button class="btn btn-ghost btn-sm" data-auth-page="-1" ${authState.page > 1 ? "" : "disabled"}>← prev</button>
+          <button class="btn btn-ghost btn-sm" data-auth-page="1" ${authState.users.length < AUTH_PAGE || authState.page * AUTH_PAGE >= (authState.total || Infinity) ? "disabled" : ""}>next →</button>
+          <button class="btn btn-ghost btn-sm" id="auth-refresh">↻ Refresh</button>
+        </div>
       </div>
       <div class="admin-table-wrap">
         <table class="admin-table">
@@ -1631,25 +1656,26 @@ async function renderAuthTab(host, main) {
         </table>
       </div>
     </div>`;
+  host.querySelectorAll("[data-auth-page]").forEach((b) => b.addEventListener("click", () => { authState.page += Number(b.dataset.authPage); authState.users = null; renderTabBody(main); }));
   host.querySelector("#auth-refresh").addEventListener("click", () => { authState.users = null; renderTabBody(main); });
   host.querySelectorAll("[data-auth-reset-email]").forEach(b => b.addEventListener("click", async () => {
-    const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    const reason = askReason(); if (!reason) return;
     try { await adminPost("/api/ai?op=admin-auth-reset", { email: b.dataset.authResetEmail, reason }); toast({ kind: "success", message: "Sent." }); } catch (e) { toast({ kind: "error", message: e.message }); }
   }));
   host.querySelectorAll("[data-auth-magic-email]").forEach(b => b.addEventListener("click", async () => {
-    const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    const reason = askReason(); if (!reason) return;
     try { const r = await adminPost("/api/ai?op=admin-auth-magiclink", { email: b.dataset.authMagicEmail, reason }); toast({ kind: "success", message: "Link: " + (r.link || "sent.") }); } catch (e) { toast({ kind: "error", message: e.message }); }
   }));
   host.querySelectorAll("[data-force-confirm]").forEach(b => b.addEventListener("click", async () => {
-    const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    const reason = askReason(); if (!reason) return;
     try { await adminPost("/api/ai?op=admin-auth-force-confirm", { userId: b.dataset.forceConfirm, reason }); toast({ kind: "success", message: "Confirmed." }); authState.users = null; renderTabBody(main); } catch (e) { toast({ kind: "error", message: e.message }); }
   }));
   host.querySelectorAll("[data-ban-user]").forEach(b => b.addEventListener("click", async () => {
-    const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    const reason = askReason(); if (!reason) return;
     try { await adminPost("/api/ai?op=admin-user-ban", { userId: b.dataset.banUser, reason }); toast({ kind: "success", message: "Banned." }); authState.users = null; renderTabBody(main); } catch (e) { toast({ kind: "error", message: e.message }); }
   }));
   host.querySelectorAll("[data-unban-user]").forEach(b => b.addEventListener("click", async () => {
-    const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    const reason = askReason(); if (!reason) return;
     try { await adminPost("/api/ai?op=admin-user-unban", { userId: b.dataset.unbanUser, reason }); toast({ kind: "success", message: "Unbanned." }); authState.users = null; renderTabBody(main); } catch (e) { toast({ kind: "error", message: e.message }); }
   }));
   host.querySelectorAll("[data-delete-auth-user]").forEach(b => b.addEventListener("click", async () => {
@@ -1698,6 +1724,7 @@ async function renderDeployTab(host, main) {
   if (deployState.view === "envs") return renderDeployEnvs(body);
   if (deployState.view === "domains") return renderDeployDomains(body);
 }
+const redeployWords = (r) => (r.target === "production" ? "It is being built and goes live when it is ready." : "A preview is being built. The live site stays as it is.");
 async function renderDeployDeployments(body) {
   body.innerHTML = `<div class="muted">Loading deployments…</div>`;
   try {
@@ -1718,7 +1745,8 @@ async function renderDeployDeployments(body) {
               <td>
                 <button class="btn btn-ghost btn-sm" data-view-logs="${escapeAttr(x.uid || x.id)}">logs</button>
                 <button class="btn btn-ghost btn-sm" data-redeploy="${escapeAttr(x.uid || x.id)}">redeploy</button>
-                ${x.target !== "production" && x.state === "READY" ? `<button class="btn btn-ghost btn-sm" data-promote="${escapeAttr(x.uid || x.id)}" style="color:var(--warning);">promote</button>` : ""}
+                ${(x.uid || x.id) === data.liveId ? `<span class="pill pill-green">live now</span>`
+                  : x.state === "READY" && (x.target !== "production" || data.liveId) ? `<button class="btn btn-ghost btn-sm" data-promote="${escapeAttr(x.uid || x.id)}" data-back="${x.target === "production" ? 1 : ""}" style="color:var(--warning);">${x.target === "production" ? "go back to this one" : "promote"}</button>` : ""}
               </td>
             </tr>`).join("")}
           </tbody>
@@ -1735,16 +1763,16 @@ async function renderDeployDeployments(body) {
       } catch (e) { logsHost.innerHTML = `<div style="color:var(--negative);">${escapeHtml(e.message)}</div>`; }
     }));
     body.querySelectorAll("[data-redeploy]").forEach(b => b.addEventListener("click", async () => {
-      const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
-      try { await adminPost("/api/ai?op=admin-vercel-redeploy", { deploymentId: b.dataset.redeploy, reason }); toast({ kind: "success", message: "Redeploy triggered." }); }
+      const reason = askReason(); if (!reason) return;
+      try { const r = await adminPost("/api/ai?op=admin-vercel-redeploy", { deploymentId: b.dataset.redeploy, reason }); deployState.deployments = null; toast({ kind: "success", message: redeployWords(r) }); }
       catch (e) { toast({ kind: "error", message: e.message }); }
     }));
     body.querySelectorAll("[data-promote]").forEach(b => b.addEventListener("click", async () => {
       const id = b.dataset.promote;
-      const confirm = prompt(`DESTRUCTIVE. Type last 8 chars of deployment ID (${id.slice(-8)}) to confirm:`);
+      const confirm = prompt(`${b.dataset.back ? "The live site goes back to this older version at once." : "This preview is built for the live site and replaces it."} Type the last 8 letters of its ID (${id.slice(-8)}) to go on:`);
       if (confirm !== id.slice(-8)) return;
-      const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
-      try { await adminPost("/api/ai?op=admin-vercel-rollback", { deploymentId: id, confirm: id.slice(-8), reason }); toast({ kind: "success", message: "Promoted." }); }
+      const reason = askReason(); if (!reason) return;
+      try { await adminPost("/api/ai?op=admin-vercel-rollback", { deploymentId: id, confirm: id.slice(-8), reason }); deployState.deployments = null; toast({ kind: "success", message: b.dataset.back ? "The live site is this version again." : "It is being built and goes live when it is ready." }); renderDeployDeployments(body); }
       catch (e) { toast({ kind: "error", message: e.message }); }
     }));
   } catch (e) {
@@ -1782,25 +1810,30 @@ async function renderDeployEnvs(body) {
           <input class="input" id="env-new-reason" placeholder="reason" />
           <button class="btn btn-primary btn-sm" id="env-create">Create</button>
         </div>
-        <p class="dim text-xs" style="margin-top: 6px;">New env vars apply on next function cold start (~30s).</p>
+        <p class="dim text-xs" style="margin-top: 6px;">A new, changed or deleted value takes effect with the next deploy. Until then the old one goes on working. <button class="btn btn-ghost btn-sm" id="env-redeploy">Redeploy the live version</button></p>
       </div>`;
     body.querySelectorAll("[data-env-update]").forEach(b => b.addEventListener("click", async () => {
       const key = b.dataset.envKey;
       const confirm = prompt(`DESTRUCTIVE. Type env var name (${key}) to confirm edit:`);
       if (confirm !== key) return;
       const newVal = prompt(`New value for ${key}:`); if (newVal == null) return;
-      const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
-      try { await adminPost("/api/ai?op=admin-vercel-env-patch", { action: "update", envId: b.dataset.envUpdate, key, confirm: key, value: newVal, reason }); toast({ kind: "success", message: "Updated. Apply on next cold start." }); }
+      const reason = askReason(); if (!reason) return;
+      try { await adminPost("/api/ai?op=admin-vercel-env-patch", { action: "update", envId: b.dataset.envUpdate, key, confirm: key, value: newVal, reason }); toast({ kind: "success", message: "Saved. Takes effect with the next deploy, see the button below." }); }
       catch (e) { toast({ kind: "error", message: e.message }); }
     }));
     body.querySelectorAll("[data-env-delete]").forEach(b => b.addEventListener("click", async () => {
       const key = b.dataset.envKey;
       const confirm = prompt(`DESTRUCTIVE. Type env var name (${key}) to confirm delete:`);
       if (confirm !== key) return;
-      const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
-      try { await adminPost("/api/ai?op=admin-vercel-env-patch", { action: "delete", envId: b.dataset.envDelete, key, confirm: key, reason }); toast({ kind: "success", message: "Deleted." }); }
+      const reason = askReason(); if (!reason) return;
+      try { await adminPost("/api/ai?op=admin-vercel-env-patch", { action: "delete", envId: b.dataset.envDelete, key, confirm: key, reason }); toast({ kind: "success", message: "Deleted. Takes effect with the next deploy, see the button below." }); }
       catch (e) { toast({ kind: "error", message: e.message }); }
     }));
+    body.querySelector("#env-redeploy").addEventListener("click", async () => {
+      const reason = askReason(); if (!reason) return;
+      try { const r = await adminPost("/api/ai?op=admin-vercel-redeploy", { deploymentId: "live", reason }); deployState.deployments = null; toast({ kind: "success", message: redeployWords(r) }); }
+      catch (e) { toast({ kind: "error", message: e.message }); }
+    });
     body.querySelector("#env-create").addEventListener("click", async () => {
       const key = body.querySelector("#env-new-key").value.trim();
       const value = body.querySelector("#env-new-value").value;
@@ -1809,7 +1842,7 @@ async function renderDeployEnvs(body) {
       if (reason.length < 8) { toast({ kind: "error", message: "Reason ≥ 8 chars." }); return; }
       const confirm = prompt(`Confirm creation. Type env var name (${key}):`);
       if (confirm !== key) return;
-      try { await adminPost("/api/ai?op=admin-vercel-env-patch", { action: "create", key, confirm: key, value, reason }); toast({ kind: "success", message: "Created." }); }
+      try { await adminPost("/api/ai?op=admin-vercel-env-patch", { action: "create", key, confirm: key, value, reason }); toast({ kind: "success", message: "Created. Takes effect with the next deploy, see the button below." }); }
       catch (e) { toast({ kind: "error", message: e.message }); }
     });
   } catch (e) { body.innerHTML = `<div style="color:var(--negative);">${escapeHtml(e.message)}</div>`; }
@@ -1862,7 +1895,7 @@ async function renderRepoTab(host, main) {
         const id = b.dataset.prMerge;
         const confirm = prompt(`Type PR number (${id}) to confirm merge:`);
         if (confirm !== id) return;
-        const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+        const reason = askReason(); if (!reason) return;
         try { await adminPost("/api/ai?op=admin-gh-pr-merge", { prId: id, confirm: id, reason }); toast({ kind: "success", message: "Merged." }); repoState.prs = null; renderRepoTab(host, main); }
         catch (e) { toast({ kind: "error", message: e.message }); }
       }));
@@ -1877,7 +1910,7 @@ async function renderRepoTab(host, main) {
           </div>
         </div>`).join("") : `<div class="muted text-sm">No open issues.</div>`;
       body.querySelectorAll("[data-issue-close]").forEach(b => b.addEventListener("click", async () => {
-        const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+        const reason = askReason(); if (!reason) return;
         try { await adminPost("/api/ai?op=admin-gh-issue-close", { issueId: b.dataset.issueClose, reason }); toast({ kind: "success", message: "Closed." }); repoState.issues = null; renderRepoTab(host, main); }
         catch (e) { toast({ kind: "error", message: e.message }); }
       }));
@@ -1913,6 +1946,7 @@ const ageText = (ms) => ms == null ? "\u2014" : ms < 90_000 ? Math.floor(ms / 10
 async function renderMarketsTab(host, main) {
   host.innerHTML = `
     <div data-splits></div>
+    <div data-dividends></div>
     <div class="card" style="margin-bottom: var(--sp-3);">
       <div class="card-head">
         <h3>Saved answers and prices</h3>
@@ -1923,6 +1957,7 @@ async function renderMarketsTab(host, main) {
       <div id="mkt-body"></div>
     </div>`;
   renderSplitsCard(host.querySelector("[data-splits]"), { adminGet, adminPost });
+  renderDividendsCard(host.querySelector("[data-dividends]"), { adminGet, adminPost });
   host.querySelectorAll("[data-mkt-view]").forEach(b => b.addEventListener("click", () => { marketsState.view = b.dataset.mktView; renderMarketsTab(host, main); }));
   const body = host.querySelector("#mkt-body");
   if (marketsState.view === "ai-cache") return renderAiCacheView(body);
@@ -1970,7 +2005,7 @@ async function renderAiCacheView(body) {
     onChange: v => { marketsState.aiBucket = v; marketsState.aiCache = null; renderAiCacheView(body); },
   });
   body.querySelector("#mkt-purge-bucket")?.addEventListener("click", async () => {
-    const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    const reason = askReason(); if (!reason) return;
     const confirm = prompt(`Type bucket name (${marketsState.aiBucket}) to purge all rows:`); if (confirm !== marketsState.aiBucket) return;
     try { await adminPost("/api/ai?op=admin-cache-invalidate", { table: "ai_response_cache", bucket: marketsState.aiBucket, confirm, reason }); toast({ kind: "success", message: "Purged." }); marketsState.aiCache = null; renderAiCacheView(body); }
     catch (e) { toast({ kind: "error", message: e.message }); }
@@ -1980,7 +2015,7 @@ async function renderAiCacheView(body) {
     // also opened or closed the row.
     e.preventDefault();
     e.stopPropagation();
-    const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    const reason = askReason(); if (!reason) return;
     try { await adminPost("/api/ai?op=admin-cache-invalidate", { table: "ai_response_cache", bucket: b.dataset.bucket, key: b.dataset.key, reason }); toast({ kind: "success", message: "Deleted." }); marketsState.aiCache = null; renderAiCacheView(body); }
     catch (err) { toast({ kind: "error", message: err.message }); }
   }));
@@ -1991,7 +2026,7 @@ async function renderQuoteCacheView(body) {
   catch (e) { body.innerHTML = `<div style="color:var(--negative);">${escapeHtml(e.message)}</div>`; return; }
   const rows = marketsState.quoteCache.rows || [];
   body.innerHTML = `
-    <div class="dim text-xs" style="margin-bottom: 6px;">${rows.length} prices saved. Clearing one makes the site fetch that price again.</div>
+    <div class="dim text-xs" style="margin-bottom: 6px;">${marketsState.quoteCache.count} prices saved${marketsState.quoteCache.count > rows.length ? `, the newest ${rows.length} here` : ""}. Clearing one makes the site fetch that price again.</div>
     <div class="admin-table-wrap">
       <table class="admin-table">
         <thead><tr><th>Symbol</th><th>Price</th><th>Change</th><th>Day high and low</th><th title="Number of shares traded today">Shares traded</th><th>From</th><th>Fetched</th><th></th></tr></thead>
@@ -2010,7 +2045,7 @@ async function renderQuoteCacheView(body) {
       </table>
     </div>`;
   body.querySelectorAll("[data-quote-invalidate]").forEach(b => b.addEventListener("click", async () => {
-    const reason = prompt("Reason (≥ 8 chars):"); if (!reason || reason.trim().length < 8) return;
+    const reason = askReason(); if (!reason) return;
     try { await adminPost("/api/ai?op=admin-cache-invalidate", { table: "quote_cache", symbol: b.dataset.quoteInvalidate, reason }); toast({ kind: "success", message: "Cleared." }); marketsState.quoteCache = null; renderQuoteCacheView(body); }
     catch (e) { toast({ kind: "error", message: e.message }); }
   }));
@@ -2021,7 +2056,7 @@ async function renderDhanView(body) {
   catch (e) { body.innerHTML = `<div style="color:var(--negative);">${escapeHtml(e.message)}</div>`; return; }
   const rows = marketsState.dhan.rows || [];
   body.innerHTML = `
-    <div class="dim text-xs" style="margin-bottom: 6px;">Dhan is the price supplier the site is set to move to. ${rows.filter(r => r.security_id != null).length} of ${rows.length} symbols listed here have a Dhan ID so far.</div>
+    <div class="dim text-xs" style="margin-bottom: 6px;">Dhan is the price supplier the site is set to move to. ${marketsState.dhan.withId} of ${marketsState.dhan.count} symbols have a Dhan ID so far${marketsState.dhan.count > rows.length ? `, the first ${rows.length} here` : ""}.</div>
     <div class="admin-table-wrap">
       <table class="admin-table">
         <thead><tr><th>Symbol</th><th>Dhan ID</th><th>Exchange</th><th>Type</th><th>Lot size</th><th>Updated</th></tr></thead>
