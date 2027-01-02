@@ -85,7 +85,7 @@ def bucket_for(category):
         return "FoF"
     if re.search(r"index fund|etf|exchange traded", c):
         return "Index"
-    if re.search(r"^equity scheme|equity fund", c):
+    if re.search(r"^equity scheme|^growth/equity oriented scheme|equity fund", c):
         return "Equity"
     if re.search(r"^debt scheme|^income/debt oriented scheme|debt fund|liquid fund|gilt|bond fund|duration fund|money market|overnight", c):
         return "Debt"
