@@ -21,7 +21,7 @@ import { getState, addToWatchlist, removeFromWatchlist, subscribe } from "../sta
 import { toast } from "../components/toast.js";
 import { go } from "../navigation.js";
 import { aiLang } from "../features/aiLang.js";
-import { dailyShape, loadSearchSnapshot, onSearchSnapshot, snapOf, search as searchStocks, queryKind, onlyMeansFunds, removeChipFromQuery, searchSnapshotReady, searchSnapshotAsOf, warmSearchIndex } from "../features/stockSearch.js";
+import { dailyShape, loadSearchSnapshot, onSearchSnapshot, snapOf, search as searchStocks, priceAskedOf, queryKind, onlyMeansFunds, removeChipFromQuery, searchSnapshotReady, searchSnapshotAsOf, warmSearchIndex } from "../features/stockSearch.js";
 import { mountSearchSuggest } from "../features/stockSearchUi.js";
 import { screenerUrl, sortedAsk } from "../features/sortedAsk.js";
 import { inr } from "../features/figureWords.js";
@@ -1163,13 +1163,23 @@ export function renderStocks(main) {
     }
     return false;
   }
+  // Saathi's answer, or the one on its way, was for other words. True when the
+  // page has to be drawn without it.
+  function dropAnswer(q) {
+    if (!(aiSearch || aiSearchLoading) || q.trim() === aiSearchQuery) return false;
+    if (aiSearchAbort) { try { aiSearchAbort.abort(); } catch {} aiSearchAbort = null; }
+    aiSearchLoading = false;
+    aiSearch = null;
+    aiSearchQuery = "";
+    return true;
+  }
   function setQuery(q) {
     filter.q = q;
     visibleCount = PAGE_SIZE;
-    if (aiSearch) { aiSearch = null; aiSearchQuery = ""; }
+    const dropped = dropAnswer(q);
     const el = main.querySelector("#stocks-search");
     if (el) el.value = q;
-    if (applyQueryKind(q)) render(); else renderList();
+    if (applyQueryKind(q) || dropped) render(); else renderList();
   }
   function handleSearchAction(el) {
     if (el.dataset.ssChip != null) {
@@ -1412,6 +1422,7 @@ export function renderStocks(main) {
       if (u2) searchEl.parentElement.classList.toggle("has-q", newQ.trim().length >= 3);
       visibleCount = PAGE_SIZE;   // reset pagination on new query
       // "gold ETF", "sip mutual funds": jump to that tab.
+      const asking = aiSearchLoading, dropped = dropAnswer(newQ);
       if (applyQueryKind(newQ)) { render(); return; }
       // Hotfix46b: when the user clicks the input's built-in X (or
       // hits Backspace down to empty), also clear the AI search
@@ -1420,12 +1431,11 @@ export function renderStocks(main) {
       // filter inside applyFilters â€” user clears the box but the
       // AI-picked results stay on screen, only the explicit 'Clear'
       // button next to the rationale banner closes them. Confusing.
-      if (newQ === "" && aiSearch) {
-        aiSearch = null;
-        aiSearchQuery = "";
-        // Saathi's line and the Ask button stand outside the grid, so the
-        // whole page is drawn once; it keeps the cursor in the box.
-        render();
+      // The same with other words typed over the question: new words, new list.
+      if (dropped) {
+        // Saathi's line stands outside the grid. In the new look only the part
+        // under the tabs is drawn again, unless the Ask button was waiting.
+        render({ bodyOnly: u2 && !asking && !!main.querySelector("#m2-body") });
         return;
       }
       // Hotfix43e: was render() which wipes main.innerHTML (header,
@@ -1606,7 +1616,7 @@ export function renderStocks(main) {
         if (onlyMeansFunds(q)) { suggest.hide(); searchEl.blur(); showGoals(); return; }
         if (!showAll && r?.strong && r.results[0]) { go("/stocks/" + encodeURIComponent(r.results[0].symbol)); return; }
         const inTab = applyFilters(source(), { ...filter, q }, getState(), quoteCache);
-        if (!inTab.length && !r?.results?.length && q.split(/\s+/).length >= 2) { runAiSearch(q, render, showGoals); return; }
+        if (!inTab.length && !r?.results?.length && !r?.unread && q.split(/\s+/).length >= 2) { runAiSearch(q, render, showGoals); return; }
         suggest.hide();
         searchEl.blur();
         main.querySelector("#stocks-grid-host")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -2063,6 +2073,8 @@ async function runAiSearch(query, render, showGoals) {
     // a known sortable metric, /api/screener returns a sorted top-N
     // from last night's figures â€” correct, fast, no LLM tokens.
     const screen = sortedAsk(query);
+    // "TCS share price" is about one share. It needs no AI.
+    const one = screen ? null : priceAskedOf(query, getAllInstruments());
     const priceLimit = screen?.limits.find(l => l.key === "p") || {};
     const inPriceLimit = (rupees) => (priceLimit.max == null || rupees <= priceLimit.max) && (priceLimit.min == null || rupees >= priceLimit.min);
     let d;
@@ -2131,6 +2143,13 @@ async function runAiSearch(query, render, showGoals) {
         d = await res.json();
       }
       if (screen.note && d?.matches?.length) d.rationale = `${screen.note} ${d.rationale || ""}`.trim();
+    } else if (one) {
+      const paise = quoteCache[one.symbol]?.pricePaise ?? eodQuote(one.symbol)?.pricePaise ?? 0;
+      d = {
+        matches: [one.symbol],
+        rationale: paise > 0 ? `${one.name}: the last price of one ${one.kind === KIND_ETF ? "unit" : "share"} is ${formatPrice(paise)}.` : `${one.name || one.symbol}.`,
+        source: "client_price",
+      };
     } else {
       // Free-text query that needs LLM interpretation.
       const candidates = buildAiSearchCandidates(query);
@@ -2154,7 +2173,7 @@ async function runAiSearch(query, render, showGoals) {
       // typing 'highest NAV mutual fund' implies the user wants the
       // MF tab, even if they were on Stocks.
       // The server calls it STOCK, the tab is called EQUITY.
-      const tabFor = screen?.kind === "STOCK" ? KIND_EQUITY : screen?.kind;
+      const tabFor = screen?.kind === "STOCK" ? KIND_EQUITY : screen?.kind || one?.kind;
       if (tabFor && filter.kind !== tabFor) filter.kind = tabFor;
     } else {
       // Heuristic detection of "asked about a metric we don't have" so the
@@ -2552,9 +2571,9 @@ function applyFilters(all, f, state, quoteCache) {
     // stopgap until that lands.
     const ETF_PROMINENCE = {
       NIFTYBEES: 100, GOLDBEES: 95, BANKBEES: 90, JUNIORBEES: 85,
-      LIQUIDBEES: 80, SBINIFTY50: 75, KOTAKLIQ: 70, ICICILIQ: 65,
+      LIQUIDBEES: 80, SBINIFTY50: 75, LIQUID1: 70, LIQUIDIETF: 65,
       CPSEETF: 60, ITBEES: 55, PSUBNKBEES: 50, SHARIABEES: 45,
-      MIDCAP150: 65, NIFTYIETF: 70, SBINEXT50: 60, NIF100IETF: 60,
+      MID150BEES: 65, NIFTYIETF: 70, SBINEXT50: 60, NIF100IETF: 60,
       SILVERBEES: 65, SBIGOLD: 50,
     };
     // Companies: real market value (₹ crore, fundamentals in the nightly

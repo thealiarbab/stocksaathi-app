@@ -31,6 +31,7 @@ shape of opMarketSearch.
 import json
 import math
 import os
+import re
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -105,16 +106,37 @@ def _send_json(self, status, body, origin):
     self.wfile.write(payload)
 
 
-def _data_file(name):
+def _data_text(name):
     """js/data/<name>, wherever the server keeps it, or None."""
     here = os.path.dirname(os.path.abspath(__file__))
     for d in (os.path.join(here, "..", "js", "data"), os.path.join(os.getcwd(), "js", "data"), "/var/task/js/data"):
         try:
             with open(os.path.join(d, name), encoding="utf-8") as f:
-                return json.load(f)
+                return f.read()
         except FileNotFoundError:
             continue
     return None
+
+
+def _data_file(name):
+    text = _data_text(name)
+    return None if text is None else json.loads(text)
+
+
+_renamed = None
+
+
+def _ticker_now(symbol):
+    """The ticker of today. The file of April has SETFNIF50, the list SBINIFTY50
+    (js/data/newNames.js)."""
+    global _renamed
+    if _renamed is None:
+        _renamed = dict(re.findall(r'^  "([^"]+)": \["([^"]+)", "\d{4}-', _data_text("newNames.js") or "", re.M))
+    here, seen = _companies(), set()
+    while symbol not in here and symbol in _renamed and symbol not in seen:
+        seen.add(symbol)
+        symbol = _renamed[symbol]
+    return symbol
 
 
 _listed = None
@@ -239,9 +261,13 @@ def _shares(metric, order, limit, near, limits):
 def _etfs(metric, order, limit):
     d = _data_file("fundamentals_full.json") or {}
     here = _companies()
-    rows = [(r["symbol"], r[metric], r) for r in (d.get("stocks") or {}).values()
-            if r.get("kind") == "ETF" and _is_num(r.get(metric)) and r[metric] > 0
-            and here.get(r["symbol"], {}).get("kind") == "ETF"]
+    found = {}
+    for r in (d.get("stocks") or {}).values():
+        sym = _ticker_now(r["symbol"])
+        if (r.get("kind") == "ETF" and _is_num(r.get(metric)) and r[metric] > 0
+                and here.get(sym, {}).get("kind") == "ETF" and (sym == r["symbol"] or sym not in found)):
+            found[sym] = (sym, r[metric], r)
+    rows = list(found.values())
     rows.sort(key=lambda x: (x[1] if order == "asc" else -x[1], x[0]))
     ms = d.get("generated_at_ms")
     day = datetime.fromtimestamp(ms / 1000, timezone(timedelta(hours=5, minutes=30))).date().isoformat() if ms else None

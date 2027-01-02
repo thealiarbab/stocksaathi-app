@@ -38,6 +38,22 @@ def test_the_site_leads_an_old_name_to_the_new_one(tmp_path, monkeypatch):
     assert s.write_names(names, companies) == []          # the second run changes nothing
 
 
+def test_the_old_company_name_is_kept_beside_the_new_ticker(tmp_path, monkeypatch):
+    f = tmp_path / "newNames.js"
+    f.write_text("%s\nexport const NEW_NAMES = {\n  \"GUJGASLTD\": [\"GUJENERGY\", \"2026-07-01\", \"Gujarat Gas Limited\"],\n};\n%s\n" % (s.NAMES_START, s.NAMES_END), encoding="utf-8")
+    monkeypatch.setattr(s, "NAMES_FILE", f)
+    companies = [{"symbol": "GUJENERGY", "kind": "EQUITY", "name": "Gujarat Energy Limited"},
+                 {"symbol": "ROML", "kind": "EQUITY", "name": "Raj Oil Mills Limited", "listed": False}, {"symbol": "RAJCC", "kind": "EQUITY", "name": "Raj Consumer Care Ltd"},
+                 {"symbol": "TCIEXP", "kind": "EQUITY", "name": "TCI Express Limited", "listed": False}, {"symbol": "TCIEXG", "kind": "EQUITY", "name": "TCI Express Ltd"}]
+    names = {"GUJGASLTD": ["GUJENERGY", "2026-07-01"], "ROML": ["RAJCC", "2026-12-07"], "TCIEXP": ["TCIEXG", "2026-12-31"]}
+    assert s.write_names(names, companies) == ["ROML", "TCIEXP"]
+    text = f.read_text(encoding="utf-8")
+    assert '"GUJGASLTD": ["GUJENERGY", "2026-07-01", "Gujarat Gas Limited"],' in text      # the old row left the list long ago
+    assert '"ROML": ["RAJCC", "2026-12-07", "Raj Oil Mills Limited"],' in text
+    assert '"TCIEXP": ["TCIEXG", "2026-12-31"],' in text                                  # only the ticker is new
+    assert s.write_names(names, companies) == []
+
+
 def test_a_failed_list_is_an_error(monkeypatch):
     def gone(*a, **k):
         raise OSError("403")

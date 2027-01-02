@@ -179,16 +179,31 @@ def names_for_site(changes, companies):
     return out
 
 
+def _words(name):
+    return re.sub(r"[^a-z0-9]", "", re.sub(r"\b(limited|ltd)\b", "", str(name or "").lower()))
+
+
 def write_names(names, companies):
-    """Adds and corrects. An entry is only dropped when another company has its name now."""
+    """Adds and corrects. An entry is only dropped when another company has its name now.
+    The name the company had until then is kept beside a new ticker, as long as the
+    list still knows it: the search finds the share by it."""
     t = NAMES_FILE.read_bytes().decode("utf-8").replace("\r\n", "\n")
     listed = {r["symbol"] for r in companies if r.get("listed") is not False}
     i, j = t.index(NAMES_START), t.index(NAMES_END)
-    have = {o: [n, d] for o, n, d in re.findall(r'^  "([^"]+)": \["([^"]+)", "([\d-]+)"\],$', t[i:j], re.M)}
-    new = {**{o: v for o, v in have.items() if o not in listed}, **names}
+    have = {o: [n, d] + ([c] if c else []) for o, n, d, c in
+            re.findall(r'^  "([^"]+)": \["([^"]+)", "([\d-]+)"(?:, "([^"]+)")?\],$', t[i:j], re.M)}
+    rows = {r["symbol"]: r for r in companies}
+
+    def company(old, now):
+        if len(have.get(old, ())) > 2:
+            return have[old][2:]
+        was, name = rows.get(old, {}), rows.get(now, {}).get("name")
+        known = was.get("kind") == "EQUITY" and name and was.get("name") and '"' not in was["name"]
+        return [was["name"]] if known and _words(was["name"]) != _words(name) else []
+    new = {**{o: v for o, v in have.items() if o not in listed}, **{o: [*v, *company(o, v[0])] for o, v in names.items()}}
     if new == have:
         return []
-    lines = ["export const NEW_NAMES = {"] + ['  "%s": ["%s", "%s"],' % (o, n, d) for o, (n, d) in sorted(new.items())] + ["};"]
+    lines = ["export const NEW_NAMES = {"] + ['  "%s": [%s],' % (o, ", ".join('"%s"' % x for x in v)) for o, v in sorted(new.items())] + ["};"]
     NAMES_FILE.write_bytes((t[:i] + NAMES_START + "\n" + "\n".join(lines) + "\n" + t[j:]).encode("utf-8"))
     return sorted(o for o in {**have, **new} if new.get(o) != have.get(o))
 

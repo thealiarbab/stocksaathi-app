@@ -240,7 +240,7 @@ jobs:
         run: node scripts/test-news-tips.mjs && python3 scripts/test-news-tips.py
       # "P/E under 15", "debt free", "jio": the search box and Ask Saathi.
       - name: The search reads a student's words right
-        run: node scripts/test-share-search.mjs && node scripts/test-company-sizes.mjs && node scripts/test-day-moves.mjs
+        run: node scripts/test-share-search.mjs && node scripts/test-search-names.mjs && node scripts/test-company-sizes.mjs && node scripts/test-day-moves.mjs
       - name: Share splits never draw as a crash
         run: node scripts/test-share-events.mjs && node scripts/test-new-names.mjs && node scripts/test-past-falls.mjs
       - name: A dividend is profit, and what is on its way is shown

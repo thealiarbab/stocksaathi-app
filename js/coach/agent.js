@@ -593,6 +593,7 @@ async function execSearchStocks(input) {
     ...(r.chips.length ? { understood_as: r.chips.map((c) => c.label).join(", ") } : {}),
     ...(r.sortLabel && results.length > 1 ? { order: r.sortLabel } : {}),
     ...(r.didYouMean ? { did_you_mean: r.didYouMean } : {}),
+    ...(r.unread ? { note: "Search again with the name in English letters." } : {}),
   };
 }
 
