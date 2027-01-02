@@ -121,7 +121,8 @@ FEEDS = [
 # (NDTV Profit's "latest" carries /india/ stories, Business Today /world/).
 OFF_TOPIC = re.compile(
     r"/(world|india|lifestyle|entertainment|sports?|cricket|photo|photos|videos?|"
-    r"trending|cities|politics|education|technology/gadgets|auto/reviews)/", re.I)
+    r"trending|cities|politics|education|technology/gadgets|auto/reviews|"
+    r"sponsored[^/]*|latest/trends)/", re.I)   # advertisements; greetings for New Year
 
 # Business Standard 403s anything that doesn't look like a browser.
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
