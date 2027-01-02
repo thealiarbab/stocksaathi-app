@@ -605,9 +605,13 @@ export function renderStockDetail(main, params) {
   render(activeInst, symbol);
   // The fund list came in: late, after a failed try, or anew for a page left
   // open overnight.
-  const onFunds = () => {
+  const onFunds = async () => {
     if (myToken.cancelled || !symbol.startsWith("MF_")) return;
     activeInst = getInstrument(symbol) || activeInst;
+    // A fund's quote is its NAV: the old one stood beside the new day until the next poll.
+    const nav = await getQuote(symbol, { bustCache: true }).catch(() => null);
+    if (myToken.cancelled) return;
+    if (nav && nav.source !== "synthetic") liveQuote = nav;
     if (!_gestureActive) render(activeInst, symbol);
   };
   window.addEventListener("ss:mf-universe-loaded", onFunds);

@@ -147,6 +147,10 @@ await part("Google on a blocked network", async () => {
   same("no dead page: the button says why", [await go(), gone], ["Google sign-in does not open on this network. Try another one, for example mobile data.", null]);
   net.direct = true; tab.removeItem("ss.sb.viaOwnDomain");
   same("where it is not blocked he goes to Google", [await go(), !!gone?.startsWith(DB + "/auth/v1/authorize?provider=google")], ["gone", true]);
+  // Safari before 16 and Chrome before 103 do not have AbortSignal.timeout.
+  const { timeout } = AbortSignal; AbortSignal.timeout = undefined; gone = null;
+  same("in an older browser too", [await go(), !!gone], ["gone", true]);
+  AbortSignal.timeout = timeout;
 });
 
 // ---- the same password again --------------------------------------------------
