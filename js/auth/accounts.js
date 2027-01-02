@@ -425,6 +425,7 @@ export async function setNewPassword(newPassword) {
     throw new Error("Reset link has expired. Request a new one from the login page.");
   }
   await savePassword(client, s.session.user?.email, newPassword);
+  notePassword(s.session.user?.id, true);
   // Anyone else signed in to this account (an old phone, or whoever caused
   // the reset) is signed out; this device stays in. Supabase also emails the
   // owner that the password changed.
@@ -620,6 +621,37 @@ export function patchCachedUser(patch) {
   _cachedUser = { ..._cachedUser, ...patch };
 }
 
+// Has the account a password? Supabase's list of ways to sign in says so for an
+// account made with an email. One made with Google keeps only "google" there,
+// also after a password was set, so for it the database is asked where it
+// matters (Settings, a change of password). true, false, or null: not known.
+let _pw = { id: null, has: null };
+const waysIn = (u) => u.app_metadata?.providers || [u.app_metadata?.provider];
+const passwordOf = (u) => ({
+  hasPassword: waysIn(u).includes("email") || (_pw.id === u.id ? _pw.has : null),
+  byGoogle: !waysIn(u).includes("email"),
+});
+function notePassword(id, has) {
+  _pw = { id, has };
+  if (_cachedUser?.id === id) patchCachedUser({ hasPassword: has });
+}
+/** Asks anew unless it is known that there is one. No answer: null. */
+export async function askHasPassword() {
+  const me = currentUser();
+  if (!me) return null;
+  if (me.hasPassword !== false && me.hasPassword !== null) return true;
+  let has = null;
+  try {
+    const client = await sb();
+    const r = await Promise.race([client.rpc("my_password_set"), new Promise((resolve) => setTimeout(resolve, 5000))]);
+    if (typeof r?.data === "boolean") has = r.data;
+  } catch { /* not known */ }
+  if (currentUser()?.id !== me.id) return null;
+  if (currentUser().hasPassword === true) return true;      // set while the question was on its way
+  notePassword(me.id, has);
+  return has;
+}
+
 export function currentUser() {
   // Fast path: async refreshCurrentUser already filled the cache.
   if (_cachedUser) return _cachedUser;
@@ -670,6 +702,7 @@ function _readSupabaseSessionSync() {
       username: meta.username || (u.email?.split("@")[0] || "user"),
       displayName: meta.display_name || meta.username || "User",
       avatarColor: meta.avatar_color || "green",
+      ...passwordOf(u),
       // Unknown until refreshCurrentUser fetches profile — assume true so
       // the user doesn't get bounced to /onboarding on every reload. The
       // async refresh will correct this within a few hundred ms.
@@ -788,8 +821,7 @@ export async function refreshCurrentUser() {
       heardBackfillShownAt: profile.heard_backfill_shown_at ?? null,
       onboarded: profile.onboarded,
       createdAt: profile.created_at,
-      // Google-only accounts have no password to check or change.
-      hasPassword: (u.app_metadata?.providers || [u.app_metadata?.provider]).includes("email"),
+      ...passwordOf(u),
       isAdmin,
       _supabase: true,
     };
@@ -848,11 +880,14 @@ export async function changePassword({ currentPassword, newPassword }) {
   if (client) {
     // The current password used to be asked for and then ignored: anyone at
     // an unlocked, signed-in school computer could change it. Check it first
-    // (Google-only accounts have none and set their first one).
+    // (an account made with Google may have none yet and set its first one).
     const me = _cachedUser || await refreshCurrentUser();
     if (!me) throw new Error(NO_ANSWER);
-    if (me.hasPassword !== false) {
-      if (!currentPassword) throw new Error("Enter your current password.");
+    const known = me.hasPassword !== false && me.hasPassword !== null;
+    const has = known || await askHasPassword();
+    if (has === null) throw new Error("We could not check if your account has a password, so nothing was changed. Try again in a moment.");
+    if (has) {
+      if (!currentPassword) throw Object.assign(new Error(known ? "Enter your current password." : "Your account has a password. Enter it as the current password."), { code: "needs_current" });
       let { error: authErr } = await client.auth.signInWithPassword({ email: me.email, password: currentPassword });
       // A blank the keyboard put at an end. As typed first: an older password may really have one.
       const cut = currentPassword.trim();
@@ -864,6 +899,7 @@ export async function changePassword({ currentPassword, newPassword }) {
       if (authErr) throw new Error("Current password is incorrect.");
     }
     await savePassword(client, me.email, newPassword);
+    notePassword(me.id, true);
     // Same as a reset: other signed-in devices are signed out.
     try { await client.auth.signOut({ scope: "others" }); } catch {}
     return true;

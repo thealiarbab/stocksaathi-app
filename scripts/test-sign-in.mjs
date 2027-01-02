@@ -3,7 +3,8 @@
 // blocks the database, the same password at a reset, signing out without
 // internet with a second tab open, leaving the code page, a code that was not
 // sent, a lock that belongs to one account, a blank behind a password, and the
-// time in the email about a new password.
+// time in the email about a new password. And a Google account that has set a
+// password: Settings asks for it, and says so when it cannot tell.
 // Runs the site's own pages and the real sign-in library against a stand-in
 // browser and a stand-in server.
 // Run: node scripts/test-sign-in.mjs
@@ -28,7 +29,7 @@ const makeStore = () => { const m = new Map(); return { getItem: (k) => m.get(k)
 const store = makeStore(), tab = makeStore(), win = new EventTarget();
 // An element is found by the id or class that stands in the markup around it.
 class El {
-  constructor(up = null) { this.up = up; this.inMarkup = false; this.html = ""; this.kids = new Map(); this.on = {}; this.value = ""; this.style = {}; this.dataset = {}; this.hidden = false; this.disabled = false; this.checked = true; this.attrs = {}; this.classList = { add() {}, remove() {}, toggle() {}, contains: () => false }; }
+  constructor(up = null) { this.up = up; this.inMarkup = false; this.html = ""; this.kids = new Map(); this.on = {}; this.value = ""; this.style = { setProperty() {}, removeProperty() {} }; this.dataset = {}; this.hidden = false; this.disabled = false; this.checked = true; this.attrs = {}; this.classList = { add() {}, remove() {}, toggle() {}, contains: () => false }; }
   get innerHTML() { return this.html; }
   set innerHTML(v) { this.inMarkup = false; this.html = String(v); for (const k of this.kids.values()) k.up = null; this.kids.clear(); }
   get textContent() { return this.html.replace(/<[^>]*>/g, ""); }
@@ -78,9 +79,10 @@ put("MutationObserver", class { observe() {} disconnect() {} }); put("Intersecti
 const DB = "https://db.example";
 store.setItem("ss_public_config", JSON.stringify({ supabaseUrl: DB, supabaseAnonKey: "k" }));
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
-const userOf = (id) => ({ id, aud: "authenticated", email: `${id}@example.com`, created_at: "2026-01-01T00:00:00Z", app_metadata: { providers: ["email"] }, user_metadata: {} });
+const userOf = (id) => ({ id, aud: "authenticated", email: `${id}@example.com`, created_at: "2026-01-01T00:00:00Z", app_metadata: { providers: google.has(id) ? ["google"] : ["email"] }, user_metadata: {} });
 const sessionOf = (id) => { const exp = Math.floor(Date.now() / 1000) + 3600, b = (o) => Buffer.from(JSON.stringify(o)).toString("base64url"); return { access_token: `${b({ alg: "HS256" })}.${b({ sub: id, exp })}.x`, refresh_token: "r-" + id, token_type: "bearer", expires_in: 3600, expires_at: exp, user: userOf(id) }; };
 const passwords = {};                         // what every account has
+const google = new Set();                     // made with Google: a password set later is not in the list of its ways to sign in
 const net = { direct: true, all: true };      // direct: *.supabase.co can be reached
 let over = null, asked = [];
 put("fetch", async (input, init = {}) => {
@@ -103,6 +105,7 @@ put("fetch", async (input, init = {}) => {
   if (url.includes("/auth/v1/user")) return me ? json(userOf(me)) : json({ msg: "no" }, 401);
   if (url.includes("/auth/v1/logout")) return new Response(null, { status: 204 });
   if (url.includes("/rest/v1/profiles")) return json([{ id: me, username: me, display_name: me, email: `${me}@example.com`, onboarded: true, age: 16 }]);
+  if (url.includes("/rpc/my_password_set")) return json(!!passwords[me]);
   if (url.includes("/rest/v1/")) return json([]);
   return json({});
 });
@@ -170,6 +173,111 @@ await part("a blank behind a password", async () => {
   same("and the two new boxes are compared without blanks", passwords.ananya, "Ananya2028");
   same("a wrong one is still wrong", await change("nonsense1 ", "Ananya2029", "Ananya2029"), "Current password is incorrect.");
   same("seven letters and a blank are not eight", await change("Ananya2028", "1234567 ", "1234567 "), "New password must be at least 8 characters.");
+  window.dispatchEvent(new Event("ss:navigate"));
+});
+
+// ---- Settings: a Google account with and without a password ---------------------
+const ASK = "/rpc/my_password_set", asks = () => asked.filter((u) => u.includes(ASK)).length;
+const signInGoogle = async (id, pw) => { google.add(id); if (pw) passwords[id] = pw; else delete passwords[id]; await client.auth.setSession(sessionOf(id)); await accounts.refreshCurrentUser(); state.switchUser(); };
+const change = (cur, pw) => accounts.changePassword({ currentPassword: cur, newPassword: pw }).then(() => "saved", (e) => e.message);
+const notKnown = (url) => (url.includes(ASK) ? json({ code: "PGRST202", message: "Could not find the function" }, 404) : null);
+await part("the change itself never goes through unasked", async () => {
+  await signInGoogle("gita", "GitaOld2027");
+  same("has a password, none typed", [await change("", "Thief2027"), passwords.gita], ["Your account has a password. Enter it as the current password.", "GitaOld2027"]);
+  same("has a password, a wrong one typed", [await change("nonsense1", "Thief2027"), passwords.gita], ["Current password is incorrect.", "GitaOld2027"]);
+  same("the right one", [await change("GitaOld2027", "GitaNew2027"), passwords.gita], ["saved", "GitaNew2027"]);
+  const cannot = "We could not check if your account has a password, so nothing was changed. Try again in a moment.";
+  for (const [name, fail] of [["the function is not there yet", notKnown], ["an answer that is neither yes nor no", (url) => (url.includes(ASK) ? json(null) : null)], ["the server is busy", (url) => (url.includes(ASK) ? json({}, 503) : null)]]) {
+    await signInGoogle("hari" + name.length, null); over = fail;
+    same(name, [await change("", "Thief2027"), passwords["hari" + name.length] || null], [cannot, null]);
+    over = null;
+  }
+  await signInGoogle("indu", null);
+  same("no password: the first one needs no current one", [await change("", "InduOne2027"), passwords.indu], ["saved", "InduOne2027"]);
+  same("the second one does", [await change("", "Thief2027"), passwords.indu], ["Enter your current password.", "InduOne2027"]);
+  await accounts.refreshCurrentUser();
+  same("still after the account is read again", accounts.currentUser()?.hasPassword, true);
+  // Set on another device while this page knows of none.
+  await signInGoogle("jaya", null); await accounts.askHasPassword?.(); passwords.jaya = "JayaPhone2027";
+  same("one set on the phone in the meantime counts", [await change("", "Thief2027"), passwords.jaya], ["Your account has a password. Enter it as the current password.", "JayaPhone2027"]);
+  // A reset by email in this tab.
+  await signInGoogle("kavi", null); await accounts.setNewPassword("KaviReset2027");
+  same("one set by a reset counts", accounts.currentUser()?.hasPassword, true);
+  await signIn("ananya"); asked = []; passwords.ananya = "Ananya2027";
+  same("an account with an email is never asked about", [await change("", "Other2027"), asks()], ["Enter your current password.", 0]);
+});
+await part("Settings, old look, made with Google", async () => {
+  const { renderSettings } = await import("../js/pages/settings.js");
+  const open = () => { const m = page(); moveTo("/settings"); asked = []; renderSettings(m); return m; };
+  const box = (m) => m.querySelector("#pw-box");
+  await signInGoogle("lata", "LataOne2027");
+  let main = open();
+  has("before the answer it does not say Set a password", main.innerHTML, "Set a password", false);
+  await wait();
+  has("with a password: Change password", box(main).innerHTML, "Change password"); has("and the current one is asked for", box(main).innerHTML, "pw-cur");
+  has("nobody is told to set one", box(main).innerHTML, "Set a password", false);
+  same("one question for the page", asks(), 1);
+  window.dispatchEvent(new Event("ss:navigate"));
+  await signInGoogle("mina", null);
+  main = open(); await wait();
+  has("without one: Set a password", box(main).innerHTML, "Set a password"); has("no current one", box(main).innerHTML, "pw-cur", false);
+  const fill = (b, v) => { for (const id of ["#pw-new", "#pw-new2"]) b.querySelector(id).value = v; return b.querySelector("#pw-form").fire("submit"); };
+  await fill(box(main), "MinaOne2027");
+  same("the first one is saved", passwords.mina, "MinaOne2027");
+  has("the page says so", box(main).querySelector("#pw-msg").textContent, "Password changed.");
+  has("and now asks for the current one", box(main).innerHTML, "pw-cur");
+  window.dispatchEvent(new Event("ss:navigate"));
+  // Set on the phone while this page stands open.
+  await signInGoogle("nila", null); main = open(); await wait(); passwords.nila = "NilaPhone2027";
+  await fill(box(main), "NilaNew2027");
+  same("nothing was changed", passwords.nila, "NilaPhone2027");
+  has("the current one is asked for now", box(main).innerHTML, "pw-cur"); has("and the page says why", box(main).querySelector("#pw-msg").textContent, "Your account has a password.");
+  same("what he typed is still there", box(main).querySelector("#pw-new").value, "NilaNew2027");
+  window.dispatchEvent(new Event("ss:navigate"));
+  await signInGoogle("omar", "OmarOne2027"); over = notKnown; main = open(); await wait();
+  has("no answer: it says so", box(main).innerHTML, "We could not check"); has("with a button to try again", box(main).innerHTML, "pw-again");
+  has("no Set a password", box(main).innerHTML, "Set a password", false); has("and no form", box(main).innerHTML, "pw-form", false);
+  over = null; await box(main).querySelector("#pw-again").fire("click"); await wait();
+  has("the second try finds it", box(main).innerHTML, "Change password");
+  window.dispatchEvent(new Event("ss:navigate"));
+  await signIn("ananya"); main = open(); await wait();
+  same("an account with an email: no question", asks(), 0); has("and the page as before", main.innerHTML, "Change password");
+  window.dispatchEvent(new Event("ss:navigate"));
+});
+await part("Settings, new look, made with Google", async () => {
+  const { renderSettings } = await import("../js/pages/settings.js");
+  const V2 = await import("../js/pages/settings/view2.js");
+  const user = { email: "a@b.c", username: "a" };
+  const row = (u, failed) => V2.accountCard2({ ...user, ...u }, failed).replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
+  has("with an email", row({ hasPassword: true }), "You sign in with|Email and password|"); has("and its button", row({ hasPassword: true }), "|Change password|Signs out your other devices|");
+  has("Google with a password", row({ hasPassword: true, byGoogle: true }), "You sign in with|Google, or email and password|");
+  has("Google without", row({ hasPassword: false, byGoogle: true }), "|Set a password|"); has("Google without", row({ hasPassword: false, byGoogle: true }), "You sign in with|Google|");
+  has("not known yet", row({ hasPassword: null, byGoogle: true }), "|Password|Checking…|"); has("not known yet", row({ hasPassword: null, byGoogle: true }), "You sign in with|Google|");
+  has("no answer", row({ hasPassword: null, byGoogle: true }, true), "|Password|We could not check if you have one. Tap to try again.|");
+  // The row tapped: which sheet opens.
+  const make = doc.createElement; let made = [];
+  doc.createElement = () => { const e = new El(true); made.push(e); return e; };
+  const sheets = () => made.filter((e) => e.innerHTML.includes("pw-form"));
+  doc.documentElement.setAttribute("data-ui", "2");
+  const open = async () => { const m = page(); moveTo("/settings"); asked = []; renderSettings(m); await wait(); made = []; return m; };
+  const tap = async (m) => { const b = new El(true); b.matches = (s) => s === "[data-password]"; b.closest = () => b; await m.firstElementChild.fire("click", { target: b }); await wait(); };
+  const leave = () => { moveTo("/stocks"); window.dispatchEvent(new Event("ss:navigate")); };
+  const line = (m) => [String(m.querySelector("[data-password] .who").outerHTML).replace(/<[^>]*>/g, "|").split("|").filter(Boolean)[0], m.querySelector("[data-ways]").textContent];
+  await signInGoogle("pari", "PariOne2027"); let m = await open();
+  same("the row is right once the answer is in", line(m), ["Change password", "Google, or email and password"]);
+  await tap(m);
+  has("a password: the sheet asks for the current one", sheets().at(-1)?.innerHTML, "pw-cur"); has("and is called so", sheets().at(-1)?.innerHTML, "Change password"); leave();
+  await signInGoogle("qadir", null); m = await open(); same("the row without one", line(m), ["Set a password", "Google"]); await tap(m);
+  has("none: the sheet to set one", sheets().at(-1)?.innerHTML, "Set a password");
+  const card = sheets().at(-1), put = (v) => { for (const id of ["#pw-new", "#pw-new2"]) card.querySelector(id).value = v; return card.querySelector("#pw-form").fire("submit"); };
+  passwords.qadir = "QadirPhone2027"; made = []; await put("QadirNew2027"); await wait();
+  same("set on the phone meanwhile: nothing is changed", passwords.qadir, "QadirPhone2027");
+  has("a sheet with the current one opens", sheets().at(-1)?.innerHTML, "pw-cur"); has("and says why", sheets().at(-1)?.querySelector("#pw-msg").textContent, "Your account has a password."); leave();
+  await signInGoogle("rhea", null); over = notKnown; m = await open(); await tap(m);
+  same("no answer: no sheet, and it was asked again", [sheets().length, asks(), line(m)], [0, 2, ["Password", "Google"]]);
+  over = null; await tap(m);
+  has("the next tap opens it", sheets().at(-1)?.innerHTML, "Set a password"); leave();
+  doc.createElement = make; doc.documentElement.removeAttribute("data-ui"); moveTo("/login");
 });
 
 // ---- signing out without internet, a second tab is open -------------------------
