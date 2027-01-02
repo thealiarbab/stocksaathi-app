@@ -4258,7 +4258,9 @@ async function opAuthCodeAttempt(req, origin) {
 // no password? 8 of the 33 people stuck on "Incorrect email or password"
 // (5-7 Nov 2026) were, and kept typing a password that never existed.
 // Answers only { google: true|false }; an unknown account is false, the same
-// as a password account.
+// as a password account. Supabase's list of ways to sign in does not name a
+// password that a Google account set later, so the database says whether there
+// is one (migration 2027-01-09c). Without that answer: false.
 async function opAuthLoginHint(req, origin) {
   let body;
   try { body = await req.json(); } catch { return j(400, { error: "bad_body" }, origin); }
@@ -4277,8 +4279,12 @@ async function opAuthLoginHint(req, origin) {
     const rows = r.ok ? await r.json() : [];
     const id = Array.isArray(rows) && rows[0]?.id;
     if (!id) return j(200, { google: false }, origin);
-    const u = await supabaseAuthAdmin(`/auth/v1/admin/users/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(4000) });
-    if (!u.ok) return j(200, { google: false }, origin);
+    // Both for every account, so the time it takes tells nothing either.
+    const [u, pw] = await Promise.all([
+      supabaseAuthAdmin(`/auth/v1/admin/users/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(4000) }),
+      sbAdminFetch("/rest/v1/rpc/account_password_set", { method: "POST", body: JSON.stringify({ p_user: id }), signal: AbortSignal.timeout(4000) }),
+    ]);
+    if (!u.ok || !pw.ok || (await pw.json()) !== false) return j(200, { google: false }, origin);
     const user = await u.json();
     const providers = new Set([
       ...((user?.identities || []).map((i) => i?.provider)),
