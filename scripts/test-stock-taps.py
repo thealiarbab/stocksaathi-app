@@ -61,6 +61,12 @@ def check(name, ok, detail=""):
         fails.append(name)
 
 
+def shot(page, name):
+    """A picture of what is on the screen, only when TAPS_SHOTS names a folder."""
+    if os.environ.get("TAPS_SHOTS"):
+        page.screenshot(path=str(Path(os.environ["TAPS_SHOTS"]) / (name + ".png")))
+
+
 def exchange_open_on(day):
     """A weekday that is not on the site's own list of exchange holidays."""
     listed = (Path(ROOT) / "js/data/nseCalendar.js").read_text(encoding="utf-8")
@@ -4224,6 +4230,180 @@ def snow_and_boxes(browser):
         ctx.close()
 
 
+def _google(browser, look2, w=360, h=740, has=None, **o):
+    """Settings of a student whose account was made with Google. has: a list; its last entry is what the
+    database says (True, False, None for an error, "wait" to hold the question). Returns page, waiting, log."""
+    say, waiting, log = has if has is not None else [True], [], {"sent": []}
+
+    def rpc(name, route):
+        if name != "my_password_set":
+            return False
+        if say[-1] == "wait":
+            waiting.append(route)
+        elif say[-1] is None:
+            json_route(route, {"message": "no"}, 500)
+        else:
+            json_route(route, say[-1])
+        return True
+
+    ctx = new_context(browser, BASE, w, h, on_rpc=rpc, log=log, user=ui_stub.GOOGLE, **o)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+
+    def auth(route):
+        if route.request.method == "PUT":
+            log["sent"].append(route.request.post_data)
+        route.fallback()
+    ctx.route(lambda u: "/auth/v1/user" in u, auth)
+    page = ctx.new_page()
+    page.errors = []
+    page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+    page.goto(BASE + "/settings", wait_until="domcontentloaded")
+    page.wait_for_selector("[data-password]" if look2 else "#pw-box", timeout=25000)
+    return page, waiting, log
+
+
+ROW = """() => { const r = document.querySelector('[data-password]'), b = r.getBoundingClientRect();
+  return { text: r.innerText.replace(/\\s+/g, ' ').trim(), ways: document.querySelector('[data-ways]').textContent,
+           h: Math.round(b.height), below: Math.round(document.querySelector('#logout-btn2').getBoundingClientRect().top + scrollY),
+           same: r === (window.__row ||= r) }; }"""
+
+
+def _type_password(page, cur=None, new="greenmango77"):
+    if cur:
+        page.locator("#pw-cur").fill(cur)
+    page.locator("#pw-new").fill(new)
+    page.locator("#pw-new2").fill(new)
+    page.locator("#pw-form button[type=submit]").click()
+
+
+def google_password(browser):
+    print("\n-- new look: the password of an account made with Google")
+    say = ["wait"]
+    page, waiting, log = _google(browser, 1, has=say)
+    until(page, "() => /Checking/.test(document.querySelector('[data-password]').innerText)")
+    page.locator("#account").scroll_into_view_if_needed()
+    a = page.evaluate(ROW)
+    shot(page, "set-new-checking")
+    say.append(True)
+    json_route(waiting.pop(), True)
+    until(page, "() => /Change password/.test(document.querySelector('[data-password]').innerText)")
+    b = page.evaluate(ROW)
+    shot(page, "set-new-has")
+    check("with a password the row turns from Checking to Change password", "Checking" in a["text"] and b["text"].startswith("Change password") and b["ways"] == "Google, or email and password", [a, b])
+    check("it changes in place and nothing below it moves", b["same"] and a["h"] == b["h"] and a["below"] == b["below"], [a, b])
+    page.locator("[data-password]").tap()
+    page.wait_for_selector("#pw-cur", timeout=5000)
+    page.wait_for_timeout(400)
+    shot(page, "set-new-has-sheet")
+    check("the database is asked once for the page", log["rpc"].count("my_password_set") == 1, log["rpc"])
+    check("no script errors", not page.errors, page.errors)
+    page.context.close()
+
+    say = [None]
+    page, waiting, log = _google(browser, 1, has=say)
+    until(page, "() => /could not check/.test(document.querySelector('[data-password]').innerText)")
+    a = page.evaluate(ROW)
+    page.locator("#account").scroll_into_view_if_needed()
+    shot(page, "set-new-no-answer")
+    page.locator("[data-password]").tap()
+    page.wait_for_timeout(1200)
+    check("no answer again: the row says it and no form opens", "Tap to try again" in page.evaluate(ROW)["text"] and not page.locator("#pw-form").count(), page.evaluate(ROW))
+    say.append(False)
+    page.locator("[data-password]").tap()
+    page.wait_for_selector("#pw-form", timeout=8000)
+    page.wait_for_timeout(400)
+    b = page.evaluate(ROW)
+    shot(page, "set-new-first-sheet")
+    check("an answer after the tap opens the form for a first password", not page.locator("#pw-cur").count() and b["text"].startswith("Set a password") and b["ways"] == "Google", b)
+    check("the row stays the same one", a["same"] and b["same"], [a, b])
+    _type_password(page)
+    page.wait_for_function("() => !document.querySelector('#pw-form')", timeout=8000)
+    until(page, "() => /Change password/.test(document.querySelector('[data-password]').innerText)")
+    b = page.evaluate(ROW)
+    page.wait_for_timeout(400)
+    shot(page, "set-new-first-set")
+    check("a first password is saved once and the row asks for a change from now on", len(log["sent"]) == 1 and b["same"] and b["ways"] == "Google, or email and password", [log["sent"], b])
+    page.locator("[data-password]").tap()
+    page.wait_for_selector("#pw-cur", timeout=5000)
+    check("the next change asks for the current password", True)
+    check("no script errors", not page.errors, page.errors)
+    page.context.close()
+
+    # Closed while the change is on its way: told in one line, no second sheet.
+    say = [False]
+    page, waiting, log = _google(browser, 1, has=say)
+    until(page, "() => /Set a password/.test(document.querySelector('[data-password]').innerText)")
+    page.locator("[data-password]").tap()
+    page.wait_for_selector("#pw-form", timeout=8000)
+    page.wait_for_timeout(400)
+    say.append("wait")
+    _type_password(page)
+    page.wait_for_timeout(300)
+    page.keyboard.press("Escape")
+    page.wait_for_function("() => !document.querySelector('#pw-form')", timeout=5000)
+    json_route(waiting.pop(), True)
+    page.wait_for_selector("text=Your password was not changed", timeout=5000)
+    page.wait_for_timeout(500)
+    b = page.evaluate(ROW)
+    shot(page, "set-new-closed")
+    check("closed while saving: no sheet opens by itself and nothing was sent", not page.locator("#pw-form").count() and not log["sent"] and b["text"].startswith("Change password"), [log["sent"], b])
+    check("no script errors", not page.errors, page.errors)
+    page.context.close()
+
+
+def google_password_old(browser):
+    print("\n-- old look: the password of an account made with Google")
+    say = ["wait"]
+    page, waiting, log = _google(browser, 0, has=say)
+    until(page, "() => /Checking/.test(document.querySelector('#pw-box').innerText)")
+    page.evaluate("document.querySelector('#pw-box').scrollIntoView({ block: 'center' })")
+    shot(page, "set-old-checking")
+    page.evaluate("window.__card = document.querySelector('#pw-box').parentElement")
+    say.append(True)
+    json_route(waiting.pop(), True)
+    page.wait_for_selector("#pw-cur", timeout=8000)
+    page.evaluate("document.querySelector('#pw-box').scrollIntoView({ block: 'center' })")
+    shot(page, "set-old-has")
+    gap = page.evaluate("""() => { const h = document.querySelector('#pw-box h3'), up = document.querySelector('#pw-box').previousElementSibling;
+      return [Math.round(h.getBoundingClientRect().top - up.getBoundingClientRect().bottom), ...[...document.querySelectorAll('.st-h3')].map((x) => getComputedStyle(x).marginTop)]; }""")
+    check("there is space above Change password", gap[0] >= 16, gap)
+    check("only this part is drawn again", page.evaluate("document.contains(window.__card) && window.__card.contains(document.querySelector('#pw-cur'))"))
+    check("no script errors", not page.errors, page.errors)
+    page.context.close()
+
+    say = [None]
+    page, waiting, log = _google(browser, 0, 1366, 768, has=say)
+    page.wait_for_selector("#pw-again", timeout=12000)
+    page.evaluate("document.querySelector('#pw-box').scrollIntoView({ block: 'center' })")
+    shot(page, "set-old-wide-no-answer")
+    say.append(False)
+    page.locator("#pw-again").click()
+    page.wait_for_selector("#pw-form", timeout=8000)
+    page.evaluate("document.querySelector('#pw-box').scrollIntoView({ block: 'center' })")
+    shot(page, "set-old-wide-first")
+    check("try again brings the form for a first password", not page.locator("#pw-cur").count() and "Set a password" in page.locator("#pw-box").inner_text())
+    _type_password(page)
+    page.wait_for_selector("#pw-cur", timeout=8000)
+    check("a first password is saved and the current one is asked for from now on", len(log["sent"]) == 1 and "Password changed." in page.locator("#pw-msg").inner_text(), [log["sent"], page.locator("#pw-box").inner_text()])
+    shot(page, "set-old-wide-set")
+    check("no script errors", not page.errors, page.errors)
+    page.context.close()
+
+    say = [False]
+    page, waiting, log = _google(browser, 0, has=say)
+    page.wait_for_selector("#pw-form", timeout=12000)
+    say.append("wait")
+    _type_password(page)
+    page.wait_for_timeout(300)
+    page.evaluate("import('/js/router.js').then((m) => m.navigate('/learn'))")
+    page.wait_for_function("() => !document.querySelector('#pw-box')", timeout=10000)
+    json_route(waiting.pop(), True)
+    page.wait_for_selector("text=Your password was not changed", timeout=5000)
+    shot(page, "set-old-left")
+    check("the page left while saving: one line says nothing was changed", not log["sent"] and not page.errors, [log["sent"], page.errors])
+    page.context.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -4232,7 +4412,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()
