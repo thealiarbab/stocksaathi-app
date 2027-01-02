@@ -241,6 +241,27 @@ await part("Settings, old look, made with Google", async () => {
   over = null; await box(main).querySelector("#pw-again").fire("click"); await wait(150);
   has("the second try finds it", box(main).innerHTML, "Change password");
   window.dispatchEvent(new Event("ss:navigate"));
+  // Known from before that there is none; the new question gets no answer while he types.
+  await signInGoogle("tara", null); await accounts.askHasPassword(); over = notKnown; main = open();
+  box(main).querySelector("#pw-new").value = "TaraOne2027"; await wait(150);
+  same("what he typed stays when no answer comes", box(main).querySelector("#pw-new")?.value, "TaraOne2027");
+  over = null; await fill(box(main), "TaraOne2027"); same("and it can be saved once there is one", passwords.tara, "TaraOne2027");
+  window.dispatchEvent(new Event("ss:navigate"));
+  // He leaves the page while the first password is on its way, and there is one already.
+  await signInGoogle("uday", null); main = open(); await wait(150); passwords.uday = "UdayPhone2027";
+  const form = box(main); form.querySelector("#pw-new").value = form.querySelector("#pw-new2").value = "UdayNew2027";
+  const sent = form.querySelector("#pw-form").fire("submit"); main.innerHTML = "another page";
+  same("nothing breaks when the page is gone", [await sent.then(() => "fine", (e) => e.message), passwords.uday], ["fine", "UdayPhone2027"]);
+  window.dispatchEvent(new Event("ss:navigate"));
+  // Another account signs in while the question about the first one is on its way.
+  await signInGoogle("veer", null); let free; const until = new Promise((r) => { free = r; }); let first = true;
+  over = (url) => { if (!url.includes(ASK) || !first) return null; first = false; return until.then(() => json(false)); };
+  main = open(); await wait(50); await signInGoogle("wafa", "WafaOne2027"); await wait(50); free(); await wait(150); over = null;
+  has("the other one is asked about too", box(main).innerHTML, "Change password"); has("and not told that nobody knows", box(main).innerHTML, "We could not check", false);
+  window.dispatchEvent(new Event("ss:navigate"));
+  // The profile cannot be found: the way in is still known.
+  await signInGoogle("xena", null); over = (url) => (url.includes("/rest/v1/profiles") ? json([]) : null); await accounts.refreshCurrentUser(); over = null;
+  same("without a profile the first password still needs no current one", [accounts.currentUser()?.byGoogle, await change("", "XenaOne2027"), passwords.xena], [true, "saved", "XenaOne2027"]);
   await signIn("ananya"); main = open(); await wait(150);
   same("an account with an email: no question", asks(), 0); has("and the page as before", main.innerHTML, "Change password");
   window.dispatchEvent(new Event("ss:navigate"));
@@ -274,6 +295,12 @@ await part("Settings, new look, made with Google", async () => {
   passwords.qadir = "QadirPhone2027"; made = []; await put("QadirNew2027"); await wait(150);
   same("set on the phone meanwhile: nothing is changed", passwords.qadir, "QadirPhone2027");
   has("a sheet with the current one opens", sheets().at(-1)?.innerHTML, "pw-cur"); has("and says why", sheets().at(-1)?.querySelector("#pw-msg").textContent, "Your account has a password."); leave();
+  // He closes the sheet while it is on its way: no new one opens by itself.
+  await signInGoogle("yash", null); m = await open(); await tap(m);
+  const shut = sheets().at(-1); for (const id of ["#pw-new", "#pw-new2"]) shut.querySelector(id).value = "YashNew2027";
+  passwords.yash = "YashPhone2027"; made = []; const sent = shut.querySelector("#pw-form").fire("submit");
+  await shut.querySelector(".term-pop-x").fire("click"); await sent; await wait(150);
+  same("closed while it was on its way: no sheet, nothing changed", [sheets().length, passwords.yash], [0, "YashPhone2027"]); leave();
   await signInGoogle("rhea", null); over = notKnown; m = await open(); await tap(m);
   same("no answer: no sheet, and it was asked again", [sheets().length, asks(), line(m)], [0, 2, ["Password", "Google"]]);
   over = null; await tap(m);

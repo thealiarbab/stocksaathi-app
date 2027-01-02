@@ -802,6 +802,7 @@ export async function refreshCurrentUser() {
         id: u.id, email: u.email, username: u.email?.split("@")[0] || "user",
         displayName: u.user_metadata?.display_name || "User",
         avatarColor: u.user_metadata?.avatar_color || "green",
+        ...passwordOf(u),
       };
       return _cachedUser;
     }

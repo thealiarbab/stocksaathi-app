@@ -199,10 +199,12 @@ export function renderSettings(main) {
     }
   }
   function passwordSheet() {
-    const first = currentUser().hasPassword === false;
+    const first = currentUser()?.hasPassword === false;
+    let shut = false;      // closed by hand while it was on its way: no new one opens
     const sheet = openSheet({ title: first ? "Set a password" : "Change password", className: "e2-sheet", html: V2.passwordForm2(!first) });
     wirePassword(sheet.card, () => { sheet.close(); drawPassword(); toast({ kind: "success", message: "Password changed." }); },
-      () => { sheet.close(); drawPassword(); return passwordSheet(); });
+      () => { drawPassword(); if (shut) return null; sheet.close(); return passwordSheet(); });
+    sheet.closed.then(() => { shut = true; });
     return sheet.card;
   }
   function lightRisk(v) {
@@ -347,12 +349,13 @@ export function renderSettings(main) {
   // Asked once for the page and again by a tap. Only for an account made with
   // Google: of the others it is known.
   function checkPassword() {
-    const has = currentUser()?.hasPassword;
-    if (has !== null && has !== false) return null;
-    if (pw.asking) return pw.asking;
+    const me = currentUser();
+    if (!me || (me.hasPassword !== null && me.hasPassword !== false)) return null;
+    if (pw.asking?.of === me.id) return pw.asking.done;
+    const mine = pw.asking = { of: me.id };      // another account may sign in meanwhile
     pw.failed = false;
     drawPassword();
-    return pw.asking = askHasPassword().then((now) => { pw.asking = null; pw.failed = now === null; drawPassword(); });
+    return mine.done = askHasPassword().then((now) => { if (pw.asking !== mine) return; pw.asking = null; pw.failed = now === null; drawPassword(); });
   }
   // Only the part about the password.
   function drawPassword() {
@@ -365,7 +368,9 @@ export function renderSettings(main) {
       return;
     }
     const box = main.querySelector("#pw-box"), html = passwordPart(user, pw.failed);
-    if (!box || pw.drawn === html) return;      // the same: what is being typed stays
+    // The same, or no answer while the form is there: what is being typed stays,
+    // and the change itself asks again.
+    if (!box || pw.drawn === html || (user.hasPassword === null && box.querySelector("#pw-form"))) return;
     box.innerHTML = pw.drawn = html;
     wirePassword(box);
   }
@@ -397,6 +402,10 @@ export function renderSettings(main) {
         if (currentUser()?.hasPassword === null) { pw.failed = true; if (u2) drawPassword(); }
         if (first && err.code === "needs_current") {
           at = onNeedsCurrent();
+          if (!at?.querySelector("#pw-new")) {      // the sheet or the page is gone
+            toast({ kind: "error", message: "Your password was not changed. Your account already has one." });
+            return;
+          }
           at.querySelector("#pw-new").value = nxt;
           at.querySelector("#pw-new2").value = rep;
         }
