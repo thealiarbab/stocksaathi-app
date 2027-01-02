@@ -67,12 +67,15 @@ export function askSheet(g, what, isPart) {
 
 // ---- ask yourself -------------------------------------------------------------------------------------------
 const HINGLISH = /\b(kya|kaise|kitn[aei]|mein|kab|kaunsa|karein|kyun)\b/i;
+// For a student about the market: not the guides for parents and teachers, and not what the starting page says about the site itself.
+const isForHim = (g) => topicName(g.cat) !== "For parents and teachers";
+const isAboutUs = (g, q) => g.slug === "learn-stock-market" && /StockSaathi/.test(q);
 /** The guides' own questions, from the guides he opened, one from each guide in turn. text: slug -> the guide's text. */
 export async function questions(text, only = null) {
   const by = [];
-  for (const g of lately().filter((x) => !only || only(x)).slice(0, 8)) {
+  for (const g of lately().filter((x) => isForHim(x) && (!only || only(x))).slice(0, 8)) {
     const t = await text(g.slug).catch(() => null);
-    const list = (t?.faq || []).map((x, i) => ({ ...x, key: `${g.slug}:${i}`, g })).filter((x) => x.a && !x.lang && !HINGLISH.test(x.q) && isDue(x.key));
+    const list = (t?.faq || []).map((x, i) => ({ ...x, key: `${g.slug}:${i}`, g })).filter((x) => x.a && !x.lang && !HINGLISH.test(x.q) && !isAboutUs(g, x.q) && isDue(x.key));
     if (list.length) by.push(list);
   }
   const out = [];

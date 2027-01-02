@@ -61,5 +61,22 @@ ok(!/7\.0 percentage points/.test(read("learn/demonetisation-stock-market.html")
 // A replay is one line: there is nothing to keep, sell or buy in it.
 ok(!/what you would keep and what you would sell|or to buy, when the news|in the trade note/.test(read("learn/warren-buffett-investing-lessons.html")), "Buffett: asks for something the site does not have");
 
+// ---- "Ask yourself": questions for a student, not for his parents, and not about the site
+const nothing = () => {};
+const shelf = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), key: () => null, length: 0 }; };
+Object.assign(globalThis, {
+  window: globalThis, localStorage: shelf(), sessionStorage: shelf(), location: new URL("https://example.test/learn"),
+  addEventListener: nothing, removeEventListener: nothing, dispatchEvent: nothing, requestIdleCallback: nothing, fetch: async () => { throw new Error("no network"); },
+  matchMedia: () => ({ matches: false, addEventListener: nothing }), screen: { width: 390, height: 844 }, innerWidth: 390, innerHeight: 844,
+  document: { addEventListener: nothing, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, documentElement: { dataset: {}, classList: { contains: () => false } }, body: { classList: { contains: () => false } }, cookie: "", visibilityState: "visible" },
+});
+Object.defineProperty(globalThis, "navigator", { value: { userAgent: "test", language: "en-IN", languages: ["en-IN"], onLine: true, maxTouchPoints: 0 }, configurable: true, writable: true });
+const { mark } = await import("../js/pages/learn/store.js");
+const { questions } = await import("../js/pages/learn/parts.js");
+for (const slug of ["learn-stock-market", "teach-teenager-stock-market", "panic-selling"]) mark(slug, 1);
+const faq = { "learn-stock-market": ["Can someone under 18 buy real shares in India?", "Does StockSaathi teach through lessons or quizzes?"], "teach-teenager-stock-market": ["Can my 15-year-old buy shares?"], "panic-selling": ["What is panic selling?"] };
+const asked = (await questions(async (slug) => ({ faq: faq[slug].map((q) => ({ q, a: "x" })) }))).map((x) => x.q);
+ok(JSON.stringify(asked.sort()) === JSON.stringify(["Can someone under 18 buy real shares in India?", "What is panic selling?"]), `questions for a student only, got ${JSON.stringify(asked)}`);
+
 console.log(fails ? `${fails} failed` : "the guides and the coach agree");
 process.exit(fails ? 1 : 0);
