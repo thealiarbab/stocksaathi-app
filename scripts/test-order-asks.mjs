@@ -47,9 +47,9 @@ const hook = `const STUBS = ${JSON.stringify(STUBS)};
 register("data:text/javascript," + encodeURIComponent(hook));
 
 class El {
-  constructor() { this.kids = new Map(); this.on = {}; this.attrs = new Set(); this._html = ""; this.textContent = ""; this.style = {}; }
+  constructor() { this.kids = new Map(); this.on = {}; this.attrs = new Set(); this._html = ""; this.textContent = ""; this.style = {}; this.isConnected = true; }
   get innerHTML() { return this._html; }
-  set innerHTML(v) { this._html = String(v); this.kids.clear(); }
+  set innerHTML(v) { this._html = String(v); for (const k of this.kids.values()) k.isConnected = false; this.kids.clear(); }
   querySelector(s) { if (!this._html.includes(`id="${s.slice(1)}"`)) return null; if (!this.kids.has(s)) this.kids.set(s, new El()); return this.kids.get(s); }
   addEventListener(t, f) { (this.on[t] ||= []).push(f); }
   click() { for (const f of this.on.click || []) f({}); }
@@ -58,7 +58,8 @@ class El {
 }
 const modal = new El(), button = new El(), limitBox = new El();
 const put = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
-put("window", globalThis); put("addEventListener", () => {}); put("removeEventListener", () => {}); put("dispatchEvent", () => true);
+put("window", globalThis); const heard = {}; put("addEventListener", (t, f) => { (heard[t] ||= new Set()).add(f); }); put("removeEventListener", (t, f) => { heard[t]?.delete(f); });
+const fire = (type, detail) => { for (const f of [...heard[type] || []]) f({ type, detail }); }; put("dispatchEvent", () => true);
 put("location", new URL("http://127.0.0.1/stocks/TCS"));
 put("document", { getElementById: (id) => ({ "modal-root": modal, "place-trade-btn": button, "limit-price-input": limitBox })[id] || null });
 console.log = console.info = console.warn = console.error = () => {};
@@ -157,6 +158,14 @@ for (const [orderType, sent] of [["MARKET", 0], ["LIMIT", 1]]) {
   globalThis.Date = class extends Real { constructor(...x) { super(...(x.length ? x : [Real.now() + 2 * 60000])); } };
   await press("#confirm-btn"); globalThis.Date = Real;
   is(`9:10 passes while the box is open, ${orderType}: ${sent ? "sent" : "not sent, it is another price now"}`, [T.sent.length, T.toasts], [sent, sent ? [] : ["error: It is too late for the opening price. Nothing was ordered. Check the order and place it again."]]);
+}
+// The order of an earlier try without an answer turns out to be in: the page says so, and the box for it goes.
+for (const open of [true, false]) {
+  await tap({ t: { open } }); const other = [{ symbol: "TCS", side: "SELL" }, { symbol: "INFY", side: "BUY" }];
+  for (const o of other) fire("ss:order-settled", o);
+  is(`market ${open ? "open" : "closed"}: another order is in, the box stays`, /Confirm your limit buy/.test(box()), true);
+  fire("ss:order-settled", { symbol: "TCS", side: "BUY" });
+  is(`market ${open ? "open" : "closed"}: this order is in from before, the box goes and nothing is sent`, [T.sent.length, box(), T.ends.at(-1), heard["ss:order-settled"].size], [0, "", "cancelled", 0]);
 }
 // He goes to another page while the checks still run.
 T.done?.({}); await calm(); Object.assign(T, { sent: [], open: false }); modal.innerHTML = ""; ui.side = "SELL"; ui.limitPrice = "105";

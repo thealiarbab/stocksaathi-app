@@ -786,7 +786,7 @@ function showConfirm(inst, symbol, plan) {
   `;
 
   const overlay = modalRoot.querySelector("#confirm-overlay");
-  const close = () => { gone(); modalRoot.innerHTML = ""; };
+  const close = () => { window.removeEventListener("ss:order-settled", onSettled); gone(); modalRoot.innerHTML = ""; };
   const gone = openLayer((how) => dismiss(how), { alive: () => overlay.isConnected });
   track("trade_modal", symbol, { action: "open", side });
   const dismiss = (how) => {
@@ -796,6 +796,13 @@ function showConfirm(inst, symbol, plan) {
     close();
     if (plan.firesNow && how === "cancel") { const el = document.getElementById("limit-price-input"); el?.focus(); el?.select?.(); }
   };
+  // This order was sent before without an answer, and now it is known to be in
+  // (features/unclearOrders.js tells him): Confirm would place a second one.
+  const onSettled = (e) => {
+    if (!overlay.isConnected) window.removeEventListener("ss:order-settled", onSettled);
+    else if (e.detail?.symbol === symbol && e.detail.side === side) dismiss("settled");
+  };
+  window.addEventListener("ss:order-settled", onSettled);
   const upAt = performance.now(), deaf = () => performance.now() - upAt < BOX_DEAF_MS;
   onBackdropClick(overlay, () => { if (!deaf()) dismiss("backdrop"); });
   modalRoot.querySelector("#cancel-btn").addEventListener("click", () => { if (!deaf()) dismiss("cancel"); });
