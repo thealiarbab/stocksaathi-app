@@ -19,7 +19,7 @@
 // =============================================================================
 
 import { getAllInstruments, ensureUniverseLoaded } from "./universeLoader.js";
-import { withoutTwins } from "./newsFeed.js";
+import { dropTwins } from "./newsFeed.js";
 import { ADVISERS, breather, buildMatcher, cleanName, couldName } from "./newsMatch.js";
 
 const words = (text) => new Set(text.trim().split(/\s+/));
@@ -176,6 +176,9 @@ export const companiesOf = (n) => known.get(n)?.list || [];
 export const aboutOf = (n) => companiesOf(n).filter((c) => c.isAbout).map((c) => c.sym);
 /** The companies it matters for: those, and the ones Saathi's note says it affects. */
 export const touches = (n) => [...new Set([...aboutOf(n), ...(n.take?.impacts || []).map((x) => x.ticker)])];
+
+/** Each event once: see dropTwins. Ask nameCompanies first, it tells two companies apart. */
+export const withoutTwins = (stories, above = []) => dropTwins(stories, above, aboutOf);
 
 /**
  * The stories on Home: `mine` (what storiesTouching found for the stocks held),

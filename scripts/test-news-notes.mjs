@@ -71,7 +71,7 @@ globalThis.fetch = async (url) => (String(url).startsWith("/api/news") ? json({ 
 ok("only the note of this week comes from the browser", (await fetchStories()).map((x) => x.take?.tldr || null), [OLD.tldr, null]);
 
 // ---- The same event once
-const { homeStories, withoutTwins, findSameStory } = await import("../js/data/news.js");
+const { homeStories, withoutTwins, nameCompanies } = await import("../js/data/news.js");
 const at = (h, source, ago, syms = []) => ({ headline: h, source, url: `https://example.test/${ago}`, ts: Date.now() - ago * 3_600_000, take: { impacts: syms.map((ticker) => ({ ticker })) } });
 const outage = [["ICICI Bank outage leaves customers unable to log in", "Mint"], ["ICICI Bank customers face outage, unable to open app", "The Hindu"],
   ["ICICI Bank app outage: customers complain", "Business Today"], ["ICICI Bank says outage is over, customers can log in", "CNBC-TV18"]].map(([h, s], i) => at(h, s, 20 + i, ["ICICIBANK"]));
@@ -85,9 +85,23 @@ ok("Home: nothing held, the newest without twins", homeStories(all, [], []).map(
 ok("the long list: a story and its twins at other papers once", withoutTwins([...outage, reliance]), [outage[0], reliance]);
 ok("nor one that stands above the list", withoutTwins(outage.slice(1), [outage[0]]), []);
 ok("the same paper's own follow-up stays", withoutTwins([outage[0], { ...outage[1], source: "Mint" }]).length, 2);
-// The fast way finds what findSameStory finds.
-const slow = []; for (const x of all) if (!findSameStory(x, slow).length) slow.push(x);
-ok("same answer as findSameStory", withoutTwins(all), slow);
+// Real headlines of 1 January 2027 that share words and are two stories.
+const pair = (a, b) => withoutTwins([at(a, "Mint", 1), at(b, "The Hindu", 2)]).length;
+ok("two stories about oil and the strikes stay", pair("Oil prices surge 6% on report of possible fresh US strikes on Iran", "Oil prices dip despite fresh Houthi strikes on Saudi energy facilities"), 2);
+ok("the year is no event", pair("Audi India retails 4,136 units in 2026, eyes next phase of growth with new launches", "Insurance in 2026: Setting the foundations for India's next phase of growth"), 2);
+ok("one event in other words is one", pair("RBI to issue new 10 and 20 rupee notes with enhanced security features", "RBI to issue 10 and 20 rupee denomination notes with enhanced security features"), 1);
+// With the list of companies: one company's sales are not another's.
+{
+  const { readFileSync } = await import("node:fs");
+  const dir = new URL("../js/data/", import.meta.url);
+  const sha = JSON.parse(readFileSync(new URL("universeFull.meta.json", dir), "utf8")).sha8, file = readFileSync(new URL(`universeFull.${sha}.json`, dir), "utf8");
+  globalThis.fetch = async () => json(JSON.parse(file));
+  const say2 = async (list) => { const s = list.map(([h, src], i) => ({ ...at(h, src, i), take: null })); await nameCompanies(s); return withoutTwins(s).length; };
+  ok("December sales of three companies are three stories", await say2([["TVS Motor total dispatches jump 27% to 6.10 lakh units in December, EV sales surge 83%", "Mint"],
+    ["M&M reports 29% growth in December sales at 1.11 lakh units", "The Hindu"], ["Royal Enfield December sales grow 46% to 1.51 lakh units", "CNBC-TV18"]]), 3);
+  ok("two banks' business updates are two stories", await say2([["South Indian Bank crosses Rs 1.35 lakh crore in deposits, advances jump", "Mint"], ["Karnataka Bank Q3 business update: advances jump 23%, deposits rise over 13%", "The Hindu"]]), 2);
+  ok("one company's sales at two papers are one", await say2([["Hero MotoCorp posts 19% growth in December sales", "Mint"], ["Hero MotoCorp December sales rise 19% to 5.44 lakh units, beat estimate", "The Hindu"]]), 1);
+}
 
 say(`Saathi's notes on stories: ${n} checks passed`);
 process.exit(0);

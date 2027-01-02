@@ -66,10 +66,20 @@ function storyWords(h) {
   return new Set(String(h || "").toLowerCase().replace(/[’']/g, "").split(/[^a-z0-9]+/)
     .filter(w => w.length >= 3 && !STORY_STOP.has(w)));
 }
+/** Is it the same event, near enough to leave one out? Stricter than findSameStory,
+ *  which only looks for more to read: "Tata Motors' December sales" and "TVS Motor's
+ *  December sales" share three words and are two stories. a and b: the companies
+ *  each one is about; k: shared words, of n in the shorter headline. */
+function isSameEvent(k, n, a, b) {
+  const part = k / n;
+  if (a.length && b.length) return a.some((s) => b.includes(s)) && ((k >= 3 && part >= 0.5) || (k >= 4 && part >= 0.4));
+  return a.length || b.length ? k >= 5 && part >= 0.4 : k >= 4 && part >= 0.5;
+}
 /** These stories in their order, without one that another paper has already told
- *  in this list or in `above`. The same test as findSameStory, quick enough for
- *  the whole feed. */
-export function withoutTwins(stories, above = []) {
+ *  in this list or in `above`. about(story): the companies it is about. Quick
+ *  enough for the whole feed. */
+export function dropTwins(stories, above, about) {
+  const wordsOf = (n) => new Set([...storyWords(n.headline)].filter((w) => !/^20\d\d$/.test(w)));   // every story has its year
   const byWord = new Map();   // word -> the shown stories with it in the headline
   const show = (n, w) => { const x = { n, size: w.size || 1 }; for (const word of w) { if (!byWord.has(word)) byWord.set(word, []); byWord.get(word).push(x); } };
   const isTold = (n, w) => {
@@ -77,12 +87,12 @@ export function withoutTwins(stories, above = []) {
     const shared = new Map();
     for (const word of w) for (const x of byWord.get(word) || []) shared.set(x, (shared.get(x) || 0) + 1);
     for (const [x, k] of shared) {
-      if (k >= 3 && k / Math.min(w.size, x.size) >= 0.4 && x.n.source !== n.source && Math.abs((x.n.ts || 0) - (n.ts || 0)) <= 48 * 3_600_000) return true;
+      if (k >= 3 && x.n.source !== n.source && isSameEvent(k, Math.min(w.size, x.size), about(n), about(x.n)) && Math.abs((x.n.ts || 0) - (n.ts || 0)) <= 48 * 3_600_000) return true;
     }
     return false;
   };
-  for (const n of above) show(n, storyWords(n.headline));
-  return stories.filter((n) => { const w = storyWords(n.headline); if (isTold(n, w)) return false; show(n, w); return true; });
+  for (const n of above) show(n, wordsOf(n));
+  return stories.filter((n) => { const w = wordsOf(n); if (isTold(n, w)) return false; show(n, w); return true; });
 }
 export function findSameStory(item, items, max = 4) {
   const mine = storyWords(item.headline);

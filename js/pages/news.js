@@ -171,17 +171,24 @@ async function loadNews(main, token, force = false) {
   loading = false;
   render(main);
   // The stories are on screen; which companies they are about follows.
-  await nameCompanies(newsCache);
+  const list = newsCache;
+  await nameCompanies(list);
+  namedFor = list;
   if (!token.cancelled) render(main);
 }
 
 // The list on the page: an event that several papers report stands there once.
-// newsCache keeps them all, Saathi's note is written from every report.
-let once = { of: null, list: [] };
+// newsCache keeps them all, Saathi's note is written from every report. Worked out
+// again when the companies are known, not when a note comes in.
+let once = { of: null, named: false, list: [] };
+let namedFor = null;   // the list whose companies are known
 function shownNews() {
-  if (once.of !== newsCache) once = { of: newsCache, list: withoutTwins(newsCache) };
+  const named = namedFor === newsCache;
+  if (once.of !== newsCache || once.named !== named) once = { of: newsCache, named, list: withoutTwins(newsCache) };
   return once.list;
 }
+// Picked first, then each event once: the report that names the stock may be the second one.
+const newsOf = (syms) => (syms.length ? withoutTwins(newsCache.filter((n) => touches(n).some((s) => syms.includes(s)))) : []);
 
 function render(main) {
   const state = getState();
@@ -189,24 +196,12 @@ function render(main) {
   const holdings = Object.keys(state.holdings || {});
   const wl = state.watchlist || [];
 
-  let visible = newsList;
-  if (filter === "holdings") {
-    if (holdings.length === 0) {
-      visible = [];
-    } else {
-      visible = newsList.filter(n => touches(n).some(s => holdings.includes(s)));
-    }
-  } else if (filter === "watchlist") {
-    if (wl.length === 0) {
-      visible = [];
-    } else {
-      visible = newsList.filter(n => touches(n).some(s => wl.includes(s)));
-    }
-  }
+  const ofHoldings = newsOf(holdings), ofWatchlist = newsOf(wl);
+  const visible = filter === "holdings" ? ofHoldings : filter === "watchlist" ? ofWatchlist : newsList;
 
   const countAll = newsList.length;
-  const countHoldings = holdings.length ? newsList.filter(n => touches(n).some(s => holdings.includes(s))).length : 0;
-  const countWatchlist = wl.length ? newsList.filter(n => touches(n).some(s => wl.includes(s))).length : 0;
+  const countHoldings = ofHoldings.length;
+  const countWatchlist = ofWatchlist.length;
 
   main.innerHTML = `
     <div style="margin-bottom: var(--sp-5);">
