@@ -154,6 +154,16 @@ def quantity_box(browser):
 PLACE = ("place_limit_order_v2", "place_limit_order")
 
 
+def until(page, script, arg=None, timeout=20000):
+    """Waits until an async script gives something true. wait_for_function takes
+    the promise itself for true, so it never waited for one."""
+    end = time.time() + timeout / 1000
+    while not page.evaluate(script, arg):
+        if time.time() > end:
+            raise TimeoutError("not true after %d ms: %s" % (timeout, script[:120]))
+        page.wait_for_timeout(100)
+
+
 def placed(log):
     return sum(log["rpc"].count(n) for n in PLACE)
 
@@ -987,7 +997,7 @@ def order_paths(browser):
     if fund:
         # The fund's price comes with the 5.7 MB fund list, which takes longer
         # than any fixed wait on a busy PC. Wait for the price itself.
-        page.wait_for_function("""async () => { const m = await import('/js/data/prices.js');
+        until(page, """async () => { const m = await import('/js/data/prices.js');
           return m.getPriceAt('MF_122639', 0) > 0; }""", timeout=40000)
         page.wait_for_timeout(1500)
         btn = page.locator("#mf-invest-btn")
@@ -1392,7 +1402,7 @@ def fund_chart_missing(browser):
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)[:200]))
             page.goto(BASE + "/stocks/MF_122639", wait_until="domcontentloaded")
-            page.wait_for_function("""async () => { const m = await import('/js/data/prices.js');
+            until(page, """async () => { const m = await import('/js/data/prices.js');
               return m.getPriceAt('MF_122639', 0) > 0 && document.querySelector('#stock-chart-host') && !document.querySelector('#stock-chart-host .skeleton'); }""", timeout=40000)
             page.wait_for_timeout(1500)
             text = page.evaluate("() => document.querySelector('#main').innerText")
@@ -1438,7 +1448,7 @@ def new_look_fund(browser):
         page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
         page.goto(BASE + "/stocks/MF_122639", wait_until="domcontentloaded")
         page.wait_for_selector(".s2-dock [data-open-side]", timeout=30000)
-        page.wait_for_function("""async () => { const m = await import('/js/data/prices.js');
+        until(page, """async () => { const m = await import('/js/data/prices.js');
           return m.getPriceAt('MF_122639', 0) > 0; }""", timeout=40000)
         page.wait_for_timeout(1200)
         nav = page.evaluate("async () => (await import('/js/data/prices.js')).getPriceAt('MF_122639', 0)")
@@ -1541,11 +1551,11 @@ def fund_rules(browser):
             page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
             page.clock.install(time=two)
             page.goto(BASE + "/stocks/" + row["symbol"], wait_until="domcontentloaded")
-            page.wait_for_function("async (s) => (await import('/js/data/prices.js')).getPriceAt(s, 0) > 0", arg=row["symbol"], timeout=40000)
+            until(page, "async (s) => (await import('/js/data/prices.js')).getPriceAt(s, 0) > 0", arg=row["symbol"], timeout=40000)
             page.wait_for_selector(".fundamentals .v", timeout=20000)
             page.wait_for_timeout(1500)
             if held:
-                page.wait_for_function("async (s) => !!(await import('/js/state.js')).getState().holdings?.[s]", arg=row["symbol"], timeout=20000)
+                until(page, "async (s) => !!(await import('/js/state.js')).getState().holdings?.[s]", arg=row["symbol"], timeout=20000)
             side = "SELL" if sell else "BUY"
             if look2 and page.locator('[data-open-side="%s"]' % side).count():
                 page.locator('[data-open-side="%s"]' % side).first.tap()

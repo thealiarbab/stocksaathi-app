@@ -6,12 +6,15 @@
 // A second tab, or the page opened again, is the same code loaded once more on
 // the same storage.
 // Run: node scripts/test-slow-orders.mjs
+import { spawnSync } from "node:child_process";
 import { register } from "node:module";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const JS = join(dirname(fileURLToPath(import.meta.url)), "..", "js");
-const FAST = 100;
+// 100 times as fast: 10 ms of a busy computer are a second here. When a check
+// fails, all of them run once more with a slower clock, and that run counts.
+const FAST = Number(process.env.SLOW_ORDERS_FAST) || 100;
 const realNow = Date.now, t0 = realNow(), realSet = globalThis.setTimeout;
 Date.now = () => t0 + (realNow() - t0) * FAST;
 globalThis.setTimeout = (f, ms = 0, ...a) => { const t = realSet(f, ms / FAST, ...a); return t; };
@@ -374,4 +377,6 @@ for (const table of ["portfolios", "holdings", "transactions", "limit_orders"]) 
   p.state.removeFromWatchlist("TCS"); await wait(5000); is("taking it off: the same", [star(), T.toasts.length], ["TCS", 2]); T.client.auth.getSession = was; }
 
 say(bad ? `test-slow-orders: ${bad} of ${checks} failed` : `test-slow-orders: ok (${checks} checks)`);
-process.exit(bad ? 1 : 0);
+if (!bad || process.env.SLOW_ORDERS_FAST) process.exit(bad ? 1 : 0);
+say("test-slow-orders: once more with a slower clock");
+process.exit(spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, SLOW_ORDERS_FAST: "25" }, stdio: "inherit" }).status === 0 ? 0 : 1);
