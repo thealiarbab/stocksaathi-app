@@ -136,9 +136,24 @@ export function renderLogin(main) {
     })();
   }
 
+  // Ten wrong passwords lock one account, not this page: with another name in
+  // the first box the button comes back and the message goes.
+  let lock = null;      // { name, stop } while the clock runs
+  const nameBox = main.querySelector("#l-handle");
+  const nameNow = () => nameBox.value.trim().replace(/^@/, "").toLowerCase();
+  nameBox.addEventListener("input", () => {
+    if (!lock || nameNow() === lock.name) return;
+    lock.stop();
+    lock = null;
+    errBox.innerHTML = "";
+    btn.disabled = false;
+  });
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     errBox.innerHTML = "";
+    lock = null;
+    const asked = nameNow();
     btn.disabled = true;
     btn.textContent = "Logging in…";
     try {
@@ -196,7 +211,7 @@ export function renderLogin(main) {
           <a class="btn btn-ghost btn-sm" style="margin-top:8px;" href="/reset-password-request${handle.includes("@") ? "?email=" + encodeURIComponent(handle) : ""}">Forgot it? Reset by email →</a>
         </div>`;
         btn.textContent = "Log in";
-        runLockCountdown(errBox, btn, () => { errBox.innerHTML = `<div class="dim text-sm">You can try again now.</div>`; });
+        lock = { name: asked, stop: runLockCountdown(errBox, btn, () => { lock = null; errBox.innerHTML = `<div class="dim text-sm">You can try again now.</div>`; }) };
         try { errBox.scrollIntoView({ block: "center", behavior: "smooth" }); } catch {}
         return;
       }

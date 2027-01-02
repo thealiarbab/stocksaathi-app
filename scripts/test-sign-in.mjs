@@ -1,0 +1,300 @@
+#!/usr/bin/env node
+// Signing in on a shared computer and a weak line: Google on a network that
+// blocks the database, the same password at a reset, signing out without
+// internet with a second tab open, leaving the code page, a code that was not
+// sent, a lock that belongs to one account, a blank behind a password, and the
+// time in the email about a new password.
+// Runs the site's own pages and the real sign-in library against a stand-in
+// browser and a stand-in server.
+// Run: node scripts/test-sign-in.mjs
+import { register, createRequire } from "node:module";
+
+const say = console.error.bind(console);
+let bad = 0, checks = 0;
+const same = (name, got, want) => { checks++; const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) { bad++; say(`FAIL ${name}\n  got  ${a}\n  want ${b}`); } };
+const has = (name, text, part, yes = true) => { checks++; if (String(text).includes(part) !== yes) { bad++; say(`FAIL ${name}\n  got  ${String(text).replace(/\s+/g, " ").slice(0, 300)}\n  want ${yes ? "" : "no "}"${part}"`); } };
+const part = async (name, fn) => { try { await fn(); } catch (e) { bad++; say(`FAIL ${name}: ${e?.stack || e}`); } };
+const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+
+const LIB = new URL("../js/vendor/supabase-js-2.45.4.js", import.meta.url).href;
+register("data:text/javascript," + encodeURIComponent(`export async function resolve(s, c, next) {
+  return s === "/js/vendor/supabase-js-2.45.4.js" ? { url: ${JSON.stringify(LIB)}, shortCircuit: true } : next(s, c);
+}`));
+
+// ---- the browser --------------------------------------------------------------
+const put = (k, v) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
+const makeStore = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); }, key: (i) => [...m.keys()][i] ?? null, get length() { return m.size; }, clear: () => m.clear() }; };
+const store = makeStore(), tab = makeStore(), win = new EventTarget();
+// An element is found by the id or class that stands in the markup around it.
+class El {
+  constructor(up = null) { this.up = up; this.inMarkup = false; this.html = ""; this.kids = new Map(); this.on = {}; this.value = ""; this.style = {}; this.dataset = {}; this.hidden = false; this.disabled = false; this.checked = true; this.attrs = {}; this.classList = { add() {}, remove() {}, toggle() {}, contains: () => false }; }
+  get innerHTML() { return this.html; }
+  set innerHTML(v) { this.inMarkup = false; this.html = String(v); for (const k of this.kids.values()) k.up = null; this.kids.clear(); }
+  get textContent() { return this.html.replace(/<[^>]*>/g, ""); }
+  set textContent(v) { this.innerHTML = String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  get isConnected() { return this.up === true || !!this.up?.isConnected; }
+  get firstElementChild() { return this.querySelector("first"); }
+  querySelector(sel, up = true) {
+    const s = sel.trim().split(/\s+/).pop(), name = s.match(/^[#.]([\w-]+)/)?.[1];
+    if (name && !this.html.includes(name)) { for (const k of this.kids.values()) { const f = k.querySelector(s, false); if (f) return f; } return up && this.inMarkup ? this.up.querySelector(s) : null; }
+    if (!this.kids.has(s)) {
+      const k = new El(this); k.inMarkup = true;
+      if (name) {
+        const tag = this.html.match(new RegExp(`<[^>]*(?:id|class)="[^"]*\\b${name}\\b[^>]*>([^<]*)`));
+        k.html = tag?.[1] || ""; k.hidden = /\shidden[\s>]/.test(tag?.[0] || ""); k.disabled = /\sdisabled[\s>]/.test(tag?.[0] || "");
+        for (const [, a, v] of (tag?.[0] || "").matchAll(/data-([\w-]+)="([^"]*)"/g)) k.dataset[a.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = v;
+      }
+      this.kids.set(s, k);
+    }
+    return this.kids.get(s);
+  }
+  querySelectorAll() { return []; }
+  addEventListener(t, f) { (this.on[t] ||= []).push(f); }
+  removeEventListener() {}
+  async fire(t, e = {}) { for (const f of this.on[t] || []) await f({ preventDefault() {}, currentTarget: this, target: this, ...e }); }
+  contains() { return true; } closest() { return null; } matches() { return false; }
+  setAttribute(k, v) { this.attrs[k] = v; } getAttribute(k) { return this.attrs[k] ?? null; } hasAttribute(k) { return k in this.attrs; } removeAttribute(k) { delete this.attrs[k]; }
+  getBoundingClientRect() { return { width: 320, height: 40, top: 0, left: 0 }; }
+  after() {} before() {} replaceWith() {} append() {} appendChild() {} insertAdjacentHTML() {} remove() {} focus() {} select() {} reset() {} scrollIntoView() {} setSelectionRange() {} replaceChildren() {}
+}
+put("localStorage", store); put("sessionStorage", tab); put("window", globalThis); put("self", globalThis);
+put("navigator", { userAgent: "test", language: "en-IN", languages: ["en-IN"], onLine: true, maxTouchPoints: 0, sendBeacon: () => true });
+put("addEventListener", win.addEventListener.bind(win)); put("removeEventListener", win.removeEventListener.bind(win)); put("dispatchEvent", win.dispatchEvent.bind(win));
+put("matchMedia", () => ({ matches: false, addEventListener() {}, addListener() {} })); put("scrollTo", () => {});
+put("screen", { width: 1280, height: 800 }); put("innerWidth", 1280); put("innerHeight", 800); put("scrollY", 0); put("devicePixelRatio", 1);
+put("location", new URL("http://127.0.0.1/login"));
+const moveTo = (u) => { location.href = new URL(u, location.href).href; };
+put("history", { state: null, replaceState: (s, t, u) => { if (u) moveTo(u); }, pushState: (s, t, u) => { if (u) moveTo(u); } });
+const jar = [];
+const doc = new El(true);
+Object.assign(doc, { documentElement: new El(true), body: new El(true), head: new El(true), createElement: () => new El(true), createDocumentFragment: () => new El(true), getElementById: () => null, activeElement: new El(true), hidden: false, visibilityState: "visible", readyState: "complete", title: "", currentScript: { tagName: "SCRIPT", src: "http://127.0.0.1/a.js" } });
+doc.querySelector = () => null;
+Object.defineProperty(doc, "cookie", { get: () => "", set: (v) => jar.push(v) });
+put("document", doc);
+put("MutationObserver", class { observe() {} disconnect() {} }); put("IntersectionObserver", class { observe() {} disconnect() {} }); put("PerformanceObserver", class { observe() {} });
+
+// ---- the server ---------------------------------------------------------------
+const DB = "https://db.example";
+store.setItem("ss_public_config", JSON.stringify({ supabaseUrl: DB, supabaseAnonKey: "k" }));
+const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
+const userOf = (id) => ({ id, aud: "authenticated", email: `${id}@example.com`, created_at: "2026-01-01T00:00:00Z", app_metadata: { providers: ["email"] }, user_metadata: {} });
+const sessionOf = (id) => { const exp = Math.floor(Date.now() / 1000) + 3600, b = (o) => Buffer.from(JSON.stringify(o)).toString("base64url"); return { access_token: `${b({ alg: "HS256" })}.${b({ sub: id, exp })}.x`, refresh_token: "r-" + id, token_type: "bearer", expires_in: 3600, expires_at: exp, user: userOf(id) }; };
+const passwords = {};                         // what every account has
+const net = { direct: true, all: true };      // direct: *.supabase.co can be reached
+let over = null, asked = [];
+put("fetch", async (input, init = {}) => {
+  const url = String(input?.url || input), b = typeof init.body === "string" ? JSON.parse(init.body || "null") : null;
+  asked.push(url);
+  if (!net.all || (!net.direct && url.startsWith(DB))) throw new TypeError("Failed to fetch");
+  const other = over && await over(url, b, init);
+  if (other) return other;
+  const bearer = (new Headers(init.headers).get("Authorization") || "").split(".")[1];
+  const me = bearer ? JSON.parse(Buffer.from(bearer, "base64url")).sub : null;
+  if (url.includes("/auth/v1/settings")) return json({ external: { google: true } });
+  if (url.includes("op=auth-login-hint")) return json({ google: false });
+  if (url.includes("op=auth-login")) { const id = (b.email || b.username).split("@")[0]; return passwords[id] === b.password ? json(sessionOf(id)) : json({ error_code: "invalid_credentials", left: 9, max: 10 }, 400); }
+  if (url.includes("op=auth-code-attempt")) return json({ left: 10, max: 10 });
+  if (url.includes("/auth/v1/token?grant_type=password")) { const id = b.email.split("@")[0]; return passwords[id] === b.password ? json(sessionOf(id)) : json({ error_code: "invalid_credentials", msg: "Invalid login credentials" }, 400); }
+  if (url.includes("/auth/v1/user") && init.method === "PUT") {
+    if (passwords[me] === b.password) return json({ code: 422, error_code: "same_password", msg: "New password should be different from the old password." }, 422);
+    passwords[me] = b.password; return json(userOf(me));
+  }
+  if (url.includes("/auth/v1/user")) return me ? json(userOf(me)) : json({ msg: "no" }, 401);
+  if (url.includes("/auth/v1/logout")) return new Response(null, { status: 204 });
+  if (url.includes("/rest/v1/profiles")) return json([{ id: me, username: me, display_name: me, email: `${me}@example.com`, onboarded: true, age: 16 }]);
+  if (url.includes("/rest/v1/")) return json([]);
+  return json({});
+});
+
+console.warn = console.info = console.error = () => {};
+globalThis.supabase = createRequire(import.meta.url)("../js/vendor/supabase-js-2.45.4.umd.js");      // node hands it back instead of hanging it on the window
+const accounts = await import("../js/auth/accounts.js");
+const { sb } = await import("../js/db/supabase.js");
+const state = await import("../js/state.js");
+const sync = await import("../js/db/sync.js");
+const { navigate } = await import("../js/router.js");
+const { renderLogin } = await import("../js/pages/login.js");
+const { renderRegister } = await import("../js/pages/register.js");
+const client = await sb();
+same("the sign-in library is there", !!client?.auth, true);
+const page = () => new El(true);
+const signIn = async (id) => { passwords[id] ||= "secret123"; await client.auth.setSession(sessionOf(id)); await accounts.refreshCurrentUser(); state.switchUser(); };
+const signOut = async () => { await client.auth.signOut({ scope: "local" }); await wait(); await accounts.refreshCurrentUser(); state.switchUser(); };
+
+// ---- Google on a network that blocks the database -----------------------------
+// Before anything else is asked over our own address: the first page of a visit.
+await part("Google on a blocked network", async () => {
+  over = (url) => (url.includes("/auth/v1/settings") ? new Response("<html>Blocked by the school</html>", { status: 200 }) : null);
+  store.setItem("ss.googleOn", "1");
+  same("a web page in place of the answer: the last known answer counts", await accounts.googleSignInEnabled(), true);
+  same("and it is not noted as a no", store.getItem("ss.googleOn"), "1");
+  net.all = false; over = null;
+  same("no internet: the button stays", await accounts.googleSignInEnabled(), true);
+  same("and nothing is noted", store.getItem("ss.googleOn"), "1");
+  net.all = true; net.direct = false; asked = [];
+  store.setItem("ss.googleOn", "0");
+  same("the database is blocked: asked over our own address, Google is on", await accounts.googleSignInEnabled(), true);
+  same("it went over /sb", asked.some((u) => u.startsWith("http://127.0.0.1/sb/auth/v1/settings")), true);
+  same("and it is noted for the next visit", store.getItem("ss.googleOn"), "1");
+  net.direct = true; tab.removeItem("ss.sb.viaOwnDomain");
+});
+
+// ---- the same password again --------------------------------------------------
+await part("the same password again", async () => {
+  await signIn("ananya"); passwords.ananya = "Ananya2027";
+  const said = await accounts.setNewPassword("Ananya2027").then(() => "saved", (e) => e.message);
+  same("a reset to the password he already has", said, "This is already your password. Log in with it, or pick a different one.");
+  over = (url, b, i) => (url.includes("/auth/v1/user") && i.method === "PUT" ? json({ error_code: "weak_password", msg: "Password should be at least 8 characters." }, 422) : null);
+  same("the message about the length stays", await accounts.setNewPassword("Other2027").then(() => "saved", (e) => e.message), "Password must be at least 8 characters.");
+  over = null;
+});
+
+// ---- a blank behind a password, in Settings -------------------------------------
+await part("a blank behind a password", async () => {
+  const { renderSettings } = await import("../js/pages/settings.js");
+  const main = page(); moveTo("/settings"); store.setItem("ss.ui2", "0");
+  passwords.ananya = "secret12";
+  renderSettings(main);
+  const form = main.querySelector("#pw-form"), msg = main.querySelector("#pw-msg");
+  const change = async (cur, a, b) => { form.querySelector("#pw-cur").value = cur; form.querySelector("#pw-new").value = a; form.querySelector("#pw-new2").value = b; msg.innerHTML = ""; await form.fire("submit"); return msg.textContent; };
+  same("the keyboard put a blank behind the current one", await change("secret12 ", "Ananya2027 ", "Ananya2027 "), "Password changed.");
+  same("the new one is saved without the blank", passwords.ananya, "Ananya2027");
+  passwords.ananya = "with blank ";
+  same("a current one that really ends in a blank still counts", await change("with blank ", "Ananya2028", "Ananya2028 "), "Password changed.");
+  same("and the two new boxes are compared without blanks", passwords.ananya, "Ananya2028");
+  same("a wrong one is still wrong", await change("nonsense1 ", "Ananya2029", "Ananya2029"), "Current password is incorrect.");
+  same("seven letters and a blank are not eight", await change("Ananya2028", "1234567 ", "1234567 "), "New password must be at least 8 characters.");
+});
+
+// ---- signing out without internet, a second tab is open -------------------------
+await part("signing out in the other tab", async () => {
+  await sync.bootSync(); await wait();
+  await signIn("meera"); await wait(150);
+  store.setItem("ss.chat.sessions.v1", "MARK"); store.setItem("ss.sb.session.v1", store.getItem("ss.sb.session.v1") || JSON.stringify(sessionOf("meera")));
+  same("signed in here", accounts.currentUser()?.id, "meera");
+  let out = 0; win.addEventListener("ss:signed-out", () => out++);
+  const event = (key, newValue) => win.dispatchEvent(Object.assign(new Event("storage"), { key, newValue }));
+  event("ss.sb.session.v1", store.getItem("ss.sb.session.v1")); event("ss.other", null); await wait();
+  same("a renewed sign-in or another key changes nothing", [accounts.currentUser()?.id, out], ["meera", 0]);
+  net.all = false;
+  // What the other tab does: the library could not end it, the site removes it by hand.
+  store.removeItem("ss.sb.session.v1"); event("ss.sb.session.v1", null);
+  await wait(150);
+  same("this tab is signed out as well", accounts.currentUser(), null);
+  same("it goes to the login page", out > 0, true);
+  same("and keeps nothing of her", store.getItem("ss.chat.sessions.v1"), null);
+  net.all = true;
+});
+await part("signing out without internet takes the cookie along", async () => {
+  await signIn("meera"); await wait(100);
+  same("signed in, with the cookie", /^ss_at=\w/.test(jar.at(-1) || ""), true);
+  net.all = false;
+  await accounts.logoutAccount();
+  same("the cookie of the sign-in is gone", jar.at(-1)?.startsWith("ss_at=; ") && /Max-Age=0/.test(jar.at(-1)), true);
+  net.all = true; state.switchUser();
+});
+
+// ---- leaving the code page ------------------------------------------------------
+const toCodePage = (email) => tab.setItem("ss.otpPending", JSON.stringify({ email, name: "", at: Date.now(), sent: [Date.now()] }));
+const steps = () => JSON.parse(tab.getItem("ss.signupSteps") || "{}");
+await part("leaving the code page and logging in", async () => {
+  await signOut(); tab.clear(); moveTo("/register"); passwords.kabir = "secret123";
+  const { rememberWanted } = await import("../js/features/wantedPage.js");
+  rememberWanted("/report-card"); toCodePage("new@example.com");
+  const main = page(); renderRegister(main); await wait();
+  has("the code page is open", main.innerHTML, "Check your email");
+  navigate("/login"); await wait();
+  renderLogin(main);
+  main.querySelector("#l-handle").value = "kabir@example.com"; main.querySelector("#l-pw").value = "secret123";
+  const went = []; win.addEventListener("ss:navigate", () => went.push(location.pathname));
+  await main.querySelector("#login-form").fire("submit"); await wait(200);
+  same("he lands on the page he wanted, and only there", went, ["/report-card"]);
+  same("no finished sign-up is counted", !!steps().done, false);
+});
+await part("a right code finishes once", async () => {
+  await signOut(); tab.clear(); moveTo("/register");
+  over = (url) => (url.includes("/auth/v1/verify") ? json(sessionOf("new")) : null);
+  const { rememberWanted } = await import("../js/features/wantedPage.js");
+  rememberWanted("/report-card"); toCodePage("new@example.com");
+  const main = page(); renderRegister(main); await wait();
+  asked = [];
+  const went = []; win.addEventListener("ss:navigate", () => went.push(location.pathname));
+  main.querySelector("#otp-input").value = "123456";
+  await main.querySelector("#otp-form").fire("submit"); await wait(200);
+  over = null;
+  same("signed in, and on to the page he wanted", [accounts.currentUser()?.id, went], ["new", ["/report-card"]]);
+  same("the sign-up is counted", !!steps().done, true);
+});
+await part("a sign-up that fails after he has left", async () => {
+  await signOut(); tab.clear(); moveTo("/register");
+  let answer; const late = new Promise((r) => { answer = r; });
+  over = (url) => (url.includes("/auth/v1/signup") ? late : url.includes("cloudflare") || url.includes("dns") ? json({ Status: 0, Answer: [{ type: 15, data: "1 mx.example.com." }] }) : null);
+  const main = page(); renderRegister(main); await wait();
+  for (const [id, v] of [["#r-name", "Diya Shah"], ["#r-username", "diya"], ["#r-email", "diya@gmail.com"], ["#r-pw", "secret123"]]) main.querySelector(id).value = v;
+  const sent = main.querySelector("#reg-form").fire("submit"); await wait();
+  has("the code page is open while it is sent", main.innerHTML, "Check your email");
+  navigate("/login"); await wait(); renderLogin(main);
+  answer(json({ msg: "Something broke" }, 400)); await sent; await wait();
+  has("the login page stays as it is", main.innerHTML, "Welcome back");
+  over = null;
+});
+
+// ---- "Send me a new code" that fails ----------------------------------------------
+await part("a new code that was not sent", async () => {
+  await signOut(); tab.clear(); moveTo("/register?verify=1"); tab.setItem("ss.verifyEmail", "late@example.com");
+  over = (url) => (url.includes("/auth/v1/resend") ? json({ error_code: "over_email_send_rate_limit", msg: "email rate limit exceeded" }, 429) : null);
+  const main = page(); renderRegister(main);
+  same("while it is sent the button waits", main.querySelector("#resend-btn").disabled, true);
+  await wait(100);
+  has("the page says so", main.querySelector("#otp-error").innerHTML, "We could not send the code. Try again.");
+  same("and the button is ready at once", [main.querySelector("#resend-btn").disabled, main.querySelector("#resend-countdown").textContent], [false, ""]);
+  over = null; asked = [];
+  await main.querySelector("#resend-btn").fire("click");
+  same("the second try sends one", [asked.filter((u) => u.includes("/auth/v1/resend")).length, main.querySelector("#otp-error").innerHTML], [1, ""]);
+  has("and says so", main.querySelector("#otp-status").innerHTML, "Code sent at");
+  // A code that does go out looks as before.
+  tab.clear(); tab.setItem("ss.verifyEmail", "late@example.com");
+  const two = page(); renderRegister(two); await wait(100);
+  same("sent: no error, and the minute runs", [two.querySelector("#otp-error").innerHTML, two.querySelector("#resend-btn").disabled], ["", true]);
+  navigate("/login"); await wait();
+});
+
+// ---- a lock is for one account -------------------------------------------------------
+await part("a locked account", async () => {
+  await signOut(); tab.clear(); moveTo("/login"); passwords.sister = "secret123";
+  over = (url, b) => (url.includes("op=auth-login") && !url.includes("hint") && b.email === "aarav@example.com" ? json({ error_code: "locked", left: 0, max: 10, locked_until: new Date(Date.now() + 900_000).toISOString() }, 429) : null);
+  const main = page(); renderLogin(main);
+  const name = main.querySelector("#l-handle"), btn = main.querySelector("#login-btn"), err = main.querySelector("#login-error"), form = main.querySelector("#login-form");
+  const typed = async (v) => { name.value = v; await name.fire("input"); };
+  await typed("aarav@example.com"); main.querySelector("#l-pw").value = "wrong12345"; await form.fire("submit");
+  has("the lock is said", err.innerHTML, "Locked for"); same("and the button is off", btn.disabled, true);
+  await typed(" Aarav@example.com "); same("the same name typed again: still off", btn.disabled, true);
+  await typed("sister@example.com");
+  same("another name: the button is back and the message gone", [btn.disabled, btn.textContent, err.innerHTML], [false, "Log in", ""]);
+  await typed("aarav@example.com"); await form.fire("submit");
+  has("his own account is still locked", err.innerHTML, "Locked for"); same("with the button off", btn.disabled, true);
+  await typed("sister@example.com"); main.querySelector("#l-pw").value = "secret123";
+  const trying = form.fire("submit");
+  same("while she logs in the button waits", btn.disabled, true);
+  await wait(1100);      // a second later: the clock of the old lock must not touch the button
+  await trying;
+  same("she is in", accounts.currentUser()?.id, "sister");
+  over = null;
+});
+
+// ---- the time in the email ------------------------------------------------------------
+await part("the email about a new password", async () => {
+  const { buildAuthEmails } = await import("../api/_authEmail.js");
+  const RealDate = Date;
+  globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : ["2027-01-01T14:13:00Z"])); } };
+  const [mail] = buildAuthEmails({ user: { email: "a@example.com" }, email_data: { email_action_type: "password_changed_notification" } });
+  globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : ["2027-01-01T19:13:00Z"])); } };
+  const [late] = buildAuthEmails({ user: { email: "a@example.com" }, email_data: { email_action_type: "password_changed_notification" } });
+  globalThis.Date = RealDate;
+  has("the time is India's", mail?.html, "1 Jan 2027, 7:43 PM, India time"); has("and not UTC", mail?.html, "UTC", false);
+  has("after midnight in India it is the next day", late?.html, "2 Jan 2027, 12:43 AM, India time");
+});
+
+if (bad) { say(`test-sign-in: ${bad} failed (${checks} checks)`); process.exit(1); }
+console.log(`test-sign-in: ok (${checks} checks)`);
+process.exit(0);

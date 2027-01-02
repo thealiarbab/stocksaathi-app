@@ -93,7 +93,7 @@ export async function bootSync() {
   // to the tab and NOTHING reached Supabase again (no order, not even
   // telemetry): "The server didn't answer in time". Supabase's docs say the
   // same: defer the work with setTimeout. So the callback only schedules.
-  client.auth.onAuthStateChange((event, session) => {
+  const authChanged = (event, session) => {
     setTimeout(async () => {
       try {
         const wasSignedIn = !!currentUser() || unconfirmed;      // unconfirmed: a no that came after the 5 s below
@@ -117,6 +117,12 @@ export async function bootSync() {
         }
       } catch (e) { console.warn("[sync] auth change handling failed:", e?.message || e); }
     }, 0);
+  };
+  client.auth.onAuthStateChange(authChanged);
+  // Signed out in another tab without internet: the library tells nobody then,
+  // and only the stored sign-in is gone. This tab clears itself all the same.
+  window.addEventListener("storage", (e) => {
+    if (e.key === "ss.sb.session.v1" && e.newValue === null) authChanged("SIGNED_OUT", null);
   });
 
   // Initial boot — if already logged in, load everything. Bounded

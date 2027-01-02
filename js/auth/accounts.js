@@ -5,7 +5,7 @@
 // Same public API so pages don't need to know which mode they're in.
 // =============================================================================
 
-import { sb, isSupabaseEnabled } from "../db/supabase.js";
+import { sb, sbFetch, hasServer, setApiAuthCookie, isSupabaseEnabled } from "../db/supabase.js";
 import { visitorId } from "../features/telemetry.js";
 import { clearDeviceData } from "./deviceData.js";
 
@@ -273,11 +273,13 @@ export async function googleSignInEnabled() {
   if (_googleEnabled !== null) return _googleEnabled;
   try {
     const client = await sb();
-    if (!client?.supabaseUrl || !client?.supabaseKey) return (_googleEnabled = false);
-    const r = await fetch(`${client.supabaseUrl}/auth/v1/settings`, { headers: { apikey: client.supabaseKey } });
-    const s = r.ok ? await r.json() : null;
-    _googleEnabled = !!s?.external?.google;
-  } catch { _googleEnabled = false; }
+    if (!client && !hasServer()) return (_googleEnabled = false);
+    // sbFetch: over our own address where a network blocks the database.
+    const r = await sbFetch(`${client.supabaseUrl}/auth/v1/settings`, { headers: { apikey: client.supabaseKey } });
+    const on = (await r.json()).external.google;
+    if (!r.ok || typeof on !== "boolean") return googleSignInLikely();
+    _googleEnabled = on;
+  } catch { return googleSignInLikely(); }      // no answer is no "no": it is asked again next time
   try { localStorage.setItem(GOOGLE_ON_KEY, _googleEnabled ? "1" : "0"); } catch {}
   return _googleEnabled;
 }
@@ -565,6 +567,7 @@ export async function logoutAccount() {
   try {
     localStorage.removeItem("ss.sb.session.v1");
   } catch {}
+  setApiAuthCookie(null);      // without internet no SIGNED_OUT comes, which drops it otherwise
   _signOuts++;
 
   // 4. Remove what this browser keeps about them (portfolio, trades, chats,
@@ -838,7 +841,12 @@ export async function changePassword({ currentPassword, newPassword }) {
     if (!me) throw new Error(NO_ANSWER);
     if (me.hasPassword !== false) {
       if (!currentPassword) throw new Error("Enter your current password.");
-      const { error: authErr } = await client.auth.signInWithPassword({ email: me.email, password: currentPassword });
+      let { error: authErr } = await client.auth.signInWithPassword({ email: me.email, password: currentPassword });
+      // A blank the keyboard put at an end. As typed first: an older password may really have one.
+      const cut = currentPassword.trim();
+      if (authErr && !gotNoAnswer(authErr) && cut && cut !== currentPassword) {
+        ({ error: authErr } = await client.auth.signInWithPassword({ email: me.email, password: cut }));
+      }
       if (authErr?.status === 429) throw new Error("Too many attempts. Wait a minute and try again.");
       if (gotNoAnswer(authErr)) throw new Error("No connection, so your password was not changed. Check your internet and try again.");
       if (authErr) throw new Error("Current password is incorrect.");
@@ -883,6 +891,7 @@ export async function deleteCurrentAccount() {
     await Promise.race([pushOff, new Promise((resolve) => setTimeout(resolve, 2500))]);
     try { await client.auth.signOut({ scope: "local" }); } catch {}
     try { localStorage.removeItem("ss.sb.session.v1"); } catch {}
+    setApiAuthCookie(null);
     _cachedUser = null;
     _signOuts++;
     clearDeviceData({ eraseId: uid });
@@ -952,6 +961,8 @@ function prettifySbError(msg) {
     return "Incorrect email or password. Passwords are case-sensitive. If you're on mobile, check that your keyboard didn't auto-capitalise the first letter. Tap the eye icon to verify what you typed.";
   }
   if (/invalid email/i.test(msg)) return "That email doesn't look valid.";
+  // "New password should be different from the old password." Before the line about the length.
+  if (/different from the old|same_password/i.test(msg)) return "This is already your password. Log in with it, or pick a different one.";
   if (/password should be/i.test(msg)) return "Password must be at least 8 characters.";
   // Leaked-password check (Supabase "Prevent use of leaked passwords", on since
   // 13 Dec 2026): the password is on a public list of breached passwords.
