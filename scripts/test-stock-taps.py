@@ -4980,6 +4980,161 @@ def news_once(browser):
         ctx.close()
 
 
+YES_BANK = [("2020-03-05", 36.8), ("2020-03-06", 16.15), ("2020-03-09", 21.25), ("2020-03-11", 20.7), ("2020-03-12", 18.1), ("2020-03-13", 25.55), ("2020-03-16", 37.1), ("2020-03-17", 58.65),
+            ("2020-03-18", 60.8), ("2020-03-19", 53.3), ("2020-03-20", 44.65), ("2020-03-23", 33.75)]
+
+
+def _satyam():
+    """The real closes that api/ai.js keeps for Satyam, from 1 January 2009."""
+    src = (Path(ROOT) / "api/ai.js").read_text(encoding="utf-8")
+    part = src[src.index("/^SATYAM/i"):]
+    return [(d, float(c)) for d, c in re.findall(r'\["(2009-\d\d-\d\d)", ([\d.]+)\]', part[:part.index("],\n  },") if "],\n  },\n" in part else 6000])]
+
+
+YES_BANK = [("2020-03-05", 36.8), ("2020-03-06", 16.15), ("2020-03-09", 21.25), ("2020-03-11", 20.7), ("2020-03-12", 18.1), ("2020-03-13", 25.55), ("2020-03-16", 37.1), ("2020-03-17", 58.65),
+            ("2020-03-18", 60.8), ("2020-03-19", 53.3), ("2020-03-20", 44.65), ("2020-03-23", 33.75)]
+
+
+def crash_replays(browser):
+    print("\n-- crash replays: Satyam, YES Bank and 2008, both looks")
+    satyam = _satyam()
+    check("the closes of Satyam are read", len(satyam) > 60 and satyam[3] == ("2009-01-06", 178.95), satyam[:5])
+    asked = []
+
+    def history(route):
+        q = parse_qs(urlparse(route.request.url).query)
+        sym, a, b = q["symbol"][0], q["from"][0], q["to"][0]
+        asked.append([sym, a, b])
+        rows = satyam if sym.startswith("SATYAM") else YES_BANK if "YESBANK" in sym else []
+        json_route(route, {"symbol": sym, "points": [{"d": d, "c": c} for d, c in rows if a <= d <= b], "source": "yahoo"})
+
+    def chat(route):
+        moments = [{"day": 0, "label": "Start", "narration": "The last close before the news. It opens at the open."}, {"day": 1, "label": "The fall", "narration": "The news is out and the price falls."},
+                   {"day": 5, "label": "After", "narration": "Buyers and sellers look for a price."}]
+        story = {"title": "The replay", "startLabel": "", "endLabel": "", "description": "What happened, in a few plain words.", "totalDays": 10, "startIndex": 1, "troughIndex": 1, "troughDay": 1,
+                 "endIndex": 1, "indexDrop": -1, "recoveryDays": 99, "panicDay": 3, "keyMoments": moments}
+        json_route(route, {"choices": [{"message": {"content": json.dumps(story)}}]})
+    for look2 in (0, 1):
+        look = "new look" if look2 else "old look"
+        ctx = new_context(browser, BASE, 360, 740)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+        ctx.route("**/api/ai?op=cache-get*", lambda r: json_route(r, {"hit": False}))
+        ctx.route("**/api/ai?op=cache-put*", lambda r: json_route(r, {"ok": True}))
+        ctx.route("**/api/ai?op=history*", history)
+        ctx.route("**/api/chat*", chat)
+        page = ctx.new_page()
+        page.errors = []
+        page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+        # card, first day, first level, lowest level, held at the end, fall, words about the way back
+        for phrase, day, first, low, drop, back in (("Satyam scandal 2009", "6 Jan 2009", "178.95", "20.30", "88.7", None), ("YES Bank moratorium 2020", "5 Mar 2020", "36.80", "16.15", "56.1", 5)):
+            page.goto(BASE + "/crash-replay", wait_until="domcontentloaded")
+            box = page.wait_for_selector("#custom-crash-input", timeout=25000)
+            page.wait_for_timeout(800)
+            box.fill(phrase)
+            page.locator("#custom-crash-btn").click()
+            page.wait_for_selector("#tm-level, #scrubber", timeout=25000)
+            tm = page.evaluate("() => [document.querySelector('#tm-date')?.textContent, document.querySelector('#tm-level')?.textContent]")
+            shot(page, "replay-intro-%s-%d" % (phrase[:3], look2))
+            if page.locator("#tm-skip").count():
+                page.locator("#tm-skip").click()
+            page.wait_for_selector("#jump-end-btn", timeout=20000)
+            page.wait_for_timeout(700)
+            if page.locator("#assemble-skip").count():
+                page.locator("#assemble-skip").click()
+            page.wait_for_timeout(2500)
+            meta = page.evaluate("[...document.querySelectorAll('.replay-slider-meta span')].map((e) => e.textContent.trim())")
+            check(look + ", " + phrase + ": it begins on " + day, meta[0] == day and (tm[0] in (None, day) or tm[1]), [meta, tm])
+            page.locator("#jump-end-btn").click()
+            page.wait_for_timeout(1200)
+            words = page.locator("#final-banner").inner_text().replace("\n", " ")
+            page.locator("#final-banner").scroll_into_view_if_needed()
+            page.wait_for_timeout(300)
+            shot(page, "replay-end-%s-%d" % (phrase[:3], look2))
+            check(look + ", " + phrase + ": the words at the end carry the real fall", ("fell %s%%" % drop) in words, words)
+            check(look + ", " + phrase + ": the days back are counted, not the coach's 99", "99" not in words and (("It took %d trading days" % back) in words if back else "It took" not in words), words)
+            check(look + ", " + phrase + ": a share is not called the index", "index" not in words and "A single share can stay down for good" in page.locator("#dynamic-callout").inner_text() if phrase[0] == "S" else "index" not in words, [words, page.locator("#dynamic-callout").inner_text()])
+            text = page.locator("main").inner_text()
+            levels = page.evaluate("""async () => { const all = JSON.parse(localStorage.getItem('ss.customCrashes.v1') || '{}'); const s = Object.values(all).pop(); return s ? [s.frames[0].nifty, Math.min(...s.frames.map((f) => f.nifty)), s.dates[0]] : null; }""")
+            check(look + ", " + phrase + ": prices to the paisa", (levels is None or levels[:2] == [float(first), float(low)]), levels)
+            bare = [x for x in re.findall(r"₹\d[\d,]*(?:\.\d+)?(?![\d.]*[kL])", text) if "." in x and not re.search(r"\.\d\d$", x)]
+            check(look + ", " + phrase + ": no price with one decimal", not bare, bare)
+            check(look + ", " + phrase + ": nothing sticks out", page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        page.goto(BASE + "/crash-replay/GFC_2008", wait_until="domcontentloaded")
+        page.wait_for_selector("#tm-skip, #jump-end-btn", timeout=25000)
+        shot(page, "replay-intro-GFC-%d" % look2)
+        if page.locator("#tm-skip").count():
+            page.locator("#tm-skip").click()
+        page.wait_for_selector("#scrubber", timeout=20000)
+        page.wait_for_timeout(700)
+        if page.locator("#assemble-skip").count():
+            page.locator("#assemble-skip").click()
+        page.wait_for_timeout(2500)
+        text = page.locator("main").inner_text()
+        check(look + ", 2008: trading stopped after a fall at the open, as it was", "so fast at the open" in text and "fast at the close" not in text, re.findall(r"falls so fast.{0,60}", text))
+        page.locator("#jump-end-btn").click()
+        page.wait_for_timeout(1200)
+        words = page.locator("#final-banner").inner_text().replace("\n", " ")
+        page.locator("#final-banner").scroll_into_view_if_needed()
+        page.wait_for_timeout(300)
+        shot(page, "replay-end-GFC-%d" % look2)
+        check(look + ", 2008: selling early came out ahead, and it says so", "Selling on day 3 finished ahead by" in words and "fell 59.9%" in words, words)
+        check(look + ": no script errors", not page.errors, page.errors)
+        ctx.close()
+    check("Satyam is asked for under its own name, from 6 January", ["SATYAMCOMP.NS", "2009-01-06", "2009-04-30"] in asked, asked)
+
+
+def changed_guides(browser):
+    print("\n-- guides changed in January: the coach's real limits, both looks, and Ask yourself")
+    words = {"overtrading-churning": (["20th hand-placed trade", "6th in-and-out"], ["10th hand", "3rd quick"]), "concentration-risk": (["about 43%", "about 63%"], ["55%"]),
+             "stock-market-crash-what-to-do": (["6.5 more points", "eight such falls"], ["nine such falls"])}
+    for look2 in (1, 0):
+        look = "new look" if look2 else "old look"
+        ctx = new_context(browser, BASE, 360, 740)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+        page = ctx.new_page()
+        page.errors = []
+        page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+        for slug, (there, gone) in words.items():
+            page.goto(BASE + "/learn/" + slug, wait_until="domcontentloaded")
+            page.wait_for_selector(".n-art1" if look2 else "#main article h1", timeout=25000)
+            page.wait_for_timeout(700)
+            text = re.sub(r"\s+", " ", page.evaluate("document.querySelector('#main').textContent"))
+            check("%s, %s: the limits the coach really has" % (look, slug), all(w in text for w in there) and not any(w in text for w in gone), [[w for w in there if w not in text], [w for w in gone if w in text]])
+            check("%s, %s: nothing sticks out" % (look, slug), page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            shot(page, "guide-%s-%d" % (slug[:8], look2))
+            page.evaluate("(w) => { const walk = document.createTreeWalker(document.querySelector('#main'), 4); let n; while ((n = walk.nextNode())) if (n.data.includes(w) && n.parentElement.offsetWidth) { n.parentElement.scrollIntoView({ block: 'center', behavior: 'instant' }); return; } }", there[0].split(" ")[-1])
+            page.wait_for_timeout(300)
+            shot(page, "guide2-%s-%d" % (slug[:8], look2))
+        check(look + ": no script errors", not page.errors, page.errors)
+        ctx.close()
+
+    # Ask yourself is for the student about the market: nothing from the guide for parents and teachers.
+    grown = [m.group(1) for m in re.finditer(r'^\s*\["([a-z0-9-]+)",.*', (Path(ROOT) / "js/data/guideList.js").read_text(encoding="utf-8"), re.M) if re.search(r"teach|parent", m.group(1))][:1]
+    ctx, page = _guide(browser, "/learn/" + grown[0], ".n-art1")
+    page.goto(BASE + "/learn", wait_until="domcontentloaded")
+    page.wait_for_selector(".n-rd", timeout=20000)
+    page.wait_for_timeout(1500)
+    check("only a guide for teachers read: no question for the student", page.locator(".n-quiz").count() == 0, grown)
+    page.goto(BASE + "/learn/stock-market-crash-what-to-do", wait_until="domcontentloaded")
+    page.wait_for_selector(".n-art1", timeout=20000)
+    page.wait_for_timeout(500)
+    page.goto(BASE + "/learn", wait_until="domcontentloaded")
+    page.wait_for_selector(".n-quiz", timeout=20000)
+    page.locator(".n-quiz").scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    shot(page, "asks-card")
+    page.locator(".n-quiz").click()
+    page.wait_for_selector("[data-show]", timeout=5000)
+    page.wait_for_timeout(400)
+    shot(page, "asks-q")
+    page.locator("[data-show]").click()
+    page.wait_for_timeout(300)
+    shot(page, "asks-a")
+    check("the question is about the market and has its answer", "?" in page.locator(".n-ask h3").inner_text() and len(page.locator(".n-answer p").inner_text()) > 40 and "parents" not in page.locator(".n-ask").inner_text().lower(), page.locator(".n-ask").inner_text())
+    check("Ask yourself: no script errors", not page.errors, page.errors)
+    ctx.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -4988,7 +5143,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old, watch_gone_old, watch_gone_new, explore_gone_fund, watchlist_late, search_over_answer, search_words, search_chips, news_once):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old, watch_gone_old, watch_gone_new, explore_gone_fund, watchlist_late, search_over_answer, search_words, search_chips, news_once, crash_replays, changed_guides):
                 if not only or part.__name__ in only:
                     # A part that stops in the middle counts as a fault; the others still run.
                     try:
