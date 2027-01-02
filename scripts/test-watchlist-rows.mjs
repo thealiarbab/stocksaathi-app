@@ -73,12 +73,12 @@ const { goneRow } = await import("../js/pages/stocks/goneRow.js");
 const { watchInner2, cardFp2, marketsView2 } = await import("../js/pages/stocks/view2.js");
 for (const mode of ["cards", "tiles", "rows"]) check(`${mode}: the name, the words and the star, no price and no grey bar`, () => {
   const inst = loader.getInstrument("AGONE"), html = goneRow(inst, mode, inst.name, inst.symbol);
-  assert.match(html, /A Gone Company/); assert.match(html, />No longer listed</);
+  assert.match(html, /A Gone Company/); assert.match(html, />Not listed</);
   assert.match(html, /<button[^>]*class="watchlist-toggle [^>]*data-sym="AGONE"/); assert.match(html, /data-gone="1"/);
   assert.doesNotMatch(html, /skeleton|m2-sk|₹|data-stub|data-rendered|stock-price/);
 });
 check("a fund without a name on file has its number", () => assert.equal(watchedRows(["MF_999"])[0].inst.name, "Fund 999"));
-check("Explore's watchlist says it too", () => { const html = watchInner2({ inst: loader.getInstrument("AGONE"), pricePaise: null, changePct: null, gone: true }); assert.match(html, />No longer listed</); assert.doesNotMatch(html, /m2-sk/); });
+check("Explore's watchlist says it too", () => { const html = watchInner2({ inst: loader.getInstrument("AGONE"), pricePaise: null, changePct: null, gone: true }); assert.match(html, />Not listed</); assert.doesNotMatch(html, /m2-sk/); });
 
 // ---- What the page does with the rows
 const page = src("js/pages/stocks.js"), more = src("js/pages/more.js");

@@ -173,7 +173,7 @@ export function cards2(list, track) {
 // Inside of a watchlist row on Explore.
 export function watchInner2(x) {
   const fund = x.inst.kind === "MF";
-  if (x.gone) return `${rowLead2(x.inst)}<span class="amt"><span class="m2-quiet">No longer listed</span></span>`;
+  if (x.gone) return `${rowLead2(x.inst)}<span class="amt"><span class="m2-quiet">Not listed</span></span>`;
   return `${rowLead2(x.inst)}
     <span class="amt u-num">${x.pricePaise != null ? `<b class="px">${formatPrice(x.pricePaise)}</b>` : `<i class="m2-sk w1"></i>`}${fund ? `<span class="muted">NAV</span>` : Number.isFinite(x.changePct) ? `<span class="u-tag ${changeTagClass(x.changePct)}">${formatPct(x.changePct, { sign: true })}</span>` : ""}</span>`;
 }
