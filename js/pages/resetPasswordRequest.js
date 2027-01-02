@@ -33,7 +33,7 @@ export function renderResetPasswordRequest(main) {
           <h3 style="margin: 0 0 8px 0;">Check your email</h3>
           <p class="dim" style="margin: 0; font-size: var(--text-sm);">
             If an account exists for <strong id="rpr-email-echo"></strong>, a reset link is on its way.
-            It expires in 60 minutes.
+            It expires in 10 minutes.
           </p>
           <p class="dim text-xs" style="margin-top: var(--sp-3);">
             Didn't get it? Check spam. Or <a href="#" id="rpr-again">send another</a>.

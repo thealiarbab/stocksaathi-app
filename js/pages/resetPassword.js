@@ -57,7 +57,7 @@ export function renderResetPassword(main) {
 
         <div id="rp-expired" style="display:none;">
           <div class="error-msg" id="rp-dead" style="margin-bottom: var(--sp-3);">
-            This reset link has expired or is invalid. They're single-use and last 60 minutes.
+            This reset link has expired or is invalid. They're single-use and last 10 minutes.
           </div>
           <a href="/reset-password-request" class="btn btn-primary btn-block" id="rp-mail">Request a new link</a>
           <p class="auth-switch" id="rp-known" hidden>Know your password? <a href="/settings">Change it in Settings</a></p>

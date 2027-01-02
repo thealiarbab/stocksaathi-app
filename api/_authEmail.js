@@ -252,15 +252,15 @@ export function buildAuthEmails(payload) {
     }));
   } else if (type === "recovery") {
     push(email, linkEmail({
-      subject: "Reset Your Password", title: "Reset Your StockSaathi Password", preheader: "Reset your StockSaathi password. Link works once.",
-      heading: "Reset your password", intro: "Tap the button below to set a new password for your StockSaathi account.",
+      subject: "Reset Your Password", title: "Reset Your StockSaathi Password", preheader: "Reset your StockSaathi password. The link works once, for 10 minutes.",
+      heading: "Reset your password", intro: "Tap the button below to set a new password for your StockSaathi account. The link works once, for 10 minutes.",
       typeLabel: "PASSWORD RESET", account: email, href: linkFor("reset-password", d.token_hash, "recovery"), buttonLabel: "Set new password",
       ignore: "Didn't request this? Ignore this email and your password stays exactly as it is.",
     }));
   } else if (type === "magiclink") {
     push(email, linkEmail({
       subject: "Your StockSaathi login link", title: "Log in to StockSaathi", preheader: "Your one-tap StockSaathi login link. Works once.",
-      heading: "Log in to StockSaathi", intro: "Tap the button below to log in. The link works once.",
+      heading: "Log in to StockSaathi", intro: "Tap the button below to log in. The link works once, for 10 minutes.",
       typeLabel: "LOGIN LINK", account: email, href: linkFor("login", d.token_hash, "magiclink"), buttonLabel: "Log in",
       ignore: "Didn't request this? Ignore this email. Nobody can get in without the link.",
     }));

@@ -1051,6 +1051,14 @@
   line-height: 1.6;
   color: var(--text-strong);
 }
+/* Holds the height of a usual summary while there is none (pages/portfolio.js). */
+/* Takes the room of something that is not there yet. */
+.hold-place { visibility: hidden; }
+.pf-wait { min-height: 100vh; }
+.pf-wait > .skeleton { height: 200px; border-radius: 12px; }
+.pf-wait > .skeleton:first-child { width: 60%; max-width: 280px; height: 44px; margin: 24px 0 16px; border-radius: 8px; }
+.pf-digest-room { border-radius: 6px; }
+.pf-digest-room > span { visibility: hidden; }
 
 /* AI term wrapper — subtle dotted underline on terms that have an AI
    hover explainer wired. Doesn't look clickable; looks like a hint.

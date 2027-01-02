@@ -76,6 +76,11 @@ function oldWords() {
 }
 let aiDigest = null;      // { narrative, mood } | null
 let aiDigestLoading = false;
+let aiDigestFailed = false;    // asked and nothing came: the card keeps its place and says so
+const PF_WAIT = `<div class="pf-wait" role="status" aria-label="Loading your portfolio"><div class="skeleton"></div><div class="skeleton"></div></div>`;
+// Takes the room of a usual summary before it is there (half of them are 435 to
+// 481 letters long), at any width and letter size, so nothing below it moves.
+const DIGEST_ROOM = "Your portfolio is up a little today and most of it is cash. ".repeat(8).slice(0, 460);
 
 // v276: the portfolio chart now renders through stockChart() — the same
 // engine the stock-detail page uses — instead of the bare areaChart().
@@ -122,15 +127,21 @@ let pfGestureActive = false;
 let pfChartDims = null;   // { w } measured from #pf-chart-host
 let pfResizeT = null;
 
+// Reading the window's width makes the browser lay the page out on the spot, and
+// every drawing asked for it: kept until the window changes.
+let pfWinW = 0;
+if (typeof window !== "undefined") window.addEventListener("resize", () => { pfWinW = 0; }, { passive: true });
+const winW = () => (pfWinW ||= window.innerWidth);
+
 function pfChartHeight() {
   if (typeof window === "undefined") return 300;
-  return window.innerWidth < 640 ? 240 : 300;
+  return winW() < 640 ? 240 : 300;
 }
 
 function pfChartWidth() {
   if (typeof window === "undefined") return 800;
   if (pfChartDims?.w) return pfChartDims.w;
-  const iw = window.innerWidth;
+  const iw = winW();
   if (iw >= 900) return 800;
   if (iw >= 640) return 640;
   return Math.max(280, Math.min(440, iw - 48));
@@ -351,6 +362,7 @@ export function renderPortfolio(main) {
   // loading skeleton on reload.
   const state0 = getState();
   aiDigest = cachedDigest(state0.user?.id || "anon");
+  aiDigestFailed = false;
 
   // Hotfix57a: kick the universe loaders BEFORE first render so the
   // holdings table doesn't paint with bare-stub names + walk-anchor
@@ -359,25 +371,28 @@ export function renderPortfolio(main) {
   // but the holdings-row helpers use the loaded?-aware logic below to
   // show "—" for MF LTPs that haven't resolved yet rather than the
   // misleading synthetic anchor (~₹3,328 for a real-NAV ₹1,000 fund).
+  // Lists and account rows arrive in bursts (each list answers twice): one drawing for all of them.
+  let soonT = 0;
+  const renderSoon = () => { if (!cancelled && !soonT) soonT = setTimeout(() => { soonT = 0; if (!cancelled) render(); }, 30); };
   const holdingSyms0 = Object.keys(state0.holdings || {});
   const hasMfHolding = holdingSyms0.some(s => s.startsWith("MF_"));
   const hasEquityHolding = holdingSyms0.some(s => !s.startsWith("MF_"));
   if (hasEquityHolding) {
-    ensureUniverseLoaded().then(() => { if (!cancelled) render(); }).catch(() => {});
+    ensureUniverseLoaded().then(renderSoon).catch(() => {});
   }
   if (hasMfHolding) {
-    ensureMfUniverseLoaded().then(() => { if (!cancelled) render(); }).catch(() => {});
+    ensureMfUniverseLoaded().then(renderSoon).catch(() => {});
   }
   // Defensive belt-and-braces: also re-render on the global events the
   // loaders dispatch (someone else might trigger the load first; we still
   // want the portfolio to refresh as soon as it lands).
-  const onUniLoaded = () => { if (!cancelled) render(); };
-  const onMfLoaded  = () => { if (!cancelled) render(); };
+  const onUniLoaded = renderSoon;
+  const onMfLoaded  = renderSoon;
   window.addEventListener("ss:universe-loaded", onUniLoaded);
   window.addEventListener("ss:mf-universe-loaded", onMfLoaded);
 
   render();
-  const unsub = subscribe(() => { if (!cancelled) render(); });
+  const unsub = subscribe(renderSoon);
 
   refreshData();
 
@@ -535,7 +550,7 @@ export function renderPortfolio(main) {
     const state = getState();
     const userId = state.user?.id || "anon";
     // No total to write about yet (a split this morning): the saved text stays.
-    if (Object.keys(state.holdings).some((sym) => priceOnWay(state, sym, [getCachedQuotes([sym])[sym], quoteCache[sym]]))) return;
+    if (Object.keys(state.holdings).some((sym) => priceOnWay(state, sym, [getCachedQuotes([sym])[sym], quoteCache[sym]]))) { aiDigestFailed = true; render(); return; }
     const holdings = Object.entries(state.holdings).map(([sym, h]) => {
       const inst = getInstrument(sym);
       const quote = fitting(state, sym, [quoteCache[sym]])[0];
@@ -589,6 +604,7 @@ export function renderPortfolio(main) {
     // drops the warnings written for ₹1,00,000 (api/ai.js, SYSTEM_PORTFOLIO_RM).
     if (state.portfolio.realityMode || state.portfolio.revealPending) payload.startRupees = state.portfolio.startingCashPaise / 100;
     aiDigestLoading = true;
+    aiDigestFailed = false;
     render();
     try {
       const d = await fetchDigest(userId, payload);
@@ -596,6 +612,7 @@ export function renderPortfolio(main) {
       aiDigest = d;
     } catch (e) {
       console.warn("portfolio digest:", e);
+      aiDigestFailed = true;
       // Leave any previously-cached digest on screen; fail silently.
     } finally {
       aiDigestLoading = false;
@@ -611,6 +628,12 @@ export function renderPortfolio(main) {
     // routine background work. stockDetail guards its render the same way.
     if (pfGestureActive) return;
     const state = getState();
+    // Nothing of the account on this device yet. It used to draw ₹1,00,000 and "No
+    // holdings yet" for a second, then the real account, which pushed the page down.
+    if (!isUi2() && state.user?.id && !accountLate && !accountKnown(state)) {
+      if (!main.querySelector(".pf-wait")) main.innerHTML = PF_WAIT;
+      return;
+    }
     const cash = state.portfolio.cashPaise;
     // His trades may arrive after the first drawing; until then no share can be chosen.
     if (toTrades && state.transactions.length) toTrades = Math.min(toTrades, Date.now() + 3000);
@@ -821,7 +844,7 @@ export function renderPortfolio(main) {
           ${onWay.length ? `<div class="pf-day">${escapeHtml(onWayWords(onWay))}</div>` : `<div class="pf-delta tabular ${deltaClass(deltaPaise)}">
             ${formatRupees(deltaPaise, { sign: true })} (${formatPct(returnPct, { sign: true })}) since start${unpriced ? `<span class="pf-unpriced" title="No live price yet for ${unpriced} holding${unpriced === 1 ? "" : "s"}: counted at what you paid until one arrives."> · ${unpriced} without a price yet</span>` : ""}
           </div>`}
-          ${dayPaise != null ? `<div class="pf-day tabular">${marketStatus().open ? "Today" : "Last session"} <strong class="${deltaClass(dayPaise)}">${formatRupees(dayPaise, { sign: true })}</strong> ${dayWords}</div>` : ""}
+          ${dayPaise != null ? `<div class="pf-day tabular">${marketStatus().open ? "Today" : "Last session"} <strong class="${deltaClass(dayPaise)}">${formatRupees(dayPaise, { sign: true })}</strong> ${dayWords}</div>` : holdings.length ? `<div class="pf-day" aria-hidden="true">&nbsp;</div>` : ""}
           ${old ? `<div class="pf-capital dim text-xs" role="status">${old}</div>` : ""}
           ${ordersUnavailable && !ordersKnown && !reserved ? `<div class="pf-capital dim text-xs">Your waiting orders did not load. If you have any, the cash set aside for them is missing here.</div>` : ""}
           ${ret.outsidePaise > 100 ? `<div class="pf-capital dim text-xs">Return is on ${formatRupees(ret.capitalPaise, { compact: true })} put in: your ${formatRupees(state.portfolio.startingCashPaise, { compact: true })} start plus ${formatRupees(ret.outsidePaise, { compact: true })} that came in outside trades. Money received is not profit.</div>` : ""}
@@ -1208,17 +1231,20 @@ export function renderPortfolio(main) {
   }
 
   function renderDigestCard() {
-    if (!aiDigest && !aiDigestLoading) return "";
+    // The card stands from the first drawing. It used to come in once the prices and
+    // the news had loaded, and pushed the page down by its own height.
+    const none = !aiDigest && aiDigestFailed && !aiDigestLoading;
     if (isUi2()) {
       const head = `<div class="pf-digest-head"><span class="pf-digest-label">${lineIcon("saathi", { size: 16 })}Saathi</span></div>`;
+      if (none) return `<div class="pf-digest-card">${head}<div class="pf-digest-body">No summary right now. It is written again when you next open this page.</div></div>`;
       if (!aiDigest) return `<div class="pf-digest-card loading">${head}<div class="pf-digest-body">Reading your portfolio…<i class="skeleton"></i><i class="skeleton"></i><i class="skeleton short"></i></div></div>`;
       return `<div class="pf-digest-card">${head}<div class="pf-digest-body">${escapeHtml(aiDigest.narrative)}</div>${aiDigestLoading ? `<div class="pf-digest-more">Refreshing…</div>` : ""}</div>`;
     }
-    if (aiDigestLoading && !aiDigest) {
+    if (!aiDigest) {
       return `
-        <div class="pf-digest-card loading">
-          <div class="pf-digest-head"><span class="pf-digest-label">Saathi</span><span class="dim text-xs">reading your portfolio…</span></div>
-          <div class="pf-digest-body skeleton" style="height: 48px; border-radius: 6px;"></div>
+        <div class="pf-digest-card${none ? "" : " loading"}">
+          <div class="pf-digest-head"><span class="pf-digest-label">Saathi</span>${none ? "" : `<span class="dim text-xs">reading your portfolio…</span>`}</div>
+          ${none ? `<div class="pf-digest-body">No summary right now. It is written again when you next open this page.</div>` : `<div class="pf-digest-body pf-digest-room skeleton"><span aria-hidden="true">${DIGEST_ROOM}</span></div>`}
         </div>
       `;
     }

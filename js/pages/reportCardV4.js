@@ -326,7 +326,7 @@ function top(vm) {
 }
 
 function skeleton() {
-  return `<div class="rc4-cols"><div><section class="rc4-hero"><div class="skeleton rc4-skel"></div></section></div><div></div></div>`;
+  return `<div class="rc4-cols rc4-wait"><div><section class="rc4-hero"><div class="skeleton rc4-skel"></div></section></div><div></div></div>`;
 }
 
 function hero(vm, rc, hi) {
@@ -767,11 +767,14 @@ function ensureStyle() {
 const CSS = `
 :root{--rc4-up:#0C8F63;--rc4-down:#C73B77;--rc4-mint:#19B37A}
 [data-theme="dark"]{--rc4-up:#1FD1A1;--rc4-down:#FF7EB6;--rc4-mint:#1FD1A1}
-.rc4-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:8px 12px;margin-bottom:18px}
+.rc4-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 12px;margin-bottom:18px}
+.rc4-top>div{display:contents}
+.rc4-top h1{grid-column:1}
 .rc4-top h1{white-space:nowrap;font-size:var(--text-2xl);font-weight:800;letter-spacing:-.02em;margin:0;line-height:1.2}
-.rc4-top p{margin:2px 0 0;color:var(--text-muted);font-size:var(--text-md)}
-.rc4-top .btn{flex:none}
+.rc4-top p{grid-column:1/-1;grid-row:2;margin:2px 0 0;color:var(--text-muted);font-size:var(--text-md)}
+.rc4-top .btn{grid-column:2;grid-row:1}
 .rc4-cols{display:block}
+.rc4-wait{min-height:100vh}
 .rc4-hero{display:grid;justify-items:center;gap:18px;margin-bottom:30px}
 .rc4-obj{display:block;line-height:0;padding:0;border:0;background:none;border-radius:14px;font:inherit;color:inherit}
 button.rc4-obj{cursor:pointer;-webkit-tap-highlight-color:transparent}
