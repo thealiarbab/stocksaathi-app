@@ -52,8 +52,17 @@ async function uid(client) {
   } catch { return null; }
 }
 
+// Before the first read, not after it: a read that failed is tried again on the next focus.
+let _focusHooked = false;
+function readOnFocus() {
+  if (_focusHooked) return;
+  _focusHooked = true;
+  window.addEventListener("focus", () => loadInbox({ force: true }));
+}
+
 /** Load the newest 50 and start listening. Safe to call repeatedly. */
 export async function loadInbox({ force = false } = {}) {
+  readOnFocus();
   const client = await sb();
   if (!client) { if (!_loadedFor) { _failed = true; emit(); } return; }
   const me = await uid(client);
@@ -72,8 +81,6 @@ export async function loadInbox({ force = false } = {}) {
   emit();
   listen(client, me);
 }
-
-let _focusHooked = false;
 
 function listen(client, me) {
   if (_channel) return;
@@ -96,10 +103,6 @@ function listen(client, me) {
       });
     _channel = ch;
   } catch (e) { console.warn("[inbox] realtime failed:", e?.message || e); }
-  if (!_focusHooked) {
-    _focusHooked = true;
-    window.addEventListener("focus", () => loadInbox({ force: true }));
-  }
 }
 
 // Marked on this screen, not on the server yet: a refetch must not undo it.
