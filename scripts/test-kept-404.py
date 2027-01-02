@@ -10,7 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-STYLES = (Path(__file__).resolve().parent.parent / "js/features/styles.js").read_bytes()
+FEATURES = Path(__file__).resolve().parent.parent / "js/features"
+FILES = {"/" + n: (FEATURES / n).read_bytes() for n in ("styles.js", "orderWay.js")}     # styles.js loads the other one
 state = {"deploying": True, "asked": 0}
 PAGE = b"""<!doctype html><p id=o>-</p><script type=module>
 import { reloadForNewBuild, reloadFresh } from "/styles.js";
@@ -24,14 +25,14 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
     def do_GET(self):
-        code, kind, body, keep = 200, "text/javascript", STYLES, "no-store"
+        code, kind, body, keep = 200, "text/javascript", FILES.get(self.path), "no-store"
         if self.path.startswith("/assets/"):
             state["asked"] += 1
             keep = "public, max-age=31536000, immutable"
             inner = self.path.endswith("inner.js")
             if inner and state["deploying"]: code, body = 404, b"no"
             else: body = b'export default "fine";' if inner else b'export { default } from "/assets/inner.js";'
-        elif self.path != "/styles.js":
+        elif body is None:
             name = b'"/assets/inner.js"' if self.path != "/nested" else b'"/assets/outer.js"'
             kind, body = "text/html", PAGE.replace(b"NAME", name)
         self.send_response(code)
