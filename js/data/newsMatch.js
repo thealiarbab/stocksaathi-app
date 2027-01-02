@@ -209,6 +209,7 @@ const MORE_NAMES = [
   ["STARHEALTH", "Star Health", "name"], ["CAMS", "CAMS", "caps"],
   ["PRISMOYO", "OYO", "caps"], ["HONASA", "Mamaearth", "sure"], ["FIRSTCRY", "FirstCry", "sure"], ["EASEMYTRIP", "EaseMyTrip", "sure"],
   ["IXIGO", "ixigo", "sure"], ["BLACKBUCK", "BlackBuck", "name"], ["BANKINDIA", "BoI", "caps"], ["BANKINDIA", "BOI", "caps"],
+  ["LTTS", "L&T Tech", "sure"], ["M&MFIN", "M&M Financial", "sure"], ["M&MFIN", "M&M Finance", "sure"], ["IOC", "IOCL", "caps"],
   ["MOTHERSON", "Motherson", "sure"], ["CROMPTON", "Crompton", "sure"], ["GROWW", "Groww", "sure"],
 ];
 // Full names of common words that mean nothing else.
@@ -263,6 +264,7 @@ const MASK = [
   "bse midcap", "bse smallcap", "bse 500", "bse-listed", "bse listed",
   "coal stocks", "self-reliance", "self reliance", "reliance group", "reliance adag", "reliance anil", "reliance capital",
   "reliance communications", "reliance home", "reliance securities", "reliance general", "reliance mutual",
+  "anil ambani(?:['’]s|[- ](?:led|owned|backed|promoted|controlled|run))? reliance(?! (?:power|infra))",
   "kotak securities", "kotak institutional", "kotak mutual", "kotak amc", "kotak neo", "kotak alternate",
   "on bse", "on the bse", "nse and bse", "bse and nse", "nse, bse", "bse, nse",
 ];
@@ -287,7 +289,8 @@ group family foundation securities mutual amc institutional research ratings met
 college academy trust venture ventures neo alternate sons chess marathon
 `);
 // "Reliance on imports", "TCS on foreign trips" (a tax), but "Reliance on Friday said".
-const NOT_BEFORE = new Map([["reliance", words("on upon")], ["tcs", words("on rate rates threshold")]]);
+// "Union Bank of Switzerland": "Union Bank of India" is a name of its own.
+const NOT_BEFORE = new Map([["reliance", words("on upon")], ["tcs", words("on rate rates threshold")], ["union bank", words("of")]]);
 const DAYS = words("monday tuesday wednesday thursday friday saturday sunday");
 // Short capitals with a second meaning: two taxes, the Olympic committee.
 const NOT_WITH = new Map([

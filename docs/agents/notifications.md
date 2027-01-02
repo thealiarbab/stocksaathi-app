@@ -23,6 +23,11 @@ Status of the "How did you hear" card, checked against the database: `heard_sett
   (`pausePush` / `resumePush`; owner's order, shared school computers). "Log
   out everywhere" switches off every device of the account. A new way to sign
   out must go through `logoutAccount()`.
+- The words of a row are those of the moment it was written. The order email
+  (`handlers/fill-email.py`) adds what changed since: a split, a new name; an
+  order that went with a reset is not mailed (`test-fill-email.py`).
+- Migration `2027-01-09a`: a notice with `payload.orders` of kind `order_expiring`
+  or `order_expired` gets its line in the bell from that list (`_order_notice_words`).
 - To notify a user from SQL: insert into `public.notifications` (category
   orders/account/coach/achievements). Push follows automatically.
 

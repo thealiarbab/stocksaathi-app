@@ -19,6 +19,7 @@
 // =============================================================================
 
 import { getAllInstruments, ensureUniverseLoaded } from "./universeLoader.js";
+import { dropTwins } from "./newsFeed.js";
 import { ADVISERS, breather, buildMatcher, cleanName, couldName } from "./newsMatch.js";
 
 const words = (text) => new Set(text.trim().split(/\s+/));
@@ -71,6 +72,9 @@ function isSpeaking(text, hit) {
 // ---- Only an example ----------------------------------------------------------------
 // A headline about the market or about a number of things nobody named.
 const ROUNDUP = /\b(?:sensex|nifty|markets|stock market|d-street|dalal street|wall street)\b|\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|several|these|top|best)\s+(?:[\w-]+\s+){0,3}(?:stocks|funds|companies|firms|banks|nbfcs|lenders|ipos|airlines|picks|names)\b/i;
+// A list of prices, rates or opening days: the shops and banks in it are examples.
+// "Gold price rally lifts Muthoot Finance" is no list.
+const PRICE_LIST = /^(?!.*\b(?:lifts?|boosts?|helps?|hurts?|drags?|weighs?|pushes|benefits?|(?:raised|hiked|cut|revised) by)\b)(?:(?:today['’]s\s+)?(?:gold|silver)(?:\s*(?:,|&|and)\s*(?:gold|silver))?\s+(?:rates?|prices?)\b|^(?:bank\s+)?(?:fds?|fixed deposits?)\s+(?:interest\s+)?rates?\b)|\bbranches\s+(?:closed|open)\b|\bbank\s+holidays?\b/i;
 /** The company a sentence begins with: "Stylam Industries will split ...". */
 function isSubject(text, hit) {
   const start = Math.max(...[...text.slice(0, hit.from).matchAll(/[.!?|]\s+/g)].map((m) => m.index + m[0].length), 0);
@@ -105,7 +109,8 @@ export function readStory({ headline = "", summary = "" }, match, info = () => (
       // the beginning of the name.
       const two = cleanName(name).toLowerCase().split(" ").slice(0, 2).join(" ");
       const isBegun = !inHeadline && two.length >= 7 && two.includes(" ") && head.includes(two);
-      hits.push({ sym: hit.sym, inHeadline, isBegun, isAbout: !isQuoted && (inHeadline || isBegun || isSubject(piece, hit)) });
+      const isListed = PRICE_LIST.test(headline) && !(inHeadline && OWN_NEWS.test(after));
+      hits.push({ sym: hit.sym, inHeadline, isBegun, isAbout: !isQuoted && !isListed && (inHeadline || isBegun || isSubject(piece, hit)) });
     }
   };
   look(headline, true);
@@ -172,6 +177,23 @@ export const companiesOf = (n) => known.get(n)?.list || [];
 export const aboutOf = (n) => companiesOf(n).filter((c) => c.isAbout).map((c) => c.sym);
 /** The companies it matters for: those, and the ones Saathi's note says it affects. */
 export const touches = (n) => [...new Set([...aboutOf(n), ...(n.take?.impacts || []).map((x) => x.ticker)])];
+
+/** Each event once: see dropTwins. Ask nameCompanies first, it tells two companies apart. */
+export const withoutTwins = (stories, above = []) => dropTwins(stories, above, aboutOf);
+
+/**
+ * The stories on Home: `mine` (what storiesTouching found for the stocks held),
+ * one per company. Where that leaves lines free that were full of the same
+ * company before, the latest other stories follow. No event twice.
+ */
+export function homeStories(all, mine, held, max = 5) {
+  const used = new Set();
+  const companyOf = (n) => touches(n).find((s) => held.includes(s)) || aboutOf(n)[0] || "";
+  const isNew = (n) => { const c = companyOf(n); if (c && used.has(c)) return false; used.add(c); return true; };
+  const own = withoutTwins(mine).filter(isNew);
+  const rest = own.length < Math.min(mine.length, max) || !mine.length ? withoutTwins(all.filter((n) => !mine.includes(n)), own).filter(isNew) : [];
+  return [...own, ...rest].slice(0, mine.length ? Math.min(mine.length, max) : max);
+}
 
 /** The stories that matter for these stocks, in their order. Only stories that
  *  could name one of them are read, which is a small part of a long list. */

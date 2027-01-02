@@ -2,7 +2,7 @@
 // NEWS: the latest Indian market headlines with Saathi's note on each.
 // =============================================================================
 
-import { getNews, nameCompanies, aboutOf, touches, fmtRelativeTime, labelSentiment, withUtm, withoutUtm, findSameStory } from "../data/news.js";
+import { getNews, nameCompanies, aboutOf, touches, fmtRelativeTime, labelSentiment, withUtm, withoutUtm, findSameStory, withoutTwins } from "../data/news.js";
 import { track } from "../features/track.js";
 import { getState, subscribe } from "../state.js";
 import { aiLang } from "../features/aiLang.js";
@@ -63,6 +63,9 @@ const VIEWPORT_DWELL_MS = 350;
 // v2: takes written from the articles. v1 held headline-only takes.
 const TAKES_LS = "ss_news_takes_v2";
 const TAKES_MAX = 800;
+// The feeds hold three days: an older note is about an older story that had the
+// same headline. Same limit in api/ai.js and handlers/news.py.
+const TAKE_MAX_AGE_MS = 4 * 86_400_000;
 try { localStorage.removeItem("ss_news_takes_v1"); } catch {}
 function loadStoredTakes() {
   try { return JSON.parse(localStorage.getItem(TAKES_LS) || "{}") || {}; } catch { return {}; }
@@ -91,7 +94,7 @@ function seedTakes(items) {
   const tag = langTag();
   for (const n of items) {
     const hk = headlineKey(n.headline);
-    const s = stored[tag + hk];
+    const s = Date.now() - (stored[tag + hk]?.at || 0) < TAKE_MAX_AGE_MS ? stored[tag + hk] : null;
     let take = aiTags.get(hk);
     if (!take?.tldr) {
       take = n.take?.tldr ? asTake(n.take.sentiment, n.take.tldr, n.take.impacts, n.take.about) : s?.t ? asTake(s.s, s.t, s.i, s.a) : null;
@@ -168,33 +171,37 @@ async function loadNews(main, token, force = false) {
   loading = false;
   render(main);
   // The stories are on screen; which companies they are about follows.
-  await nameCompanies(newsCache);
+  const list = newsCache;
+  await nameCompanies(list);
+  namedFor = list;
   if (!token.cancelled) render(main);
 }
 
+// The list on the page: an event that several papers report stands there once.
+// newsCache keeps them all, Saathi's note is written from every report. Worked out
+// again when the companies are known, not when a note comes in.
+let once = { of: null, named: false, list: [] };
+let namedFor = null;   // the list whose companies are known
+function shownNews() {
+  const named = namedFor === newsCache;
+  if (once.of !== newsCache || once.named !== named) once = { of: newsCache, named, list: withoutTwins(newsCache) };
+  return once.list;
+}
+// Picked first, then each event once: the report that names the stock may be the second one.
+const newsOf = (syms) => (syms.length ? withoutTwins(newsCache.filter((n) => touches(n).some((s) => syms.includes(s)))) : []);
+
 function render(main) {
   const state = getState();
+  const newsList = shownNews();
   const holdings = Object.keys(state.holdings || {});
   const wl = state.watchlist || [];
 
-  let visible = newsCache;
-  if (filter === "holdings") {
-    if (holdings.length === 0) {
-      visible = [];
-    } else {
-      visible = newsCache.filter(n => touches(n).some(s => holdings.includes(s)));
-    }
-  } else if (filter === "watchlist") {
-    if (wl.length === 0) {
-      visible = [];
-    } else {
-      visible = newsCache.filter(n => touches(n).some(s => wl.includes(s)));
-    }
-  }
+  const ofHoldings = newsOf(holdings), ofWatchlist = newsOf(wl);
+  const visible = filter === "holdings" ? ofHoldings : filter === "watchlist" ? ofWatchlist : newsList;
 
-  const countAll = newsCache.length;
-  const countHoldings = holdings.length ? newsCache.filter(n => touches(n).some(s => holdings.includes(s))).length : 0;
-  const countWatchlist = wl.length ? newsCache.filter(n => touches(n).some(s => wl.includes(s))).length : 0;
+  const countAll = newsList.length;
+  const countHoldings = ofHoldings.length;
+  const countWatchlist = ofWatchlist.length;
 
   main.innerHTML = `
     <div style="margin-bottom: var(--sp-5);">

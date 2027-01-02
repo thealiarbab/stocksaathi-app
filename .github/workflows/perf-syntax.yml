@@ -176,7 +176,7 @@ jobs:
       # The new look's list of guides (names, topics, minutes) is written from
       # partials/learn by scripts/build_guide_list.py.
       - name: Guide list matches the guides
-        run: python3 scripts/build_guide_list.py --check
+        run: python3 scripts/build_guide_list.py --check && node scripts/test-guide-limits.mjs
 
       # A price always shows both decimals (owner's rule).
       - name: Money — formatPrice
@@ -225,7 +225,7 @@ jobs:
       # Logging out or deleting the account leaves nothing about the student
       # in the browser; a new saved key must be listed as personal or device.
       - name: Logout clears the browser
-        run: node scripts/test-logout-cleanup.mjs
+        run: node scripts/test-logout-cleanup.mjs && node scripts/test-inbox-read.mjs
       # Google on a network that blocks the database, a sign-out without internet
       # with a second tab open, leaving the code page, a lock for one account.
       - name: Signing in on a shared computer and a weak line
@@ -286,7 +286,10 @@ jobs:
       # Whose news it is: a tax credit called ITC, a bank that is only quoted,
       # Saathi's note. And one finished day's reports, kept for good.
       - name: News, which company a story is about
-        run: node scripts/test-news-about.mjs && python3 scripts/test-news-day.py && python3 scripts/test-weekly-report.py
+        run: node scripts/test-news-about.mjs && node scripts/test-news-notes.mjs && python3 scripts/test-news-day.py && python3 scripts/test-weekly-report.py
+      # The email about a filled order: a split, a new name, a reset since then.
+      - name: Order email, what changed since the fill
+        run: python3 scripts/test-fill-email.py
 
   prompt-version-sync:
     name: CURRENT_PROMPT_VERSION matches across customCrash.js and pregen-crashes.mjs

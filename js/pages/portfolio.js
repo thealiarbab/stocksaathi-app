@@ -33,7 +33,7 @@ import { getQuoteBatch, getDataSource, subscribeToQuotes, getCachedQuotes } from
 import { listPendingOrders, cancelOrder, onOrdersChanged } from "../features/limitOrders.js";
 import { orderNavIsOut } from "../data/funds.js";
 import { go } from "../navigation.js";
-import { getNews, nameCompanies, storiesTouching, fmtRelativeTime, labelSentiment } from "../data/news.js";
+import { getNews, homeStories, nameCompanies, storiesTouching, fmtRelativeTime, labelSentiment } from "../data/news.js";
 import { openStory, storySymbol } from "./news/view2.js";
 import { rollDigits, clock24 } from "../components/figures.js";
 import { mountValueChart } from "../components/valueChart.js";
@@ -512,18 +512,20 @@ export function renderPortfolio(main) {
     refreshAiDigest();
   }
 
-  // Stories about what the student holds. With none of those, the latest
-  // ones; with none at all, no feed answered.
+  // Stories about what the student holds, one per company. With none of those,
+  // the latest ones; with none at all, no feed answered.
   async function loadNews(syms) {
     let all = [];
-    try { all = await getNews({ limit: syms.length ? 1000 : 5 }); } catch (e) { console.warn("news load failed:", e); }
+    try { all = await getNews({ limit: syms.length ? 1000 : 40 }); } catch (e) { console.warn("news load failed:", e); }
     if (cancelled) return;
     const mine = await storiesTouching(all, syms);
     if (cancelled) return;
     newsFailed = !all.length;
-    if (all.length) newsItems = (mine.length ? mine : all).slice(0, 5);
-    if (!mine.length) await nameCompanies(newsItems);   // for the logo beside each
-    if (cancelled) return;
+    if (all.length) {
+      await nameCompanies(all.slice(0, 40));   // for one per company, and the logo beside each
+      if (cancelled) return;
+      newsItems = homeStories(all.slice(0, 40), mine, syms);
+    }
     newsAsked = true;
   }
   function onNewsClick(e) {

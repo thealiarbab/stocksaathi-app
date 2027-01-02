@@ -59,6 +59,10 @@ const day = "2026-12-23", prev = "2026-12-22";
 const timed = ["2026-12-22T14:00", "2026-12-22T18:00", "2026-12-23T10:00", "2026-12-24T09:00", "2026-12-26T09:00"].map((t) => ({ ...story(t, t), inHeadline: true }));
 ok("from the close before to the day after", newsForSession(timed, day, prev).map((x) => x.headline).sort(), ["2026-12-22T18:00", "2026-12-23T10:00", "2026-12-24T09:00"]);
 ok("the story about the move comes first", newsForSession(kept, day, prev)[0].headline, stories[0].headline);
+// Until 2 January 2027 the whole next trading day counted too: an arrest of Thursday explained Wednesday's move.
+const wed = [story("X board approves buyback", "2026-12-23T11:00"), story("Why X shares fell", "2026-12-24T09:14"), story("X shares crash 9% as promoter is arrested", "2026-12-24T11:00")];
+ok("the next session's own news explains nothing of the day before", newsForSession(wed, day, prev).map((x) => x.headline).sort(), ["Why X shares fell", "X board approves buyback"]);
+ok("before a holiday: until the second midnight, as before", newsForSession([story("a", "2026-12-25T20:00"), story("b", "2026-12-26T09:00")], "2026-12-24", "2026-12-23").map((x) => x.headline), ["a"]);
 ok("a price story is recognised", [MOVE_RE.test("Yes Bank shares rally on SMBC report"), MOVE_RE.test("Yes Bank opens a branch in Kochi")], [true, false]);
 
 // ---- The session on screen

@@ -105,12 +105,14 @@ export const MOVE_RE = /\b(shares?|stock|scrip)\b.*\b(up|down|rise|rises|rose|ri
 
 /**
  * The stories that belong to one trading session: published after the session
- * before it closed (15:30) and at most a day and a half after its own day
- * began to be over, best first. day and prevDay are "YYYY-MM-DD" in India.
+ * before it closed (15:30) and before the next one opens (9:15), at most 48
+ * hours after the day began. Best first. What comes out while the next session
+ * runs is that session's news. day and prevDay are "YYYY-MM-DD" in India.
  */
 export function newsForSession(items, day, prevDay = null) {
   const from = prevDay ? Date.parse(`${prevDay}T15:30:00+05:30`) : Date.parse(`${day}T00:00:00+05:30`) - 72 * HOUR;
-  const to = Date.parse(`${day}T00:00:00+05:30`) + 48 * HOUR;
+  const isNextOpen = isSession(Date.parse(`${day}T12:00:00+05:30`) + 24 * HOUR);
+  const to = Date.parse(`${day}T00:00:00+05:30`) + (isNextOpen ? 33.25 : 48) * HOUR;   // 33.25: 9:15 the day after
   const score = (n) => (n.inHeadline ? 2 : 0) + (MOVE_RE.test(n.headline) ? 2 : MOVE_RE.test(n.summary || "") ? 1 : 0)
     + (istDay(n.ts) === day ? 1 : 0);
   return (items || []).filter((n) => n.ts >= from && n.ts < to)
