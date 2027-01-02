@@ -105,6 +105,14 @@ export function getInstrument(symbol) {
   return _bareStub(symbol, symbol.startsWith("MF_") ? "MF" : "EQUITY");
 }
 
+/** True for a share or fund that is not on its list any more. False before the
+ *  list has come: then nobody knows. */
+export function leftTheList(symbol) {
+  symbol = canonicalSymbol(symbol);
+  const list = symbol.startsWith("MF_") ? _mfBySymbol : _fullBySymbol;
+  return !!list && !list[symbol];
+}
+
 // Resolve the current immutable URL via the meta index. The meta file is
 // served with max-age=300 (small + churn-tolerant), and points at the
 // content-addressed `<name>.<sha8>.json` which is served with

@@ -15,6 +15,7 @@ import { getInstrument } from "../../data/universe.js";
 import { ensureUniverseLoaded } from "../../data/universeLoader.js";
 import { getQuoteBatch } from "../../data/marketData.js";
 import { quoteNow } from "../../data/splitDay.js";
+import { watchedEver } from "../../data/watched.js";
 import { aboutOf, fmtRelativeTime, nameCompanies, touches, withoutTwins } from "../../data/news.js";
 import { formatPct, formatPrice, formatQty, deltaClass } from "../../money.js";
 import { icon } from "../../components/icons.js";
@@ -42,7 +43,7 @@ const places = new Map();    // history entry -> scroll place
 const known = (sym) => { const i = getInstrument(sym); return i && !i._stub ? i : null; };
 const nameOf = (sym) => shortName(getInstrument(sym), sym);
 const held = () => Object.keys(getState().holdings || {}).filter((s) => !s.startsWith("MF_"));
-const watched = () => getState().watchlist || [];
+const watched = () => watchedEver(getState().watchlist);
 // Which companies a story is about (data/newsAbout.js). Until the company list is
 // here the answer is none, and the page waits for it before it sorts.
 const lookedUp = new Set();    // lists that have been asked about

@@ -7,6 +7,7 @@ import { track } from "../features/track.js";
 import { getState, subscribe } from "../state.js";
 import { aiLang } from "../features/aiLang.js";
 import { ensureUniverseLoaded, getAllInstruments } from "../data/universeLoader.js";
+import { watchedEver } from "../data/watched.js";
 import { icon as lineIcon } from "../components/icons.js";
 import { toast } from "../components/toast.js";
 import { isUi2 } from "../features/ui2.js";
@@ -194,7 +195,7 @@ function render(main) {
   const state = getState();
   const newsList = shownNews();
   const holdings = Object.keys(state.holdings || {});
-  const wl = state.watchlist || [];
+  const wl = watchedEver(state.watchlist);
 
   const ofHoldings = newsOf(holdings), ofWatchlist = newsOf(wl);
   const visible = filter === "holdings" ? ofHoldings : filter === "watchlist" ? ofWatchlist : newsList;

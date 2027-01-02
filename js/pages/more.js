@@ -17,6 +17,7 @@ import { marketStatus } from "../data/prices.js";
 import { getQuoteBatch, onQuotesUpdated } from "../data/marketData.js";
 import { heldNow, dayMove, dayMoveWords, soldOut, loadFundMoves } from "../data/portfolioDay.js";
 import { namesFor } from "../data/universeLoader.js";
+import { watchedSet } from "../data/watched.js";
 import { listPendingOrders, onOrdersChanged } from "../features/limitOrders.js";
 import { onInbox, unreadCount, loadInbox, inboxItems } from "../features/notifications.js";
 import { chooseLook, u2View } from "../features/ui2.js";
@@ -110,7 +111,7 @@ export function renderMore(main) {
     </nav>
     <section class="y2-late"><div class="head"><h2>Lately</h2><a href="/portfolio?view=lately" data-track="more_lately_all" data-all hidden>See all${icon("next", { size: 16 })}</a></div><div data-late></div></section>
     <div class="y2-rows">
-      ${rowOf("a", `href="/stocks" data-track="more_watchlist"`, "save", "Watchlist", `<span class="u-num">${(state.watchlist || []).length || ""}</span>`)}
+      ${rowOf("a", `href="/stocks" data-track="more_watchlist"`, "save", "Watchlist", `<span class="u-num">${watchedSet(state.watchlist).size || ""}</span>`)}
       ${rowOf("a", `href="/portfolio?open=value" data-track="more_value"`, "rise", "Value over time")}
       ${rowOf("a", `href="/settings" data-track="more_settings"`, "tune", "Settings")}
       ${rowOf("button", `type="button" data-do="theme" data-track="more_theme"`, "moon", "Theme", `<span data-theme-word></span>`)}

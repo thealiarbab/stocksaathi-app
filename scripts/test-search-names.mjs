@@ -105,6 +105,21 @@ for (const [q, want] of [["100 se kam", "Price under ₹100"], ["100 rupaye se k
     assert.ok(got.length > 20, `${got.length} found`);
     assert.deepEqual(got.filter((i) => !(snapOf(i.symbol)?.p <= max)).map((i) => i.symbol), []);
   });
+// ---- "Today" is no name beside other words, "100 se sasta" is a price, a Nifty index with a rule is a fund
+for (const q of ["stocks under 100 today", "today's stocks under 100", "under 100 today", "aaj 100 se kam wale share", "100 se sasta", "100 se saste share", "100 rupaye se sasti share"])
+  check(`${q} reads like under 100`, () => { const want = find("stocks under 100").results.map((i) => i.symbol), got = find(q).results.filter((i) => i.kind === "EQUITY").map((i) => i.symbol); assert.deepEqual(labels(q), ["Price under ₹100"]); assert.ok(want.length); assert.deepEqual(got, want); });
+check("bank stocks today are the banks", () => assert.deepEqual(labels("bank stocks today"), ["Banking"]));
+check("which stock to buy today is no name", () => assert.ok(find("which stock to buy today").results.length > 1000));
+for (const q of ["tv today", "today", "tv today share price"]) check(`${q} is TV Today`, () => assert.equal(first(q), "TVTODAY"));
+check("sabse sasta share keeps its own reading", () => assert.deepEqual(labels("sabse sasta share"), ["Price under ₹500"]));
+for (const q of ["m&m finance", "m and m finance", "m&m financial", "m&m financial services", "m&m fin", "mahindra finance", "mahindra financial"]) check(`${q} is M&M Financial`, () => assert.equal(first(q), "M&MFIN"));
+for (const [q, rule] of [["nifty 100 quality 30", /100 quality 30/i], ["nifty100 quality 30", /100 quality 30/i], ["nifty 100 quality", /quality/i], ["nifty 200 momentum 30", /200 momentum 30/i], ["nifty 100 low volatility 30", /low[ -]volatility/i]])
+  check(`${q} lists its funds`, () => { const r = find(q).results; assert.ok(r.length && r.every((i) => i.kind !== "EQUITY" && rule.test(i.name)), r.slice(0, 3).map((i) => i.name).join("; ")); });
+for (const [q, rule] of [["nifty midcap 150", /mid ?cap ?150/i], ["nifty smallcap 250", /small ?cap ?250/i], ["nifty midcap 150 today", /mid ?cap ?150/i], ["nifty 100 quality 30 today", /100 quality 30/i], ["uti nifty 50 today", /^uti nifty 50/i], ["sbi small cap today", /^sbi small cap/i]])
+  check(`${q} lists its funds too`, () => { const r = find(q).results; assert.ok(r.length, "nothing found"); assert.ok(r.every((i) => i.kind !== "EQUITY")); assert.ok(r.some((i) => rule.test(i.name)), r.slice(0, 3).map((i) => i.name).join("; ")); });
+for (const q of ["india today", "today tv"]) check(`${q} is TV Today`, () => assert.equal(first(q), "TVTODAY"));
+check("best stocks in india today is no name", () => assert.ok(find("best stocks in india today").results.length > 1000));
+check("nifty 100 stays the big companies", () => assert.deepEqual(labels("nifty 100"), ["Big, established companies"]));
 check("pe 20 se kam is the P/E", () => assert.deepEqual(labels("pe 20 se kam"), ["P/E under 20"]));
 check("top 5 banks", () => { assert.deepEqual(labels("top 5 banks"), ["Banking"]); assert.equal(first("top 5 banks"), "HDFCBANK"); });
 check("nifty 50 stocks", () => assert.deepEqual(labels("nifty 50 stocks"), ["Nifty 50 companies"]));

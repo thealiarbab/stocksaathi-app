@@ -363,8 +363,8 @@ html[data-ui="2"].u2-scrolled .s2-bar-mid { opacity: 1; }
 html[data-ui="2"] .s2-bar-mid b { font-size: var(--fs-17); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-ui="2"] .s2-bar-mid span { font-size: var(--fs-12); color: var(--muted); white-space: nowrap; }
 html[data-ui="2"] .s2-bar-mid i { font-style: normal; font-weight: 500; }
-html[data-ui="2"] .s2-bar .watch-btn.on { color: var(--up); }
-html[data-ui="2"] .s2-bar .watch-btn.on .ic { fill: currentColor; }
+html[data-ui="2"] :is(.s2-bar .watch-btn, .m2-gone .watchlist-toggle).on { color: var(--up); }
+html[data-ui="2"] :is(.s2-bar .watch-btn, .m2-gone .watchlist-toggle).on .ic { fill: currentColor; }
 
 html[data-ui="2"] .s2-bar .u-tap { width: 48px; height: 48px; }
 html[data-ui="2"] .s2-id { display: flex; align-items: center; gap: 12px; padding: 8px 16px 0; }
@@ -2255,6 +2255,8 @@ html[data-ui="2"] .m2-wrow .amt .u-tag {
   font-family: inherit; font-size: var(--fs-12); font-weight: 600;
 }
 html[data-ui="2"] .m2-quiet { margin-top: 3px; font-size: var(--fs-12); font-weight: 500; color: var(--muted); white-space: nowrap; }
+/* A watched share that left the exchange: words and the star in place of the figures. */
+html[data-ui="2"] .m2-gone { flex: none; display: flex; align-items: center; gap: 4px; margin-right: -12px; }
 html[data-ui="2"] .m2-spark { display: none; flex: none; width: 64px; height: 28px; margin: 0; overflow: hidden; }
 html[data-ui="2"] .m2-row.fund .m2-spark { visibility: hidden; }
 html[data-ui="2"] .m2-spark svg { display: block; width: 100%; height: 100%; }
@@ -2453,6 +2455,7 @@ html[data-ui="2"] .m2 .empty-state .btn-primary { background: var(--saathi-tint)
   html[data-ui="2"] .m2-spark { width: 96px; }
   html[data-ui="2"] .m2-row .amt { display: contents; }
   html[data-ui="2"] .m2-row .amt > * { justify-self: end; }
+  html[data-ui="2"] .m2-gone { grid-column: 3 / -1; justify-self: end; margin-right: 0; }
   html[data-ui="2"] .m2-row .amt .u-tag,
   html[data-ui="2"] .m2-row .amt .m2-sk,
   html[data-ui="2"] .m2-quiet { margin-top: 0; }
