@@ -6,7 +6,7 @@
   "summary": "After 463 sharp run-ups in large Indian stocks since 2011, the typical next 60 sessions were not worse than normal, but outcomes spread far wider in both directions.",
   "category": "Investing behaviour",
   "datePublished": "2026-11-07",
-  "dateModified": "2026-11-07",
+  "dateModified": "2027-01-02",
   "status": "live",
   "sources": [
     {"name": "SEBI: Investor Charter", "url": "https://investor.sebi.gov.in/Investor-charter.html", "accessed": "2026-11-07"},
@@ -14,7 +14,7 @@
     {"name": "Yahoo Finance: historical daily closes for Nifty 100 companies", "url": "https://finance.yahoo.com/quote/%5ENSEI/history/", "accessed": "2026-11-07"}
   ],
   "facts": {
-    "20%": "def:FOMO detector threshold",
+    "22%": "def:FOMO, from where the coach writes a note (scripts/test-guide-limits.mjs)",
     "10": "def:FOMO detector window",
     "60": "def:measurement window in sessions",
     "100": "def:Nifty 100, index name",
@@ -37,7 +37,7 @@
 <div class="key-takeaways">
   <h2>Key takeaways</h2>
   <ul>
-    <li>StockSaathi's coach flags a FOMO buy when a new purchase is at least 20% above the stock's lowest close of the last 10 sessions, and the move is unusually large for that stock.</li>
+    <li>StockSaathi's coach writes a note on a FOMO buy when a new purchase is about 22% or more above the stock's lowest close of the last 10 sessions, and the move is unusually large for that stock.</li>
     <li>Across 463 such run-ups in large Indian stocks since 2011, the median move over the next 60 sessions was +6.44%, against +3.33% for ordinary days.</li>
     <li>The bad outcomes were worse: one run-up in ten was followed by a fall of 16.13% or more, against 14.16% for ordinary days.</li>
     <li>These stocks are today's Nifty 100, which flatters the numbers, because companies that collapsed dropped out of the list.</li>
@@ -118,7 +118,7 @@
 <h2>How does StockSaathi's coach spot it?</h2>
 <p>
   The coach looks at your buy price against the stock's lowest close of the last 10 sessions. It only speaks up if the gap
-  is at least 20% and also more than three times that stock's typical 10-session move, so a quiet stock and a wild one are
+  is about 22% or more, and also more than three times that stock's typical 10-session move, so a quiet stock and a wild one are
   judged by their own standards. Adding to a position you already hold in size doesn't count.
 </p>
 <p>

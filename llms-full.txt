@@ -19,7 +19,7 @@ Key takeaways:
 ## 52-week highs, lows and the anchoring trap
 
 URL: https://stocksaathi.co.in/learn/52-week-high-anchoring
-Updated: 2026-11-07
+Updated: 2027-01-02
 
 A 52-week high is the highest price a share reached in the past year, and a 52-week low is its lowest. They are useful markers, but they say nothing about what a share is worth. The trap is anchoring: treating an old price as the price the share should return to.
 
@@ -28,7 +28,7 @@ Key takeaways:
 - Only 6 of the 50 stood within 5% of it.
 - Anchoring is letting a first number pull your later judgment towards it, as Tversky and Kahneman described in 1974.
 - In large Indian stocks since 2012, a year after a new low 69.26% were higher, and a year after a new high 67.72% were higher, but these are survivors.
-- StockSaathi's coach notes anchoring when you buy more of a share at least 8% below what you paid.
+- StockSaathi's coach writes a note on anchoring when you buy more of a share about 10% or more below what you paid.
 
 
 ## Adani and Hindenburg 2023: a share price timeline
@@ -76,14 +76,14 @@ Key takeaways:
 ## Diversification for beginners: why putting most of your money in one stock is risky
 
 URL: https://stocksaathi.co.in/learn/concentration-risk
-Updated: 2026-11-07
+Updated: 2027-01-02
 
 Concentration risk is the danger of having so much of your money in one stock or sector that a single bad result damages everything you own. Diversification, spreading money across different investments, reduces that risk but can't remove it. The median stock stood 32.7% below its own highest close, against 12.4% for the Nifty 50.
 
 Key takeaways:
 - Of 423 stocks tracked by StockSaathi, 53.2% stood 30% or more below their highest close in the data at the end of October 2026.
 - The median stock was 32.7% below its high, while the Nifty 50 was 12.4% below its own.
-- StockSaathi's coach flags a buy that takes one stock to 40% of everything you have, or one sector past 55% of your portfolio.
+- StockSaathi's coach writes a note after a buy that takes one stock to about 43% of everything you have, or one sector to about 63% of the money you have in stocks.
 - SEBI's rules stop an ordinary mutual fund scheme from putting more than 10% of its NAV into one entity's shares.
 
 
@@ -120,7 +120,7 @@ Key takeaways:
 ## Demonetisation and the stock market: what happened from November 2016 to February 2017
 
 URL: https://stocksaathi.co.in/learn/demonetisation-stock-market
-Updated: 2026-11-07
+Updated: 2027-01-02
 
 After demonetisation was announced on 8 November 2016, the Nifty 50 slid for seven weeks, losing 7.4% by its low on 26 December 2016. It was back above its starting level by 25 January 2017. It was a real fall but a shallow one, far smaller than the 2008 or COVID-19 crashes.
 
@@ -192,12 +192,12 @@ Key takeaways:
 ## FOMO in the stock market: what it is, and what happened after big run-ups
 
 URL: https://stocksaathi.co.in/learn/fomo-investing
-Updated: 2026-11-07
+Updated: 2027-01-02
 
 FOMO, the fear of missing out, is buying something because its price has already jumped and you can't stand watching it go higher without you. In today's Nifty 100 companies since 2011, the median move over the next 60 sessions was +6.44%, against +3.33% on ordinary days. The trouble is that you bought without a reason of your own.
 
 Key takeaways:
-- StockSaathi's coach flags a FOMO buy when a new purchase is at least 20% above the stock's lowest close of the last 10 sessions, and the move is unusually large for that stock.
+- StockSaathi's coach writes a note on a FOMO buy when a new purchase is about 22% or more above the stock's lowest close of the last 10 sessions, and the move is unusually large for that stock.
 - Across 463 such run-ups in large Indian stocks since 2011, the median move over the next 60 sessions was +6.44%, against +3.33% for ordinary days.
 - The bad outcomes were worse: one run-up in ten was followed by a fall of 16.13% or more, against 14.16% for ordinary days.
 - These stocks are today's Nifty 100, which flatters the numbers, because companies that collapsed dropped out of the list.
@@ -309,7 +309,7 @@ Key takeaways:
 ## The sectors Indian students trade most
 
 URL: https://stocksaathi.co.in/learn/most-traded-sectors-students
-Updated: 2026-11-07
+Updated: 2027-01-02
 
 Students on StockSaathi trade big, familiar sectors most. Energy leads with 17.3% of all practice trades, then banking at 14.9% and IT services at 10.4%, so three sectors make up 42.6% of trades. That says more about which names beginners know than about which sectors are good investments.
 
@@ -317,7 +317,7 @@ Key takeaways:
 - Energy accounts for 17.3% of all trades on StockSaathi, largely because Reliance Industries is classed as an energy company.
 - Banking follows at 14.9% and IT services at 10.4%, so three sectors make up 42.6% of trades.
 - 56.8% of all trades are in Nifty 50 companies.
-- StockSaathi's coach notes when one sector goes past 55% of a portfolio.
+- StockSaathi's coach writes a note when a buy takes one sector to about 63% of the money you have in stocks.
 
 
 ## Mutual fund costs explained: expense ratio and exit load
@@ -427,7 +427,7 @@ Key takeaways:
 ## Overtrading and churning: when more trades means worse results
 
 URL: https://stocksaathi.co.in/learn/overtrading-churning
-Updated: 2026-11-07
+Updated: 2027-01-02
 
 Overtrading means buying and selling far more often than any plan calls for, usually out of boredom, excitement or the urge to fix a loss. Each trade has a cost, and being out of the market at the wrong moment has a bigger one. ₹1,00,000 in the Nifty 50 without its 10 best days ended at ₹2,29,254, not ₹3,75,794.
 
@@ -436,7 +436,7 @@ Key takeaways:
 - Without the index's 10 best days it would have reached ₹2,29,254.
 - 6 of those 10 best days came within 10 sessions of one of the 10 worst days, so they are easy to miss after selling in fear.
 - SEBI found that 93% of individual F&O traders lost money over FY22 to FY24, and its later study put the share at 87.7% in FY26.
-- StockSaathi's coach flags the 10th hand-placed trade in a day, and a 3rd in-and-out of one stock within 30 days, each held under 5 days.
+- StockSaathi's coach writes a note at the 20th hand-placed trade in a day, and at a 6th in-and-out of one stock within 30 days, each held under 5 days.
 
 
 ## Panic selling: what it is, why beginners do it, and how to stop
@@ -502,13 +502,13 @@ Key takeaways:
 ## The market just fell 10%. What does history say?
 
 URL: https://stocksaathi.co.in/learn/stock-market-crash-what-to-do
-Updated: 2026-12-05
+Updated: 2027-01-02
 
-When the Nifty 50 falls 10%, history says it usually isn't over but isn't a disaster either. In nine such falls since its 2010 high, the index fell a median of 6.5 more points before turning. Three stopped before 15%, and three went past 20%. Nobody can tell you which kind you are in.
+When the Nifty 50 falls 10%, history says it usually isn't over but isn't a disaster either. In the eight such falls since its 2010 high that have ended, the index fell a median of 6.5 more points before turning. Three stopped before 15%, and three went past 20%. Nobody can tell you which kind you are in.
 
 Key takeaways:
 - The Nifty 50 has fallen 10% or more 9 times since its high of November 2010, and 8 of those falls have recovered.
-- After first reaching 10%, the median fall went 6.5 percentage points further before it hit its low.
+- After first reaching 10%, the median of the 8 falls that have ended went 6.5 percentage points further before it hit its low.
 - 3 falls stopped before reaching 15%, and 3 went on to pass 20%.
 - The range was very wide: from 0.2 points further in 2018 to 28.4 points further in 2020.
 
@@ -572,7 +572,7 @@ Key takeaways:
 ## What Warren Buffett taught about investing (1930–2026)
 
 URL: https://stocksaathi.co.in/learn/warren-buffett-investing-lessons
-Updated: 2026-12-05
+Updated: 2027-01-02
 
 Warren Buffett died on 1 December 2026 in Omaha, aged 96. For over eighty years he showed that patient, plain investing beats clever investing. This guide remembers him through six of his ideas, each one tested against what actually happened in Indian markets and to Indian investors.
 
@@ -630,7 +630,7 @@ Key takeaways:
 ## What Indian students buy first when they start investing
 
 URL: https://stocksaathi.co.in/learn/what-students-buy-first
-Updated: 2026-11-07
+Updated: 2027-01-02
 
 On StockSaathi, a free practice app built for students, the most common first buy is Reliance Industries, chosen in 25.1% of first trades. Big, familiar names dominate: 67.9% of first buys are Nifty 50 companies, led by Reliance, TCS, HDFC Bank and Bharti Airtel. Familiar is not the same as well understood, though.
 

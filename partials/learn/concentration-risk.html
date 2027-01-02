@@ -6,7 +6,7 @@
   "summary": "Of 423 large and mid-sized Indian stocks, 53.2% were 30% or more below their high in late 2026, against 12.4% for the Nifty 50, which is why one stock is riskier than a basket.",
   "category": "Investing behaviour",
   "datePublished": "2026-11-07",
-  "dateModified": "2026-11-07",
+  "dateModified": "2027-01-02",
   "status": "live",
   "sources": [
     {"name": "SEBI: Financial Education Booklet", "url": "https://investor.sebi.gov.in/pdf/downloadable-documents/Financial%20Education%20Booklet%20-%20English.pdf", "accessed": "2026-11-07"},
@@ -14,8 +14,8 @@
     {"name": "Yahoo Finance: historical daily closes for Nifty 500 companies", "url": "https://finance.yahoo.com/quote/%5ENSEI/history/", "accessed": "2026-11-07"}
   ],
   "facts": {
-    "40%": "def:concentration detector threshold",
-    "55%": "def:sector detector threshold",
+    "43%": "def:concentration, from where the coach writes a note (scripts/test-guide-limits.mjs)",
+    "63%": "def:sector, from where the coach writes a note (scripts/test-guide-limits.mjs)",
     "423": "data:scripts/data/learn/concentration-risk.json:n_stocks",
     "53.2%": "data:scripts/data/learn/concentration-risk.json:pct_below_high_30",
     "30%": "def:fall threshold",
@@ -39,7 +39,7 @@
   <ul>
     <li>Of 423 stocks tracked by StockSaathi, 53.2% stood 30% or more below their highest close in the data at the end of October 2026.</li>
     <li>The median stock was 32.7% below its high, while the Nifty 50 was 12.4% below its own.</li>
-    <li>StockSaathi's coach flags a buy that takes one stock to 40% of everything you have, or one sector past 55% of your portfolio.</li>
+    <li>StockSaathi's coach writes a note after a buy that takes one stock to about 43% of everything you have, or one sector to about 63% of the money you have in stocks.</li>
     <li>SEBI's rules stop an ordinary mutual fund scheme from putting more than 10% of its NAV into one entity's shares.</li>
   </ul>
 </div>
@@ -107,9 +107,9 @@
 
 <h2>How does StockSaathi's coach check for it?</h2>
 <p>
-  When a buy takes one stock to 40% or more of everything you have, cash included, the coach writes a short note after the
-  order goes through. It checks sectors too, past 55% of your portfolio. Funds and ETFs don't count as single bets, since they
-  are baskets. The note uses your own numbers and never tells you what to do.
+  When a buy takes one stock to about 43% or more of everything you have, cash included, the coach writes a short note after the
+  order goes through. It checks sectors too: that note comes when two or more stocks of one sector make up about 63% of the money
+  you have in stocks. Funds and ETFs don't count as single bets, since they are baskets. The note uses your own numbers and never tells you what to do.
 </p>
 
 <h2>How many stocks should a beginner hold?</h2>
