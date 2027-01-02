@@ -482,6 +482,7 @@ export function renderStocks(main) {
     // diffing; holdings only matters for "you hold" badges on the cards.
     const holdingsSig = Object.keys(state.holdings || {}).sort().join(",");
     if (wlSig !== _lastWlSig || userSig !== _lastUserSig || holdingsSig !== _lastHoldingsSig) {
+      const before = watchedSet(_lastWlSig.split(",").filter(Boolean));
       _lastWlSig = wlSig;
       _lastUserSig = userSig;
       _lastHoldingsSig = holdingsSig;
@@ -498,13 +499,29 @@ export function renderStocks(main) {
       if (pageReady()) {
         countWatched(state.watchlist);
         refreshExplore();
-        // The Watchlist tab was opened before the account came.
-        if (filter.kind === "watchlist" && state.watchlist.length && !main.querySelector("#stocks-grid-host [data-sym]")) renderList();
+        starsFollow(before, state.watchlist);
         return;
       }
       render();
     }
   });
+  // The watchlist changed, and not always by a tap here: the account came after
+  // the page, or the server did not take a star. The open Watchlist tab gets the
+  // rows it lacks and loses the ones somebody else took off. A row whose star was
+  // tapped here stays, so a second tap brings it back.
+  let _ownStar = false;
+  function starsFollow(before, watchlist) {
+    if (_ownStar) return;
+    const now = watchedSet(watchlist);
+    const row = (s) => main.querySelector(`#stocks-grid-host .stock-card[data-sym="${CSS.escape(s)}"]`);
+    if (filter.kind === "watchlist" && !aiSearchLoading
+      && ([...now].some(s => !before.has(s) && !row(s))
+        || [...before].some(s => !now.has(s) && row(s) && row(s).querySelector(".watchlist-toggle")?.getAttribute("aria-label") !== "Add"))) { renderList(); return; }
+    main.querySelectorAll("#stocks-grid-host .watchlist-toggle").forEach(b => {
+      const on = now.has(b.dataset.sym);
+      if (on === (b.getAttribute("aria-label") === "Add")) drawStar(b, on);
+    });
+  }
   // The number beside "Watchlist" follows the star; the rows stay as they are.
   function countWatched(watchlist) {
     const tab = main.querySelector('[data-kind="watchlist"]'), n = watchedSet(watchlist).size;
@@ -2062,11 +2079,11 @@ export function renderStocks(main) {
         // diff in renderStocks() will detect the watchlist change and call
         // render() but the user already sees the star flip immediately
         // here, so no perceived lag.
-        if (isUi2()) wlBtn.classList.toggle("on", !wasWatched); else wlBtn.textContent = wasWatched ? "☆" : "★";
-        wlBtn.title = wasWatched ? "Add to watchlist" : "Remove from watchlist";
-        wlBtn.setAttribute("aria-label", wasWatched ? "Add" : "Remove");
+        drawStar(wlBtn, !wasWatched);
+        _ownStar = true;      // a share with two names changes the list twice
         if (wasWatched) watchedNames(getState().watchlist, sym).forEach(removeFromWatchlist);
         else addToWatchlist(sym);
+        _ownStar = false;
         return;
       }
       const card = e.target.closest(".stock-card[data-sym]");
@@ -2075,6 +2092,12 @@ export function renderStocks(main) {
       }
     };
   }
+}
+
+function drawStar(btn, on) {
+  if (isUi2()) btn.classList.toggle("on", on); else btn.textContent = on ? "★" : "☆";
+  btn.title = on ? "Remove from watchlist" : "Add to watchlist";
+  btn.setAttribute("aria-label", on ? "Remove" : "Add");
 }
 
 // " under ₹50", " from ₹100 to ₹200", or nothing.

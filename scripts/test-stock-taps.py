@@ -4350,6 +4350,46 @@ def watch_gone_new(browser):
         page.context.close()
 
 
+def watchlist_changed(browser):
+    print("\n-- the Watchlist tab shows what this device kept; then the account says something else, and a star is not taken")
+    see = "() => [...document.querySelectorAll('#stocks-grid-host .stock-card[data-sym]')].map((e) => e.dataset.sym).sort().join(' ')"
+    star = "(s) => document.querySelector(`.watchlist-toggle[data-sym=\"${s}\"]`)?.getAttribute('aria-label')"
+    for look2, view in ((1, "tiles"), (0, "tiles"), (0, "cards")):
+        name = "new look" if look2 else "old look, " + view
+        page, held = _watchlist(browser, look2, 360, 740, view, watch=["TCS", "PRECISION", "ZOMATO", "ETERNAL"]), []
+        page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+        until(page, "() => import('/js/state.js').then((m) => m.getState().watchlist.length === 4)", timeout=45000)
+        page.wait_for_timeout(800)
+        page.go = 0
+        rows = [{"symbol": s} for s in ("PRECISION", "ZOMATO", "ETERNAL", "INFY", "ITC")]
+        page.route(re.compile("/rest/v1/watchlist"), lambda r: r.abort() if r.request.method != "GET" else json_route(r, rows) if page.go else held.append(r))
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector('[data-kind="watchlist"]', timeout=45000)
+        until(page, "() => document.querySelector('#m2-explore .m2-card, #stocks-grid-host [data-sym]')", timeout=45000)
+        page.locator('[data-kind="watchlist"]').click()
+        until(page, "() => document.querySelectorAll('#stocks-grid-host [data-sym].stock-card').length === 3")
+        kept = page.evaluate(see)
+        page.go = 1
+        for r in held:
+            json_route(r, rows)
+        try:
+            until(page, "() => document.querySelectorAll('#stocks-grid-host [data-sym].stock-card').length === 4", timeout=8000)
+        except TimeoutError:
+            pass
+        got, word = page.evaluate(see), page.locator('[data-kind="watchlist"]').text_content()
+        check(name + ": another list than the one kept here: its rows and its number", bool(held) and kept == "ETERNAL PRECISION TCS" and got == "ETERNAL INFY ITC PRECISION" and "4" in word, [len(held), kept, got, word])
+        # Nothing is saved from here on: the star goes back to what the server has.
+        for sym in ("PRECISION",) if view == "tiles" else ("PRECISION", "ETERNAL"):
+            page.locator('.watchlist-toggle[data-sym="%s"]' % sym).scroll_into_view_if_needed()
+            at_once = page.evaluate("(s) => { const b = document.querySelector(`.watchlist-toggle[data-sym=\"${s}\"]`); b.click(); return b.getAttribute('aria-label'); }", sym)
+            page.wait_for_selector("text=Your watchlist was not saved", timeout=15000)
+            page.wait_for_timeout(300)
+            back, word = page.evaluate(star, sym), page.locator('[data-kind="watchlist"]').text_content()
+            check("%s: the star of %s not saved: it empties at once and comes back, and no row moves" % (name, sym), at_once == "Add" and back == "Remove" and "4" in word and page.evaluate(see) == got, [at_once, back, word, page.evaluate(see)])
+        check(name + ": no script errors", not page.errors, page.errors)
+        page.context.close()
+
+
 def watchlist_late(browser):
     print("\n-- Markets is there before the account: the watchlist shows up when it comes, both looks")
     for look2 in (1, 0):
@@ -5149,7 +5189,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old, watch_gone_old, watch_gone_new, explore_gone_fund, watchlist_late, search_over_answer, search_words, search_enter, search_chips, news_once, crash_replays, changed_guides, bell_after_failure, logout_other_tab):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old, watch_gone_old, watch_gone_new, explore_gone_fund, watchlist_late, watchlist_changed, search_over_answer, search_words, search_enter, search_chips, news_once, crash_replays, changed_guides, bell_after_failure, logout_other_tab):
                 if not only or part.__name__ in only:
                     # A part that stops in the middle counts as a fault; the others still run.
                     try:
