@@ -4490,7 +4490,7 @@ button.rc-row:hover .rc-row-go { color: var(--text-strong); }
   border-bottom: 1px solid var(--divider);
   gap: var(--sp-4);
 }
-.settings-row:last-child { border-bottom: none; }
+.settings-row:is(:last-child, :has(+ #pw-box)) { border-bottom: none; }
 .settings-row .label-wrap { flex: 1; min-width: 0; }
 .settings-row .label-wrap .title { font-weight: 600; color: var(--text-strong); margin-bottom: 2px; font-size: var(--text-md); }
 .settings-row .label-wrap .desc { font-size: var(--text-xs); color: var(--text-muted); line-height: 1.55; }

@@ -217,11 +217,10 @@ function explore2(e) {
         <div class="m2-cards" data-m2-movers>${moversInner2(e.movers)}</div>
       </section>
       <div id="market-mood-slot">${e.moodHtml}</div>
-      ${e.watch.total ? `
-        <section class="m2-sec" aria-label="Your watchlist">
+        <section class="m2-sec" aria-label="Your watchlist"${e.watch.total ? "" : " hidden"}>
           <h2>Your watchlist<a href="/stocks" data-m2-tab="watchlist" data-track="m2_all_watch"${e.watch.total > e.watch.list.length ? "" : " hidden"}>See all ${count(e.watch.total)}${icon("next", { size: 16 })}</a></h2>
           <div data-m2-watch>${watchRows2(e.watch.list)}</div>
-        </section>` : ""}
+        </section>
       <button type="button" class="u-more m2-all" data-m2-open="all" data-track="m2_all_stocks_foot">${all}</button>
     </div>`;
 }

@@ -36,6 +36,7 @@ import json
 import os
 import re
 import time
+import traceback
 import sys
 from urllib.parse import parse_qs, unquote, urlparse
 from pathlib import Path
@@ -4301,7 +4302,7 @@ def google_password(browser):
 
     say = [None]
     page, waiting, log = _google(browser, 1, has=say)
-    until(page, "() => /could not check/.test(document.querySelector('[data-password]').innerText)")
+    until(page, "() => /Could not check/.test(document.querySelector('[data-password]').innerText)")
     a = page.evaluate(ROW)
     page.locator("#account").scroll_into_view_if_needed()
     shot(page, "set-new-no-answer")
@@ -4315,7 +4316,7 @@ def google_password(browser):
     b = page.evaluate(ROW)
     shot(page, "set-new-first-sheet")
     check("an answer after the tap opens the form for a first password", not page.locator("#pw-cur").count() and b["text"].startswith("Set a password") and b["ways"] == "Google", b)
-    check("the row stays the same one", a["same"] and b["same"], [a, b])
+    check("the row stays the same one, as high as before", a["same"] and b["same"] and (a["h"], a["below"]) == (b["h"], b["below"]), [a, b])
     _type_password(page)
     page.wait_for_function("() => !document.querySelector('#pw-form')", timeout=8000)
     until(page, "() => /Change password/.test(document.querySelector('[data-password]').innerText)")
@@ -4404,6 +4405,295 @@ def google_password_old(browser):
     page.context.close()
 
 
+WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
+# The rows under the Watchlist tab, in order, and what a picture would show wrong.
+WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
+  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
+  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
+  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
+    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
+    n: (tab.innerText.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
+    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
+    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
+
+
+WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
+# The rows under the Watchlist tab, in order, and what a picture would show wrong.
+WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
+  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
+  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
+  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
+    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
+    n: (tab.innerText.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
+    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
+    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
+
+
+WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
+# The rows under the Watchlist tab, in order, and what a picture would show wrong.
+WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
+  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
+  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
+  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
+    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
+    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
+    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
+    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
+
+
+WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
+# The rows under the Watchlist tab, in order, and what a picture would show wrong.
+WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
+  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
+  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
+  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
+    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
+    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
+    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
+    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
+
+
+WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
+# The rows under the Watchlist tab, in order, and what a picture would show wrong.
+WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
+  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
+  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
+  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
+    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
+    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
+    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
+    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
+
+
+WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
+# The rows under the Watchlist tab, in order, and what a picture would show wrong.
+WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
+  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
+  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
+  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
+    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
+    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
+    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
+    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
+
+
+WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
+# The rows under the Watchlist tab, in order, and what a picture would show wrong.
+WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
+  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
+  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
+  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
+    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
+    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
+    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
+    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
+
+
+WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
+# The rows under the Watchlist tab, in order, and what a picture would show wrong.
+WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
+  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
+  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
+  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
+    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
+    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
+    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
+    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
+
+
+WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
+# The rows under the Watchlist tab, in order, and what a picture would show wrong.
+WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
+  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
+  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
+  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
+    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
+    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
+    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
+    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
+
+
+WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
+# The rows under the Watchlist tab, in order, and what a picture would show wrong.
+WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
+  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
+  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
+  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
+    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
+    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
+    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
+    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
+
+
+def _watchlist(browser, look2, w, h, view="tiles", watch=WATCHED):
+    asked = []
+    ctx = new_context(browser, BASE, w, h, watch=watch)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); localStorage.setItem('ss.stocks-view', '%s'); } catch (e) {}" % (look2, view))
+    ctx.route(re.compile(r"/api/ai\?op=search-snapshot"), lambda r: r.continue_())      # the small lines of the rows
+    page = ctx.new_page()
+    page.errors, page.asked = [], asked
+    page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+    page.on("request", lambda r: asked.append(unquote(r.url)) if "/api/live-quote" in r.url or "/api/quote" in r.url else None)
+    return page
+
+
+def _watch_checks(page, name):
+    page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+    page.wait_for_selector('[data-kind="watchlist"]', timeout=45000)
+    page.wait_for_timeout(1000)
+    page.locator('[data-kind="watchlist"]').click()
+    page.wait_for_selector('[data-gone="1"]', timeout=45000)
+    until(page, "() => document.querySelectorAll('.stocks-grid [data-sym].stock-card').length === 4")
+    try:
+        until(page, "() => !(%s)().bars.length" % WROWS, timeout=12000)
+    except TimeoutError:
+        pass
+    s = page.evaluate(WROWS)
+    if "rows" not in name:
+        page.locator(".stocks-grid").evaluate("(g) => g.scrollIntoView({ block: 'center', behavior: 'instant' })")
+        page.wait_for_timeout(300)
+    shot(page, "watch-" + name.replace(" ", "-"))
+    check(name + ": four rows, the one that left last, Zomato once under Eternal", sorted(s["rows"]) == ["ETERNAL", "MF_120716", "PRECISION", "TCS"] and s["rows"][-1] == "PRECISION", s["rows"])
+    check(name + ": it says Not listed and has no grey bar", len(s["gone"]) == 1 and "Not listed" in s["gone"][0] and not s["bars"], [s["gone"], s["bars"]])
+    check(name + ": the number beside the tab is the number of rows", s["n"] == "4", s["n"])
+    check(name + ": nothing sticks out", s["wide"] <= 0 and not s["cut"] and not s["wrong"], [s["wide"], s["cut"], s["wrong"]])
+    return s
+
+
+def _sort_all(page, name, old):
+    """Every sorting of the list once: the share that left stays last."""
+    bad, seen = [], 0
+    def open_():
+        page.locator("#stocks-sort" if old else '[data-m2-pick="sort"]').first.click()
+        page.wait_for_selector(".ps-opt", timeout=5000)
+        page.wait_for_timeout(300)
+    open_()
+    n = page.locator(".ps-opt").count()
+    for i in range(n):
+        if i:
+            open_()
+        word = page.locator(".ps-opt").nth(i).inner_text()
+        page.locator(".ps-opt").nth(i).click()
+        page.wait_for_function("() => !document.querySelector('.ps-opt')", timeout=5000)
+        page.wait_for_timeout(250)
+        rows = page.evaluate(WROWS)["rows"]
+        seen += 1
+        if len(rows) != 4 or rows[-1] != "PRECISION":
+            bad.append([word, rows])
+    check(name + ": last in every one of %d sortings" % seen, seen >= 4 and not bad, bad)
+
+
+def _star_off(page, name):
+    page.evaluate("window.__tcs = document.querySelector('.stocks-grid [data-sym=\"TCS\"]')")
+    page.locator('[data-gone="1"] .watchlist-toggle').click()
+    page.wait_for_timeout(300)
+    s = page.evaluate(WROWS)
+    star = page.locator('[data-gone="1"] .watchlist-toggle').get_attribute("aria-label")
+    left = page.evaluate("import('/js/state.js').then((m) => m.getState().watchlist)")
+    check(name + ": its star takes it off and the number follows at once", s["n"] == "3" and star == "Add" and "PRECISION" not in left, [s["n"], star, left])
+    check(name + ": no row is drawn again, a second tap would bring it back", len(s["rows"]) == 4 and page.evaluate("window.__tcs.isConnected"), s["rows"])
+    page.locator('[data-kind="EQUITY"]').click()
+    page.wait_for_timeout(600)
+    page.locator('[data-kind="watchlist"]').click()
+    until(page, "() => document.querySelectorAll('.stocks-grid [data-sym].stock-card').length === 3")
+    check(name + ": gone the next time the tab opens", not page.evaluate(WROWS)["gone"])
+
+
+def watch_gone_old(browser):
+    print("\n-- old look: a share that left the exchange in the Watchlist")
+    for w, h, view in ((360, 740, "tiles"), (420, 800, "cards"), (768, 900, "tiles"), (1280, 800, "tiles"), (1280, 800, "cards"), (768, 900, "cards"), (360, 740, "cards")):
+        name = "%s %d" % (view, w)
+        page = _watchlist(browser, 0, w, h, view)
+        _watch_checks(page, name)
+        if (w, view) in ((360, "tiles"), (1280, "cards")):
+            _sort_all(page, name, True)
+            _star_off(page, name)
+        check(name + ": its price is never asked for, no script errors", not [u for u in page.asked if "PRECISION" in u] and page.asked and not page.errors, [page.asked[:3], page.errors])
+        page.context.close()
+
+
+def watch_gone_new(browser):
+    print("\n-- new look: a share that left the exchange in the Watchlist, on Explore and in More")
+    for w, h in ((360, 740), (1280, 800)):
+        name = "rows %d" % w
+        page = _watchlist(browser, 1, w, h)
+        _watch_checks(page, name)
+        _sort_all(page, name, False)
+        if w == 360:
+            page.locator("[data-mobile-menu]").click()
+            page.wait_for_selector('[data-track="more_watchlist"]', timeout=15000)
+            n = page.locator('[data-track="more_watchlist"] .u-num').inner_text()
+            shot(page, "watch-more")
+            check("More shows the same number", n == "4", n)
+            page.go_back()
+            page.wait_for_selector('[data-gone="1"]', timeout=15000)
+        _star_off(page, name)
+        check(name + ": its price is never asked for, no script errors", not [u for u in page.asked if "PRECISION" in u] and page.asked and not page.errors, [page.asked[:3], page.errors])
+        page.context.close()
+
+
+def watchlist_late(browser):
+    print("\n-- Markets is there before the account: the watchlist shows up when it comes, both looks")
+    for look2 in (1, 0):
+        for tab in ((False, True) if look2 else (True,)):
+            name = ("new look, " if look2 else "old look, ") + ("Watchlist tab" if tab else "Explore")
+            page, held = _watchlist(browser, look2, 360, 740, watch=["TCS", "INFY", "ITC", "SBIN"]), []
+            page.route(re.compile("/rest/v1/(watchlist|portfolios|holdings)"), lambda r: r.fallback() if getattr(page, "go", 0) else held.append(r))
+            page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+            page.wait_for_selector("#m2-explore .m2-card .px" if look2 else ".stock-card[data-rendered] .stock-price, .stock-tile .stock-price", timeout=45000)
+            page.wait_for_timeout(1500)
+            if tab:
+                page.locator('[data-kind="watchlist"]').click()
+                page.wait_for_timeout(500)
+            page.evaluate("window.__first = document.querySelector('#m2-explore .m2-card, #stocks-search')")
+            page.go = 1
+            for r in held:
+                r.fallback()
+            rows = '#stocks-grid-host [data-sym]' if tab else '[data-m2-watch] .m2-wrow'
+            try:
+                page.wait_for_function("([s, n]) => [...document.querySelectorAll(s)].filter((e) => e.offsetWidth).length === n", arg=[rows, 4 if tab else 3], timeout=15000)
+            except Exception:
+                pass
+            n = page.evaluate("(s) => [...document.querySelectorAll(s)].filter((e) => e.offsetWidth).length", rows)
+            word = page.locator('[data-kind="watchlist"]').text_content()
+            check(name + ": the rows come", n == (4 if tab else 3), n)
+            check(name + ": and the number, with nothing else drawn again", "4" in word and page.evaluate("window.__first.isConnected"), word)
+            if not tab:
+                check(name + ": the way to all four is there", page.locator('a[data-m2-tab="watchlist"]').inner_text().strip() == "See all 4", page.locator('a[data-m2-tab="watchlist"]').inner_text())
+            check(name + ": no script errors", not page.errors, page.errors)
+            page.context.close()
+
+
+def explore_gone_fund(browser):
+    print("\n-- new look: Explore with a fund that left the fund list")
+    # Explore with a fund code nobody has: its row waits until the fund list has come.
+    page = _watchlist(browser, 1, 360, 740, watch=["MF_999999", "TCS", "PRECISION", "MF_120716"])
+    held = []
+    page.route(re.compile("mfFull"), lambda r: held.append(r) if held is not None and not getattr(page, "go", 0) else r.fallback())
+    page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+    page.wait_for_selector("[data-m2-watch] .m2-wrow", timeout=45000)
+    page.wait_for_timeout(3000)
+    see = "() => [...document.querySelectorAll('[data-m2-watch] .m2-wrow')].map((r) => [r.dataset.card, r.innerText.replace(/\\s+/g, ' ').trim(), r.querySelectorAll('.m2-sk').length])"
+    a = page.evaluate(see)
+    page.locator("[data-m2-watch]").scroll_into_view_if_needed()
+    page.wait_for_timeout(400)
+    shot(page, "explore-before")
+    check("before the fund list is here no fund is called gone", not [r for r in a if r[0] == "MF_999999" and "Not listed" in r[1]], a)
+    page.go = 1
+    for r in held:
+        r.fallback()
+    until(page, "() => !document.querySelector('[data-m2-watch] .m2-sk')", timeout=25000)
+    page.wait_for_timeout(800)
+    b = page.evaluate(see)
+    shot(page, "explore-after")
+    total = page.evaluate("() => { const h = document.querySelector('[data-m2-watch]').closest('section'); return h.innerText.replace(/\\s+/g, ' '); }")
+    tab = page.locator('[data-kind="watchlist"]').text_content()
+    check("after it three rows with figures or Not listed, none waits", len(b) == 3 and not [r for r in b if r[2]], b)
+    check("the tab counts four", "4" in tab, [tab, total])
+    check("no script errors", not page.errors, page.errors)
+    page.context.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -4412,9 +4702,16 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old, watch_gone_old, watch_gone_new, explore_gone_fund, watchlist_late):
                 if not only or part.__name__ in only:
-                    part(browser)
+                    # A part that stops in the middle counts as a fault; the others still run.
+                    try:
+                        part(browser)
+                    except Exception as e:
+                        at = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename.endswith("test-stock-taps.py")]
+                        check("%s stopped" % part.__name__, False, "line %s: %s" % (at, str(e)[:300]))
+                        for left in browser.contexts:
+                            left.close()
             browser.close()
     finally:
         srv.terminate()

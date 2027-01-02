@@ -493,7 +493,13 @@ export function renderStocks(main) {
       // change, watchlist toggle on a different page) â€” minor stale-
       // decoration tradeoff vs. the visible grid blink. Same
       // tradeoff we already accepted for the mood banner + MF count.
-      if (pageReady()) { countWatched(state.watchlist); return; }
+      if (pageReady()) {
+        countWatched(state.watchlist);
+        refreshExplore();
+        // The Watchlist tab was opened before the account came.
+        if (filter.kind === "watchlist" && state.watchlist.length && !main.querySelector("#stocks-grid-host [data-sym]")) renderList();
+        return;
+      }
       render();
     }
   });
@@ -996,7 +1002,15 @@ export function renderStocks(main) {
     sync(root.querySelector("[data-m2-big]"), e.big, () => cards2(e.big, "m2_big"), cardInner2);
     sync(root.querySelector("[data-m2-movers]"), e.movers.list, () => moversInner2(e.movers), cardInner2);
     // Other rows than before: the fund list came and a fund is not on it any more.
-    sync(root.querySelector("[data-m2-watch]"), e.watch.list, () => watchRows2(e.watch.list), watchInner2);
+    const rows = root.querySelector("[data-m2-watch]");
+    sync(rows, e.watch.list, () => watchRows2(e.watch.list), watchInner2);
+    // The account can come after the page: then the part and its number show up.
+    if (rows) {
+      const all = rows.parentElement.querySelector('[data-m2-tab="watchlist"]'), words = `See all ${e.watch.total.toLocaleString("en-IN")}`;
+      rows.parentElement.hidden = !e.watch.total;
+      all.hidden = e.watch.total <= e.watch.list.length;
+      if (all.firstChild.data !== words) all.firstChild.data = words;
+    }
     const title = root.querySelector("[data-m2-movers-title]");
     const want = moversTitle2(e.movers);
     if (title && title.textContent !== want) title.textContent = want;

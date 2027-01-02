@@ -275,7 +275,7 @@ await part("Settings, new look, made with Google", async () => {
   has("Google with a password", row({ hasPassword: true, byGoogle: true }), "You sign in with|Google, or email and password|");
   has("Google without", row({ hasPassword: false, byGoogle: true }), "|Set a password|"); has("Google without", row({ hasPassword: false, byGoogle: true }), "You sign in with|Google|");
   has("not known yet", row({ hasPassword: null, byGoogle: true }), "|Password|Checking…|"); has("not known yet", row({ hasPassword: null, byGoogle: true }), "You sign in with|Google|");
-  has("no answer", row({ hasPassword: null, byGoogle: true }, true), "|Password|We could not check if you have one. Tap to try again.|");
+  has("no answer", row({ hasPassword: null, byGoogle: true }, true), "|Password|Could not check. Tap to try again.|");
   // The row tapped: which sheet opens.
   const make = doc.createElement; let made = [];
   doc.createElement = () => { const e = new El(true); made.push(e); return e; };
