@@ -87,6 +87,10 @@ for (const [q, day, symbol] of [["election result 2024", "2024-06-03", "^NSEI"],
   ok(u.searchParams.get("from") === day, `${q}: from ${day} (${u.searchParams.get("from")})`);
 }
 // The list for the ten ready-made ones asks for the same days and the same share.
+ok(s.symbol === "SATYAMCOMP.NS", `the replay says whose closes it shows (${s.symbol})`);
+ok(await crashRowProblem({ key: await queryHash(phrase), display: phrase, payload: s }) === null, "the shared store takes it with that name");
+ok(await crashRowProblem({ key: await queryHash(phrase), display: phrase, payload: { ...s, symbol: "<b>x" } }) === "symbol", "but no other text in its place");
+
 const pre = readFileSync(new URL("./pregen-crashes.mjs", import.meta.url), "utf8");
 ok(/Satyam scandal 2009",\s+startIso: "2009-01-06", endIso: "2009-04-30", symbol: "SATYAMCOMP\.NS"/.test(pre), "ready-made: Satyam's shares from 6 January");
 
@@ -95,6 +99,9 @@ const page = readFileSync(new URL("../js/pages/crashReplay.js", import.meta.url)
 const fix = new Function("sc", "t", page.match(/function sanitizeNarration\([\s\S]*?\n\}/)[0] + " return sanitizeNarration.length > 1 ? sanitizeNarration(t, sc) : sanitizeNarration(t);");
 const halt = "It falls so fast at the open that trading is halted for an hour.";
 ok(fix({ id: "GFC_2008" }, halt) === halt, "a text of our own keeps its opening");
+const fell = new Function("s", page.match(/const fellWord = [^\n]*/)[0] + " return fellWord(s);");
+ok(fell({ id: "GFC_2008" }) === "The index" && fell({ isCustom: true, symbol: "^NSEI" }) === "The index", "an index is called the index, in a built replay too");
+ok(fell({ isCustom: true, symbol: "SATYAMCOMP.NS" }) === "The price" && fell({ isCustom: true }) === "It", "a share is not, and an old replay names neither");
 ok(fix({ isCustom: true }, "The share opens at ₹16.15.") === "The share closes at ₹16.15.", "a text of the coach speaks of closes");
 
 console.log(fails ? `${fails} failed` : "replay window: all passed");

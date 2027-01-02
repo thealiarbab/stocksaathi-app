@@ -4231,120 +4231,6 @@ def snow_and_boxes(browser):
         ctx.close()
 
 
-ROW = """() => { const r = document.querySelector('[data-password]'), b = r.getBoundingClientRect();
-  return { text: r.innerText.replace(/\\s+/g, ' ').trim(), ways: document.querySelector('[data-ways]').textContent,
-           h: Math.round(b.height), below: Math.round(document.querySelector('#logout-btn2').getBoundingClientRect().top + scrollY),
-           same: r === (window.__row ||= r) }; }"""
-
-
-WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
-# The rows under the Watchlist tab, in order, and what a picture would show wrong.
-WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
-  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
-  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
-  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
-    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
-    n: (tab.innerText.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
-    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
-    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
-
-
-WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
-# The rows under the Watchlist tab, in order, and what a picture would show wrong.
-WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
-  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
-  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
-  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
-    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
-    n: (tab.innerText.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
-    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
-    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
-
-
-WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
-# The rows under the Watchlist tab, in order, and what a picture would show wrong.
-WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
-  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
-  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
-  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
-    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
-    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
-    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
-    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
-
-
-WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
-# The rows under the Watchlist tab, in order, and what a picture would show wrong.
-WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
-  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
-  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
-  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
-    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
-    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
-    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
-    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
-
-
-WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
-# The rows under the Watchlist tab, in order, and what a picture would show wrong.
-WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
-  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
-  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
-  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
-    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
-    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
-    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
-    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
-
-
-WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
-# The rows under the Watchlist tab, in order, and what a picture would show wrong.
-WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
-  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
-  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
-  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
-    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
-    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
-    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
-    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
-
-
-WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
-# The rows under the Watchlist tab, in order, and what a picture would show wrong.
-WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
-  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
-  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
-  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
-    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
-    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
-    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
-    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
-
-
-WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
-# The rows under the Watchlist tab, in order, and what a picture would show wrong.
-WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
-  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
-  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
-  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
-    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
-    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
-    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
-    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
-
-
-WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
-# The rows under the Watchlist tab, in order, and what a picture would show wrong.
-WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
-  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
-  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
-  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
-    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
-    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
-    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
-    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
-
-
 WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
 # The rows under the Watchlist tab, in order, and what a picture would show wrong.
 WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
@@ -4492,8 +4378,21 @@ def watchlist_late(browser):
             check(name + ": and the number, with nothing else drawn again", "4" in word and page.evaluate("window.__first.isConnected"), word)
             if not tab:
                 check(name + ": the way to all four is there", page.locator('a[data-m2-tab="watchlist"]').inner_text().strip() == "See all 4", page.locator('a[data-m2-tab="watchlist"]').inner_text())
+            sel = '#stocks-grid-host .stock-card .stock-price, #stocks-grid-host .stock-card .px, #stocks-grid-host .stock-tile .stock-price' if tab else '[data-m2-watch] .px'
+            try:
+                page.wait_for_function("([s, n]) => [...document.querySelectorAll(s)].filter((e) => /^₹[\\d,]+\\.\\d\\d$/.test(e.textContent.trim())).length >= n", arg=[sel, 3], timeout=12000)
+            except Exception:
+                pass
+            px = page.evaluate("(s) => [...document.querySelectorAll(s)].map((e) => e.textContent.trim())", sel)
+            check(name + ": with their prices", len([x for x in px if re.fullmatch(r"₹[\d,]+\.\d\d", x)]) >= 3, px)
             check(name + ": no script errors", not page.errors, page.errors)
             page.context.close()
+    page = _watchlist(browser, 1, 360, 740, watch=[])
+    page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+    page.wait_for_selector("#m2-explore .m2-card .px", timeout=45000)
+    page.wait_for_timeout(2500)
+    check("new look: nothing saved, no empty heading on Explore", not page.locator('#m2-explore [aria-label="Your watchlist"]').is_visible() and "Your watchlist" not in page.locator("#m2-explore").inner_text())
+    page.context.close()
 
 
 def explore_gone_fund(browser):
@@ -4520,7 +4419,7 @@ def explore_gone_fund(browser):
     shot(page, "explore-after")
     total = page.evaluate("() => { const h = document.querySelector('[data-m2-watch]').closest('section'); return h.innerText.replace(/\\s+/g, ' '); }")
     tab = page.locator('[data-kind="watchlist"]').text_content()
-    check("after it three rows with figures or Not listed, none waits", len(b) == 3 and not [r for r in b if r[2]], b)
+    check("after it two rows with figures and one that says Not listed, none waits", len(b) == 3 and not [r for r in b if r[2]] and sum("Not listed" in r[1] for r in b) == 1 and "Not listed" in b[2][1] and all(re.search(r"₹[\d,]+\.\d\d(?!\d)", r[1]) for r in b[:2]), b)
     check("the tab counts four", "4" in tab, [tab, total])
     check("no script errors", not page.errors, page.errors)
     page.context.close()
@@ -4533,43 +4432,7 @@ GRID = """() => { const g = document.querySelector('#stocks-grid-host'), box = d
 PHONES = {"matches": ["DIXON", "KAYNES", "SYRMA"], "rationale": "These companies make phones or parts of phones."}
 
 
-GRID = """() => { const g = document.querySelector('#stocks-grid-host'), box = document.querySelector('#stocks-search'), all = [...document.querySelectorAll('#stocks-grid-host [data-sym].stock-card')];
-  return { rows: all.map((e) => e.dataset.sym), names: all.map((e) => e.innerText.split('\\n').slice(0, 3).join(' ')), q: box.value, focus: document.activeElement === box, same: box === (window.__box ||= box),
-    at: [box.selectionStart, box.selectionEnd], text: g ? g.innerText.replace(/\\s+/g, ' ').trim().slice(0, 300) : '',
-    said: document.querySelector('.ai-search-result-card, .m2-ai')?.innerText.replace(/\\s+/g, ' ') || '', wide: document.documentElement.scrollWidth - innerWidth }; }"""
-PHONES = {"matches": ["DIXON", "KAYNES", "SYRMA"], "rationale": "These companies make phones or parts of phones."}
-
-
-GRID = """() => { const g = document.querySelector('#stocks-grid-host'), box = document.querySelector('#stocks-search'), all = [...document.querySelectorAll('#stocks-grid-host [data-sym].stock-card')];
-  return { rows: all.map((e) => e.dataset.sym), names: all.map((e) => e.innerText.split('\\n').slice(0, 3).join(' ')), q: box.value, focus: document.activeElement === box, same: box === (window.__box ||= box),
-    at: [box.selectionStart, box.selectionEnd], text: g ? g.innerText.replace(/\\s+/g, ' ').trim().slice(0, 300) : '',
-    said: document.querySelector('.ai-search-result-card, .m2-ai')?.innerText.replace(/\\s+/g, ' ') || '', wide: document.documentElement.scrollWidth - innerWidth }; }"""
-PHONES = {"matches": ["DIXON", "KAYNES", "SYRMA"], "rationale": "These companies make phones or parts of phones."}
-
-
-GRID = """() => { const g = document.querySelector('#stocks-grid-host'), box = document.querySelector('#stocks-search'), all = [...document.querySelectorAll('#stocks-grid-host [data-sym].stock-card')];
-  return { rows: all.map((e) => e.dataset.sym), names: all.map((e) => e.innerText.split('\\n').slice(0, 3).join(' ')), q: box.value, focus: document.activeElement === box, same: box === (window.__box ||= box),
-    at: [box.selectionStart, box.selectionEnd], text: g ? g.innerText.replace(/\\s+/g, ' ').trim().slice(0, 300) : '',
-    said: document.querySelector('.ai-search-result-card, .m2-ai')?.innerText.replace(/\\s+/g, ' ') || '', wide: document.documentElement.scrollWidth - innerWidth }; }"""
-PHONES = {"matches": ["DIXON", "KAYNES", "SYRMA"], "rationale": "These companies make phones or parts of phones."}
-
-
-GRID = """() => { const g = document.querySelector('#stocks-grid-host'), box = document.querySelector('#stocks-search'), all = [...document.querySelectorAll('#stocks-grid-host [data-sym].stock-card')];
-  return { rows: all.map((e) => e.dataset.sym), names: all.map((e) => e.innerText.split('\\n').slice(0, 3).join(' ')), q: box.value, focus: document.activeElement === box, same: box === (window.__box ||= box),
-    at: [box.selectionStart, box.selectionEnd], text: g ? g.innerText.replace(/\\s+/g, ' ').trim().slice(0, 300) : '',
-    said: document.querySelector('.ai-search-result-card, .m2-ai')?.innerText.replace(/\\s+/g, ' ') || '', wide: document.documentElement.scrollWidth - innerWidth }; }"""
-PHONES = {"matches": ["DIXON", "KAYNES", "SYRMA"], "rationale": "These companies make phones or parts of phones."}
-
-
-TWICE = [("HDFC Bank raises home loan rates by 10 basis points", "Mint", 20), ("Eternal opens hundred Blinkit stores in Pune", "Mint", 30),
-         ("HDFC Bank raises its home loan rates 10 basis points from Monday", "Economic Times", 35), ("TCS wins five-year cloud deal from Danish insurer", "BusinessLine", 40),
-         ("Eternal opens hundred new Blinkit stores across Pune", "Economic Times", 44), ("TCS wins five-year cloud deal with a Danish insurer", "Mint", 50),
-         ("Reliance Retail opens new stores in Kerala", "Mint", 55), ("TVS Motor December sales rise 20%", "Mint", 60), ("Tata Steel December sales rise 9%", "Economic Times", 65),
-         ("Rupee ends at record low against dollar on oil worries", "Mint", 70), ("Rupee hits record low against dollar on oil worries", "BusinessLine", 75), ("ICICI Bank names a new finance chief", "Mint", 80),
-         ("Bharti Airtel raises prepaid tariffs", "Mint", 90), ("Maruti Suzuki recalls cars over a belt", "Mint", 95)]
-
-
-TWICE = [("HDFC Bank raises home loan rates by 10 basis points", "Mint", 20), ("Eternal opens hundred Blinkit stores in Pune", "Mint", 30),
+TOLD = [("HDFC Bank raises home loan rates by 10 basis points", "Mint", 20), ("Eternal opens hundred Blinkit stores in Pune", "Mint", 30),
          ("HDFC Bank raises its home loan rates 10 basis points from Monday", "Economic Times", 35), ("TCS wins five-year cloud deal from Danish insurer", "BusinessLine", 40),
          ("Eternal opens hundred new Blinkit stores across Pune", "Economic Times", 44), ("TCS wins five-year cloud deal with a Danish insurer", "Mint", 50),
          ("Reliance Retail opens new stores in Kerala", "Mint", 55), ("TVS Motor December sales rise 20%", "Mint", 60), ("Tata Steel December sales rise 9%", "Economic Times", 65),
@@ -4578,14 +4441,14 @@ TWICE = [("HDFC Bank raises home loan rates by 10 basis points", "Mint", 20), ("
 
 
 def _told_twice(heads):
-    """Stories of TWICE that stand in this list with both of their headlines."""
-    return [a for a, b in ((0, 2), (1, 4), (3, 5), (9, 10)) if sum(any(h.startswith(TWICE[i][0][:40]) for h in heads) for i in (a, b)) > 1 or sum(h.startswith(TWICE[a][0][:40]) for h in heads) > 1]
+    """Stories of TOLD that stand in this list with both of their headlines."""
+    return [a for a, b in ((0, 2), (1, 4), (3, 5), (9, 10)) if sum(any(h.startswith(TOLD[i][0][:40]) for h in heads) for i in (a, b)) > 1 or sum(h.startswith(TOLD[a][0][:40]) for h in heads) > 1]
 
 
 def news_once(browser):
     print("\n-- news: an event two papers report stands there once, and the news of a watched share with a new name")
     now = int(time.time() * 1000)
-    items = [{"h": h, "s": "Two lines from the paper.", "src": src, "u": "https://example.com/t%d" % i, "ts": now - m * 60000, "take": None} for i, (h, src, m) in enumerate(TWICE)]
+    items = [{"h": h, "s": "Two lines from the paper.", "src": src, "u": "https://example.com/t%d" % i, "ts": now - m * 60000, "take": None} for i, (h, src, m) in enumerate(TOLD)]
     for look2, w, h in ((0, 360, 740), (1, 360, 740), (0, 1366, 768), (1, 1366, 768)):
         name = "%s look %d" % ("new" if look2 else "old", w)
         ctx = new_context(browser, BASE, w, h, watch=["ZOMATO"])
@@ -4642,8 +4505,8 @@ def news_once(browser):
             page.locator(mine).first.scroll_into_view_if_needed()
             page.wait_for_timeout(300)
         shot(page, "news-home-%d-%d" % (look2, w))
-        seen = [sum(t[0][:30] in " ".join(got) for t in (TWICE[a], TWICE[b])) for a, b in ((0, 2), (1, 4), (3, 5), (9, 10))]
-        check(name + ": Home tells no story twice", got and max(seen) <= 1, got)
+        seen = [sum(t[0][:30] in " ".join(got) for t in (TOLD[a], TOLD[b])) for a, b in ((0, 2), (1, 4), (3, 5), (9, 10))]
+        check(name + ": Home tells no story twice", got and max(seen) == 1, got)
         check(name + ": nothing sticks out, no script errors", page.evaluate("document.documentElement.scrollWidth <= innerWidth") and not page.errors, page.errors)
         ctx.close()
 
@@ -4659,12 +4522,13 @@ def _satyam():
     return [(d, float(c)) for d, c in re.findall(r'\["(2009-\d\d-\d\d)", ([\d.]+)\]', part[:part.index("],\n  },") if "],\n  },\n" in part else 6000])]
 
 
-YES_BANK = [("2020-03-05", 36.8), ("2020-03-06", 16.15), ("2020-03-09", 21.25), ("2020-03-11", 20.7), ("2020-03-12", 18.1), ("2020-03-13", 25.55), ("2020-03-16", 37.1), ("2020-03-17", 58.65),
-            ("2020-03-18", 60.8), ("2020-03-19", 53.3), ("2020-03-20", 44.65), ("2020-03-23", 33.75)]
+# Nifty 50 closes of March 2020, a few of them: a built replay that follows the index.
+COVID = [("2020-02-20", 12080.85), ("2020-02-28", 11201.75), ("2020-03-06", 10989.45), ("2020-03-12", 9590.15), ("2020-03-16", 9197.4), ("2020-03-18", 8468.8),
+         ("2020-03-20", 8745.45), ("2020-03-23", 7610.25), ("2020-03-24", 7801.05), ("2020-03-26", 8641.45), ("2020-03-30", 8281.1), ("2020-04-07", 8792.2)]
 
 
 def crash_replays(browser):
-    print("\n-- crash replays: Satyam, YES Bank and 2008, both looks")
+    print("\n-- crash replays: Satyam, YES Bank, a built one of the Nifty and 2008, both looks")
     satyam = _satyam()
     check("the closes of Satyam are read", len(satyam) > 60 and satyam[3] == ("2009-01-06", 178.95), satyam[:5])
     asked = []
@@ -4673,7 +4537,7 @@ def crash_replays(browser):
         q = parse_qs(urlparse(route.request.url).query)
         sym, a, b = q["symbol"][0], q["from"][0], q["to"][0]
         asked.append([sym, a, b])
-        rows = satyam if sym.startswith("SATYAM") else YES_BANK if "YESBANK" in sym else []
+        rows = satyam if sym.startswith("SATYAM") else YES_BANK if "YESBANK" in sym else COVID if sym == "^NSEI" else []
         json_route(route, {"symbol": sym, "points": [{"d": d, "c": c} for d, c in rows if a <= d <= b], "source": "yahoo"})
 
     def chat(route):
@@ -4694,7 +4558,9 @@ def crash_replays(browser):
         page.errors = []
         page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
         # card, first day, first level, lowest level, held at the end, fall, words about the way back
-        for phrase, day, first, low, drop, back in (("Satyam scandal 2009", "6 Jan 2009", "178.95", "20.30", "88.7", None), ("YES Bank moratorium 2020", "5 Mar 2020", "36.80", "16.15", "56.1", 5)):
+        for phrase, day, first, low, drop, back in (("Satyam scandal 2009", "6 Jan 2009", "178.95", "20.30", "88.7", None), ("YES Bank moratorium 2020", "5 Mar 2020", "36.80", "16.15", "56.1", 5),
+                                                    ("Covid fall of the Nifty in March 2020", "20 Feb 2020", "12080.85", "7610.25", "37", None)):
+            index = phrase[0] == "C"
             page.goto(BASE + "/crash-replay", wait_until="domcontentloaded")
             box = page.wait_for_selector("#custom-crash-input", timeout=25000)
             page.wait_for_timeout(800)
@@ -4711,7 +4577,7 @@ def crash_replays(browser):
                 page.locator("#assemble-skip").click()
             page.wait_for_timeout(2500)
             meta = page.evaluate("[...document.querySelectorAll('.replay-slider-meta span')].map((e) => e.textContent.trim())")
-            check(look + ", " + phrase + ": it begins on " + day, meta[0] == day and (tm[0] in (None, day) or tm[1]), [meta, tm])
+            check(look + ", " + phrase + ": it begins on " + day, meta[0] == day, [meta, tm])
             page.locator("#jump-end-btn").click()
             page.wait_for_timeout(1200)
             words = page.locator("#final-banner").inner_text().replace("\n", " ")
@@ -4720,10 +4586,13 @@ def crash_replays(browser):
             shot(page, "replay-end-%s-%d" % (phrase[:3], look2))
             check(look + ", " + phrase + ": the words at the end carry the real fall", ("fell %s%%" % drop) in words, words)
             check(look + ", " + phrase + ": the days back are counted, not the coach's 99", "99" not in words and (("It took %d trading days" % back) in words if back else "It took" not in words), words)
-            check(look + ", " + phrase + ": a share is not called the index", "index" not in words and "A single share can stay down for good" in page.locator("#dynamic-callout").inner_text() if phrase[0] == "S" else "index" not in words, [words, page.locator("#dynamic-callout").inner_text()])
+            note = page.locator("#dynamic-callout").inner_text()
+            check(look + ", " + phrase + ": " + ("the index is called the index" if index else "a share is not called the index"), ("The index fell" if index else "The price fell") in words and ("index" in words) == index, words)
+            if phrase[0] != "Y":      # YES Bank ended higher than it began: no note about a fall
+                check(look + ", " + phrase + ": the note at 30% down speaks of a single share" + (" only for a share" if index else ""), ("A single share can stay down for good" in note) == (not index) and (index or "30%" in note), note)
             text = page.locator("main").inner_text()
             levels = page.evaluate("""async () => { const all = JSON.parse(localStorage.getItem('ss.customCrashes.v1') || '{}'); const s = Object.values(all).pop(); return s ? [s.frames[0].nifty, Math.min(...s.frames.map((f) => f.nifty)), s.dates[0]] : null; }""")
-            check(look + ", " + phrase + ": prices to the paisa", (levels is None or levels[:2] == [float(first), float(low)]), levels)
+            check(look + ", " + phrase + ": prices to the paisa", levels and levels[:2] == [float(first), float(low)], levels)
             bare = [x for x in re.findall(r"₹\d[\d,]*(?:\.\d+)?(?![\d.]*[kL])", text) if "." in x and not re.search(r"\.\d\d$", x)]
             check(look + ", " + phrase + ": no price with one decimal", not bare, bare)
             check(look + ", " + phrase + ": nothing sticks out", page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
@@ -4955,7 +4824,7 @@ def google_password(browser):
 
     say = [None]
     page, waiting, log = _google(browser, 1, has=say)
-    until(page, "() => /could not check/.test(document.querySelector('[data-password]').innerText)")
+    until(page, "() => /Could not check/.test(document.querySelector('[data-password]').innerText)")
     a = page.evaluate(ROW)
     page.locator("#account").scroll_into_view_if_needed()
     shot(page, "set-new-no-answer")
@@ -5057,13 +4926,6 @@ def google_password_old(browser):
     shot(page, "set-old-left")
     check("the page left while saving: one line says nothing was changed", not log["sent"] and not page.errors, [log["sent"], page.errors])
     page.context.close()
-
-
-GRID = """() => { const g = document.querySelector('#stocks-grid-host'), box = document.querySelector('#stocks-search'), all = [...document.querySelectorAll('#stocks-grid-host [data-sym].stock-card')];
-  return { rows: all.map((e) => e.dataset.sym), names: all.map((e) => e.innerText.split('\\n').slice(0, 3).join(' ')), q: box.value, focus: document.activeElement === box, same: box === (window.__box ||= box),
-    at: [box.selectionStart, box.selectionEnd], text: g ? g.innerText.replace(/\\s+/g, ' ').trim().slice(0, 300) : '',
-    said: document.querySelector('.ai-search-result-card, .m2-ai')?.innerText.replace(/\\s+/g, ' ') || '', wide: document.documentElement.scrollWidth - innerWidth }; }"""
-PHONES = {"matches": ["DIXON", "KAYNES", "SYRMA"], "rationale": "These companies make phones or parts of phones."}
 
 
 def _search(browser, look2, w=360, h=740, path="/stocks"):
@@ -5180,7 +5042,7 @@ def search_words(browser):
             elif words == "oil":
                 check(name + ": Enter on oil lists the industry with Oil India first", s["rows"][:1] == ["OIL"] and len(s["rows"]) > 10, [at, s["names"][:3]])
                 top = page.evaluate("document.querySelector('#stocks-grid-host').getBoundingClientRect().top - document.querySelector('#nav-root').getBoundingClientRect().bottom")
-                check(name + ": the list stands below the top bar, not under it", top >= 0, top)
+                check(name + ": the list stands below the top bar, not under it and not far down", 0 <= top <= 120, top)
             elif words == "pharma etf":
                 check(name + ": Enter on pharma etf lists the ETFs", len(s["rows"]) >= 2 and "PHARMABEES" in s["rows"], [at, s["rows"][:5]])
             else:
@@ -5188,6 +5050,54 @@ def search_words(browser):
             check(name + ": " + words + " asks no AI", len(page.asked) == n, page.asked)
         check(name + ": no script errors", not page.errors, page.errors)
         page.context.close()
+
+
+def search_enter(browser):
+    print("\n-- Markets: Enter with a sector chosen, and on a fund's name before the fund list is here, both looks")
+    for look2 in (1, 0):
+        name = "new look" if look2 else "old look"
+        page = _search(browser, look2)
+        if look2:
+            page.locator("[data-m2-sector]").first.click()
+            page.wait_for_selector('[data-m2-pick="sector"]', timeout=8000)
+        else:
+            page.locator("[data-sector]:not([data-sector=all])").first.click()
+        page.wait_for_timeout(600)
+        _write(page, "cement", enter=True)
+        s = page.evaluate(GRID)
+        tab = page.evaluate("() => { const on = [...document.querySelectorAll('[data-kind]')].find((b) => b.getAttribute('aria-selected') === 'true' || b.classList.contains('on') || b.classList.contains('active')); return on?.dataset.kind; }")
+        shot(page, "enter-sector-%d" % look2)
+        check(name + ": cement with a bank sector chosen stays with the stocks", tab == "EQUITY", [tab, s["rows"][:3], s["text"]])
+        check(name + ": and says where the others are", "Stocks" in s["text"] and not s["rows"], s["text"])
+        check(name + ": no script errors", not page.errors, page.errors)
+        page.context.close()
+
+        ctx = new_context(browser, BASE, 360, 740)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+        ctx.route(re.compile(r"/api/ai\?op=search-snapshot"), lambda r: r.continue_())
+        page = ctx.new_page()
+        asked, held, errors = [], [], []
+        ctx.route(re.compile(r"/api/ai\?op=market-search"), lambda r: (asked.append(1), json_route(r, PHONES)))
+        page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        page.route(re.compile("mfFull"), lambda r: r.fallback() if getattr(page, "go", 0) else held.append(r))
+        page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+        page.wait_for_selector("#stocks-search", timeout=45000)
+        until(page, "async () => (await import('/js/data/universeLoader.js')).getAllInstruments().length > 1500 && (await import('/js/features/stockSearch.js')).searchSnapshotReady()", timeout=45000)
+        page.wait_for_timeout(800)
+        _write(page, "parag parikh flexi cap", enter=True)
+        check(name + ": a fund's name before the list is here is no question for Saathi", not asked and bool(held), [len(asked), len(held)])
+        page.go = 1
+        for r in held:
+            r.fallback()
+        try:
+            page.wait_for_function("() => location.pathname.startsWith('/stocks/MF_') || /Parag Parikh Flexi/i.test(document.querySelector('#stocks-grid-host [data-sym]')?.innerText || '')", timeout=15000)
+        except Exception:
+            pass
+        at = page.evaluate("[location.pathname, document.querySelector('#stocks-grid-host [data-sym]')?.innerText || '']")
+        shot(page, "enter-late-fund-%d" % look2)
+        check(name + ": it opens when the list comes", at[0].startswith("/stocks/MF_") or "Parag Parikh Flexi" in at[1], at)
+        check(name + ": and no AI was asked, no script errors", not asked and not errors, [asked, errors])
+        ctx.close()
 
 
 def search_chips(browser):
@@ -5235,7 +5145,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old, watch_gone_old, watch_gone_new, explore_gone_fund, watchlist_late, search_over_answer, search_words, search_chips, news_once, crash_replays, changed_guides, bell_after_failure, logout_other_tab):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old, watch_gone_old, watch_gone_new, explore_gone_fund, watchlist_late, search_over_answer, search_words, search_enter, search_chips, news_once, crash_replays, changed_guides, bell_after_failure, logout_other_tab):
                 if not only or part.__name__ in only:
                     # A part that stops in the middle counts as a fault; the others still run.
                     try:

@@ -1641,17 +1641,27 @@ export function renderStocks(main) {
       onFunds: () => { suggest.hide(); searchEl.blur(); showGoals(); },
       listCount: (q) => applyFilters(source(), { ...filter, q }, getState(), quoteCache).length,
       listName: () => (filter.sector !== "all" && filter.kind === KIND_EQUITY ? filter.sector : TAB_NAME[filter.kind] || "results"),
-      onSubmit: (q, r, showAll) => {
+      onSubmit: async function submit(q, r, showAll, waited = false) {
         if (onlyMeansFunds(q)) { suggest.hide(); searchEl.blur(); showGoals(); return; }
         if (!showAll && r?.strong && r.results[0]) { go("/stocks/" + encodeURIComponent(r.results[0].symbol)); return; }
         const inTab = applyFilters(source(), { ...filter, q }, getState(), quoteCache);
-        if (!inTab.length && !r?.results?.length && !r?.unread && q.split(/\s+/).length >= 2) { runAiSearch(q, render, showGoals); return; }
+        if (!inTab.length && !r?.results?.length && !r?.unread && q.split(/\s+/).length >= 2) {
+          // The fund list is still on its way: it may be a fund's name, not a question.
+          if (!waited && !isMfUniverseLoaded() && !_fundsFailed) {
+            await Promise.race([ensureMfUniverseLoaded(), new Promise((done) => setTimeout(done, 4000))]);
+            if (cancelled || filter.q.trim() !== q || aiSearchLoading) return;
+            return submit(q, searchStocks(q, getAllInstruments(), { filter: it => inFundSearch(it, q), priceOf: sym => livePrice(sym, quoteCache), changeOf: sym => liveChangePct(sym, quoteCache) }), showAll, true);
+          }
+          runAiSearch(q, render, showGoals);
+          return;
+        }
         suggest.hide();
         searchEl.blur();
         // "uti nifty 50" names funds: the tab with most of them opens, and other
         // words give this tab back. An index alone is explained where it was asked.
+        // Stocks of another sector than the chosen one are no reason to leave the tab.
         const by = !inTab.length && filter.kind === KIND_EQUITY && !onlyIndex(q) && _lastSearch?.elsewhere?.by;
-        if (by) {
+        if (by && !by[KIND_EQUITY]) {
           filter.kind = (by[KIND_MF] || 0) > (by[KIND_ETF] || 0) ? KIND_MF : KIND_ETF;
           _wordTab = { from: KIND_EQUITY, to: filter.kind };
           filter.q = q; filter.sector = "all"; visibleCount = PAGE_SIZE;

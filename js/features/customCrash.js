@@ -848,6 +848,7 @@ export async function generateCustomCrash(description, opts = {}) {
       meta._startIso = bracket.startIso;
       _perfMark("cc:build-start");
       const scenario = buildScenario(meta, hash);
+      scenario.symbol = bracket.symbol;      // a share or an index ("^NSEI"): the page names it
       _perfMark("cc:build-end");
       _perfMeasure("cc:buildScenario", "cc:build-start", "cc:build-end");
       // Stamp the prompt version onto the local copy too — existingScenario-
