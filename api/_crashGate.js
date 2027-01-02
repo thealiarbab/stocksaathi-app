@@ -61,7 +61,7 @@ export async function crashQueryHash(desc) {
 }
 
 const TOP_KEYS = new Set(["id", "title", "subtitle", "description", "startLabel", "endLabel", "finalDelta", "heldEnd",
-  "panicEnd", "indexDrop", "recoveryDays", "frames", "narrations", "dates", "isCustom", "_promptVersion", "_verified"]);
+  "panicEnd", "indexDrop", "recoveryDays", "frames", "narrations", "dates", "isCustom", "symbol", "_promptVersion", "_verified"]);
 const FRAME_KEYS = new Set(["day", "nifty", "held", "panic", "n"]);
 const num = (v) => typeof v === "number" && Number.isFinite(v);
 
@@ -92,6 +92,7 @@ export async function crashRowProblem({ key, display, payload: p }) {
   const idm = typeof p.id === "string" && p.id.match(/^CUSTOM_([A-Z0-9_]{1,24})_([a-f0-9]{12})$/);
   if (!idm || idm[2] !== key.slice(0, 12) || !textLooksSafe(idm[1].replace(/_/g, " "), 30)) return "id";
   if (p.isCustom !== true) return "isCustom";
+  if (p.symbol != null && !(typeof p.symbol === "string" && /^[A-Za-z0-9.^-]{1,24}$/.test(p.symbol))) return "symbol";
   // Provenance stamp added to every row on 23 Oct 2026 (where the closes
   // were checked); the app never shows it, but it is text all the same.
   if (p._verified != null) {

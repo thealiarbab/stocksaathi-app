@@ -163,6 +163,9 @@ function floorIdx(xs, v) {
   return k;
 }
 
+// A built replay follows a share or an index. Saved before 2 January 2027 it does not say which.
+const fellWord = (s) => (!s.isCustom || s.symbol?.startsWith("^") ? "The index" : s.symbol ? "The price" : "It");
+
 function playTimeMachine(main, scenario) {
   const frames = scenario.frames || [];
   if (frames.length < 4) return Promise.resolve(true);
@@ -757,7 +760,7 @@ function renderReplay(main, scenario) {
         <div class="replay-final-banner">
           <p class="lead">${scenario.finalDelta > 0 ? "Holding finished ahead by" : "Selling on day 3 finished ahead by"}</p>
           <span class="num tabular">${Math.abs(scenario.finalDelta).toFixed(1)}%</span>
-          <p class="sub">The index fell ${Math.abs(scenario.indexDrop)}% at its worst.${scenario.recoveryDays ? ` It took ${scenario.recoveryDays} trading days from the low to climb back to where it started.` : ""}</p>
+          <p class="sub">${fellWord(scenario)} fell ${Math.abs(scenario.indexDrop)}% at its worst.${scenario.recoveryDays ? ` It took ${scenario.recoveryDays} trading days from the low to climb back to where it started.` : ""}</p>
         </div>
       </div>
     </div>
@@ -931,7 +934,7 @@ function renderReplay(main, scenario) {
       } else if (drawdownPct <= -0.20 && drawdownPct > -0.30) {
         callouts.push(`<div class="replay-callout"><strong>−20% — bear market territory.</strong> This is where most retail panic-selling happens. The discomfort is real, and selling here locks in the loss if the market later recovers.</div>`);
       } else if (drawdownPct <= -0.30) {
-        callouts.push(`<div class="replay-callout"><strong>−30%+ drawdown.</strong> It will feel like the world is ending. After India's biggest crashes so far, including 2008 and 2020, the market did recover, but it took months or years and nobody knew the bottom in advance.</div>`);
+        callouts.push(`<div class="replay-callout"><strong>−30%+ drawdown.</strong> It will feel like the world is ending. After India's biggest crashes so far, including 2008 and 2020, the market did recover, but it took months or years and nobody knew the bottom in advance.${fellWord(scenario) === "The index" ? "" : " A single share can stay down for good."}</div>`);
       } else if (drawdownPct >= 0.05 && currentIdx > frames.length / 2) {
         callouts.push(`<div class="replay-callout"><strong>Back above start.</strong> Notice the gap between the green and red lines — that's the cost of the day-3 panic. You can't re-live it, but you can learn from it.</div>`);
       }

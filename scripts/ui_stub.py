@@ -62,6 +62,9 @@ TOKEN = "%s.%s.sig" % (_b64({"alg": "HS256", "typ": "JWT"}),
                         _b64({"sub": UID, "role": "authenticated", "aud": "authenticated", "exp": NOW + DAY}))
 SESSION = {"access_token": TOKEN, "token_type": "bearer", "expires_in": DAY, "expires_at": NOW + DAY,
            "refresh_token": "stub-refresh", "user": USER}
+# An account made with Google: Supabase names only "google", also after a password was set. Whether
+# there is one is asked with my_password_set, which on_rpc answers (new_context's user=GOOGLE).
+GOOGLE = {**USER, "app_metadata": {"provider": "google", "providers": ["google"]}}
 PROFILE = {"id": UID, "username": "aarav", "display_name": "Aarav Mehta", "email": "sample@example.test",
            "avatar_color": "green", "school": None, "class_code": None, "city": None, "age": 16,
            "risk_profile": "balanced", "heard_from": "friend", "heard_from_detail": None,
@@ -117,14 +120,19 @@ def trade(i, symbol, side, qty, price_paise, at):
 
 
 def new_context(browser, base, w, h, *, light=False, cash_paise=6248000, on_rpc=None, log=None, orders=None,
-                trades=None, no_logo=()):
+                trades=None, no_logo=(), user=USER, watch=None):
     """A browser context signed in as the sample student. log: a dict that
     collects 'rpc' (database calls made), 'blocked' (writes stopped) and
     'logos' (logo pictures asked for).
     orders: queued orders the student has (rows of limit_orders).
     trades: rows to add to the four buys (see trade()).
+    user: USER, or GOOGLE for a student without an email sign-in.
+    watch: the symbols on the watchlist, instead of TCS and INFY.
     no_logo: parts of a logo address (such as "/logos/RELIANCE.") answered "not found"."""
     rows = tables(cash_paise)
+    session = {**SESSION, "user": user}
+    if watch is not None:
+        rows["watchlist"] = [{"symbol": s} for s in watch]
     rows["limit_orders"] = orders if orders is not None else []
     if trades:
         rows["transactions"] = sorted(rows["transactions"] + list(trades), key=lambda t: t["created_at"], reverse=True)
@@ -148,9 +156,9 @@ def new_context(browser, base, w, h, *, light=False, cash_paise=6248000, on_rpc=
         if request.method == "OPTIONS":
             return route.fulfill(status=204, headers=CORS)
         if p.startswith("/auth/v1/user"):
-            return json_route(route, USER)
+            return json_route(route, user)
         if p.startswith("/auth/v1/token"):
-            return json_route(route, SESSION)
+            return json_route(route, session)
         if p.startswith("/auth/v1/"):
             return json_route(route, {})
         if p.startswith("/rest/v1/rpc/"):
@@ -196,5 +204,5 @@ def new_context(browser, base, w, h, *, light=False, cash_paise=6248000, on_rpc=
         localStorage.setItem('ss.sb.session.v1', %s);
         localStorage.setItem('ss_public_config', %s);
       } catch (e) {}
-    })();""" % (json.dumps(json.dumps(SESSION)), json.dumps(json.dumps(CONFIG))))
+    })();""" % (json.dumps(json.dumps(session)), json.dumps(json.dumps(CONFIG))))
     return ctx

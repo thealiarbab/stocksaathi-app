@@ -382,7 +382,9 @@ export function renderStocks(main) {
   const onMfLoaded = () => {
     if (cancelled) return;
     if (!pageReady()) { render(); return; }
-    if (filter.kind === KIND_MF || (filter.q && queryKind(filter.q) === "INDEX")
+    // Nothing found for the typed words: there may be funds of that name now.
+    const nothing = filter.q.trim() && !aiSearch && !aiSearchLoading && !main.querySelector("#stocks-grid-host [data-sym]");
+    if (nothing || filter.kind === KIND_MF || (filter.q && queryKind(filter.q) === "INDEX")
       || ((filter.kind === "watchlist" || exploreOn()) && getState().watchlist.some(s => s.startsWith("MF_")))) renderList();
     if (fundFamiliesReady()) onFundFamilies();
   };
@@ -480,6 +482,7 @@ export function renderStocks(main) {
     // diffing; holdings only matters for "you hold" badges on the cards.
     const holdingsSig = Object.keys(state.holdings || {}).sort().join(",");
     if (wlSig !== _lastWlSig || userSig !== _lastUserSig || holdingsSig !== _lastHoldingsSig) {
+      const before = watchedSet(_lastWlSig.split(",").filter(Boolean));
       _lastWlSig = wlSig;
       _lastUserSig = userSig;
       _lastHoldingsSig = holdingsSig;
@@ -493,10 +496,32 @@ export function renderStocks(main) {
       // change, watchlist toggle on a different page) â€” minor stale-
       // decoration tradeoff vs. the visible grid blink. Same
       // tradeoff we already accepted for the mood banner + MF count.
-      if (pageReady()) { countWatched(state.watchlist); return; }
+      if (pageReady()) {
+        countWatched(state.watchlist);
+        refreshExplore();
+        starsFollow(before, state.watchlist);
+        return;
+      }
       render();
     }
   });
+  // The watchlist changed, and not always by a tap here: the account came after
+  // the page, or the server did not take a star. The open Watchlist tab gets the
+  // rows it lacks and loses the ones somebody else took off. A row whose star was
+  // tapped here stays, so a second tap brings it back.
+  let _ownStar = false;
+  function starsFollow(before, watchlist) {
+    if (_ownStar) return;
+    const now = watchedSet(watchlist);
+    const row = (s) => main.querySelector(`#stocks-grid-host .stock-card[data-sym="${CSS.escape(s)}"]`);
+    if (filter.kind === "watchlist" && !aiSearchLoading
+      && ([...now].some(s => !before.has(s) && !row(s))
+        || [...before].some(s => !now.has(s) && row(s) && row(s).querySelector(".watchlist-toggle")?.getAttribute("aria-label") !== "Add"))) { renderList(); return; }
+    main.querySelectorAll("#stocks-grid-host .watchlist-toggle").forEach(b => {
+      const on = now.has(b.dataset.sym);
+      if (on === (b.getAttribute("aria-label") === "Add")) drawStar(b, on);
+    });
+  }
   // The number beside "Watchlist" follows the star; the rows stay as they are.
   function countWatched(watchlist) {
     const tab = main.querySelector('[data-kind="watchlist"]'), n = watchedSet(watchlist).size;
@@ -996,7 +1021,15 @@ export function renderStocks(main) {
     sync(root.querySelector("[data-m2-big]"), e.big, () => cards2(e.big, "m2_big"), cardInner2);
     sync(root.querySelector("[data-m2-movers]"), e.movers.list, () => moversInner2(e.movers), cardInner2);
     // Other rows than before: the fund list came and a fund is not on it any more.
-    sync(root.querySelector("[data-m2-watch]"), e.watch.list, () => watchRows2(e.watch.list), watchInner2);
+    const rows = root.querySelector("[data-m2-watch]");
+    sync(rows, e.watch.list, () => watchRows2(e.watch.list), watchInner2);
+    // The account can come after the page: then the part and its number show up.
+    if (rows) {
+      const all = rows.parentElement.querySelector('[data-m2-tab="watchlist"]'), words = `See all ${e.watch.total.toLocaleString("en-IN")}`;
+      rows.parentElement.hidden = !e.watch.total;
+      all.hidden = e.watch.total <= e.watch.list.length;
+      if (all.firstChild.data !== words) all.firstChild.data = words;
+    }
     const title = root.querySelector("[data-m2-movers-title]");
     const want = moversTitle2(e.movers);
     if (title && title.textContent !== want) title.textContent = want;
@@ -1157,13 +1190,15 @@ export function renderStocks(main) {
   // late-resolving callback that calls render() to decide whether
   // to skip a redundant render that would wipe hydrated cards.
   // Search helpers used by the box, the dropdown and the summary line.
-  let _wordTab = null;   // { from, to }: the tab typed words opened, and the one before
+  let _wordTab = null;   // { from, to, q }: the tab typed words opened, the one before, and the words when Enter did it
   function applyQueryKind(q) {
     const k = queryKind(q);
     if (k === "INDEX") ensureMfUniverseLoaded();   // the ETFs tab then lists the index mutual funds too
     const target = k === "MF" ? KIND_MF : k === "ETF" || k === "INDEX" ? KIND_ETF : null;
     // The words chose the tab ("index fund" opens ETFs). Other words give the
-    // student's own tab back, unless they tapped a tab since.
+    // student's own tab back, unless they tapped a tab since. More words behind
+    // the ones Enter was tapped on ("uti nifty 50", then "direct") stay there.
+    if (!target && _wordTab?.q && filter.kind === _wordTab.to && q.startsWith(_wordTab.q)) return false;
     const own = !target && _wordTab && filter.kind === _wordTab.to ? _wordTab.from : null;
     if (!target) _wordTab = null;
     const next = target || own;
@@ -1625,13 +1660,31 @@ export function renderStocks(main) {
       onFunds: () => { suggest.hide(); searchEl.blur(); showGoals(); },
       listCount: (q) => applyFilters(source(), { ...filter, q }, getState(), quoteCache).length,
       listName: () => (filter.sector !== "all" && filter.kind === KIND_EQUITY ? filter.sector : TAB_NAME[filter.kind] || "results"),
-      onSubmit: (q, r, showAll) => {
+      onSubmit: async function submit(q, r, showAll, waited = false) {
         if (onlyMeansFunds(q)) { suggest.hide(); searchEl.blur(); showGoals(); return; }
         if (!showAll && r?.strong && r.results[0]) { go("/stocks/" + encodeURIComponent(r.results[0].symbol)); return; }
         const inTab = applyFilters(source(), { ...filter, q }, getState(), quoteCache);
-        if (!inTab.length && !r?.results?.length && !r?.unread && q.split(/\s+/).length >= 2) { runAiSearch(q, render, showGoals); return; }
+        const words = q.split(/\s+/).length;
+        // The fund list is still on its way: it may be a fund's name, not a question or some other company.
+        if (!waited && words >= 2 && (r?.partial || (!r?.results?.length && !r?.unread)) && !isMfUniverseLoaded() && !_fundsFailed) {
+          await Promise.race([ensureMfUniverseLoaded(), new Promise((done) => setTimeout(done, 4000))]);
+          if (cancelled || filter.q.trim() !== q || aiSearchLoading) return;
+          return submit(q, searchStocks(q, getAllInstruments(), { filter: it => inFundSearch(it, q), priceOf: sym => livePrice(sym, quoteCache), changeOf: sym => liveChangePct(sym, quoteCache) }), showAll, true);
+        }
+        if (!inTab.length && !r?.results?.length && !r?.unread && words >= 2) { runAiSearch(q, render, showGoals); return; }
         suggest.hide();
         searchEl.blur();
+        // "uti nifty 50" names funds: the tab with most of them opens, and other
+        // words give this tab back. An index alone is explained where it was asked.
+        // Stocks of another sector than the chosen one are no reason to leave the tab.
+        const by = !inTab.length && filter.kind === KIND_EQUITY && !onlyIndex(q) && _lastSearch?.elsewhere?.by;
+        if (by && !by[KIND_EQUITY]) {
+          filter.kind = (by[KIND_MF] || 0) > (by[KIND_ETF] || 0) ? KIND_MF : KIND_ETF;
+          _wordTab = { from: KIND_EQUITY, to: filter.kind, q };
+          filter.q = q; filter.sector = "all"; visibleCount = PAGE_SIZE;
+          if (filter.kind === KIND_MF) loadFunds(); else leaveGoal();
+          render();
+        }
         main.querySelector("#stocks-grid-host")?.scrollIntoView({ behavior: "smooth", block: "start" });
       },
     });
@@ -2028,11 +2081,11 @@ export function renderStocks(main) {
         // diff in renderStocks() will detect the watchlist change and call
         // render() but the user already sees the star flip immediately
         // here, so no perceived lag.
-        if (isUi2()) wlBtn.classList.toggle("on", !wasWatched); else wlBtn.textContent = wasWatched ? "☆" : "★";
-        wlBtn.title = wasWatched ? "Add to watchlist" : "Remove from watchlist";
-        wlBtn.setAttribute("aria-label", wasWatched ? "Add" : "Remove");
+        drawStar(wlBtn, !wasWatched);
+        _ownStar = true;      // a share with two names changes the list twice
         if (wasWatched) watchedNames(getState().watchlist, sym).forEach(removeFromWatchlist);
         else addToWatchlist(sym);
+        _ownStar = false;
         return;
       }
       const card = e.target.closest(".stock-card[data-sym]");
@@ -2041,6 +2094,12 @@ export function renderStocks(main) {
       }
     };
   }
+}
+
+function drawStar(btn, on) {
+  if (isUi2()) btn.classList.toggle("on", on); else btn.textContent = on ? "★" : "☆";
+  btn.title = on ? "Remove from watchlist" : "Add to watchlist";
+  btn.setAttribute("aria-label", on ? "Remove" : "Add");
 }
 
 // " under ₹50", " from ₹100 to ₹200", or nothing.
@@ -2467,9 +2526,11 @@ function indexWord(q) {
   const t = q.trim().toLowerCase();
   if (/\bbank ?nif|nifty ?bank/.test(t)) return "Bank Nifty";
   if (/\bsensex\b/.test(t)) return "Sensex";
-  if (/\bnift/.test(t)) return /\b(it|pharma|auto|fmcg|metal|psu|private|midcap|smallcap|next)\b/.test(t) ? "This Nifty index" : "Nifty";
+  if (/\bnift/.test(t)) return /\b(it|pharma|auto|fmcg|metal|psu|private|midcap|smallcap|next)\b/.test(t) ? "This" : "Nifty";
   return "";
 }
+// "nifty midcap 150", "bank nifty": an index and no name beside it.
+const onlyIndex = (q) => !!indexWord(q) && q.toLowerCase().trim().split(/\s+/).every((w) => /^(nifty|banknifty|niftybank|nse|bse|sensex|bank|next|mid|small|large|cap|midcap|smallcap|it|auto|pharma|fmcg|metal|psu|private|index|\d+)$/.test(w));
 
 // "No matches" that never dead-ends: where else it is, a spelling fix, or Saathi.
 function searchEmptyHtml(q, kind) {
@@ -2485,14 +2546,15 @@ function searchEmptyHtml(q, kind) {
   // "nifty" was the most common search with no stock results (14 a week):
   // an index is not a stock, but ETFs that follow it are one tap away.
   const idx = indexWord(q);
-  const etfN = els?.by?.[KIND_ETF] || 0;
-  if (idx && kind === KIND_EQUITY && etfN) return `<div class="empty-state ss-empty-state"><span class="emoji">${lineIcon("pie", { size: 48 })}</span>
+  const etfN = els?.by?.[KIND_ETF] || 0, fundN = els?.by?.[KIND_MF] || 0, arrow = isUi2() ? "" : " →";
+  if (idx && kind === KIND_EQUITY && etfN && els.top[0]?.kind === KIND_ETF) return `<div class="empty-state ss-empty-state"><span class="emoji">${lineIcon("pie", { size: 48 })}</span>
       <h3>${escapeHtml(idx)} is an index, not a stock</h3>
       <p class="muted">An index is a list of companies, so you can't buy it directly. Index ETFs follow it and trade like a share.</p>
-      <p class="ss-empty-row"><button type="button" class="btn btn-primary btn-sm" data-ss-kind="${KIND_ETF}">See ${etfN.toLocaleString("en-IN")} ETFs for “${escapeHtml(q.trim())}”${isUi2() ? "" : " →"}</button></p>
+      <p class="ss-empty-row"><button type="button" class="btn btn-primary btn-sm" data-ss-kind="${KIND_ETF}">See ${etfN.toLocaleString("en-IN")} ${etfN === 1 ? "ETF" : "ETFs"} for “${escapeHtml(q.trim())}”${arrow}</button>
+        ${fundN ? `<button type="button" class="btn btn-ghost btn-sm" data-ss-kind="${KIND_MF}">See the mutual funds${arrow}</button>` : ""}</p>
     </div>`;
   return `<div class="empty-state ss-empty-state"><span class="emoji">${lineIcon("search", { size: 48 })}</span>
-      <h3>Nothing in ${escapeHtml(TAB_NAME[kind] || "this list")} for “${escapeHtml(q.trim())}”</h3>
+      <h3>Nothing in ${escapeHtml(kind === KIND_EQUITY && filter.sector !== "all" ? filter.sector : TAB_NAME[kind] || "this list")} for “${escapeHtml(q.trim())}”</h3>
       ${els ? `<p class="ss-empty-row">${Object.entries(els.by).map(([k, n]) =>
         `<button type="button" class="btn btn-ghost btn-sm" data-ss-kind="${escapeAttr(k)}">${n.toLocaleString("en-IN")} in ${escapeHtml(TAB_NAME[k] || k)}${els.top[0]?.kind === k ? ` · ${escapeHtml(els.top[0].kind === KIND_MF ? fundRowName(els.top[0]) : els.top[0].symbol)}` : ""}</button>`).join(" ")}</p>` : ""}
       ${r.didYouMean ? `<p class="ss-empty-row"><button type="button" class="btn btn-ghost btn-sm" data-ss-q="${escapeAttr(r.didYouMean)}">Did you mean “${escapeHtml(r.didYouMean)}”?</button></p>` : ""}

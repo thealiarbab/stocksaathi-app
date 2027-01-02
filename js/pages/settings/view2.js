@@ -54,7 +54,7 @@ export function profileCard2({ user, facts, initials, color, risk, risks }) {
 // stays null when none came (failed).
 export const waysWords = (user) => (!user.byGoogle ? "Email and password" : user.hasPassword ? "Google, or email and password" : "Google");
 export const passwordWords = (user, failed) => (user.hasPassword === null
-  ? words("Password", failed ? "We could not check if you have one. Tap to try again." : "Checking…")
+  ? words("Password", failed ? "Could not check. Tap to try again." : "Checking…")
   : user.hasPassword !== false ? words("Change password", "Signs out your other devices") : words("Set a password", "Lets you sign in with your email too"));
 
 export function accountCard2(user, failed = false) {

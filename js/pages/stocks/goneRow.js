@@ -1,12 +1,12 @@
 // A watched share that left the exchange, or a fund that left the fund list, in
-// the Watchlist: its name, "No longer listed" where the price stands, and the
+// the Watchlist: its name, "Not listed" where the price stands, and the
 // star that takes it off. It is drawn once: data-gone keeps the rows' observers
 // and the price polling away from it.
 import { icon } from "../../components/icons.js";
 import { escapeAttr, escapeHtml } from "../stock/html.js";
 import { rowLead2 } from "./view2.js";
 
-export const GONE = "No longer listed";
+export const GONE = "Not listed";
 
 const star = (sym, cls, mark) => `<button type="button" class="watchlist-toggle ${cls}" data-sym="${escapeAttr(sym)}" title="Remove from watchlist" aria-label="Remove from watchlist">${mark}</button>`;
 
