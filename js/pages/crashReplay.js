@@ -670,15 +670,15 @@ function renderReplay(main, scenario) {
     };
     window.addEventListener("crash-scenario-streaming", onStreaming);
     window.addEventListener("crash-scenario-updated", onUpdated);
-  }
-  // Replays saved before 2 January 2027 carry a number of days the coach wrote.
-  if (scenario.isCustom && scenario.frames?.length) {
-    scenario = { ...scenario, recoveryDays: daysToRecover(scenario.frames.map((f) => f.held)) };
     // Also clear the listeners if user navigates away.
     window.addEventListener("ss:navigate", () => {
       window.removeEventListener("crash-scenario-streaming", onStreaming);
       window.removeEventListener("crash-scenario-updated", onUpdated);
     }, { once: true });
+  }
+  // Replays saved before 2 January 2027 carry a number of days the coach wrote.
+  if (scenario.isCustom && scenario.frames?.length) {
+    scenario = { ...scenario, recoveryDays: daysToRecover(scenario.frames.map((f) => f.held)) };
   }
 
   const totalFrames = scenario.frames.length;
