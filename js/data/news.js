@@ -13,8 +13,8 @@
 // by newsTips.js, the server side is handlers/news.py.
 // =============================================================================
 
-export { getNews, labelSentiment, withUtm, withoutUtm, fmtRelativeTime, findSameStory } from "./newsFeed.js";
-export { nameCompanies, companiesOf, aboutOf, touches, storiesTouching } from "./newsAbout.js";
+export { getNews, labelSentiment, withUtm, withoutUtm, fmtRelativeTime, findSameStory, withoutTwins } from "./newsFeed.js";
+export { nameCompanies, companiesOf, aboutOf, touches, storiesTouching, homeStories } from "./newsAbout.js";
 export { getCompanyNews, reportedMove, latestSession } from "./companyNews.js";
 
 /** Loaded when first asked for: prices, indices and dividends come with it. */

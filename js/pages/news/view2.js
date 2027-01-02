@@ -1,8 +1,8 @@
 // =============================================================================
 // News, new look: five stories first, as cards with a picture. The student's own
 // stocks come first, then the watchlist, then the rest, never two about the same
-// company. A button opens all the others below them. One story is a sheet with
-// Saathi's note.
+// company. A button opens all the others below them, each event once. One story is
+// a sheet with Saathi's note.
 //
 // The feed, the outbound links, the count of reads and Saathi's notes are the
 // ones of js/pages/news.js. A note is asked for when a story is opened, not
@@ -15,7 +15,7 @@ import { getInstrument } from "../../data/universe.js";
 import { ensureUniverseLoaded } from "../../data/universeLoader.js";
 import { getQuoteBatch } from "../../data/marketData.js";
 import { quoteNow } from "../../data/splitDay.js";
-import { aboutOf, fmtRelativeTime, nameCompanies, touches } from "../../data/news.js";
+import { aboutOf, fmtRelativeTime, nameCompanies, touches, withoutTwins } from "../../data/news.js";
 import { formatPct, formatPrice, formatQty, deltaClass } from "../../money.js";
 import { icon } from "../../components/icons.js";
 import { morphHtml } from "../../components/morph.js";
@@ -84,10 +84,10 @@ function sortOut() {
   // Without the company list nothing is known about any story: the newest five.
   if (!known("RELIANCE")) top.splice(0, top.length, ...news.slice(0, FIVE));
   const lead = !top.length || rank(top[0]) === 2 ? "Buy a stock and its news comes first here" : rank(top[0]) === 0 ? "Your own stocks first" : "Your watchlist first";
-  sorted = { key, of: stories, top, rest: news.filter((n) => !top.includes(n)), sym, lead };
+  sorted = { key, of: stories, top, rest: withoutTwins(news.filter((n) => !top.includes(n)), top), sym, lead };
   return sorted;
 }
-const about = (sym) => stories.filter((n) => reach(n).includes(sym)).sort((a, b) => b.ts - a.ts);
+const about = (sym) => withoutTwins(stories.filter((n) => reach(n).includes(sym)).sort((a, b) => b.ts - a.ts));
 
 // ---- Drawing ------------------------------------------------------------------
 function cardHtml(n, big, sym) {

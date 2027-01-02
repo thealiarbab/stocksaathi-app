@@ -19,6 +19,7 @@
 // =============================================================================
 
 import { getAllInstruments, ensureUniverseLoaded } from "./universeLoader.js";
+import { withoutTwins } from "./newsFeed.js";
 import { ADVISERS, breather, buildMatcher, cleanName, couldName } from "./newsMatch.js";
 
 const words = (text) => new Set(text.trim().split(/\s+/));
@@ -175,6 +176,20 @@ export const companiesOf = (n) => known.get(n)?.list || [];
 export const aboutOf = (n) => companiesOf(n).filter((c) => c.isAbout).map((c) => c.sym);
 /** The companies it matters for: those, and the ones Saathi's note says it affects. */
 export const touches = (n) => [...new Set([...aboutOf(n), ...(n.take?.impacts || []).map((x) => x.ticker)])];
+
+/**
+ * The stories on Home: `mine` (what storiesTouching found for the stocks held),
+ * one per company. Where that leaves lines free that were full of the same
+ * company before, the latest other stories follow. No event twice.
+ */
+export function homeStories(all, mine, held, max = 5) {
+  const used = new Set();
+  const companyOf = (n) => touches(n).find((s) => held.includes(s)) || aboutOf(n)[0] || "";
+  const isNew = (n) => { const c = companyOf(n); if (c && used.has(c)) return false; used.add(c); return true; };
+  const own = withoutTwins(mine).filter(isNew);
+  const rest = own.length < Math.min(mine.length, max) || !mine.length ? withoutTwins(all.filter((n) => !mine.includes(n)), own).filter(isNew) : [];
+  return [...own, ...rest].slice(0, mine.length ? Math.min(mine.length, max) : max);
+}
 
 /** The stories that matter for these stocks, in their order. Only stories that
  *  could name one of them are read, which is a small part of a long list. */

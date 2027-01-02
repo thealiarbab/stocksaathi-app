@@ -66,6 +66,24 @@ function storyWords(h) {
   return new Set(String(h || "").toLowerCase().replace(/[’']/g, "").split(/[^a-z0-9]+/)
     .filter(w => w.length >= 3 && !STORY_STOP.has(w)));
 }
+/** These stories in their order, without one that another paper has already told
+ *  in this list or in `above`. The same test as findSameStory, quick enough for
+ *  the whole feed. */
+export function withoutTwins(stories, above = []) {
+  const byWord = new Map();   // word -> the shown stories with it in the headline
+  const show = (n, w) => { const x = { n, size: w.size || 1 }; for (const word of w) { if (!byWord.has(word)) byWord.set(word, []); byWord.get(word).push(x); } };
+  const isTold = (n, w) => {
+    if (w.size < 2) return false;
+    const shared = new Map();
+    for (const word of w) for (const x of byWord.get(word) || []) shared.set(x, (shared.get(x) || 0) + 1);
+    for (const [x, k] of shared) {
+      if (k >= 3 && k / Math.min(w.size, x.size) >= 0.4 && x.n.source !== n.source && Math.abs((x.n.ts || 0) - (n.ts || 0)) <= 48 * 3_600_000) return true;
+    }
+    return false;
+  };
+  for (const n of above) show(n, storyWords(n.headline));
+  return stories.filter((n) => { const w = storyWords(n.headline); if (isTold(n, w)) return false; show(n, w); return true; });
+}
 export function findSameStory(item, items, max = 4) {
   const mine = storyWords(item.headline);
   if (mine.size < 2) return [];

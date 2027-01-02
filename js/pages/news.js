@@ -2,7 +2,7 @@
 // NEWS: the latest Indian market headlines with Saathi's note on each.
 // =============================================================================
 
-import { getNews, nameCompanies, aboutOf, touches, fmtRelativeTime, labelSentiment, withUtm, withoutUtm, findSameStory } from "../data/news.js";
+import { getNews, nameCompanies, aboutOf, touches, fmtRelativeTime, labelSentiment, withUtm, withoutUtm, findSameStory, withoutTwins } from "../data/news.js";
 import { track } from "../features/track.js";
 import { getState, subscribe } from "../state.js";
 import { aiLang } from "../features/aiLang.js";
@@ -175,29 +175,38 @@ async function loadNews(main, token, force = false) {
   if (!token.cancelled) render(main);
 }
 
+// The list on the page: an event that several papers report stands there once.
+// newsCache keeps them all, Saathi's note is written from every report.
+let once = { of: null, list: [] };
+function shownNews() {
+  if (once.of !== newsCache) once = { of: newsCache, list: withoutTwins(newsCache) };
+  return once.list;
+}
+
 function render(main) {
   const state = getState();
+  const newsList = shownNews();
   const holdings = Object.keys(state.holdings || {});
   const wl = state.watchlist || [];
 
-  let visible = newsCache;
+  let visible = newsList;
   if (filter === "holdings") {
     if (holdings.length === 0) {
       visible = [];
     } else {
-      visible = newsCache.filter(n => touches(n).some(s => holdings.includes(s)));
+      visible = newsList.filter(n => touches(n).some(s => holdings.includes(s)));
     }
   } else if (filter === "watchlist") {
     if (wl.length === 0) {
       visible = [];
     } else {
-      visible = newsCache.filter(n => touches(n).some(s => wl.includes(s)));
+      visible = newsList.filter(n => touches(n).some(s => wl.includes(s)));
     }
   }
 
-  const countAll = newsCache.length;
-  const countHoldings = holdings.length ? newsCache.filter(n => touches(n).some(s => holdings.includes(s))).length : 0;
-  const countWatchlist = wl.length ? newsCache.filter(n => touches(n).some(s => wl.includes(s))).length : 0;
+  const countAll = newsList.length;
+  const countHoldings = holdings.length ? newsList.filter(n => touches(n).some(s => holdings.includes(s))).length : 0;
+  const countWatchlist = wl.length ? newsList.filter(n => touches(n).some(s => wl.includes(s))).length : 0;
 
   main.innerHTML = `
     <div style="margin-bottom: var(--sp-5);">

@@ -70,5 +70,24 @@ const feed = ["Story of today", "Story of December"].map((h, i) => ({ h, s: "", 
 globalThis.fetch = async (url) => (String(url).startsWith("/api/news") ? json({ ok: true, items: feed }) : new Response("", { status: 404 }));
 ok("only the note of this week comes from the browser", (await fetchStories()).map((x) => x.take?.tldr || null), [OLD.tldr, null]);
 
+// ---- The same event once
+const { homeStories, withoutTwins, findSameStory } = await import("../js/data/news.js");
+const at = (h, source, ago, syms = []) => ({ headline: h, source, url: `https://example.test/${ago}`, ts: Date.now() - ago * 3_600_000, take: { impacts: syms.map((ticker) => ({ ticker })) } });
+const outage = [["ICICI Bank outage leaves customers unable to log in", "Mint"], ["ICICI Bank customers face outage, unable to open app", "The Hindu"],
+  ["ICICI Bank app outage: customers complain", "Business Today"], ["ICICI Bank says outage is over, customers can log in", "CNBC-TV18"]].map(([h, s], i) => at(h, s, 20 + i, ["ICICIBANK"]));
+const reliance = at("Reliance opens a battery plant in Jamnagar", "Mint", 30, ["RELIANCE"]);
+const others = [at("Rupee closes at a new low against the dollar", "Mint", 1), at("Rupee closes at new low versus the dollar", "The Hindu", 2), at("Monsoon deficit narrows to four percent", "Mint", 3),
+  at("Cabinet clears a new port in Kerala", "Mint", 4), at("Steel output rises in December", "Mint", 5)];
+const all = [...others, ...outage, reliance];
+ok("Home: one story per company, then others, no event twice", homeStories(all, [...outage, reliance], ["ICICIBANK", "RELIANCE"]).map((x) => all.indexOf(x)), [5, 9, 0, 2, 3]);
+ok("Home: a story alone stays alone", homeStories(all, [reliance], ["RELIANCE"]), [reliance]);
+ok("Home: nothing held, the newest without twins", homeStories(all, [], []).map((x) => all.indexOf(x)), [0, 2, 3, 4, 5]);
+ok("the long list: a story and its twins at other papers once", withoutTwins([...outage, reliance]), [outage[0], reliance]);
+ok("nor one that stands above the list", withoutTwins(outage.slice(1), [outage[0]]), []);
+ok("the same paper's own follow-up stays", withoutTwins([outage[0], { ...outage[1], source: "Mint" }]).length, 2);
+// The fast way finds what findSameStory finds.
+const slow = []; for (const x of all) if (!findSameStory(x, slow).length) slow.push(x);
+ok("same answer as findSameStory", withoutTwins(all), slow);
+
 say(`Saathi's notes on stories: ${n} checks passed`);
 process.exit(0);
