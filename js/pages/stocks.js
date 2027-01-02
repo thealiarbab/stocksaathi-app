@@ -2531,7 +2531,7 @@ function searchEmptyHtml(q, kind) {
         ${fundN ? `<button type="button" class="btn btn-ghost btn-sm" data-ss-kind="${KIND_MF}">See the mutual funds${arrow}</button>` : ""}</p>
     </div>`;
   return `<div class="empty-state ss-empty-state"><span class="emoji">${lineIcon("search", { size: 48 })}</span>
-      <h3>Nothing in ${escapeHtml(TAB_NAME[kind] || "this list")} for “${escapeHtml(q.trim())}”</h3>
+      <h3>Nothing in ${escapeHtml(kind === KIND_EQUITY && filter.sector !== "all" ? filter.sector : TAB_NAME[kind] || "this list")} for “${escapeHtml(q.trim())}”</h3>
       ${els ? `<p class="ss-empty-row">${Object.entries(els.by).map(([k, n]) =>
         `<button type="button" class="btn btn-ghost btn-sm" data-ss-kind="${escapeAttr(k)}">${n.toLocaleString("en-IN")} in ${escapeHtml(TAB_NAME[k] || k)}${els.top[0]?.kind === k ? ` · ${escapeHtml(els.top[0].kind === KIND_MF ? fundRowName(els.top[0]) : els.top[0].symbol)}` : ""}</button>`).join(" ")}</p>` : ""}
       ${r.didYouMean ? `<p class="ss-empty-row"><button type="button" class="btn btn-ghost btn-sm" data-ss-q="${escapeAttr(r.didYouMean)}">Did you mean “${escapeHtml(r.didYouMean)}”?</button></p>` : ""}

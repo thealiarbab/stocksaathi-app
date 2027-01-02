@@ -4838,7 +4838,7 @@ def google_password(browser):
     b = page.evaluate(ROW)
     shot(page, "set-new-first-sheet")
     check("an answer after the tap opens the form for a first password", not page.locator("#pw-cur").count() and b["text"].startswith("Set a password") and b["ways"] == "Google", b)
-    check("the row stays the same one", a["same"] and b["same"], [a, b])
+    check("the row stays the same one, and its words without an answer take no second line", a["same"] and b["same"] and a["h"] == b["h"] and a["below"] == b["below"], [a, b])
     _type_password(page)
     page.wait_for_function("() => !document.querySelector('#pw-form')", timeout=8000)
     until(page, "() => /Change password/.test(document.querySelector('[data-password]').innerText)")
@@ -4891,6 +4891,8 @@ def google_password_old(browser):
     gap = page.evaluate("""() => { const h = document.querySelector('#pw-box h3'), up = document.querySelector('#pw-box').previousElementSibling;
       return [Math.round(h.getBoundingClientRect().top - up.getBoundingClientRect().bottom), ...[...document.querySelectorAll('.st-h3')].map((x) => getComputedStyle(x).marginTop)]; }""")
     check("there is space above Change password", gap[0] >= 16, gap)
+    lines = page.evaluate("() => { const b = document.querySelector('#pw-box'); return [getComputedStyle(b.previousElementSibling).borderBottomStyle, ...[...b.parentElement.querySelectorAll('.settings-row')].slice(0, 2).map((x) => getComputedStyle(x).borderBottomStyle)]; }")
+    check("one line above it, not two, and the rows before keep theirs", lines == ["none", "solid", "solid"], lines)
     check("only this part is drawn again", page.evaluate("document.contains(window.__card) && window.__card.contains(document.querySelector('#pw-cur'))"))
     check("no script errors", not page.errors, page.errors)
     page.context.close()
@@ -5068,7 +5070,7 @@ def search_enter(browser):
         tab = page.evaluate("() => { const on = [...document.querySelectorAll('[data-kind]')].find((b) => b.getAttribute('aria-selected') === 'true' || b.classList.contains('on') || b.classList.contains('active')); return on?.dataset.kind; }")
         shot(page, "enter-sector-%d" % look2)
         check(name + ": cement with a bank sector chosen stays with the stocks", tab == "EQUITY", [tab, s["rows"][:3], s["text"]])
-        check(name + ": and says where the others are", "Stocks" in s["text"] and not s["rows"], s["text"])
+        check(name + ": and says where the others are", "in Stocks" in s["text"] and "Nothing in Stocks" not in s["text"] and not s["rows"], s["text"])
         check(name + ": no script errors", not page.errors, page.errors)
         page.context.close()
 
