@@ -71,6 +71,8 @@ function isSpeaking(text, hit) {
 // ---- Only an example ----------------------------------------------------------------
 // A headline about the market or about a number of things nobody named.
 const ROUNDUP = /\b(?:sensex|nifty|markets|stock market|d-street|dalal street|wall street)\b|\b(?:\d+|two|three|four|five|six|seven|eight|nine|ten|several|these|top|best)\s+(?:[\w-]+\s+){0,3}(?:stocks|funds|companies|firms|banks|nbfcs|lenders|ipos|airlines|picks|names)\b/i;
+// A list of prices, rates or opening days: the shops and banks in it are examples.
+const PRICE_LIST = /^(?:today['’]s\s+)?(?:gold|silver)(?:\s*(?:,|&|and)\s*(?:gold|silver))?\s+(?:rates?|prices?)\b|^(?:bank\s+)?(?:fds?|fixed deposits?)\s+(?:interest\s+)?rates?\b|\bbranches\s+(?:closed|open)\b|\bbank\s+holidays?\b/i;
 /** The company a sentence begins with: "Stylam Industries will split ...". */
 function isSubject(text, hit) {
   const start = Math.max(...[...text.slice(0, hit.from).matchAll(/[.!?|]\s+/g)].map((m) => m.index + m[0].length), 0);
@@ -105,7 +107,8 @@ export function readStory({ headline = "", summary = "" }, match, info = () => (
       // the beginning of the name.
       const two = cleanName(name).toLowerCase().split(" ").slice(0, 2).join(" ");
       const isBegun = !inHeadline && two.length >= 7 && two.includes(" ") && head.includes(two);
-      hits.push({ sym: hit.sym, inHeadline, isBegun, isAbout: !isQuoted && (inHeadline || isBegun || isSubject(piece, hit)) });
+      const isListed = PRICE_LIST.test(headline) && !(inHeadline && OWN_NEWS.test(after));
+      hits.push({ sym: hit.sym, inHeadline, isBegun, isAbout: !isQuoted && !isListed && (inHeadline || isBegun || isSubject(piece, hit)) });
     }
   };
   look(headline, true);

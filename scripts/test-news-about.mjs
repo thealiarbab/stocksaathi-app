@@ -76,6 +76,13 @@ BHARTIARTL ETERNAL SBIN | HDFC Mutual Fund: Eternal, SBI, Bharti Airtel among to
 PRISMOYO | OYO share price zooms 18%, up 37% against issue price |
 EASEMYTRIP SPICEJET | Flight cancelled but no alert? Consumer forum orders SpiceJet, EaseMyTrip to pay over 50,000 |
 - | Karnataka shares water with Tamil Nadu |
+- | Gold rate today Noida: 22K and 24K prices at Tanishq, Kalyan Jewellers on January 1 |
+- | Gold rates today in Chennai | Tanishq sold 22K gold at Rs 12,000 a gram.
+TITAN | Titan shares slip 3% as gold rate hits a record |
+TITAN | Gold rate at a record: Titan shares slip 3% |
+- | Are SBI, HDFC, ICICI and PNB branches closed on New Year's Day? |
+- | FD Interest Rates 2027: 5 private banks that beat SBI, HDFC Bank, ICICI Bank |
+SBIN | SBI cuts FD interest rates by 25 basis points |
 `.trim().split("\n").map((l) => { const [right, headline, summary] = l.split(" | ").map((x) => x.replace(/\s*\|\s*$/, "").trim()); return { right: right === "-" ? [] : right.split(" ").filter((s) => onList.has(s)), headline, summary: summary || "" }; });
 
 if (!(await ensureUniverseLoaded())) throw new Error("the list of companies was not taken");
