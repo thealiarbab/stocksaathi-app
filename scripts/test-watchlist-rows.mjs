@@ -82,7 +82,7 @@ check("Explore's watchlist says it too", () => { const html = watchInner2({ inst
 
 // ---- What the page does with the rows
 const page = src("js/pages/stocks.js"), more = src("js/pages/more.js");
-check("Explore draws its watchlist anew when other rows belong there", () => assert.match(page, /sync\(root\.querySelector\("\[data-m2-watch\]"\), e\.watch\.list,/));
+check("Explore draws its watchlist anew when other rows belong there", () => assert.match(page, /rows = root\.querySelector\("\[data-m2-watch\]"\);\s+sync\(rows, e\.watch\.list,/));
 check("no count goes by the raw list", () => { for (const s of [page, more]) assert.doesNotMatch(s, /watchlist(?: \|\| \[\]\))?\)?\.length \|\| ""|Watchlist \(\$\{state\.watchlist\.length|watchlist: state\.watchlist\.length|total: state\.watchlist\.length/); });
 check("no observer and no price for a row that is gone", () => {
   assert.doesNotMatch(page, /querySelectorAll\("\.stock-card\[data-sym\]"\)/);

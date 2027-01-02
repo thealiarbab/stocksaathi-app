@@ -5873,6 +5873,7 @@ button.ss-pill-x:hover { border-color: var(--brand); }
 .ss-note { font-size: var(--text-xs); color: var(--text-muted); margin: -4px 0 var(--sp-3); max-width: 70ch; }
 .ss-empty-state .ss-empty-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
 .ss-empty-row .btn { max-width: 100%; height: auto; white-space: normal; }
+#stocks-grid-host { scroll-margin-top: calc(var(--nav-h) + 12px); }   /* Enter in the search box brings it up */
 @media (max-width: 640px) {
   .stocks-toolbar .input-prefix { max-width: none; flex-basis: 100%; }
   .ss-hit .ss-sym { display: none; }

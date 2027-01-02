@@ -4694,6 +4694,205 @@ def explore_gone_fund(browser):
     page.context.close()
 
 
+GRID = """() => { const g = document.querySelector('#stocks-grid-host'), box = document.querySelector('#stocks-search'), all = [...document.querySelectorAll('#stocks-grid-host [data-sym].stock-card')];
+  return { rows: all.map((e) => e.dataset.sym), names: all.map((e) => e.innerText.split('\\n').slice(0, 3).join(' ')), q: box.value, focus: document.activeElement === box, same: box === (window.__box ||= box),
+    at: [box.selectionStart, box.selectionEnd], text: g ? g.innerText.replace(/\\s+/g, ' ').trim().slice(0, 300) : '',
+    said: document.querySelector('.ai-search-result-card, .m2-ai')?.innerText.replace(/\\s+/g, ' ') || '', wide: document.documentElement.scrollWidth - innerWidth }; }"""
+PHONES = {"matches": ["DIXON", "KAYNES", "SYRMA"], "rationale": "These companies make phones or parts of phones."}
+
+
+GRID = """() => { const g = document.querySelector('#stocks-grid-host'), box = document.querySelector('#stocks-search'), all = [...document.querySelectorAll('#stocks-grid-host [data-sym].stock-card')];
+  return { rows: all.map((e) => e.dataset.sym), names: all.map((e) => e.innerText.split('\\n').slice(0, 3).join(' ')), q: box.value, focus: document.activeElement === box, same: box === (window.__box ||= box),
+    at: [box.selectionStart, box.selectionEnd], text: g ? g.innerText.replace(/\\s+/g, ' ').trim().slice(0, 300) : '',
+    said: document.querySelector('.ai-search-result-card, .m2-ai')?.innerText.replace(/\\s+/g, ' ') || '', wide: document.documentElement.scrollWidth - innerWidth }; }"""
+PHONES = {"matches": ["DIXON", "KAYNES", "SYRMA"], "rationale": "These companies make phones or parts of phones."}
+
+
+GRID = """() => { const g = document.querySelector('#stocks-grid-host'), box = document.querySelector('#stocks-search'), all = [...document.querySelectorAll('#stocks-grid-host [data-sym].stock-card')];
+  return { rows: all.map((e) => e.dataset.sym), names: all.map((e) => e.innerText.split('\\n').slice(0, 3).join(' ')), q: box.value, focus: document.activeElement === box, same: box === (window.__box ||= box),
+    at: [box.selectionStart, box.selectionEnd], text: g ? g.innerText.replace(/\\s+/g, ' ').trim().slice(0, 300) : '',
+    said: document.querySelector('.ai-search-result-card, .m2-ai')?.innerText.replace(/\\s+/g, ' ') || '', wide: document.documentElement.scrollWidth - innerWidth }; }"""
+PHONES = {"matches": ["DIXON", "KAYNES", "SYRMA"], "rationale": "These companies make phones or parts of phones."}
+
+
+GRID = """() => { const g = document.querySelector('#stocks-grid-host'), box = document.querySelector('#stocks-search'), all = [...document.querySelectorAll('#stocks-grid-host [data-sym].stock-card')];
+  return { rows: all.map((e) => e.dataset.sym), names: all.map((e) => e.innerText.split('\\n').slice(0, 3).join(' ')), q: box.value, focus: document.activeElement === box, same: box === (window.__box ||= box),
+    at: [box.selectionStart, box.selectionEnd], text: g ? g.innerText.replace(/\\s+/g, ' ').trim().slice(0, 300) : '',
+    said: document.querySelector('.ai-search-result-card, .m2-ai')?.innerText.replace(/\\s+/g, ' ') || '', wide: document.documentElement.scrollWidth - innerWidth }; }"""
+PHONES = {"matches": ["DIXON", "KAYNES", "SYRMA"], "rationale": "These companies make phones or parts of phones."}
+
+
+GRID = """() => { const g = document.querySelector('#stocks-grid-host'), box = document.querySelector('#stocks-search'), all = [...document.querySelectorAll('#stocks-grid-host [data-sym].stock-card')];
+  return { rows: all.map((e) => e.dataset.sym), names: all.map((e) => e.innerText.split('\\n').slice(0, 3).join(' ')), q: box.value, focus: document.activeElement === box, same: box === (window.__box ||= box),
+    at: [box.selectionStart, box.selectionEnd], text: g ? g.innerText.replace(/\\s+/g, ' ').trim().slice(0, 300) : '',
+    said: document.querySelector('.ai-search-result-card, .m2-ai')?.innerText.replace(/\\s+/g, ' ') || '', wide: document.documentElement.scrollWidth - innerWidth }; }"""
+PHONES = {"matches": ["DIXON", "KAYNES", "SYRMA"], "rationale": "These companies make phones or parts of phones."}
+
+
+def _search(browser, look2, w=360, h=740, path="/stocks"):
+    """Markets with Saathi's search answered here. page.wait: keeps the answers in page.held instead."""
+    ctx = new_context(browser, BASE, w, h)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+    ctx.route(re.compile(r"/api/ai\?op=search-snapshot"), lambda r: r.continue_())
+    page = ctx.new_page()
+    page.errors, page.held, page.wait, page.asked = [], [], False, []
+
+    def ask(route):
+        page.asked.append(json.loads(route.request.post_data)["query"])
+        page.held.append(route) if page.wait else json_route(route, PHONES)
+    ctx.route(re.compile(r"/api/ai\?op=market-search"), ask)
+    page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+    page.goto(BASE + path, wait_until="domcontentloaded")
+    page.wait_for_selector("#stocks-search", timeout=45000)
+    until(page, "async () => (await import('/js/data/universeLoader.js')).getAllInstruments().length > 15000 && (await import('/js/features/stockSearch.js')).searchSnapshotReady()", timeout=45000)
+    page.wait_for_timeout(800)
+    return page
+
+
+def _write(page, words, enter=False):
+    """Writes over what stands in the box, as a student does."""
+    page.locator("#stocks-search").click()
+    page.locator("#stocks-search").press("Control+a")
+    page.keyboard.type(words, delay=45)
+    page.wait_for_timeout(700)
+    if enter:
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(900)
+
+
+def _ask(page):
+    """Asks Saathi the way the screen offers it: the row under the box, or the button beside it."""
+    row = page.locator(".ss-row", has_text="Ask Saathi")
+    (row.first if row.count() and row.first.is_visible() else page.locator("#ask-saathi-btn")).click()
+
+
+def search_over_answer(browser):
+    print("\n-- Markets: other words typed over Saathi's answer, both looks")
+    for look2, w, h in ((0, 360, 740), (1, 360, 740), (0, 1366, 768), (1, 1366, 768)):
+        name = "%s look %d" % ("new" if look2 else "old", w)
+        page = _search(browser, look2, w, h)
+        _write(page, "companies that make phones")
+        _ask(page)
+        page.wait_for_function("() => document.querySelectorAll('#stocks-grid-host [data-sym]').length === 3", timeout=15000)
+        a = page.evaluate(GRID)
+        shot(page, "ask-%d-%d" % (look2, w))
+        check(name + ": Saathi's three companies are the list", a["rows"] == PHONES["matches"] and "phones" in a["said"], a)
+        page.evaluate("window.__box = document.querySelector('#stocks-search')")
+        _write(page, "tata steel")
+        b = page.evaluate(GRID)
+        shot(page, "ask-over-%d-%d" % (look2, w))
+        check(name + ": new words give a new list and the answer is gone", b["rows"][:1] == ["TATASTEEL"] and "DIXON" not in b["rows"] and not b["said"], [b["rows"][:4], b["said"]])
+        check(name + ": the words are whole and the cursor stays at their end", b["q"] == "tata steel" and b["focus"] and b["at"] == [10, 10], [b["q"], b["focus"], b["at"]])
+        check(name + ": " + ("the box is the same one, the keyboard stays up" if look2 else "nothing sticks out"), b["same"] if look2 else b["wide"] <= 0, b)
+        # The same while the answer is still on its way.
+        page.wait = True
+        _write(page, "companies that make phones")
+        _ask(page)
+        page.wait_for_timeout(500)
+        shot(page, "asking-%d-%d" % (look2, w))
+        _write(page, "infosys")
+        for r in page.held:
+            try:
+                json_route(r, PHONES)
+            except Exception:
+                pass       # the page has dropped the question already
+        page.wait_for_timeout(700)
+        c = page.evaluate(GRID)
+        check(name + ": typed while he waits: a late answer changes nothing", c["rows"][:1] == ["INFY"] and "DIXON" not in c["rows"] and c["q"] == "infosys" and c["focus"] and c["at"] == [7, 7], c)
+        check(name + ": and Ask Saathi can be tapped again", page.locator("#ask-saathi-btn").is_enabled() if page.locator("#ask-saathi-btn").count() else not look2)
+        check(name + ": no script errors", not page.errors, page.errors)
+        page.context.close()
+
+
+def search_words(browser):
+    print("\n-- Markets: what single words open, both looks")
+    for look2, w, h in ((1, 360, 740), (0, 360, 740)):
+        name = "new look" if look2 else "old look"
+        page = _search(browser, look2, w, h)
+        go = "(to) => { const a = document.createElement('a'); a.href = to; document.body.append(a); a.click(); a.remove(); }"
+        _write(page, "companies that make phones")
+        _ask(page)
+        page.wait_for_function("() => document.querySelectorAll('#stocks-grid-host [data-sym]').length === 3", timeout=15000)
+        page.evaluate(go, "/stocks/TCS")
+        page.wait_for_function("() => location.pathname === '/stocks/TCS'")
+        page.wait_for_timeout(1500)
+        page.evaluate(go, "/stocks?q=under%20500")
+        page.wait_for_selector("#stocks-grid-host [data-sym]", timeout=20000)
+        page.wait_for_timeout(1500)
+        a = page.evaluate(GRID)
+        shot(page, "under500-%d" % look2)
+        prices = page.evaluate("() => [...document.querySelectorAll('#stocks-grid-host .stock-price')].map((e) => e.textContent.trim()).filter(Boolean)")
+        check(name + ": a link with other words drops the old answer", not a["said"] and a["q"] == "under 500" and len(a["rows"]) > 20, [a["said"], a["q"], len(a["rows"])])
+        check(name + ": all are under 500, with two decimals", len(prices) >= 4 and all(re.fullmatch(r"₹\d{1,3}\.\d\d", p) for p in prices), prices[:8])
+        _write(page, "रिलायंस")
+        b = page.evaluate(GRID)
+        shot(page, "hindi-%d" % look2)
+        check(name + ": a Hindi word shows no list and says how to write it", not b["rows"] and "English" in b["text"], [b["rows"][:3], b["text"]])
+
+        for words, want in (("uti nifty 50", "list"), ("oil", None), ("pharma etf", "list"), ("infosys limited", "INFY")):
+            page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+            page.wait_for_selector("#stocks-search", timeout=45000)
+            until(page, "async () => (await import('/js/data/universeLoader.js')).getAllInstruments().length > 15000 && (await import('/js/features/stockSearch.js')).searchSnapshotReady()", timeout=45000)
+            page.wait_for_timeout(500)
+            n = len(page.asked)
+            _write(page, words, enter=True)
+            at = unquote(page.evaluate("location.pathname"))
+            s = page.evaluate(GRID) if at == "/stocks" else {"rows": [], "names": []}
+            print("    ", words, "->", at, s["names"][:4], len(s["rows"]), "asked" if len(page.asked) > n else "")
+            if look2:
+                shot(page, "enter-" + words.replace(" ", "-"))
+            if words == "uti nifty 50":
+                check(name + ": Enter on uti nifty 50 is the UTI fund, not Maruti", "MARUTI" not in at and (at.startswith("/stocks/MF_") or (len(s["rows"]) >= 2 and "UTI Nifty 50" in s["names"][0])), [at, s["names"][:3]])
+            elif words == "oil":
+                check(name + ": Enter on oil lists the industry with Oil India first", s["rows"][:1] == ["OIL"] and len(s["rows"]) > 10, [at, s["names"][:3]])
+                top = page.evaluate("document.querySelector('#stocks-grid-host').getBoundingClientRect().top - document.querySelector('#nav-root').getBoundingClientRect().bottom")
+                check(name + ": the list stands below the top bar, not under it", top >= 0, top)
+            elif words == "pharma etf":
+                check(name + ": Enter on pharma etf lists the ETFs", len(s["rows"]) >= 2 and "PHARMABEES" in s["rows"], [at, s["rows"][:5]])
+            else:
+                check(name + ": Enter on infosys limited opens Infosys", at == "/stocks/INFY", at)
+            check(name + ": " + words + " asks no AI", len(page.asked) == n, page.asked)
+        check(name + ": no script errors", not page.errors, page.errors)
+        page.context.close()
+
+
+def search_chips(browser):
+    print("\n-- Markets: a chip taken off, and the links of the index pages, both looks")
+    for look2 in (1, 0):
+        name = "new look" if look2 else "old look"
+        page = _search(browser, look2)
+        _write(page, "top 10 gainers")
+        a = page.evaluate(GRID)
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(1200)
+        chips = page.locator("#stocks-grid-host [data-ss-chip]")
+        words = chips.all_inner_texts()
+        shot(page, "chips-%d" % look2)
+        check(name + ": top 10 gainers shows its words as chips", len(words) >= 1 and len(a["rows"]) >= 1, [words, a["text"]])
+        chips.first.click()
+        page.wait_for_timeout(700)
+        b = page.evaluate(GRID)
+        shot(page, "chip-off-%d" % look2)
+        print("    ", words, "->", repr(b["q"]), page.locator("#stocks-grid-host [data-ss-chip]").all_inner_texts(), b["text"][:120])
+        # Nothing is left of these words: the plain page, not a list for "top 10".
+        check(name + ": the chip taken off leaves no odd words behind", b["q"] == "" and (b["rows"] or page.locator("#m2-explore .m2-card").count() >= 6), [b["q"], b["text"]])
+        for q, want in (("nifty midcap 150", "Midcap 150"), ("nifty 100 quality 30", "Quality 30")):
+            page.goto(BASE + "/stocks?q=" + q.replace(" ", "%20"), wait_until="domcontentloaded")
+            page.wait_for_selector('[data-ss-kind="MF"]', timeout=45000)
+            page.wait_for_timeout(800)
+            a = page.evaluate(GRID)
+            shot(page, "idx-tab-%s-%d" % (q.replace(" ", "-"), look2))
+            check(name + ": " + q + " says it is an index and where its ETFs and funds are", "is an index, not a stock" in a["text"] and re.search(r"See \d+ ETFs? for", a["text"]) and re.search(r"See the mutual funds", a["text"]), a["text"])
+            page.locator('[data-ss-kind="MF"]').click()
+            page.wait_for_timeout(1500)
+            c = page.evaluate(GRID)
+            shot(page, "idx-%s-%d" % (q.replace(" ", "-"), look2))
+            print("    ", q, "->", c["names"][:4], len(c["rows"]))
+            check(name + ": /stocks?q=" + q + " finds the funds of that index", len(c["rows"]) >= 2 and want.lower() in " ".join(c["names"][:3]).lower(), [c["names"][:4], c["text"][:160]])
+        check(name + ": no script errors", not page.errors, page.errors)
+        page.context.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -4702,7 +4901,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old, watch_gone_old, watch_gone_new, explore_gone_fund, watchlist_late):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old, watch_gone_old, watch_gone_new, explore_gone_fund, watchlist_late, search_over_answer, search_words, search_chips):
                 if not only or part.__name__ in only:
                     # A part that stops in the middle counts as a fault; the others still run.
                     try:

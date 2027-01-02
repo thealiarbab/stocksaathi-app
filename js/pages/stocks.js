@@ -382,7 +382,9 @@ export function renderStocks(main) {
   const onMfLoaded = () => {
     if (cancelled) return;
     if (!pageReady()) { render(); return; }
-    if (filter.kind === KIND_MF || (filter.q && queryKind(filter.q) === "INDEX")
+    // Nothing found for the typed words: there may be funds of that name now.
+    const nothing = filter.q.trim() && !aiSearch && !aiSearchLoading && !main.querySelector("#stocks-grid-host [data-sym]");
+    if (nothing || filter.kind === KIND_MF || (filter.q && queryKind(filter.q) === "INDEX")
       || ((filter.kind === "watchlist" || exploreOn()) && getState().watchlist.some(s => s.startsWith("MF_")))) renderList();
     if (fundFamiliesReady()) onFundFamilies();
   };
@@ -1646,6 +1648,16 @@ export function renderStocks(main) {
         if (!inTab.length && !r?.results?.length && !r?.unread && q.split(/\s+/).length >= 2) { runAiSearch(q, render, showGoals); return; }
         suggest.hide();
         searchEl.blur();
+        // "uti nifty 50" names funds: the tab with most of them opens, and other
+        // words give this tab back. An index alone is explained where it was asked.
+        const by = !inTab.length && filter.kind === KIND_EQUITY && !onlyIndex(q) && _lastSearch?.elsewhere?.by;
+        if (by) {
+          filter.kind = (by[KIND_MF] || 0) > (by[KIND_ETF] || 0) ? KIND_MF : KIND_ETF;
+          _wordTab = { from: KIND_EQUITY, to: filter.kind };
+          filter.q = q; filter.sector = "all"; visibleCount = PAGE_SIZE;
+          if (filter.kind === KIND_MF) loadFunds(); else leaveGoal();
+          render();
+        }
         main.querySelector("#stocks-grid-host")?.scrollIntoView({ behavior: "smooth", block: "start" });
       },
     });
@@ -2481,9 +2493,11 @@ function indexWord(q) {
   const t = q.trim().toLowerCase();
   if (/\bbank ?nif|nifty ?bank/.test(t)) return "Bank Nifty";
   if (/\bsensex\b/.test(t)) return "Sensex";
-  if (/\bnift/.test(t)) return /\b(it|pharma|auto|fmcg|metal|psu|private|midcap|smallcap|next)\b/.test(t) ? "This Nifty index" : "Nifty";
+  if (/\bnift/.test(t)) return /\b(it|pharma|auto|fmcg|metal|psu|private|midcap|smallcap|next)\b/.test(t) ? "This" : "Nifty";
   return "";
 }
+// "nifty midcap 150", "bank nifty": an index and no name beside it.
+const onlyIndex = (q) => !!indexWord(q) && q.toLowerCase().trim().split(/\s+/).every((w) => /^(nifty|banknifty|niftybank|nse|bse|sensex|bank|next|mid|small|large|cap|midcap|smallcap|it|auto|pharma|fmcg|metal|psu|private|index|\d+)$/.test(w));
 
 // "No matches" that never dead-ends: where else it is, a spelling fix, or Saathi.
 function searchEmptyHtml(q, kind) {
@@ -2499,11 +2513,12 @@ function searchEmptyHtml(q, kind) {
   // "nifty" was the most common search with no stock results (14 a week):
   // an index is not a stock, but ETFs that follow it are one tap away.
   const idx = indexWord(q);
-  const etfN = els?.by?.[KIND_ETF] || 0;
-  if (idx && kind === KIND_EQUITY && etfN) return `<div class="empty-state ss-empty-state"><span class="emoji">${lineIcon("pie", { size: 48 })}</span>
+  const etfN = els?.by?.[KIND_ETF] || 0, fundN = els?.by?.[KIND_MF] || 0, arrow = isUi2() ? "" : " →";
+  if (idx && kind === KIND_EQUITY && etfN && els.top[0]?.kind === KIND_ETF) return `<div class="empty-state ss-empty-state"><span class="emoji">${lineIcon("pie", { size: 48 })}</span>
       <h3>${escapeHtml(idx)} is an index, not a stock</h3>
       <p class="muted">An index is a list of companies, so you can't buy it directly. Index ETFs follow it and trade like a share.</p>
-      <p class="ss-empty-row"><button type="button" class="btn btn-primary btn-sm" data-ss-kind="${KIND_ETF}">See ${etfN.toLocaleString("en-IN")} ETFs for “${escapeHtml(q.trim())}”${isUi2() ? "" : " →"}</button></p>
+      <p class="ss-empty-row"><button type="button" class="btn btn-primary btn-sm" data-ss-kind="${KIND_ETF}">See ${etfN.toLocaleString("en-IN")} ${etfN === 1 ? "ETF" : "ETFs"} for “${escapeHtml(q.trim())}”${arrow}</button>
+        ${fundN ? `<button type="button" class="btn btn-ghost btn-sm" data-ss-kind="${KIND_MF}">See the mutual funds${arrow}</button>` : ""}</p>
     </div>`;
   return `<div class="empty-state ss-empty-state"><span class="emoji">${lineIcon("search", { size: 48 })}</span>
       <h3>Nothing in ${escapeHtml(TAB_NAME[kind] || "this list")} for “${escapeHtml(q.trim())}”</h3>
