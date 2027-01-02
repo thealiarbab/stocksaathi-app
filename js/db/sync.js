@@ -212,6 +212,7 @@ async function loadOnce() {
     // populated by refreshCurrentUser(), which bootSync + the
     // onAuthStateChange handler both call.
     let uid = currentUser()?.id || null;
+    const known = !!uid;
     if (!uid) {
       try {
         const { data: userData } = await authWithTimeout(
@@ -260,6 +261,11 @@ async function loadOnce() {
         .select("id,symbol,ex_date,kind,nr,qty,rupees,value_paise,pay_on,status,paid_at")
         .eq("user_id", uid).in("status", ["coming", "paid"]).order("ex_date", { ascending: false }).limit(1000),
     ]);
+
+    // Signed out during the reading, here or in another tab: nothing of it may
+    // be kept in this browser any more. Somebody else is in: read for him.
+    const now = currentUser()?.id;
+    if (now ? now !== uid : known) { if (now) _again = true; return false; }
 
     // Every account has a portfolio row. None at all and nothing in the lists
     // means the sign-in could not be renewed and the reads went out as a

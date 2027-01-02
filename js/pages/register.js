@@ -16,6 +16,10 @@ import { logEvent } from "../features/telemetry.js";
 import { openSignup, signupStep, signupStepOnce, signupReady, signupError, justMade } from "../features/signupSteps.js";
 import { icon as lineIcon } from "../components/icons.js";
 
+// The sign-up page that is open now. A sign-up sent from an earlier one (he went
+// to another page and came back) tells it when it failed.
+let openPage = null;
+
 export function renderRegister(main) {
   let stage = "form";    // "form" → "otp" → done
   let pendingEmail = "";
@@ -52,6 +56,18 @@ export function renderRegister(main) {
   // nothing of this page may be drawn over the next one.
   let left = false;
   window.addEventListener("ss:navigate", () => { left = true; if (resendTimer) clearInterval(resendTimer); }, { once: true });
+
+  const earlierFailed = (email, error, was) => {
+    if (left || stage !== "otp" || pendingEmail !== email || sentAt.length) return;
+    stage = "form";
+    sendRound++;
+    clearPending();
+    if (resendTimer) { clearInterval(resendTimer); resendTimer = null; }
+    pendingFormError = error;
+    Object.assign(typed, was);
+    render();
+  };
+  openPage = earlierFailed;
 
   // From the login page: an account that never confirmed. Send a fresh code
   // and go straight to the code screen. (The address comes via
@@ -450,6 +466,7 @@ export function renderRegister(main) {
         } else {
           pendingFormError = { msg: err.message || "Sign-up failed. Check your connection and try again." };
         }
+        if (openPage !== earlierFailed) openPage(email, pendingFormError, typed);
         render();
       }
     });

@@ -15,6 +15,7 @@ const same = (name, got, want) => { checks++; const a = JSON.stringify(got), b =
 const has = (name, text, part, yes = true) => { checks++; if (String(text).includes(part) !== yes) { bad++; say(`FAIL ${name}\n  got  ${String(text).replace(/\s+/g, " ").slice(0, 300)}\n  want ${yes ? "" : "no "}"${part}"`); } };
 const part = async (name, fn) => { try { await fn(); } catch (e) { bad++; say(`FAIL ${name}: ${e?.stack || e}`); } };
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn) => { for (let i = 0; i < 100 && !fn(); i++) await wait(50); };      // a busy computer needs longer
 
 const LIB = new URL("../js/vendor/supabase-js-2.45.4.js", import.meta.url).href;
 register("data:text/javascript," + encodeURIComponent(`export async function resolve(s, c, next) {
@@ -136,7 +137,12 @@ await part("Google on a blocked network", async () => {
   same("the database is blocked: asked over our own address, Google is on", await accounts.googleSignInEnabled(), true);
   same("it went over /sb", asked.some((u) => u.startsWith("http://127.0.0.1/sb/auth/v1/settings")), true);
   same("and it is noted for the next visit", store.getItem("ss.googleOn"), "1");
+  // Google's own button did not load: the other way leads over the blocked address.
+  let gone = null; location.assign = (u) => { gone = String(u); };
+  const go = () => accounts.signInWithGoogle().then(() => "gone", (e) => e.message);
+  same("no dead page: the button says why", [await go(), gone], ["Google sign-in does not open on this network. Try another one, for example mobile data.", null]);
   net.direct = true; tab.removeItem("ss.sb.viaOwnDomain");
+  same("where it is not blocked he goes to Google", [await go(), !!gone?.startsWith(DB + "/auth/v1/authorize?provider=google")], ["gone", true]);
 });
 
 // ---- the same password again --------------------------------------------------
@@ -179,11 +185,38 @@ await part("signing out in the other tab", async () => {
   net.all = false;
   // What the other tab does: the library could not end it, the site removes it by hand.
   store.removeItem("ss.sb.session.v1"); event("ss.sb.session.v1", null);
-  await wait(150);
+  await until(() => out);
   same("this tab is signed out as well", accounts.currentUser(), null);
   same("it goes to the login page", out > 0, true);
   same("and keeps nothing of her", store.getItem("ss.chat.sessions.v1"), null);
   net.all = true;
+});
+// The same on a weak line: something this tab had asked for is still on its way.
+await part("signing out in the other tab on a weak line", async () => {
+  const gone = async () => { store.removeItem("ss.sb.session.v1"); win.dispatchEvent(Object.assign(new Event("storage"), { key: "ss.sb.session.v1", newValue: null })); await wait(200); };
+  const held = (part, answer) => { let free; const until = new Promise((r) => { free = r; }); over = (url) => (url.includes(part) ? until.then(() => answer) : null); return () => { over = null; free(); }; };
+  const who = () => accounts.currentUser()?.id || null;
+
+  await signIn("meera"); await wait(150);
+  let free = held("/auth/v1/user", null), asking = accounts.refreshCurrentUser(); await wait();
+  await gone();
+  same("the sign-in service does not answer: signed out at once all the same", who(), null);
+  free(); await asking; await wait(150);
+  same("its late answer does not bring her back", who(), null);
+
+  await signIn("meera"); await wait(150);
+  free = held("/rest/v1/profiles", null); asking = accounts.refreshCurrentUser(); await wait();
+  await gone(); free(); await asking; await wait(150);
+  same("nor does her profile that comes late", who(), null);
+
+  await signIn("meera"); await wait(150);
+  free = held("/rest/v1/coach_messages", json([{ id: 1, created_at: "2026-12-30T10:00:00Z", event_type: "chat_user", surface: "chat_page", session_id: "s1", payload: { text: "MARK" }, model: "x" }]));
+  over = ((f) => (url, b, i) => (url.includes("/rest/v1/portfolios") ? json([{ user_id: "meera", cash_paise: 777, starting_cash_paise: 10000000 }]) : f(url, b, i)))(over);
+  const reading = sync.loadAllFromDb({ fresh: true }); await wait();
+  await gone(); passwords.kabir = "secret123"; await client.auth.setSession(sessionOf("kabir")); await accounts.refreshCurrentUser(); state.switchUser();      // the next one at this computer
+  asked = []; free(); await reading.catch(() => {}); await wait(150);
+  same("the account of the next one is read at once", asked.some((u) => u.includes("/portfolios") && u.includes("eq.kabir")), true);
+  same("her chats and her money that come late are not the next one's", [store.getItem("ss.chat.sessions.v1"), state.getState().coachMessages.length, state.getState().portfolio.cashPaise === 777], [null, 0, false]);
 });
 await part("signing out without internet takes the cookie along", async () => {
   await signIn("meera"); await wait(100);
@@ -225,6 +258,19 @@ await part("a right code finishes once", async () => {
   same("signed in, and on to the page he wanted", [accounts.currentUser()?.id, went], ["new", ["/report-card"]]);
   same("the sign-up is counted", !!steps().done, true);
 });
+await part("he leaves while a right code is being checked", async () => {
+  await signOut(); tab.clear(); moveTo("/register");
+  let answer; const late = new Promise((r) => { answer = r; });
+  over = (url) => (url.includes("/auth/v1/verify") ? late : null);
+  toCodePage("new@example.com");
+  const main = page(); renderRegister(main); await wait();
+  main.querySelector("#otp-input").value = "123456";
+  const sent = main.querySelector("#otp-form").fire("submit"); await wait();
+  navigate("/stocks"); await wait();
+  answer(json(sessionOf("new"))); await sent; await until(() => accounts.currentUser()); await wait(100);
+  over = null;
+  same("he is signed in, and it counts", [accounts.currentUser()?.id, !!steps().done], ["new", true]);
+});
 await part("a sign-up that fails after he has left", async () => {
   await signOut(); tab.clear(); moveTo("/register");
   let answer; const late = new Promise((r) => { answer = r; });
@@ -237,6 +283,23 @@ await part("a sign-up that fails after he has left", async () => {
   answer(json({ msg: "Something broke" }, 400)); await sent; await wait();
   has("the login page stays as it is", main.innerHTML, "Welcome back");
   over = null;
+});
+
+await part("a sign-up that fails when he is back on the page", async () => {
+  await signOut(); tab.clear(); moveTo("/register");
+  let answer; const late = new Promise((r) => { answer = r; });
+  over = (url) => (url.includes("/auth/v1/signup") ? late : url.includes("cloudflare") || url.includes("dns") ? json({ Status: 0, Answer: [{ type: 15, data: "1 mx.example.com." }] }) : null);
+  const main = page(); renderRegister(main); await wait();
+  for (const [id, v] of [["#r-name", "Diya Shah"], ["#r-username", "diya"], ["#r-email", "diya@gmail.com"], ["#r-pw", "secret123"]]) main.querySelector(id).value = v;
+  const sent = main.querySelector("#reg-form").fire("submit"); await wait();
+  navigate("/login"); await wait(); renderLogin(main);
+  navigate("/register"); await wait(); renderRegister(main); await wait();
+  has("the code page is open again", main.innerHTML, "Check your email");
+  answer(json({ msg: "Something broke" }, 400)); await sent; await wait();
+  has("no code comes: he is back at the form", main.innerHTML, "Create your StockSaathi account");
+  has("with the reason", main.querySelector("#reg-error").innerHTML, "Something broke");
+  same("and what he typed", main.querySelector("#r-email").value, "diya@gmail.com");
+  over = null; navigate("/login"); await wait();
 });
 
 // ---- "Send me a new code" that fails ----------------------------------------------
@@ -279,6 +342,15 @@ await part("a locked account", async () => {
   await wait(1100);      // a second later: the clock of the old lock must not touch the button
   await trying;
   same("she is in", accounts.currentUser()?.id, "sister");
+
+  // She types her own name while the answer to his try is still on its way.
+  await signOut(); moveTo("/login"); renderLogin(main);
+  const [name2, btn2, err2, form2] = ["#l-handle", "#login-btn", "#login-error", "#login-form"].map((s) => main.querySelector(s));
+  let answer; const locks = over; over = (url, b, i) => { const r = locks(url, b, i); return r && new Promise((done) => { answer = () => done(r); }); };
+  name2.value = "aarav@example.com"; main.querySelector("#l-pw").value = "wrong12345";
+  const his = form2.fire("submit"); await wait();
+  name2.value = "sister@example.com"; await name2.fire("input"); answer(); await his;
+  same("his lock does not hold her up", [btn2.disabled, btn2.textContent, err2.innerHTML], [false, "Log in", ""]);
   over = null;
 });
 

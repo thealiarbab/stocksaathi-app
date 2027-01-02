@@ -141,13 +141,14 @@ export function renderLogin(main) {
   let lock = null;      // { name, stop } while the clock runs
   const nameBox = main.querySelector("#l-handle");
   const nameNow = () => nameBox.value.trim().replace(/^@/, "").toLowerCase();
-  nameBox.addEventListener("input", () => {
+  const freeOther = () => {
     if (!lock || nameNow() === lock.name) return;
     lock.stop();
     lock = null;
     errBox.innerHTML = "";
     btn.disabled = false;
-  });
+  };
+  nameBox.addEventListener("input", freeOther);
 
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -212,6 +213,7 @@ export function renderLogin(main) {
         </div>`;
         btn.textContent = "Log in";
         lock = { name: asked, stop: runLockCountdown(errBox, btn, () => { lock = null; errBox.innerHTML = `<div class="dim text-sm">You can try again now.</div>`; }) };
+        freeOther();      // the name was changed while the answer was on its way
         try { errBox.scrollIntoView({ block: "center", behavior: "smooth" }); } catch {}
         return;
       }

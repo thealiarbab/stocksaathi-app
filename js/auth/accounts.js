@@ -293,6 +293,10 @@ export async function googleSignInEnabled() {
 export async function signInWithGoogle() {
   const client = await sb();
   if (!client) throw new Error("Couldn't reach StockSaathi's servers. Check your connection and try again.");
+  // This way leads over the database's own address. Without internet, or where
+  // a network blocks it, he would end on the browser's error page.
+  try { await fetch(`${client.supabaseUrl}/auth/v1/settings`, { headers: { apikey: client.supabaseKey }, signal: AbortSignal.timeout(8000) }); }
+  catch { throw new Error(navigator.onLine === false ? NO_ANSWER : "Google sign-in does not open on this network. Try another one, for example mobile data."); }
   const { error } = await client.auth.signInWithOAuth({
     provider: "google",
     options: { redirectTo: `${location.origin}/login`, queryParams: { prompt: "select_account" } },
@@ -697,6 +701,10 @@ function _supabaseConfiguredSync() {
   return false;
 }
 
+// The library keeps the sign-in here, so without it nobody is signed in (a
+// logout in another tab takes it away).
+const signInGone = () => { try { return !localStorage.getItem("ss.sb.session.v1"); } catch { return false; } };
+
 /**
  * ASYNC — refreshes the current-user cache from Supabase (or local).
  * Call on boot + after any auth mutation.
@@ -716,6 +724,9 @@ export async function refreshCurrentUser() {
       localStorage.removeItem("ss.session.v1");
       localStorage.removeItem("ss.accounts.v1");
     } catch {}
+    // Certain without asking. The question can hang on a weak line, and the
+    // name would stay after a logout in another tab.
+    if (_cachedUser && signInGone()) return (_cachedUser = null);
     // 5-s timeout on getUser — same GoTrue _acquireLock deadlock concern
     // documented in sync.js. If auth is stuck, return the existing cached
     // user (if any) so callers that await refreshCurrentUser() can still
@@ -744,6 +755,7 @@ export async function refreshCurrentUser() {
       client.rpc("is_admin").then((r) => r, () => ({ data: false })),
     ]);
     if (signOuts !== _signOuts) return _cachedUser;
+    if (signInGone()) return (_cachedUser = null);      // signed out in another tab meanwhile
     const isAdmin = adminRes?.data === true;
     // The profile could not be read, which is not "there is none": without
     // this a student was sent back to the first questions.
