@@ -2467,6 +2467,14 @@ html.rm-on[data-theme="light"] .qty-short { background: rgba(240, 62, 62, 0.05);
   color: var(--text-faint);
 }
 
+/* A watched share that left the exchange: words and the star instead of figures. */
+.tile-gone {
+  grid-column: 2 / -1; grid-row: 1;
+  display: flex; align-items: center; justify-content: flex-end; gap: 4px;
+  font-size: var(--text-xs); color: var(--text-muted); text-align: right;
+}
+.gone-star { min-width: 44px; min-height: 44px; margin: -8px -10px -8px 0; background: transparent; font-size: var(--text-base); }
+
 /* Tablet ≤1100px: drop the 52W bar column (low value at this width) */
 @media (max-width: 1100px) {
   .stocks-grid--tiles-header,
@@ -5476,6 +5484,7 @@ button.rc-row:hover .rc-row-go { color: var(--text-strong); }
     column-gap: 12px; row-gap: 2px;
   }
   .stocks-grid--tiles .stock-card .tile-head { grid-column: 1; grid-row: 1 / span 2; }
+  .tile-gone { grid-row: 1 / span 2; }
   .stocks-grid--tiles .stock-card .tile-price-cell { grid-column: 2; grid-row: 1; }
   .stocks-grid--tiles .stock-card .tile-change-cell { grid-column: 2; grid-row: 2; justify-content: flex-end; text-align: right; }
   .stocks-grid--tiles .stock-card .tile-spark,

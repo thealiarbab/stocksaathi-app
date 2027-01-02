@@ -72,8 +72,8 @@ async function dossierChecks() {
   let wait = [];
   const fitting = (_s, sym, list) => (wait.includes(sym) ? [] : list), pricesOnWay = () => wait;
   const mk = (getState, getInstrument, getQuoteBatch, getCachedQuotes = () => ({})) =>
-    new Function("getState", "getInstrument", "getQuoteBatch", "getCachedQuotes", "computeTradeStats", "returnSummary", "isRealityAccount", "realityBrief", "fitting", "pricesOnWay", "getRealPricePaise",
-      src + "; return { buildDossier, isCorrupt };")(getState, getInstrument, getQuoteBatch, getCachedQuotes, computeTradeStats, returnSummary, isRealityAccount, realityBrief, fitting, pricesOnWay, (x) => (x === "MF_1" ? 5000 : null));
+    new Function("getState", "getInstrument", "getQuoteBatch", "getCachedQuotes", "computeTradeStats", "returnSummary", "isRealityAccount", "realityBrief", "fitting", "pricesOnWay", "getRealPricePaise", "watchedSet",
+      src + "; return { buildDossier, isCorrupt };")(getState, getInstrument, getQuoteBatch, getCachedQuotes, computeTradeStats, returnSummary, isRealityAccount, realityBrief, fitting, pricesOnWay, (x) => (x === "MF_1" ? 5000 : null), (list) => new Set(list));
 
   const state = {
     isAuthed: true, username: "aarav", profile: { age: 15, riskProfile: "balanced" },

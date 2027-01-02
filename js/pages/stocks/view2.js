@@ -40,7 +40,7 @@ function navLine(inst) {
   return [fundRowPlan(inst), day].filter(Boolean).join(", ") || "NAV";
 }
 
-function lead(inst, o) {
+export function rowLead2(inst, o) {
   return `
     ${pin(inst, inst.symbol, o)}
     <span class="who"><b>${escapeHtml(rowName(inst))}</b><span>${escapeHtml(subLine(inst))}</span></span>`;
@@ -49,7 +49,7 @@ function lead(inst, o) {
 // Inside of a row that is waiting for its price. Letters only: its logo is
 // asked for when the row gets its body, near the screen.
 export function rowStubInner2(inst) {
-  return `${lead(inst, { logo: false })}<span class="stock-sparkline m2-spark"></span><span class="amt"><i class="m2-sk w1"></i><i class="m2-sk w2"></i></span>`;
+  return `${rowLead2(inst, { logo: false })}<span class="stock-sparkline m2-spark"></span><span class="amt"><i class="m2-sk w1"></i><i class="m2-sk w2"></i></span>`;
 }
 
 export function rowStub2(inst) {
@@ -71,7 +71,7 @@ export function rowBody2(inst, o) {
     : o.hasLive && Number.isFinite(o.changePct)
       ? `<span class="stock-change u-tag ${changeTagClass(o.changePct)}"${o.changeFp ? ` data-change-fp="${escapeAttr(o.changeFp)}"` : ""}>${formatPct(o.changePct, { sign: true })}</span>`
       : `<span class="stock-change u-tag flat">…</span>`;
-  return `${lead(inst)}
+  return `${rowLead2(inst)}
     <span class="stock-sparkline m2-spark"${o.sparkFp ? ` data-spark-fp="${escapeAttr(o.sparkFp)}"` : ""}>${o.sparkSvg || (o.sparkWaiting ? `<i class="skeleton m2-sk-spark"></i>` : "")}</span>
     <span class="amt u-num">${price}${change}</span>
     ${o.wide ? `<span class="m2-vol u-num">${escapeHtml(o.volText || "")}</span><span class="m2-52">${o.bar52Html || ""}</span>` : ""}`;
@@ -148,10 +148,10 @@ function searchBox(c) {
 // A card or watchlist row carries data-card (its symbol) and data-fp (what it
 // shows); a price poll swaps the inside of the ones whose data-fp changed and
 // leaves the link itself in place, so a finger already on it still lands.
-// x (one company): { inst, pricePaise, changePct }
+// x (one company): { inst, pricePaise, changePct }, in the watchlist also gone
 
 export function cardFp2(x) {
-  return `${x.pricePaise ?? ""}|${Number.isFinite(x.changePct) ? x.changePct.toFixed(4) : ""}`;
+  return `${x.gone ? "gone" : ""}${x.pricePaise ?? ""}|${Number.isFinite(x.changePct) ? x.changePct.toFixed(4) : ""}`;
 }
 
 function move(x) {
@@ -173,7 +173,8 @@ export function cards2(list, track) {
 // Inside of a watchlist row on Explore.
 export function watchInner2(x) {
   const fund = x.inst.kind === "MF";
-  return `${lead(x.inst)}
+  if (x.gone) return `${rowLead2(x.inst)}<span class="amt"><span class="m2-quiet">No longer listed</span></span>`;
+  return `${rowLead2(x.inst)}
     <span class="amt u-num">${x.pricePaise != null ? `<b class="px">${formatPrice(x.pricePaise)}</b>` : `<i class="m2-sk w1"></i>`}${fund ? `<span class="muted">NAV</span>` : Number.isFinite(x.changePct) ? `<span class="u-tag ${changeTagClass(x.changePct)}">${formatPct(x.changePct, { sign: true })}</span>` : ""}</span>`;
 }
 
@@ -283,7 +284,7 @@ export function marketsSkeleton2(moodHtml, explore) {
 /** One match in the search box: the same row as in the lists. `change` is in percent. */
 export function searchHit2(inst, price, change) {
   const has = change != null && Number.isFinite(change);
-  return `${lead(inst, { eager: true })}
+  return `${rowLead2(inst, { eager: true })}
     <span class="amt u-num">${price > 0 ? `<b>${formatPrice(Math.round(price * 100))}</b>` : ""}${has ? `<span class="${change > 0 ? "up" : change < 0 ? "down" : "dim"}">${formatPct(change / 100, { sign: true })}</span>` : ""}</span>`;
 }
 

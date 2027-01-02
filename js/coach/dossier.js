@@ -43,6 +43,7 @@ import { getState, getRealPricePaise, pricesOnWay } from "../state.js";
 import { fitting } from "../data/splitDay.js";
 import { computeTradeStats, returnSummary } from "../data/tradeStats.js";
 import { getInstrument } from "../data/universe.js";
+import { watchedSet } from "../data/watched.js";
 import { getQuoteBatch, getCachedQuotes } from "../data/marketData.js";
 import { sb } from "../db/supabase.js";
 import { isRealityAccount, realityBrief } from "./realityBrief.js";
@@ -346,7 +347,7 @@ export async function buildDossier() {
   const activity = await activityP;
   if (activity) L.push(activity);
 
-  const wl = Array.isArray(s.watchlist) ? s.watchlist.length : 0;
+  const wl = Array.isArray(s.watchlist) ? watchedSet(s.watchlist).size : 0;
   const bits = [];
   if (wl) bits.push(`Watchlist ${wl}`);
   if (bits.length) L.push(bits.join(" · ") + ".");
