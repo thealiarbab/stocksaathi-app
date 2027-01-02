@@ -28,6 +28,7 @@ Object.assign(globalThis, {
   fetch: async (url) => (/\.meta/.test(url) ? { ok: false } : /universeFull/.test(url) ? { ok: true, json: async () => companies } : /mfFull/.test(url) ? { ok: true, json: async () => funds } : { ok: false, status: 503, json: async () => ({}) }),
 });
 
+Object.defineProperty(globalThis, "navigator", { value: { userAgent: "test", onLine: true }, configurable: true });      // Node 20 has none
 let n = 0, failed = 0;
 const check = (name, fn) => { n++; try { fn(); } catch (e) { failed++; console.error(`FAIL  ${name}\n      ${String(e.message).split("\n").slice(0, 8).join("\n      ")}`); } };
 
