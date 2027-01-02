@@ -36,6 +36,7 @@ class El {
   set textContent(v) { this.innerHTML = String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
   get isConnected() { return this.up === true || !!this.up?.isConnected; }
   get firstElementChild() { return this.querySelector("first"); }
+  get lastElementChild() { return this.querySelector("last"); }
   querySelector(sel, up = true) {
     const s = sel.trim().split(/\s+/).pop(), name = s.match(/^[#.]([\w-]+)/)?.[1];
     if (name && !this.html.includes(name)) { for (const k of this.kids.values()) { const f = k.querySelector(s, false); if (f) return f; } return up && this.inMarkup ? this.up.querySelector(s) : null; }
@@ -213,13 +214,13 @@ await part("Settings, old look, made with Google", async () => {
   await signInGoogle("lata", "LataOne2027");
   let main = open();
   has("before the answer it does not say Set a password", main.innerHTML, "Set a password", false);
-  await wait();
+  await wait(150);
   has("with a password: Change password", box(main).innerHTML, "Change password"); has("and the current one is asked for", box(main).innerHTML, "pw-cur");
   has("nobody is told to set one", box(main).innerHTML, "Set a password", false);
   same("one question for the page", asks(), 1);
   window.dispatchEvent(new Event("ss:navigate"));
   await signInGoogle("mina", null);
-  main = open(); await wait();
+  main = open(); await wait(150);
   has("without one: Set a password", box(main).innerHTML, "Set a password"); has("no current one", box(main).innerHTML, "pw-cur", false);
   const fill = (b, v) => { for (const id of ["#pw-new", "#pw-new2"]) b.querySelector(id).value = v; return b.querySelector("#pw-form").fire("submit"); };
   await fill(box(main), "MinaOne2027");
@@ -228,19 +229,19 @@ await part("Settings, old look, made with Google", async () => {
   has("and now asks for the current one", box(main).innerHTML, "pw-cur");
   window.dispatchEvent(new Event("ss:navigate"));
   // Set on the phone while this page stands open.
-  await signInGoogle("nila", null); main = open(); await wait(); passwords.nila = "NilaPhone2027";
+  await signInGoogle("nila", null); main = open(); await wait(150); passwords.nila = "NilaPhone2027";
   await fill(box(main), "NilaNew2027");
   same("nothing was changed", passwords.nila, "NilaPhone2027");
   has("the current one is asked for now", box(main).innerHTML, "pw-cur"); has("and the page says why", box(main).querySelector("#pw-msg").textContent, "Your account has a password.");
   same("what he typed is still there", box(main).querySelector("#pw-new").value, "NilaNew2027");
   window.dispatchEvent(new Event("ss:navigate"));
-  await signInGoogle("omar", "OmarOne2027"); over = notKnown; main = open(); await wait();
+  await signInGoogle("omar", "OmarOne2027"); over = notKnown; main = open(); await wait(150);
   has("no answer: it says so", box(main).innerHTML, "We could not check"); has("with a button to try again", box(main).innerHTML, "pw-again");
   has("no Set a password", box(main).innerHTML, "Set a password", false); has("and no form", box(main).innerHTML, "pw-form", false);
-  over = null; await box(main).querySelector("#pw-again").fire("click"); await wait();
+  over = null; await box(main).querySelector("#pw-again").fire("click"); await wait(150);
   has("the second try finds it", box(main).innerHTML, "Change password");
   window.dispatchEvent(new Event("ss:navigate"));
-  await signIn("ananya"); main = open(); await wait();
+  await signIn("ananya"); main = open(); await wait(150);
   same("an account with an email: no question", asks(), 0); has("and the page as before", main.innerHTML, "Change password");
   window.dispatchEvent(new Event("ss:navigate"));
 });
@@ -259,8 +260,8 @@ await part("Settings, new look, made with Google", async () => {
   doc.createElement = () => { const e = new El(true); made.push(e); return e; };
   const sheets = () => made.filter((e) => e.innerHTML.includes("pw-form"));
   doc.documentElement.setAttribute("data-ui", "2");
-  const open = async () => { const m = page(); moveTo("/settings"); asked = []; renderSettings(m); await wait(); made = []; return m; };
-  const tap = async (m) => { const b = new El(true); b.matches = (s) => s === "[data-password]"; b.closest = () => b; await m.firstElementChild.fire("click", { target: b }); await wait(); };
+  const open = async () => { const m = page(); moveTo("/settings"); asked = []; renderSettings(m); await wait(150); made = []; return m; };
+  const tap = async (m) => { const b = new El(true); b.matches = (s) => s === "[data-password]"; b.closest = () => b; await m.firstElementChild.fire("click", { target: b }); await wait(150); };
   const leave = () => { moveTo("/stocks"); window.dispatchEvent(new Event("ss:navigate")); };
   const line = (m) => [String(m.querySelector("[data-password] .who").outerHTML).replace(/<[^>]*>/g, "|").split("|").filter(Boolean)[0], m.querySelector("[data-ways]").textContent];
   await signInGoogle("pari", "PariOne2027"); let m = await open();
@@ -270,7 +271,7 @@ await part("Settings, new look, made with Google", async () => {
   await signInGoogle("qadir", null); m = await open(); same("the row without one", line(m), ["Set a password", "Google"]); await tap(m);
   has("none: the sheet to set one", sheets().at(-1)?.innerHTML, "Set a password");
   const card = sheets().at(-1), put = (v) => { for (const id of ["#pw-new", "#pw-new2"]) card.querySelector(id).value = v; return card.querySelector("#pw-form").fire("submit"); };
-  passwords.qadir = "QadirPhone2027"; made = []; await put("QadirNew2027"); await wait();
+  passwords.qadir = "QadirPhone2027"; made = []; await put("QadirNew2027"); await wait(150);
   same("set on the phone meanwhile: nothing is changed", passwords.qadir, "QadirPhone2027");
   has("a sheet with the current one opens", sheets().at(-1)?.innerHTML, "pw-cur"); has("and says why", sheets().at(-1)?.querySelector("#pw-msg").textContent, "Your account has a password."); leave();
   await signInGoogle("rhea", null); over = notKnown; m = await open(); await tap(m);
