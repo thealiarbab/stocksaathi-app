@@ -199,7 +199,7 @@ const _PHASE_A_ALIASES = [
   { tokens: ["gfc"],
     out: { startIso: "2008-09-15", endIso: "2009-03-31", symbol: "^NSEI",
            hint: "Global Financial Crisis, Sep 2008" } },
-  // Satyam — most-specific first. Day 0 is the last close before the fall, so
+  // Satyam, most-specific first. Day 0 is the last close before the fall, so
   // the range begins on 6 January: on the 7th the share had lost 78% already.
   { tokens: ["satyam", "computer"],
     out: { startIso: "2009-01-06", endIso: "2009-04-30", symbol: "SATYAMCOMP.NS",
@@ -362,7 +362,7 @@ const _PHASE_A_ALIASES = [
   { tokens: ["black", "monday"], year: "2004",
     out: { startIso: "2004-04-15", endIso: "2004-09-30", symbol: "^BSESN",
            hint: "Black Monday 2004 — UPA election shock" } },
-  // Election day 2024 — June 4, NDA underperformed exit-poll → 6% intraday drop.
+  // Election day 2024: June 4, NDA underperformed exit-poll → 6% intraday drop.
   // From the day before: the close of the 4th is the low itself.
   { tokens: ["election", "result"], year: "2024",
     out: { startIso: "2024-06-03", endIso: "2024-08-31", symbol: "^NSEI",
