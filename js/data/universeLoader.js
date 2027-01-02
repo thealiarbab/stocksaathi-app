@@ -214,8 +214,23 @@ const FUNDS_AGAIN_MS = [3000, 10000, 30000];
 let _fundsAgain = 0, _fundsTimer = null;
 function _askFundsAgain() {
   if (_fundsTimer || _fundsAgain >= FUNDS_AGAIN_MS.length || typeof document === "undefined") return;
-  if (!_fundsAgain) window.addEventListener("ss:navigate", () => { _fundsAgain = 0; }, { once: true });
+  if (!_fundsAgain) window.addEventListener("ss:navigate", () => { _fundsAgain = 0; clearTimeout(_fundsTimer); _fundsTimer = null; }, { once: true });
   _fundsTimer = setTimeout(() => { _fundsTimer = null; ensureMfUniverseLoaded(); }, FUNDS_AGAIN_MS[_fundsAgain++]);
+}
+
+/** Loads the names a page needs and draws when they come. Call the answer again
+ *  when the page has more symbols (the account read after the page opened): each
+ *  list is asked for once. off() ends it. */
+export function namesFor(draw) {
+  let shares = false, offFunds = null, gone = false;
+  const need = (symbols) => {
+    if (gone) return;
+    const funds = symbols.filter((s) => String(s).startsWith("MF_"));
+    if (!shares && funds.length < symbols.length) { shares = true; ensureUniverseLoaded().then(() => { if (!gone) draw(); }).catch(() => {}); }
+    if (!offFunds && funds.length) offFunds = onFundList(draw);
+  };
+  need.off = () => { gone = true; offFunds?.(); };
+  return need;
 }
 
 /** Asks for the fund list and calls draw() whenever it comes in. Returns the

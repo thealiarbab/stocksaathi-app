@@ -16,7 +16,7 @@ import { PRICE_ON_ITS_WAY } from "../data/splitDay.js";
 import { marketStatus } from "../data/prices.js";
 import { getQuoteBatch, onQuotesUpdated } from "../data/marketData.js";
 import { heldNow, dayMove, dayMoveWords, soldOut, loadFundMoves } from "../data/portfolioDay.js";
-import { ensureUniverseLoaded, onFundList } from "../data/universeLoader.js";
+import { namesFor } from "../data/universeLoader.js";
 import { listPendingOrders, onOrdersChanged } from "../features/limitOrders.js";
 import { onInbox, unreadCount, loadInbox, inboxItems } from "../features/notifications.js";
 import { chooseLook, u2View } from "../features/ui2.js";
@@ -182,11 +182,11 @@ export function renderMore(main) {
   const syms = [...new Set([...Object.keys(state.holdings || {}), ...soldOut(state)])];
   loadFundMoves(state, () => { if (!gone) money(); }).catch(() => {});
   if (syms.length) getQuoteBatch(syms).then(() => { if (!gone) money(); }).catch(() => {});
-  const names = [...new Set((state.transactions || []).map((t) => t.symbol))];
-  if (names.some((s) => !isFund(s))) ensureUniverseLoaded().then(() => { if (!gone) { money(); lately(); } }).catch(() => {});
   let queued = false;
   const soon = () => { if (queued || gone) return; queued = true; setTimeout(() => { queued = false; if (!gone) { money(); lately(); } }, 60); };
-  const off = [names.some(isFund) && onFundList(soon), subscribe(soon), onQuotesUpdated(soon), onOrdersChanged(orders), onInbox(() => {
+  const names = namesFor(soon), traded = () => names((getState().transactions || []).map((t) => t.symbol));
+  traded();
+  const off = [names.off, subscribe(() => { traded(); soon(); }), onQuotesUpdated(soon), onOrdersChanged(orders), onInbox(() => {
     const n = unreadCount();
     put('[data-n="inbox"]', n ? `<i class="new">${n > 99 ? "99+" : n}</i><span class="sr-only"> new</span>` : "");
     lately();
@@ -234,10 +234,10 @@ export function renderLately(main) {
   });
   draw();
   import("../achievements/ui.js").then((m) => m.newestPins(999)).then((p) => { if (p) { pins = p.pins; draw(); } }).catch(() => {});
-  const names = [...new Set((getState().transactions || []).map((t) => t.symbol))];
-  if (names.some((s) => !isFund(s))) ensureUniverseLoaded().then(draw).catch(() => {});
+  const names = namesFor(draw), traded = () => names((getState().transactions || []).map((t) => t.symbol));
+  traded();
   let queued = false;
-  const off = [names.some(isFund) && onFundList(draw), subscribe(() => { if (queued) return; queued = true; setTimeout(() => { queued = false; draw(); }, 60); }), onInbox(draw)];
+  const off = [names.off, subscribe(() => { traded(); if (queued) return; queued = true; setTimeout(() => { queued = false; draw(); }, 60); }), onInbox(draw)];
   loadInbox();
   window.addEventListener("ss:navigate", () => {
     gone = true;
