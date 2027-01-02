@@ -230,6 +230,12 @@ jobs:
       # with a second tab open, leaving the code page, a lock for one account.
       - name: Signing in on a shared computer and a weak line
         run: node scripts/test-sign-in.mjs
+      # "It has no password" is said at login only of a Google account without one.
+      - name: The login page says "made with Google" only when there is no password
+        run: node scripts/test-login-hint.mjs
+      # More, Lately and the inbox name a fund whose trade came after the page.
+      - name: A fund that comes late has its name
+        run: node scripts/test-names-late.mjs
       # Back closes the sheet or box on top and the page stays; a new one that
       # covers the page without js/layers.js fails.
       - name: Back closes what is on top

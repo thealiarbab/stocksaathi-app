@@ -50,17 +50,23 @@ export function profileCard2({ user, facts, initials, color, risk, risks }) {
   </section>`;
 }
 
-export function accountCard2(user) {
-  const hasPw = user.hasPassword !== false;
-  const line = (name, tone, label, value, copy) => `<div class="e2-row">${box(name, tone)}
-      <span class="who rev"><span>${label}</span><b>${escapeHtml(value)}</b></span>${copy ? `<button type="button" class="e2-copy" data-copy="${escapeAttr(value)}" data-what="${label}">Copy</button>` : ""}</div>`;
+// An account made with Google: hasPassword is null until the answer is in, and
+// stays null when none came (failed).
+export const waysWords = (user) => (!user.byGoogle ? "Email and password" : user.hasPassword ? "Google, or email and password" : "Google");
+export const passwordWords = (user, failed) => (user.hasPassword === null
+  ? words("Password", failed ? "We could not check if you have one. Tap to try again." : "Checking…")
+  : user.hasPassword !== false ? words("Change password", "Signs out your other devices") : words("Set a password", "Lets you sign in with your email too"));
+
+export function accountCard2(user, failed = false) {
+  const line = (name, tone, label, value, copy, attr = "") => `<div class="e2-row">${box(name, tone)}
+      <span class="who rev"><span>${label}</span><b${attr}>${escapeHtml(value)}</b></span>${copy ? `<button type="button" class="e2-copy" data-copy="${escapeAttr(value)}" data-what="${label}">Copy</button>` : ""}</div>`;
   return `<section class="e2-card" id="account">
     <h2>Account and security</h2>
     ${line("mail", "t1", "Email", user.email || "", true)}
     ${line("user", "t4", "Username", `@${user.username}`, true)}
-    ${line("lock", "t5", "You sign in with", hasPw ? "Email and password" : "Google", false)}
+    ${line("lock", "t5", "You sign in with", waysWords(user), false, " data-ways")}
     <p class="e2-small pad">Your email and username cannot be changed.</p>
-    <button type="button" class="e2-row" data-password data-track="settings_password">${box("lock")}${hasPw ? words("Change password", "Signs out your other devices") : words("Set a password", "Lets you sign in with your email too")}${next}</button>
+    <button type="button" class="e2-row" data-password data-track="settings_password">${box("lock")}${passwordWords(user, failed)}${next}</button>
     <h3>Signing out</h3>
     <button type="button" class="e2-row" id="logout-btn2">${box("leave")}${words("Sign out", "This device only")}</button>
     <button type="button" class="e2-row" id="logout-all-btn">${box("leave")}${words("Sign out everywhere", "Every device, including school or friends' computers")}</button>
