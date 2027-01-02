@@ -12,7 +12,7 @@ import { moveOf, priceDay, sessionIsToday } from "../data/portfolioDay.js";
 import { codaText } from "./stocks/coda.js";
 import { getQuoteBatch, getDataSource, subscribeToQuotes, getCachedQuotes, getFreshCachedQuotes, getIntradaySparkline } from "../data/marketData.js";
 import { sparkline } from "../components/charts.js";
-import { formatRupees, formatPrice, formatPct, deltaClass } from "../money.js";
+import { formatPrice, formatPct, deltaClass } from "../money.js";
 import { isUi2 } from "../features/ui2.js";
 import { openPickSheet } from "../components/pickSheet.js";
 import { morphHtml } from "../components/morph.js";
@@ -2771,10 +2771,10 @@ function renderStockCard(inst, state, wlSet) {
     const lblLong = ms.state === "pre-open" ? "Pre-open" : "Closed";
     const rows = [];
     if (hasLive) {
-      rows.push(`<div class="ms-pop-row"><span class="ms-pop-key">Last close</span><span class="tabular">${formatRupees(price)}</span></div>`);
+      rows.push(`<div class="ms-pop-row"><span class="ms-pop-key">Last close</span><span class="tabular">${formatPrice(price)}</span></div>`);
       rows.push(`<div class="ms-pop-row"><span class="ms-pop-key">Change</span><span class="tabular ${deltaClass(change)}">${formatPct(change, { sign: true })}</span></div>`);
       if (quote.high && quote.low && quote.high > 0 && quote.low > 0 && quote.high !== quote.low) {
-        rows.push(`<div class="ms-pop-row"><span class="ms-pop-key">Day range</span><span class="tabular">${formatRupees(quote.low)} – ${formatRupees(quote.high)}</span></div>`);
+        rows.push(`<div class="ms-pop-row"><span class="ms-pop-key">Day range</span><span class="tabular">${formatPrice(quote.low)} – ${formatPrice(quote.high)}</span></div>`);
       }
     }
     if (inst.sector && inst.sector !== "Unknown") {
@@ -2867,7 +2867,7 @@ function renderStockCardBody(inst, state, wlSet, opts = null) {
     <div class="flex items-center justify-between">
       <div>
         ${hasLive || inst.kind === KIND_MF ? `
-          <div class="stock-price tabular">${formatRupees(price)}</div>
+          <div class="stock-price tabular">${formatPrice(price)}</div>
           <div class="stock-change ${deltaClass(change)}"${opts?.changeFp ? ` data-change-fp="${escapeAttr(opts.changeFp)}"` : ""}>${hasLive ? `${formatPct(change, { sign: true })} today` : `<span class="dim">NAV</span>`} ${liveBadge}</div>
         ` : `
           <div class="skeleton" style="width: 96px; height: 20px;" aria-label="Loading price"></div>
@@ -3084,7 +3084,7 @@ function renderStockTileBody(inst, state, wlSet, opts = null) {
     <div class="stock-sparkline tile-spark"${sparkFp}>${sparkSvg}</div>
     <div class="tile-price-cell">
       ${hasLive || inst.kind === KIND_MF
-        ? `<div class="stock-price tabular tile-price">${formatRupees(price)}</div>`
+        ? `<div class="stock-price tabular tile-price">${formatPrice(price)}</div>`
         : `<div class="skeleton" style="width: 60px; height: 14px;"></div>`}
     </div>
     <div class="tile-change-cell">

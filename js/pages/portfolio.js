@@ -1306,7 +1306,7 @@ function renderHoldingsTable(holdings) {
             // row for its holders): say so instead of a silent bare ticker.
             const unlistedTag = h.inst.listed === false ? ` <span class="pill pill-neutral pf-unlisted" title="No longer on the NSE / BSE lists StockSaathi follows">Not listed</span>` : "";
             const ltpCell = h.priceReady
-              ? formatRupees(h.curPx)
+              ? formatPrice(h.curPx)
               : `<span class="dim">—</span>`;
             // A fund's move belongs to the day of its NAV, not to today.
             const todayCell = h.priceReady && h.dayChange != null
@@ -1327,7 +1327,7 @@ function renderHoldingsTable(holdings) {
                 <div class="dim text-xs">${escapeHtml(h.sym)}${sectorPart}</div>
               </td>
               <td class="num">${formatQty(h.h.qty, h.inst.kind)}</td>
-              <td class="num">${formatRupees(h.h.avgCostPaise)}</td>
+              <td class="num">${formatPrice(h.h.avgCostPaise)}</td>
               <td class="num">${ltpCell}</td>
               <td class="num">${todayCell}</td>
               <td class="num">${valueCell}</td>
@@ -1429,7 +1429,7 @@ function afterLine(t, inst) {
   return `
     <div class="pf-after pf-after-${tone}">
       <span class="pf-after-move">${arrow} Since you ${t.side === "BUY" ? "bought" : "sold"}: ${move} ${ago}</span>
-      <span class="pf-after-now">now ${formatRupees(now)}${sayRupees ? ` · ${sayRupees}` : ""}</span>
+      <span class="pf-after-now">now ${formatPrice(now)}${sayRupees ? ` · ${sayRupees}` : ""}</span>
     </div>`;
 }
 
@@ -1441,7 +1441,7 @@ function actRow(t, plById) {
     amount = formatRupees(sell.plPaise, { sign: true, compact: true });
     ac = deltaClass(sell.plPaise);
     label = sell.plPaise > 0 ? "profit" : sell.plPaise < 0 ? "loss" : "no gain";
-    cashLine = `${formatRupees(t.valuePaise, { compact: true })} back to cash · avg cost ${formatRupees(sell.avgCostPaise)}`;
+    cashLine = `${formatRupees(t.valuePaise, { compact: true })} back to cash · avg cost ${formatPrice(sell.avgCostPaise)}`;
   } else if (t.side === "SELL") {
     amount = formatRupees(t.valuePaise, { compact: true });
     ac = ""; label = "to cash"; cashLine = "";
@@ -1457,7 +1457,7 @@ function actRow(t, plById) {
       <div class="pf-act-top">
         <div class="pf-act-main">
           <div class="text-md"><span class="pill ${t.side === "BUY" ? "pill-green" : "pill-red"}">${t.side}</span> <a href="/stocks/${encodeURIComponent(t.symbol)}" class="pf-act-name">${name}</a></div>
-          <div class="dim text-xs">${when} · ${formatQty(t.qty, inst?.kind)} @ ${formatRupees(t.pricePaise)}</div>
+          <div class="dim text-xs">${when} · ${formatQty(t.qty, inst?.kind)} @ ${formatPrice(t.pricePaise)}</div>
           ${cashLine ? `<div class="dim text-xs">${cashLine}</div>` : ""}
         </div>
         <div class="pf-act-amt">

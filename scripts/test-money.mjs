@@ -1,5 +1,6 @@
 // formatPrice: a price always shows both decimals and is never rounded to
 // whole rupees (owner's rule). formatRupees keeps its own behaviour.
+import { readFileSync, readdirSync } from "node:fs";
 import { formatPrice, formatQty, formatRupees, dayMovePaise } from "../js/money.js";
 
 let failed = 0;
@@ -36,5 +37,13 @@ eq(formatQty(1234567), "12,34,567", "whole shares as before");
 eq(formatQty(12.5, "MF"), "12.5", "fund units as before");
 eq(formatQty(100, "MF"), "100", "whole units");
 
+// The price of one share or unit on a page goes through formatPrice (or asks for
+// both decimals): "₹1,070" stood in the Markets list until 2 January 2027.
+for (const f of readdirSync(new URL("../js/pages/", import.meta.url), { recursive: true }).map((x) => String(x).replace(/\\/g, "/")).filter((x) => x.endsWith(".js") && !/^admin/.test(x))) {
+  const bare = readFileSync(new URL(`../js/pages/${f}`, import.meta.url), "utf8")
+    .match(/formatRupees\((?:[\w.]*\.)?(?:price|curPrice|curPx|curNavPaise|pricePaise|avgCost|avgCostPaise|low|high|mfDelta|dayChangeVal)(?:\)|, \{ sign: true \}\))/g);
+  eq(bare, null, `js/pages/${f}: a share price without both decimals`);
+}
+
 if (failed) process.exit(1);
-console.log("money: formatPrice and dayMovePaise and formatQty ok (22 checks)");
+console.log("money: formatPrice and dayMovePaise and formatQty ok, and every page shows both decimals of a share price");

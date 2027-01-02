@@ -1366,15 +1366,15 @@ function render(inst, symbol) {
             <div class="skeleton" style="width: 180px; height: 40px;" aria-label="Loading price"></div>
             <div class="skeleton" style="width: 200px; height: 18px;" aria-label="Loading change"></div>
           ` : `
-            <div class="price tabular">${formatRupees(curPrice)}</div>
+            <div class="price tabular">${formatPrice(curPrice)}</div>
             ${inst.kind === "MF" ? `
               ${mfChange == null ? "" : `<div class="change ${deltaClass(mfChange)} tabular">
-                ${formatRupees(mfDelta, { sign: true })} (${formatPct(mfChange, { sign: true })}) ${navMoveDay ? `on ${escapeHtml(navMoveDay)}` : "since the previous NAV"}
+                ${formatPrice(mfDelta, { sign: true })} (${formatPct(mfChange, { sign: true })}) ${navMoveDay ? `on ${escapeHtml(navMoveDay)}` : "since the previous NAV"}
               </div>`}
               <div class="dim text-xs" style="margin-top: 4px;">NAV for ${escapeHtml(fmtNavDate(inst.nav_date || (history.length ? navDayKey(history[history.length - 1].t) : null)))} · AMFI, published after the day ends</div>
             ` : `
             <div class="change ${deltaClass(change)} tabular">
-              ${formatRupees(dayChangeVal, { sign: true })} (${formatPct(change, { sign: true })}) ${moveDay ? `on ${escapeHtml(moveDay)}` : "today"}
+              ${formatPrice(dayChangeVal, { sign: true })} (${formatPct(change, { sign: true })}) ${moveDay ? `on ${escapeHtml(moveDay)}` : "today"}
             </div>
             ${renderPriceFreshness(liveQuote)}`}
           `}
@@ -1385,7 +1385,7 @@ function render(inst, symbol) {
           <div class="chart-fs-head">
             <div class="chart-fs-title">
               <strong>${escapeHtml(inst.name || symbol)}</strong>
-              <span class="tabular">${formatRupees(curPrice)}</span>
+              <span class="tabular">${formatPrice(curPrice)}</span>
               ${change == null ? "" : `<span class="${deltaClass(change)} tabular">${formatPct(change, { sign: true })}</span>`}
             </div>
             <button type="button" class="chart-fs-close" id="chart-fs-close" aria-label="Exit full screen">✕ Close</button>
@@ -1555,7 +1555,7 @@ function render(inst, symbol) {
 
           ${holding ? `
             <div class="pill pill-brand" style="margin-bottom: var(--sp-3); font-size: var(--text-xs);">
-              Holding: ${formatQty(holding.qty, inst.kind)} @ ${formatRupees(holding.avgCostPaise)} avg
+              Holding: ${formatQty(holding.qty, inst.kind)} @ ${formatPrice(holding.avgCostPaise)} avg
             </div>
           ` : (ui.side === "SELL" ? `
             <div class="info-msg" style="margin-bottom: var(--sp-3); font-size: var(--text-xs);">You don't hold this. Buy some first.</div>
@@ -1566,7 +1566,7 @@ function render(inst, symbol) {
           <div id="qty-container" data-keep></div>
 
           <div class="order-summary">
-            <div class="row"><span>Price</span><span class="num">${formatRupees(curPrice)}</span></div>
+            <div class="row"><span>Price</span><span class="num">${formatPrice(curPrice)}</span></div>
             <div class="row"><span>Qty</span><span class="num" id="os-qty">${formatQty(ui.qty, inst.kind)}</span></div>
             <div class="row total"><span>Estimated ${ui.side === "BUY" ? "cost" : "proceeds"}</span><span class="num" id="os-total">${formatRupees(curPrice > 0 ? Math.round(ui.qty * curPrice) : null)}</span></div>
             ${!ms.open && ui.orderType === "MARKET" && ui.side === "BUY" ? `
@@ -2623,7 +2623,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
     return `
       <div style="margin-bottom: var(--sp-3); padding: var(--sp-3); background: var(--bg-soft); border-radius: var(--r-md); font-size: var(--text-xs);">
         <div class="flex justify-between"><span class="dim">Units held</span><span class="tabular">${units.toFixed(4)}</span></div>
-        <div class="flex justify-between" style="margin-top: 4px;"><span class="dim">Avg cost / unit</span><span class="tabular">${formatRupees(avgCost)}</span></div>
+        <div class="flex justify-between" style="margin-top: 4px;"><span class="dim">Avg cost / unit</span><span class="tabular">${formatPrice(avgCost)}</span></div>
         ${valueP != null ? `
           <div class="flex justify-between" style="margin-top: 4px;"><span class="dim">Current value</span><span class="tabular">${formatRupees(valueP)}</span></div>
           <div class="flex justify-between" style="margin-top: 4px;">
@@ -2665,7 +2665,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
         </div>
       </div>
       <div class="order-summary">
-        <div class="row"><span>NAV</span><span class="num">${curNavPaise ? formatRupees(curNavPaise) : "—"}</span></div>
+        <div class="row"><span>NAV</span><span class="num">${curNavPaise ? formatPrice(curNavPaise) : "—"}</span></div>
         <div class="row"><span>Approx units</span><span class="num dim" id="mf-units-estimate">${approxUnits}</span></div>
         <div class="row total"><span>Investment</span><span class="num" id="mf-amount-display">${formatPrice(Math.round(amount * 100))}</span></div>
       </div>
