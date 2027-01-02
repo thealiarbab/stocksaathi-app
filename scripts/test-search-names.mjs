@@ -72,6 +72,8 @@ check("taj gvk keeps its page", () => assert.equal(first("taj gvk"), "KRISHNAGVK
 check("oil is the ticker of one company and an industry", () => { const r = find("oil"); assert.equal(r.results[0].symbol, "OIL"); assert.equal(r.strong, false); assert.deepEqual(r.chips.map((c) => c.label), ["Oil & Gas"]); assert.ok(r.results.length > 30); });
 for (const [q, chip] of [["oil stocks", "Oil & Gas"], ["indian bank stocks", "Banking"], ["nse stocks", "Biggest companies first"], ["retail", "Retail"], ["safe", "Big, established companies"]])
   check(`${q} stays a list`, () => { const r = find(q); assert.deepEqual(r.chips.map((c) => c.label), [chip]); assert.equal(r.strong, false); });
+for (const q of ["green infra", "united hospital", "green realty"]) check(`${q} is no company with one old and one new word`, () => { assert.equal(find(q).strong, false); assert.ok(find(q).results.length > 5); });
+for (const [q, sym] of [["excel realty", "LANDSMILL"], ["landsmill green", "LANDSMILL"], ["gujarat gas share price", "GUJENERGY"], ["taj gvk hotels", "KRISHNAGVK"]]) check(`${q} is ${sym}`, () => assert.equal(first(q), sym));
 check("a name that still starts another name opens that one first", () => assert.equal(first("career point"), "CPEDU"));
 
 // ---- Funds with a size or a figure in the name

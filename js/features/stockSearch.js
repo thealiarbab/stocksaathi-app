@@ -496,7 +496,7 @@ function* indexSteps(list) {
   const sorted = [...vocab.keys()].sort();
   const byLen = [];
   for (const w of sorted) (byLen[w.length] || (byLen[w.length] = [])).push(w);
-  return { list, vocab, sorted, byLen, bySym, compact, symc, words, names, starts, aliasHits, n: list.length, first: list[0], last: list[list.length - 1] };
+  return { list, vocab, sorted, byLen, bySym, compact, symc, words, names, starts, oldWords: new Map(oldWords), aliasHits, n: list.length, first: list[0], last: list[list.length - 1] };
 }
 const indexed = (list) => !!_idx && _idx.n === list.length && _idx.first === list[0] && _idx.last === list[list.length - 1];
 function indexFor(list) {
@@ -728,6 +728,13 @@ export function search(query, list, opts = {}) {
     // ticker starts with them.
     unsure = (id) => res.partial || tokens.some((t, i) => guessed.has(i) ? !perToken[i].meant?.has(id)
       : perToken[i].get(id) === INSIDE && !ix.compact[id].startsWith(t) && !ix.symc[id].startsWith(t));
+    // One word of the old company name and one of today's are no name: "green infra"
+    // is not Landsmill Green, once Excel Realty N Infra.
+    const begins = (ws, t) => ws.some(w => w.startsWith(t));
+    const mixed = (id) => {
+      const was = ix.oldWords.get(id), is = was && [...ix.words[id], ix.symc[id]];
+      return !!was && tokens.some(t => begins(was, t) && !begins(is, t)) && tokens.some(t => begins(is, t) && !begins(was, t));
+    };
     scores = new Map();
     const need = perToken.filter(m => m.size > 0);
     if (need.length) {
@@ -736,7 +743,7 @@ export function search(query, list, opts = {}) {
       for (const id of base.keys()) {
         let s = 0, ok = true;
         for (const m of need) { const v = m.get(id); if (v == null) { ok = false; break; } s += v; }
-        if (ok) scores.set(id, s);
+        if (ok && !mixed(id)) scores.set(id, s);
       }
       res.partial = need.length < perToken.length;
       if (!scores.size && need.length > 1 && !named?.whole) {
