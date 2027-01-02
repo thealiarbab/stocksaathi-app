@@ -107,6 +107,17 @@ check("nifty 50 stocks", () => assert.deepEqual(labels("nifty 50 stocks"), ["Nif
 check("an index with a number keeps it", () => assert.ok(find("BSE Top 10 Banks").results.every((i) => i.kind !== "EQUITY")));
 check("a chip comes off a question with a number", () => { const c = find("top 10 gainers").chips[0]; assert.ok(!/gainers/.test(removeChipFromQuery("top 10 gainers", c))); });
 
+// ---- A figure keeps its number, an index its list, and a size is no tiny company
+for (const [q, want] of [["dividend yield above 3% etf", ["Dividend above 3% a year", "ETFs", "Bigger companies only"]], ["10 to 20 pe", ["P/E 10 to 20"]], ["between 10 and 20 pe", ["P/E 10 to 20"]], ["10 to 20 dividend stocks", ["Price ₹10–₹20", "Dividend 2%+ a year"]],
+  ["5 to 10k", ["Price ₹5,000–₹10,000"]], ["1 to 2 lakh", ["Price ₹1,00,000–₹2,00,000"]], ["fy 25-26", []], ["blue chip", ["Big, established companies"]], ["sensex 30 stocks", ["Nifty 50 companies"]], ["sensex 30", ["Nifty 50 companies"]]])
+  check(`${q}: ${want.join(", ") || "no price"}`, () => assert.deepEqual(labels(q), want));
+check("blue chip: Enter shows the list", () => assert.equal(find("blue chip").strong, false));
+check("1 share of mrf is MRF", () => { assert.equal(first("1 share of mrf"), "MRF"); assert.ok(find("1 share of mrf").strong); });
+check("nifty 500 stocks lists its ETFs", () => { const r = find("nifty 500 stocks"); assert.ok(r.results.length && r.results.every((i) => i.kind !== "EQUITY" && /500/.test(i.name))); assert.equal(r.strong, false); });
+for (const [q, want] of [["pharma etf", /pharma/i], ["it etf", /\bit\b/i], ["bank etf", /bank/i], ["pharma mutual funds", /pharma/i]])
+  check(`${q}: funds with the industry in their name`, () => { const r = find(q); assert.ok(r.results.length, "nothing found"); assert.ok(r.results.slice(0, 2).every((i) => i.kind !== "EQUITY" && want.test(`${i.name} ${i.symbol}`))); assert.equal(r.strong, false); });
+for (const q of ["-", "..."]) check(`${q} is not every share`, () => assert.equal(find(q).results.length, 0));
+
 // ---- "Did you mean" asks nothing silly
 for (const q of ["sunfarma", "oyo", "amul", "britannia"]) check(`${q}: no other word is offered`, () => assert.equal(find(q).didYouMean, null));
 for (const [q, want] of [["infosis", "infosys"], ["hdcf", "hdfc"]]) check(`${q}: offers ${want}`, () => assert.equal(find(q).didYouMean, want));

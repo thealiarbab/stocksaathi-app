@@ -104,9 +104,12 @@ export function figureLimits(qn) {
     const said = String.raw`\b((?:${HIGH})|(?:${LOW}))?(?:${f.words})\b`;
     const shares = String.raw`(?:\s+(?:stocks?|shares?|companies|company))?`;
     let min = null, max = null, phrase = null, m;
+    const pair = `${NUM}\\s*(?:and|to|-)${NUM}`;
     const ok = (n, pct) => n <= f.sane || (pct && f.pct) || (pct && f.key === "de");
     const val = (n, pct) => (f.key === "de" && pct ? n / 100 : n);
-    if ((m = rest.match(new RegExp(`${said}${FILL}(?:between|from)?${NUM}\\s*(?:and|to|-)${NUM}`))) && ok(+m[2], m[3]) && ok(+m[4], m[5])) {
+    // "pe 10 to 20", "10 to 20 pe". "10 to 20 dividend stocks" is a price without the %.
+    if (((m = rest.match(new RegExp(`${said}${FILL}(?:between|from)?${pair}`))) || ((m = rest.match(new RegExp(`(?:\\b(?:between|from))?()${pair}\\s*(?:${f.words})\\b`))) && (!f.pct || m[5])))
+      && ok(+m[2], m[3]) && ok(+m[4], m[5])) {
       const a = val(+m[2], m[3] || m[5]), b = val(+m[4], m[5] || m[3]);
       min = Math.min(a, b); max = Math.max(a, b); phrase = take(m);
     } else {

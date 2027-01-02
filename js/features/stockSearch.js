@@ -219,16 +219,16 @@ const oneWord = (w) => w.replace(/^(small|mid|large|blue) ?(cap|chip)s?$/, "$1$2
 const PLAIN = { chips: [], f: { limits: [] }, sort: null, kind: null, note: null, like: null, sectors: [], sharesOnly: false };
 
 // "Top 10 stocks", "10 best banks": how many, not a name. "Nifty Top 10 Equal
-// Weight" is an index, "Nifty 50 stocks" too.
+// Weight" is an index, "Nifty 50 stocks" too. The Sensex always has 30.
 function withoutCount(s) {
   if (/\b(?:equal|(?:nifty|bse) top)\b/.test(s)) return s;
-  return s.replace(/\b(top|best|first|biggest|largest) \d{1,3}\b/g, "$1").replace(/\b\d{1,3} (?=(?:top|best|biggest|largest)\b)/g, "")
-    .replace(/(\b(?:nifty|next|bse|sensex) )?\b\d{1,3} (?=(?:stocks|shares|companies|banks)\b)/g, (all, index) => (index ? all : ""));
+  return s.replace(/\bsensex 30\b/g, "sensex").replace(/\b(top|best|first|biggest|largest) \d{1,3}\b/g, "$1").replace(/\b\d{1,3} (?=(?:top|best|biggest|largest)\b)/g, "")
+    .replace(/(\b(?:nifty|next|bse|sensex) )?\b\d{1,3} (?=(?:stocks?|shares?|companies|banks)\b)/g, (all, index) => (index ? all : ""));
 }
 
 function understand(qn, aFund = FUND_WORDS.test(qn)) {
   const names = [];
-  let rest = " " + (aFund ? qn.replace(IN_FUND_NAMES, (w) => `~${names.push(oneWord(w)) - 1}~`) : qn) + " ";
+  let rest;
   const chips = [];
   const f = {};          // filters
   let sort = null;       // { key, dir, label }
@@ -242,8 +242,9 @@ function understand(qn, aFund = FUND_WORDS.test(qn)) {
   };
 
   // "P/E under 15", "dividend above 3%": the number belongs to the figure.
-  const figures = figureLimits(rest.trim());
-  if (figures.limits.length || figures.debtInRupees) rest = ` ${figures.rest} `;
+  // A figure with a limit is no part of a fund's name: "dividend yield above 3% etf".
+  const figures = figureLimits(qn), words = figures.limits.length || figures.debtInRupees ? figures.rest : qn;
+  rest = ` ${aFund ? words.replace(IN_FUND_NAMES, (w) => `~${names.push(oneWord(w)) - 1}~`) : words} `;
   if (figures.debtInRupees) note = DEBT_NOTE;
   f.limits = [];
   for (const l of figures.limits) {
@@ -263,9 +264,10 @@ function understand(qn, aFund = FUND_WORDS.test(qn)) {
     const a = parseAmount(m[1]), b = parseAmount(m[2]);
     if (a && b) { f.pMin = Math.min(a, b); f.pMax = Math.max(a, b); chips.push({ id: "price", label: `Price ${inr(f.pMin)}–${inr(f.pMax)}`, phrase: m[0].trim() }); }
   }
-  // "50 to 100", "50-100"
-  if (f.pMax == null && (m = rest.match(new RegExp(String.raw`(?:^|\s)${AMT}\s*(?:to|-)\s*${AMT}(?!\s*(?:%|per|years?|yrs?|months?|weeks?|days?|x\b))(?=\s|$)`))) && !/\b(?:nifty|next|bse|sensex|top)$/.test(rest.slice(0, m.index))) {
-    const a = parseAmount(m[1]), b = parseAmount(m[2]);
+  // "50 to 100", "50-100", "5-10k"
+  if (f.pMax == null && (m = rest.match(new RegExp(String.raw`(?:^|\s)${AMT}\s*(?:to|-)\s*${AMT}(?!\s*(?:%|per|years?|yrs?|months?|weeks?|days?|x\b))(?=\s|$)`))) && !/\b(?:nifty|next|bse|sensex|top|fy)$/.test(rest.slice(0, m.index))) {
+    const b = parseAmount(m[2]), unit = /[a-z]+$/.exec(m[2].trim())?.[0];
+    const a = parseAmount(unit && /^\d+(?:\.\d+)?$/.test(m[1].trim()) && parseFloat(m[1]) < parseFloat(m[2]) ? m[1].trim() + unit : m[1]);
     if (a < b) { rest = rest.replace(m[0], " "); f.pMin = a; f.pMax = b; chips.push({ id: "price", label: `Price ${inr(a)}–${inr(b)}`, phrase: m[0].trim() }); }
   }
   if (f.pMax == null && (m = take(new RegExp(String.raw`(?:\b(?:under|below|less than|lower than|within|upto|up to|max|maximum|cheaper than|at most|andar)\s*|<\s*)${AMT}`)))) {
@@ -393,8 +395,9 @@ function understand(qn, aFund = FUND_WORDS.test(qn)) {
   }
   rest = rest.replace(/~(\d+)~/g, (_, i) => names[i]);
   // "stocks"/"shares" stay in the text (they are filler words) but mean
-  // companies only: no funds in "low budget stocks".
-  const sharesOnly = !kind && /\b(stocks?|shares?|equit(y|ies)|compan(y|ies))\b/.test(rest);
+  // companies only: no funds in "low budget stocks". Of an index we do not know
+  // ("nifty 500 stocks") the funds are all there is.
+  const aList = !kind && /\b(stocks?|shares?|equit(y|ies)|compan(y|ies))\b/.test(rest), ofIndex = aList && /\b(?:nifty|bse \d)/.test(rest), sharesOnly = aList && !ofIndex;
 
   // "stocks like TCS" / "similar to infosys" / "alternatives to zomato"
   let like = null;
@@ -408,7 +411,7 @@ function understand(qn, aFund = FUND_WORDS.test(qn)) {
     const mm = rest.match(re);
     if (mm) sectors.push({ cat, phrase: mm[0], re });
   }
-  return { rest: rest.replace(/\s+/g, " ").trim(), chips, f, sort, kind, note, like, sectors, sharesOnly, aKind: kind === "INDEX" || (kind === "ETF" && names.length > 0) };
+  return { rest: rest.replace(/\s+/g, " ").trim(), chips, f, sort, kind, note, like, sectors, sharesOnly, aKind: ofIndex || kind === "INDEX" || (kind === "ETF" && names.length > 0) };
 }
 
 // ---------------------------------------------------------------------------
@@ -514,6 +517,8 @@ function companyName(ix, qn) {
   while (bare.length > 1 && AFTER.test(bare[bare.length - 1])) bare.pop();
   while (bare.length > 1 && BEFORE.test(bare[0])) bare.shift();
   for (const words of bare.length < typed.length ? [typed, bare] : [typed]) {
+    // "Blue chip" is a size, and the ticker of a tiny company.
+    if (!words.join(" ").replace(IN_FUND_NAMES, "").trim()) continue;
     const ids = ix.names.get(words.join("")), asPrice = words !== typed;
     if (ids && (words.length > 1 || STOP.has(words[0]) || SECTOR_WORDS.some(([re]) => words[0].match(re)?.[0] === words[0]))) return { words, ids, whole: true, asPrice };
     const begin = !ids && words.length > 1 && ix.starts.get(words.join(" "));
@@ -527,7 +532,7 @@ function isFundName(ix, qn) {
   if (FUND_WORDS.test(qn)) return true;
   if (/\b(stocks?|shares?|equit(y|ies)|compan(y|ies))\b/.test(qn) || !/\b((small|mid|large) ?caps?|blue ?chips?|nifty ?50|sensex)\b/.test(qn)) return false;
   const words = qn.replace(/\bnifty50\b/g, "nifty 50").replace(IN_FUND_NAMES, oneWord).split(" ").filter(w => !STOP.has(w));
-  const own = words.filter(w => !/^((small|mid|large)cap|bluechip|nifty|50|sensex)$/.test(w)).join(" ");
+  const own = words.filter(w => !/^((small|mid|large)cap|bluechip|nifty|50|sensex|30)$/.test(w)).join(" ");
   if (!own || !SECTOR_WORDS.reduce((s, [re]) => s.replace(new RegExp(re.source, "g"), " "), own).trim()) return false;
   const withWord = words.map((w) => {
     const p = ix.vocab.get(w) || [], ids = new Set();
@@ -648,7 +653,7 @@ export function search(query, list, opts = {}) {
   const res = { results: [], chips: [], sortLabel: null, note: null, didYouMean: null, kind: null, needsSnapshot: false, strong: false, understood: false, ms: 0 };
   if (!String(query || "").trim()) { res.results = keep ? list.filter(keep) : list; return res; }
   // "रिलायंस", "???": nothing readable is left, and that is not every share.
-  if (!qn || (OTHER_LETTERS.test(query) && qn.split(" ").every(w => STOP.has(w)))) {
+  if (!/[a-z0-9]/.test(qn) || (OTHER_LETTERS.test(query) && qn.split(" ").every(w => STOP.has(w)))) {
     res.note = "Type the name in English letters, like \"Reliance\" or \"Tata Steel\".";
     res.unread = true;
     return res;
@@ -671,9 +676,11 @@ export function search(query, list, opts = {}) {
   let tokens = u.rest.split(" ").map(w => w.replace(/^[.\-]+|[.\-]+$/g, "")).filter(Boolean);
   const raw = tokens.slice();
   tokens = tokens.filter(w => (named && !both ? w !== "and" : !STOP.has(w)));
-  // Only sector words left → it's a sector filter ("it stocks under 500").
+  // Only sector words left → it's a sector filter ("it stocks under 500"). Funds are
+  // in no industry, it stands in their names: "pharma etf".
+  const aTheme = !!u.kind && tokens.every(w => /^(?:gold|silver|psu|private)$/.test(w) || SECTOR_WORDS.some(([re]) => w.match(re)?.[0] === w));
   let sectorFilter = null;
-  if (u.sectors.length) {
+  if (u.sectors.length && !u.kind) {
     let leftover = " " + tokens.join(" ") + " ";
     for (const s of u.sectors) leftover = leftover.replace(new RegExp(s.re.source, "g"), " ");
     if (!leftover.trim()) {
@@ -855,7 +862,7 @@ export function search(query, list, opts = {}) {
   if (scores && res.results.length) {
     const top = scores.get(ix.bySym.get(res.results[0].symbol)) || 0;
     const second = res.results[1] ? (scores.get(ix.bySym.get(res.results[1].symbol)) || 0) : 0;
-    res.strong = named?.whole && !both && named.ids.some(id => list[id] === res.results[0]) ? true : res.results.length === 1 ? !unsure(ix.bySym.get(res.results[0].symbol)) : !u.aKind && (top >= 300 || (top >= 180 && top > second * 1.4));
+    res.strong = named?.whole && !both && named.ids.some(id => list[id] === res.results[0]) ? true : res.results.length === 1 ? !unsure(ix.bySym.get(res.results[0].symbol)) : !u.aKind && !aTheme && (top >= 300 || (top >= 180 && top > second * 1.4));
     // The plans of one fund are one hit. Two that fit as well as each other are none.
     if (res.strong && !named?.whole) {
       const nameOf = (it) => (it.kind === "MF" ? it.name.split(" - ")[0].toLowerCase() : it.symbol), one = nameOf(res.results[0]);
