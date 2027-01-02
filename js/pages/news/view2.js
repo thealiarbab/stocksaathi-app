@@ -15,7 +15,7 @@ import { getInstrument } from "../../data/universe.js";
 import { ensureUniverseLoaded } from "../../data/universeLoader.js";
 import { getQuoteBatch } from "../../data/marketData.js";
 import { quoteNow } from "../../data/splitDay.js";
-import { watchedEver } from "../../data/watched.js";
+import { watchedAs, watchedEver } from "../../data/watched.js";
 import { aboutOf, fmtRelativeTime, nameCompanies, touches, withoutTwins } from "../../data/news.js";
 import { formatPct, formatPrice, formatQty, deltaClass } from "../../money.js";
 import { icon } from "../../components/icons.js";
@@ -189,7 +189,7 @@ export function renderNews2(main) {
   let entry = history.state?.n2;
   if (!entry) {
     entry = `${Date.now()}`;
-    pick = asked ? asked.toUpperCase() : "";
+    pick = asked ? watchedAs(asked.toUpperCase()) : "";      // an old name finds the news of the new one
     shown = PAGE;
     all = false;
     try { history.replaceState({ ...(history.state || {}), n2: entry }, ""); } catch { /* the place is not kept */ }

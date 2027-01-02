@@ -4893,6 +4893,93 @@ def search_chips(browser):
         page.context.close()
 
 
+TWICE = [("HDFC Bank raises home loan rates by 10 basis points", "Mint", 20), ("Eternal opens hundred Blinkit stores in Pune", "Mint", 30),
+         ("HDFC Bank raises its home loan rates 10 basis points from Monday", "Economic Times", 35), ("TCS wins five-year cloud deal from Danish insurer", "BusinessLine", 40),
+         ("Eternal opens hundred new Blinkit stores across Pune", "Economic Times", 44), ("TCS wins five-year cloud deal with a Danish insurer", "Mint", 50),
+         ("Reliance Retail opens new stores in Kerala", "Mint", 55), ("TVS Motor December sales rise 20%", "Mint", 60), ("Tata Steel December sales rise 9%", "Economic Times", 65),
+         ("Rupee ends at record low against dollar on oil worries", "Mint", 70), ("Rupee hits record low against dollar on oil worries", "BusinessLine", 75), ("ICICI Bank names a new finance chief", "Mint", 80),
+         ("Bharti Airtel raises prepaid tariffs", "Mint", 90), ("Maruti Suzuki recalls cars over a belt", "Mint", 95)]
+
+
+TWICE = [("HDFC Bank raises home loan rates by 10 basis points", "Mint", 20), ("Eternal opens hundred Blinkit stores in Pune", "Mint", 30),
+         ("HDFC Bank raises its home loan rates 10 basis points from Monday", "Economic Times", 35), ("TCS wins five-year cloud deal from Danish insurer", "BusinessLine", 40),
+         ("Eternal opens hundred new Blinkit stores across Pune", "Economic Times", 44), ("TCS wins five-year cloud deal with a Danish insurer", "Mint", 50),
+         ("Reliance Retail opens new stores in Kerala", "Mint", 55), ("TVS Motor December sales rise 20%", "Mint", 60), ("Tata Steel December sales rise 9%", "Economic Times", 65),
+         ("Rupee ends at record low against dollar on oil worries", "Mint", 70), ("Rupee hits record low against dollar on oil worries", "BusinessLine", 75), ("ICICI Bank names a new finance chief", "Mint", 80),
+         ("Bharti Airtel raises prepaid tariffs", "Mint", 90), ("Maruti Suzuki recalls cars over a belt", "Mint", 95)]
+
+
+def _told_twice(heads):
+    """Stories of TWICE that stand in this list with both of their headlines."""
+    return [a for a, b in ((0, 2), (1, 4), (3, 5), (9, 10)) if sum(any(h.startswith(TWICE[i][0][:40]) for h in heads) for i in (a, b)) > 1 or sum(h.startswith(TWICE[a][0][:40]) for h in heads) > 1]
+
+
+def news_once(browser):
+    print("\n-- news: an event two papers report stands there once, and the news of a watched share with a new name")
+    now = int(time.time() * 1000)
+    items = [{"h": h, "s": "Two lines from the paper.", "src": src, "u": "https://example.com/t%d" % i, "ts": now - m * 60000, "take": None} for i, (h, src, m) in enumerate(TWICE)]
+    for look2, w, h in ((0, 360, 740), (1, 360, 740), (0, 1366, 768), (1, 1366, 768)):
+        name = "%s look %d" % ("new" if look2 else "old", w)
+        ctx = new_context(browser, BASE, w, h, watch=["ZOMATO"])
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+        ctx.route("**/api/news*", lambda r: json_route(r, {"ok": True, "items": items}))
+        ctx.route("**/api/ai?op=news-tldr*", lambda r: json_route(r, {"tldr": "A note.", "sentiment": "neutral", "impacts": []}))
+        page = ctx.new_page()
+        page.errors = []
+        page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+        page.goto(BASE + "/news", wait_until="domcontentloaded")
+        card, head = (".n2-card", ".n2-head") if look2 else (".news-item", ".headline")
+        page.wait_for_selector(card, timeout=30000)
+        page.wait_for_timeout(2500)
+        heads = lambda: page.evaluate("(s) => [...document.querySelectorAll(s)].filter((e) => e.offsetWidth).map((e) => e.innerText.trim())", card + " " + head)
+        shot(page, "news-%d-%d" % (look2, w))
+        if look2:
+            first = heads()
+            check(name + ": what he holds and watches first, Eternal among them under its old name", any("Eternal" in x for x in first[:5]), first)
+            tag = page.locator(card, has_text="Eternal opens").first.inner_text()
+            check(name + ": its story says that he watches it", re.search("watch", tag, re.I), tag)
+            if page.locator("[data-open]").count():
+                page.locator("[data-open]").click()
+                page.wait_for_timeout(400)
+            page.evaluate("scrollTo(0, 600)")
+            page.wait_for_timeout(300)
+            shot(page, "news-rest-%d" % w)
+        every = heads()
+        check(name + ": the long list tells no event twice and loses none", not _told_twice(every) and len(every) == 10, every)
+        if not look2:
+            for which, want in (("holdings", 4), ("watchlist", 1)):
+                page.locator('[data-filter="%s"]' % which).click()
+                page.wait_for_timeout(700)
+                got = heads()
+                shot(page, "news-%s-%d" % (which, w))
+                word = page.locator('[data-filter="%s"]' % which).inner_text()
+                check(name + ": " + which + ": each event once, and the number says how many", len(got) == want and "(%d)" % want in word and not _told_twice(got), [word, got])
+        for sym in ("ETERNAL", "ZOMATO"):
+            page.goto(BASE + "/news?symbol=" + sym, wait_until="domcontentloaded")
+            page.wait_for_selector(card, timeout=25000)
+            page.wait_for_timeout(1500)
+            got = heads()
+            if sym == "ETERNAL":
+                shot(page, "news-one-%d-%d" % (look2, w))
+            check(name + ": one company by " + sym + ": its event once" if look2 else name + ": the link of one company opens the news", len(got) == 1 and "Eternal" in got[0] if look2 else len(got) >= 1, got)
+        page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+        mine = ".p2-news" if look2 else "main .news-item"
+        try:
+            page.wait_for_selector(mine, timeout=15000)
+        except Exception:
+            print("     no news on Home:", page.evaluate("[...document.querySelectorAll('main [class*=news]')].map((e) => e.className).slice(0, 12)"))
+        page.wait_for_timeout(1200)
+        got = page.evaluate("(s) => [...document.querySelectorAll(s)].map((e) => e.innerText.replace(/\\s+/g, ' ').trim())", mine)
+        if page.locator(mine).count():
+            page.locator(mine).first.scroll_into_view_if_needed()
+            page.wait_for_timeout(300)
+        shot(page, "news-home-%d-%d" % (look2, w))
+        seen = [sum(t[0][:30] in " ".join(got) for t in (TWICE[a], TWICE[b])) for a, b in ((0, 2), (1, 4), (3, 5), (9, 10))]
+        check(name + ": Home tells no story twice", got and max(seen) <= 1, got)
+        check(name + ": nothing sticks out, no script errors", page.evaluate("document.documentElement.scrollWidth <= innerWidth") and not page.errors, page.errors)
+        ctx.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -4901,7 +4988,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old, watch_gone_old, watch_gone_new, explore_gone_fund, watchlist_late, search_over_answer, search_words, search_chips):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old, watch_gone_old, watch_gone_new, explore_gone_fund, watchlist_late, search_over_answer, search_words, search_chips, news_once):
                 if not only or part.__name__ in only:
                     # A part that stops in the middle counts as a fault; the others still run.
                     try:
