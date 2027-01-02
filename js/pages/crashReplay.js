@@ -10,7 +10,7 @@ import { formatRupees, formatPct, deltaClass } from "../money.js";
 import { coach } from "../coach/orchestrator.js";
 import { recordCoachMessage, setState, getState } from "../state.js";
 import { navigate } from "../router.js";
-import { generateCustomCrash, existingScenarioForQuery } from "../features/customCrash.js";
+import { generateCustomCrash, existingScenarioForQuery, daysToRecover } from "../features/customCrash.js";
 import { track } from "../features/track.js";
 import { BUFFETT_CARDS, BUFFETT_ARTICLE } from "../data/buffettCards.js";
 import { icon as lineIcon } from "../components/icons.js";
@@ -38,12 +38,12 @@ function buffettCardHtml(id) {
 const FEATURED_PHRASINGS = [
   { phrase: "Harshad Mehta 1992",            blurb: "The securities scam. The Sensex more than doubled in early 1992, then crashed once the fraud came out.", range: "Apr 1992 → Aug 1992" },
   { phrase: "Dot Com 2000",                  blurb: "Indian IT pulled into the global tech bust.",                          range: "Mar 2000 → Jun 2000" },
-  { phrase: "Global Financial Crisis 2008",  blurb: "After Lehman collapsed, the Nifty fell another 40% in six weeks.",                             range: "Sep 2008 → Mar 2009" },
+  { phrase: "Global Financial Crisis 2008",  blurb: "After Lehman collapsed, the Nifty fell another 38% in six weeks.",                             range: "Sep 2008 → Mar 2009" },
   { phrase: "Satyam scandal 2009",           blurb: "Ramalinga Raju's confession letter. Satyam's shares lost nearly 78% in a day.",     range: "Jan 2009 → Apr 2009" },
   { phrase: "IL&FS collapse 2018",           blurb: "AAA-rated NBFC defaults trigger a credit-market freeze.",              range: "Sep 2018 → Jan 2019" },
   { phrase: "DHFL crisis 2019",              blurb: "Housing finance giant unravels live.",                                  range: "Jun 2019 → Dec 2019" },
   { phrase: "YES Bank moratorium 2020",      blurb: "RBI caps withdrawals at ₹50,000. The share falls as low as ₹5.65 and ₹8,415 crore of AT1 bonds are written off.",     range: "Mar 2020 → Jul 2020" },
-  { phrase: "COVID March 2020",              blurb: "The Nifty fell 37% in 33 days, then took until November to climb back.",            range: "Feb 2020 → Aug 2020" },
+  { phrase: "COVID March 2020",              blurb: "The Nifty fell 37% in 32 days. By the end of August it was still almost 6% down.",           range: "Feb 2020 → Aug 2020" },
   { phrase: "Paytm IPO Nov 2021",            blurb: "IPO price ₹2,150. Closed 27% lower on its first day, and was about 75% down six months later.",        range: "Nov 2021 → Apr 2022" },
   { phrase: "Adani Hindenburg Jan 2023",     blurb: "A short-seller report wipes more than ₹10 lakh crore off the group's market value.",     range: "Jan 2023 → Jun 2023" },
 ];
@@ -56,8 +56,9 @@ const FEATURED_PHRASINGS = [
 // before the news â€” not an open. Fix by rewriting these patterns at
 // display time so already-cached scenarios get the correct wording without
 // regenerating (LLM tokens, latency).
-function sanitizeNarration(text) {
-  if (!text || typeof text !== "string") return text;
+// Only for a built replay: our own texts mean the opening when they say so.
+function sanitizeNarration(text, scenario) {
+  if (!text || typeof text !== "string" || !scenario?.isCustom) return text;
   return text
     // 'opens at â‚¹X' / 'opens at Rs X' / 'opens at 36.80'  -> 'closes at â‚¹X'
     .replace(/\bopens\s+at\b/gi, "closes at")
@@ -176,7 +177,7 @@ function playTimeMachine(main, scenario) {
   const pct = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}%`;
   const soldIdx = Math.max(0, frames.findIndex(f => f.day >= 3));
   const lowIdx = closes.reduce((m, c, i) => (c < closes[m] ? i : m), 0);
-  const story = sanitizeNarration(scenario.narrations?.[frames[0].n] || scenario.description || "");
+  const story = sanitizeNarration(scenario.narrations?.[frames[0].n] || scenario.description || "", scenario);
   const reduced = REDUCED();
   const flipMs = reduced ? 300 : 2300;
 
@@ -669,6 +670,10 @@ function renderReplay(main, scenario) {
     };
     window.addEventListener("crash-scenario-streaming", onStreaming);
     window.addEventListener("crash-scenario-updated", onUpdated);
+  }
+  // Replays saved before 2 January 2027 carry a number of days the coach wrote.
+  if (scenario.isCustom && scenario.frames?.length) {
+    scenario = { ...scenario, recoveryDays: daysToRecover(scenario.frames.map((f) => f.held)) };
     // Also clear the listeners if user navigates away.
     window.addEventListener("ss:navigate", () => {
       window.removeEventListener("crash-scenario-streaming", onStreaming);
@@ -743,7 +748,7 @@ function renderReplay(main, scenario) {
       </div>
 
       <div class="replay-narration" id="narration">
-        ${escapeHtml(sanitizeNarration(scenario.narrations[frames[0].n]) || "Drag across the chart, or press Play.")}
+        ${escapeHtml(sanitizeNarration(scenario.narrations[frames[0].n], scenario) || "Drag across the chart, or press Play.")}
       </div>
 
       <div id="dynamic-callout"></div>
@@ -876,7 +881,7 @@ function renderReplay(main, scenario) {
     if (activeNarKey !== lastNarrationKey) {
       narration.classList.add("fading");
       setTimeout(() => {
-        narration.textContent = sanitizeNarration(scenario.narrations[activeNarKey]) || "";
+        narration.textContent = sanitizeNarration(scenario.narrations[activeNarKey], scenario) || "";
         narration.classList.remove("fading");
       }, 150);
       lastNarrationKey = activeNarKey;
@@ -1608,7 +1613,7 @@ function renderKeyMomentsTimeline(scenario) {
     .filter(f => f.n && scenario.narrations?.[f.n])
     .map(f => ({
       day: f.day,
-      narration: sanitizeNarration(scenario.narrations[f.n]),
+      narration: sanitizeNarration(scenario.narrations[f.n], scenario),
       heldDelta: (f.held - frames[0].held) / frames[0].held,
     }));
   if (!moments.length) return "";

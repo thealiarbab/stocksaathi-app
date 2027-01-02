@@ -77,6 +77,9 @@ export async function crashRowProblem({ key, display, payload: p }) {
   if (p._promptVersion !== CRASH_VERSION) return "version";
   if (typeof display !== "string" || !display.trim() || !textLooksSafe(display, 200)) return "query";
   if (key !== await crashQueryHash(display)) return "key";
+  // Saved before 2 January 2027 it began on the day after the fall, or showed
+  // the Nifty. Read as a miss, so the next build takes its place.
+  if (/satyam/i.test(display) && !(p.dates?.[0] <= "2009-01-06")) return "starts after the fall";
   if (!textLooksSafe(p.title, 80) || !p.title.trim()) return "title";
   for (const f of ["subtitle", "startLabel", "endLabel"]) if (p[f] != null && !textLooksSafe(p[f], 80)) return f;
   if (!textLooksSafe(p.description, 2000)) return "description";
@@ -109,8 +112,8 @@ export async function crashRowProblem({ key, display, payload: p }) {
   }
   const base = fr[0]?.nifty;
   if (!num(base) || base <= 0) return "frames";
-  // held = 100000 x close / first close, from closes rounded to whole numbers
-  // in nifty: allow that rounding, and a rupee either way.
+  // held = 100000 x close / first close. Rows from before 2 January 2027 have
+  // the closes in whole numbers: allow that rounding, and a rupee either way.
   const tol = (n) => 100000 * (0.5 / base) * (1 + n / base) + 2;
   let panicDay = -1;
   for (let i = 0; i < fr.length; i++) {
