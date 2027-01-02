@@ -22,7 +22,7 @@ import { sharesSince } from "../data/shareEvents.js";
 import { dayRule, ofDay } from "../data/dayMoves.js";
 import { sizeOf } from "../data/companySize.js";
 import { isDefence } from "../data/defence.js";
-import { newName, oldNames } from "../data/newNames.js";
+import { newName, oldCompany, oldNames } from "../data/newNames.js";
 import { AMT, DEBT_NOTE, figureLimits, inr, norm, parseAmount } from "./figureWords.js";
 
 // ---------------------------------------------------------------------------
@@ -111,6 +111,8 @@ function editDistance(a, b, max) {
   return prev[lb];
 }
 
+const OTHER_LETTERS = /[^\p{Script=Latin}\P{L}]/u;   // Hindi, Bengali, Tamil ...
+
 // ---------------------------------------------------------------------------
 // Everyday names students type -> NSE symbols. Entries whose symbol is not in
 // the loaded universe are ignored, so a wrong guess here can't show junk.
@@ -120,6 +122,7 @@ const BRANDS = {
   sbi: ["SBIN"], "state bank": ["SBIN"], hul: ["HINDUNILVR"], unilever: ["HINDUNILVR"],
   "l and t": ["LT"], lnt: ["LT"], larsen: ["LT"], "m and m": ["M&M"], mahindra: ["M&M"],
   maruti: ["MARUTI"], suzuki: ["MARUTI"], infosys: ["INFY"], hcl: ["HCLTECH"], "tech mahindra": ["TECHM"],
+  "m m fin": ["M&MFIN"], "mahindra fin": ["M&MFIN"],   // "m&m finance": the "and" is gone by then
   "bajaj finance": ["BAJFINANCE"], "bajaj finserv": ["BAJAJFINSV"], "bajaj auto": ["BAJAJ-AUTO"],
   paytm: ["PAYTM"], zomato: ["ETERNAL"], blinkit: ["ETERNAL"], eternal: ["ETERNAL"], swiggy: ["SWIGGY"],
   nykaa: ["NYKAA"], policybazaar: ["POLICYBZR"], dmart: ["DMART"], "d mart": ["DMART"],
@@ -131,6 +134,7 @@ const BRANDS = {
   vodafone: ["IDEA"], "vodafone idea": ["IDEA"], vi: ["IDEA"], "rail vikas": ["RVNL"], lic: ["LICI"],
   indigo: ["INDIGO"], interglobe: ["INDIGO"], zudio: ["TRENT"], westside: ["TRENT"],
   hero: ["HEROMOTOCO"], "royal enfield": ["EICHERMOT"], enfield: ["EICHERMOT"], eicher: ["EICHERMOT"],
+  oyo: ["PRISMOYO"], taj: ["INDHOTEL"], "taj hotels": ["INDHOTEL"], "taj hotel": ["INDHOTEL"],
   ultratech: ["ULTRACEMCO"], "sun pharma": ["SUNPHARMA"], "dr reddy": ["DRREDDY"], "dr reddys": ["DRREDDY"],
   apollo: ["APOLLOHOSP"], jockey: ["PAGEIND"], dominos: ["JUBLFOOD"], "dominos pizza": ["JUBLFOOD"],
   zee: ["ZEEL"], pvr: ["PVRINOX"], inox: ["PVRINOX"], "angel one": ["ANGELONE"], "angel broking": ["ANGELONE"],
@@ -208,8 +212,24 @@ export function followsAnIndex(it) {
   return it.kind === "MF" && (it.category === "Index" || /index fund/i.test(it.category || ""));
 }
 
-function understand(qn) {
-  let rest = " " + qn + " ";
+// "Small cap", "quality" and the like stand in the names of funds. Beside "fund"
+// or the name of a fund house they are part of the name, not the size or the
+// figures of a company, and no fund has those.
+const IN_FUND_NAMES = /\b(?:(?:small|mid|large) ?caps?|blue ?chips?|nifty ?100|quality|momentum|low volatility|dividend yield)\b/g;
+const oneWord = (w) => w.replace(/^(small|mid|large|blue) ?(cap|chip)s?$/, "$1$2");
+const PLAIN = { chips: [], f: { limits: [] }, sort: null, kind: null, note: null, like: null, sectors: [], sharesOnly: false };
+
+// "Top 10 stocks", "10 best banks": how many, not a name. "Nifty Top 10 Equal
+// Weight" is an index, "Nifty 50 stocks" too. The Sensex always has 30.
+function withoutCount(s) {
+  if (/\b(?:equal|(?:nifty|bse) top)\b/.test(s)) return s;
+  return s.replace(/\bsensex 30\b/g, "sensex").replace(/\b(top|best|first|biggest|largest) \d{1,3}\b/g, "$1").replace(/\b\d{1,3} (?=(?:top|best|biggest|largest)\b)/g, "")
+    .replace(/(\b(?:nifty|next|bse|sensex) )?\b\d{1,3} (?=(?:stocks?|shares?|companies|banks)\b)/g, (all, index) => (index ? all : ""));
+}
+
+function understand(qn, aFund = FUND_WORDS.test(qn)) {
+  const names = [];
+  let rest;
   const chips = [];
   const f = {};          // filters
   let sort = null;       // { key, dir, label }
@@ -223,8 +243,9 @@ function understand(qn) {
   };
 
   // "P/E under 15", "dividend above 3%": the number belongs to the figure.
-  const figures = figureLimits(qn);
-  if (figures.limits.length || figures.debtInRupees) rest = ` ${figures.rest} `;
+  // A figure with a limit is no part of a fund's name: "dividend yield above 3% etf".
+  const figures = figureLimits(qn), words = figures.limits.length || figures.debtInRupees ? figures.rest : qn;
+  rest = ` ${aFund ? words.replace(IN_FUND_NAMES, (w) => `~${names.push(oneWord(w)) - 1}~`) : words} `;
   if (figures.debtInRupees) note = DEBT_NOTE;
   f.limits = [];
   for (const l of figures.limits) {
@@ -244,6 +265,12 @@ function understand(qn) {
     const a = parseAmount(m[1]), b = parseAmount(m[2]);
     if (a && b) { f.pMin = Math.min(a, b); f.pMax = Math.max(a, b); chips.push({ id: "price", label: `Price ${inr(f.pMin)}–${inr(f.pMax)}`, phrase: m[0].trim() }); }
   }
+  // "50 to 100", "50-100", "5-10k"
+  if (f.pMax == null && (m = rest.match(new RegExp(String.raw`(?:^|\s)${AMT}\s*(?:to|-)\s*${AMT}(?!\s*(?:%|per|years?|yrs?|months?|weeks?|days?|x\b))(?=\s|$)`))) && !/\b(?:nifty|next|bse|sensex|top|fy)$/.test(rest.slice(0, m.index))) {
+    const b = parseAmount(m[2]), unit = /[a-z]+$/.exec(m[2].trim())?.[0];
+    const a = parseAmount(unit && /^\d+(?:\.\d+)?$/.test(m[1].trim()) && parseFloat(m[1]) < parseFloat(m[2]) ? m[1].trim() + unit : m[1]);
+    if (a < b) { rest = rest.replace(m[0], " "); f.pMin = a; f.pMax = b; chips.push({ id: "price", label: `Price ${inr(a)}–${inr(b)}`, phrase: m[0].trim() }); }
+  }
   if (f.pMax == null && (m = take(new RegExp(String.raw`(?:\b(?:under|below|less than|lower than|within|upto|up to|max|maximum|cheaper than|at most|andar)\s*|<\s*)${AMT}`)))) {
     const a = parseAmount(m[1]);
     if (a) { f.pMax = a; chips.push({ id: "price", label: `Price under ${inr(a)}`, phrase: m[0].trim() }); }
@@ -252,7 +279,8 @@ function understand(qn) {
     const a = parseAmount(m[1]);
     if (a) { f.pMin = a; chips.push({ id: "pricemin", label: `Price over ${inr(a)}`, phrase: m[0].trim() }); }
   }
-  if (f.pMax == null && (m = take(new RegExp(String.raw`\b${AMT}\s*(?:rs|rupees?|rupay|ka|ke|wale|wala)?\s*(?:stocks?|shares?)\b`))) && /rs|rupee|rupay|ka|ke|wal/.test(m[0])) {
+  if (f.pMax == null && (m = rest.match(new RegExp(String.raw`\b${AMT}\s*(?:rs|rupees?|rupay|ka|ke|wale|wala)?\s*(?:stocks?|shares?)\b`))) && /rs|rupee|rupay|ka|ke|wal/.test(m[0])) {
+    take(m[0]);
     const a = parseAmount(m[1]);
     if (a) { f.pMax = a; chips.push({ id: "price", label: `Price under ${inr(a)}`, phrase: m[0].trim() }); }
   }
@@ -268,6 +296,8 @@ function understand(qn) {
     chips.push({ id: "price", label: "Price under ₹500", phrase: m[0].trim() });
     if (!sort) note = "Cheaper shares aren't better value by themselves. These are sorted biggest company first, so well-known names come before tiny ones.";
   }
+  else if (f.pMax != null) take(/\b(?:sasta|saste|sasti|cheap|cheapest|affordable|low price|low priced)\b/);   // the price says it
+  rest = withoutCount(rest);
   if ((m = take(/\b(expensive|costly|costliest|priciest|highest price|high price|mehenga|mehnge)\b/))) {
     sort = { key: "p", dir: -1, label: "Highest share price first" };
     chips.push({ id: "sort", label: sort.label, phrase: m[0].trim() });
@@ -319,7 +349,7 @@ function understand(qn) {
 
   // Size / quality / income
   if ((m = take(/\bnifty ?50\b|\bsensex\b/))) {
-    if (FUND_WORDS.test(rest)) {
+    if (aFund) {
       // Funds are in no index, so the size filter hid them all.
       f.follows = m[0] === "sensex" ? "sensex" : "nifty50";
       f.offshoots = new RegExp("\\b(" + OFFSHOOT + ")\\b").test(rest);
@@ -364,9 +394,11 @@ function understand(qn) {
     kind = m[0].startsWith("e") ? "ETF" : "INDEX";
     chips.push({ id: "kind", label: kind === "INDEX" ? "Index funds" : "ETFs", phrase: m[0].trim() });
   }
+  rest = rest.replace(/~(\d+)~/g, (_, i) => names[i]);
   // "stocks"/"shares" stay in the text (they are filler words) but mean
-  // companies only: no funds in "low budget stocks".
-  const sharesOnly = !kind && /\b(stocks?|shares?|equit(y|ies)|compan(y|ies))\b/.test(rest);
+  // companies only: no funds in "low budget stocks". Of an index we do not know
+  // ("nifty 500 stocks") the funds are all there is.
+  const aList = !kind && /\b(stocks?|shares?|equit(y|ies)|compan(y|ies))\b/.test(rest), ofIndex = aList && /\b(?:nifty|bse \d)/.test(rest), sharesOnly = aList && !ofIndex;
 
   // "stocks like TCS" / "similar to infosys" / "alternatives to zomato"
   let like = null;
@@ -380,7 +412,7 @@ function understand(qn) {
     const mm = rest.match(re);
     if (mm) sectors.push({ cat, phrase: mm[0], re });
   }
-  return { rest: rest.replace(/\s+/g, " ").trim(), chips, f, sort, kind, note, like, sectors, sharesOnly };
+  return { rest: rest.replace(/\s+/g, " ").trim(), chips, f, sort, kind, note, like, sectors, sharesOnly, aKind: ofIndex || kind === "INDEX" || (kind === "ETF" && names.length > 0) };
 }
 
 // ---------------------------------------------------------------------------
@@ -400,6 +432,11 @@ function* indexSteps(list) {
   const compact = new Array(list.length);
   const symc = new Array(list.length);
   const words = new Array(list.length);
+  // Whole names and tickers of companies, and what a name starts with in whole words.
+  const names = new Map(), starts = new Map(), tickers = [];
+  const into = (map, key, id) => { const ids = map.get(key); if (!ids) map.set(key, [id]); else if (!ids.includes(id)) ids.push(id); };
+  const learn = (key, id) => into(names, key, id);
+  const learnStarts = (ws, id) => { for (let i = 2, s = ws[0]; i < ws.length; i++) into(starts, s += " " + ws[i - 1], id); };
   for (let id = 0; id < list.length; id++) {
     if (id % 100 === 99) yield;
     const it = list[id];
@@ -413,6 +450,19 @@ function* indexSteps(list) {
     const symClean = sym.replace(/[^a-z0-9]/g, "");
     if (symClean !== sym && it.kind !== "MF") add(symClean, id, 4);
     ws.forEach((w, i) => add(w.replace(/[.\-]/g, ""), id, i === 0 ? 3 : 2));
+    if (it.kind === "EQUITY") {
+      learn(compact[id], id);
+      learnStarts(ws, id);
+      tickers.push([sym.includes("&") ? sym.replace(/&/g, "and").replace(/[^a-z0-9]/g, "") : symc[id], id]);
+    } else ws.forEach((w, i) => {
+      // "Small Cap" and "Smallcap" are one word, "Nifty100" is two. Large cap funds
+      // were called bluechip funds.
+      const cap = /^(small|mid|large)(cap)?$/.exec(w);
+      if (cap && (cap[2] || ws[i + 1] === "cap")) {
+        if (!cap[2]) add(cap[1] + "cap", id, 2);
+        if (cap[1] === "large" && !ws.some(x => x.startsWith("mid"))) add("bluechip", id, 2);
+      } else if (/^nifty\d/.test(w)) { add("nifty", id, 2); add(w.slice(5), id, 2); }
+    });
     const acro = ws.filter(w => !ACRO_SKIP.has(w)).map(w => w[0]).join("");
     if (acro.length >= 2 && acro.length <= 6 && it.kind !== "MF") add(acro, id, 1);
   }
@@ -422,26 +472,79 @@ function* indexSteps(list) {
     if (ids.length) aliasHits.set(phrase, ids);
     if (ids.length && !phrase.includes(" ")) for (const id of ids) add(phrase, id, 5);
   }
-  // A share with a new name is found by its old one too. The list keeps the old
-  // company name for a year.
+  // A share with a new name is found by its old one too. The old company name
+  // stands in newNames.js, or for a year in the list.
+  const oldWords = [];
   for (const old of oldNames()) {
     const id = bySym.get(newName(old)?.symbol);
     if (id == null || bySym.has(old)) continue;
     add(old.toLowerCase(), id, 5);
     aliasHits.set(old.toLowerCase(), [id]);
-    const was = getInstrument(old);
-    if (was?._stub || was?.kind !== "EQUITY") continue;
-    for (const w of nameWords(was.name)) if (!words[id].includes(w)) add(w, id, 2);
+    const was = getInstrument(old), name = oldCompany(old) || (was?._stub || was?.kind !== "EQUITY" ? "" : was.name);
+    if (!name) continue;
+    const ws = nameWords(name);
+    oldWords.push([id, ws]);
+    for (const w of ws) if (!words[id].includes(w)) add(w, id, 2);
+  }
+  // A name of today goes before a ticker, and both before a name that was given up.
+  for (const [key, id] of tickers) if (!names.has(key)) learn(key, id);
+  for (const [id, ws] of oldWords) {
+    const was = ws.join(" ");
+    // "Career Point" is also how the name of its daughter starts: then both fit.
+    if (starts.get(was)?.some(x => x !== id)) into(starts, was, id); else if (!names.has(ws.join(""))) learn(ws.join(""), id);
+    learnStarts(ws, id);
   }
   const sorted = [...vocab.keys()].sort();
   const byLen = [];
   for (const w of sorted) (byLen[w.length] || (byLen[w.length] = [])).push(w);
-  return { list, vocab, sorted, byLen, bySym, compact, symc, words, aliasHits, n: list.length, first: list[0], last: list[list.length - 1] };
+  return { list, vocab, sorted, byLen, bySym, compact, symc, words, names, starts, oldWords: new Map(oldWords), aliasHits, n: list.length, first: list[0], last: list[list.length - 1] };
 }
 const indexed = (list) => !!_idx && _idx.n === list.length && _idx.first === list[0] && _idx.last === list[list.length - 1];
 function indexFor(list) {
   if (!indexed(list)) { const it = indexSteps(list); let r; do r = it.next(); while (!r.done); _idx = r.value; }
   return _idx;
+}
+
+// "what is the price of tcs", "nse share price": the words around a name. Not
+// "stocks" and "shares", those mean a list.
+const BEFORE = /^(?:what|whats|is|the|current|live|todays?|share|stock|price|rate|of|show|me|tell|about)$/;
+const AFTER = /^(?:share|stock|price|rate|today|now|live|current)$/;
+
+/** The words of a company's whole name, a former one, its ticker or the start
+ *  of its name: { words, ids, whole, asPrice }, or null. Such a name
+ *  goes before filler, industry and figure words: "Bank of India", "NSE". */
+function companyName(ix, qn) {
+  const typed = nameWords(qn), ltd = /\b(?:limited|ltd)\b/.test(qn), forms = [typed];
+  let bare = typed;
+  const less = (off, rest) => { const was = bare; while (bare.length > 1 && off(bare)) bare = rest(bare); if (bare !== was) forms.push(bare); };
+  less((w) => AFTER.test(w[w.length - 1]), (w) => w.slice(0, -1));
+  less((w) => BEFORE.test(w[0]), (w) => w.slice(1));      // after that: "Share India Securities share price"
+  for (const words of forms) {
+    // "Blue chip" is a size, and the ticker of a tiny company.
+    if (!words.join(" ").replace(IN_FUND_NAMES, "").trim()) continue;
+    const ids = ix.names.get(words.join("")), asPrice = words !== typed;
+    if (ids && (words.length > 1 || ltd || STOP.has(words[0]) || SECTOR_WORDS.some(([re]) => words[0].match(re)?.[0] === words[0]))) return { words, ids, whole: true, asPrice, both: words.length === 1 && !ltd && !STOP.has(words[0]) };
+    const begin = !ids && words.length > 1 && ix.starts.get(words.join(" "));
+    if (begin) return { words, ids: begin, whole: false, asPrice };
+  }
+  return null;
+}
+
+const TODAY = new Set(["today", "aaj"]);
+// "sbi small cap", "uti nifty 50", "nifty 100 quality 30": with a fund or ETF that carries all the words.
+function isFundName(ix, qn) {
+  if (FUND_WORDS.test(qn)) return true;
+  if (/\b(stocks?|shares?|equit(y|ies)|compan(y|ies))\b/.test(qn) || !/\b((small|mid|large) ?caps?|blue ?chips?|nifty ?\d+|sensex)\b/.test(qn)) return false;
+  const words = qn.replace(/\bnifty(\d+)\b/g, "nifty $1").replace(IN_FUND_NAMES, oneWord).split(" ").filter(w => !STOP.has(w) && !TODAY.has(w));
+  // The number of the index itself is nothing of its own, the 150 in "nifty midcap 150" is.
+  const own = words.join(" ").replace(/\bnifty \d+\b/g, "nifty").split(" ").filter(w => !/^((small|mid|large)cap|bluechip|nifty|50|sensex|30)$/.test(w)).join(" ");
+  if (!own || !SECTOR_WORDS.reduce((s, [re]) => s.replace(new RegExp(re.source, "g"), " "), own).trim()) return false;
+  const withWord = words.map((w) => {
+    const p = ix.vocab.get(w) || [], ids = new Set();
+    for (let i = 0; i < p.length; i += 2) if (ix.list[p[i]].kind !== "EQUITY") ids.add(p[i]);
+    return ids;
+  });
+  return [...withWord[0]].some(id => withWord.every(s => s.has(id)));
 }
 
 function lowerBound(arr, x) {
@@ -450,6 +553,7 @@ function lowerBound(arr, x) {
   return lo;
 }
 
+const INSIDE = 30;
 const FIELD_W = { 5: 1.0, 4: 1.0, 3: 0.85, 2: 0.7, 1: 0.8 };
 
 // Scores for one query word: Map id -> best score.
@@ -479,7 +583,7 @@ function matchToken(ix, t, allowFuzzy) {
   if (t.length >= 3) {
     for (let id = 0; id < ix.compact.length; id++) {
       if (out.has(id)) continue;
-      if ((t.length >= 4 && ix.compact[id].includes(t)) || ix.symc[id].includes(t)) out.set(id, 30);
+      if ((t.length >= 4 && ix.compact[id].includes(t)) || ix.symc[id].includes(t)) out.set(id, INSIDE);
     }
   }
   // typos
@@ -490,6 +594,8 @@ function matchToken(ix, t, allowFuzzy) {
         if (w[0] !== t[0] && w[1] !== t[1]) continue;
         const d = editDistance(t, w, max);
         if (d > 0 && d <= max) put(w, d === 1 ? 38 : 24);
+        // One letter off in a long word, the first letter right: surely meant.
+        if (d === 1 && t.length >= 5 && w[0] === t[0]) ix.vocab.get(w).forEach((id, i) => { if (i % 2 === 0) (out.meant ||= new Set()).add(id); });
       }
     }
   }
@@ -504,6 +610,8 @@ function suggestWord(ix, t) {
       if (w[0] !== t[0] && w[1] !== t[1] && w[0] !== t[1]) continue;
       const d = editDistance(t, w, 2);
       if (d > 2) continue;
+      // A short word with another letter in it is another word: "amul" is no "atul".
+      if (t.length < 5 ? new Set(t + w).size !== new Set(t).size : t.length === 5 && d > 1) continue;
       const n = ix.vocab.get(w).length;
       if (d < bestD || (d === bestD && n > bestN)) { best = w; bestD = d; bestN = n; }
     }
@@ -516,7 +624,8 @@ function tierOf(it) {
   if (n & 1) return 5; if (n & 2) return 4; if (n & 8) return 3; if (n & 4) return 2; if (n & 16) return 1; return 0;
 }
 function prominence(it, s) {
-  return tierOf(it) * 4 + (s?.mc ? Math.log10(s.mc + 1) * 1.5 : 0) + (it.kind === "MF" ? -25 : 0);
+  return tierOf(it) * 4 + (s?.mc ? Math.log10(s.mc + 1) * 1.5 : 0) + (it.kind === "MF" ? -25 : 0)
+    - (it.kind === "EQUITY" && /DVR/.test(it.symbol) ? 1 : 0);   // the ordinary share before its twin with other votes
 }
 
 // ---------------------------------------------------------------------------
@@ -546,26 +655,40 @@ export function warmSearchIndex(list) {
 export function search(query, list, opts = {}) {
   const keep = opts.filter || null;
   const t0 = performance.now();
-  const qn = norm(query);
+  const qn = norm(query).replace(/\b(price|rate|share|stock) (?:today|now)\b/g, "$1");   // "tcs price today"
   const res = { results: [], chips: [], sortLabel: null, note: null, didYouMean: null, kind: null, needsSnapshot: false, strong: false, understood: false, ms: 0 };
-  if (!qn) { res.results = keep ? list.filter(keep) : list; return res; }
+  if (!String(query || "").trim()) { res.results = keep ? list.filter(keep) : list; return res; }
+  // "रिलायंस", "???": nothing readable is left, and that is not every share.
+  if (!/[a-z0-9]/.test(qn) || (OTHER_LETTERS.test(query) && qn.split(" ").every(w => STOP.has(w)))) {
+    res.note = "Type the name in English letters, like \"Reliance\" or \"Tata Steel\".";
+    res.unread = true;
+    return res;
+  }
 
-  const u = understand(qn);
+  const ix = indexFor(list);
+  const named = companyName(ix, qn);
+  // "Oil" is an industry and the ticker of one big company: that one comes first
+  // in the list of the industry.
+  const both = !!named?.both;
+  const u = named && !both ? { ...PLAIN, rest: named.words.join(" "), sharesOnly: named.asPrice } : understand(qn, isFundName(ix, qn));
   res.chips = u.chips.slice();
   res.note = u.note;
   res.kind = u.kind;
-  const ix = indexFor(list);
   const priceOf = (it) => opts.priceOf?.(it.symbol) ?? snapOf(it.symbol)?.p ?? (it.kind === "MF" ? it.nav : null);
   const rule = dayRule(_snapAsOf);
   const changeOf = (it) => rule.of(it.symbol, opts.changeOf?.(it.symbol), snapOf(it.symbol)?.d);
 
   // Words left after the understood phrases.
-  let tokens = u.rest.split(" ").map(w => w.replace(/^[.\-]+|[.\-]+$/g, "")).filter(Boolean);
+  let tokens = u.rest.replace(/\btoday s\b/g, "today").split(" ").map(w => w.replace(/^[.\-]+|[.\-]+$/g, "")).filter(Boolean);
   const raw = tokens.slice();
-  tokens = tokens.filter(w => !STOP.has(w));
-  // Only sector words left → it's a sector filter ("it stocks under 500").
+  tokens = tokens.filter(w => (named && !both ? w !== "and" : !STOP.has(w)));
+  // "Stocks under 100 today": a name only alone ("today", "india today": TV Today).
+  if (!named && (raw.length > 1 || res.chips.length) && !/^(?:india today|today tv)$/.test(raw.join(" "))) tokens = tokens.filter(w => !TODAY.has(w));
+  // Only sector words left → it's a sector filter ("it stocks under 500"). Funds are
+  // in no industry, it stands in their names: "pharma etf".
+  const aTheme = !!u.kind && tokens.every(w => /^(?:gold|silver|psu|private)$/.test(w) || SECTOR_WORDS.some(([re]) => w.match(re)?.[0] === w));
   let sectorFilter = null;
-  if (u.sectors.length) {
+  if (u.sectors.length && !u.kind) {
     let leftover = " " + tokens.join(" ") + " ";
     for (const s of u.sectors) leftover = leftover.replace(new RegExp(s.re.source, "g"), " ");
     if (!leftover.trim()) {
@@ -593,7 +716,7 @@ export function search(query, list, opts = {}) {
   res.understood = res.chips.length > 0;
 
   // Text matching
-  let scores = null;
+  let scores = null, unsure = () => false;
   if (tokens.length) {
     const qj = tokens.join(" ");
     // Multi-word brand names first ("tata motors", "asian paints").
@@ -603,7 +726,20 @@ export function search(query, list, opts = {}) {
     }
     const perToken = tokens.map(t => matchToken(ix, t, false));
     // Retry the words that matched nothing, allowing typos.
-    tokens.forEach((t, i) => { if (perToken[i].size === 0) perToken[i] = matchToken(ix, t, true); });
+    const guessed = new Set();
+    tokens.forEach((t, i) => { if (perToken[i].size === 0) { perToken[i] = matchToken(ix, t, true); guessed.add(i); } });
+    // The only hit is not always the right one: "gaadi" is no Aadi Industries and
+    // "chandi" no Tara Chand. Letters inside a word count only where a name or a
+    // ticker starts with them.
+    unsure = (id) => res.partial || tokens.some((t, i) => guessed.has(i) ? !perToken[i].meant?.has(id)
+      : perToken[i].get(id) === INSIDE && !ix.compact[id].startsWith(t) && !ix.symc[id].startsWith(t));
+    // One word of the old company name and one of today's are no name: "green infra"
+    // is not Landsmill Green, once Excel Realty N Infra.
+    const begins = (ws, t) => ws.some(w => w.startsWith(t));
+    const mixed = (id) => {
+      const was = ix.oldWords.get(id), is = was && [...ix.words[id], ix.symc[id]];
+      return !!was && tokens.some(t => begins(was, t) && !begins(is, t)) && tokens.some(t => begins(is, t) && !begins(was, t));
+    };
     scores = new Map();
     const need = perToken.filter(m => m.size > 0);
     if (need.length) {
@@ -612,10 +748,10 @@ export function search(query, list, opts = {}) {
       for (const id of base.keys()) {
         let s = 0, ok = true;
         for (const m of need) { const v = m.get(id); if (v == null) { ok = false; break; } s += v; }
-        if (ok) scores.set(id, s);
+        if (ok && !mixed(id)) scores.set(id, s);
       }
       res.partial = need.length < perToken.length;
-      if (!scores.size && need.length > 1) {
+      if (!scores.size && need.length > 1 && !named?.whole) {
         res.partial = true;
         for (const m of need) for (const [id, v] of m) scores.set(id, (scores.get(id) || 0) + v * 0.6);
       }
@@ -636,6 +772,7 @@ export function search(query, list, opts = {}) {
         else if (ix.compact[id].startsWith(qc) && !qcIsWord) scores.set(id, scores.get(id) + 70);
       }
     }
+    if (named?.whole && !both) for (const id of named.ids) scores.set(id, (scores.get(id) || 0) + 1000);
     // Typos the student can fix in one tap.
     const dym = tokens.map((t, i) => {
       if (perToken[i].size && [...perToken[i].values()].some(v => v >= 45)) return t;
@@ -688,7 +825,8 @@ export function search(query, list, opts = {}) {
   let out;
   if (scores) {
     out = [];
-    for (const [id, s] of scores) { const it = list[id]; if (pass(it)) out.push([it, s + prominence(it, snapOf(it.symbol))]); }
+    const begins = new Set(named && !named.whole ? named.ids : []);
+    for (const [id, s] of scores) { const it = list[id]; if (pass(it)) out.push([it, s + (begins.has(id) ? 150 : 0) + prominence(it, snapOf(it.symbol))]); }
   } else {
     out = [];
     for (const it of list) if (pass(it)) out.push([it, prominence(it, snapOf(it.symbol))]);
@@ -732,12 +870,27 @@ export function search(query, list, opts = {}) {
     res.sortLabel = scores ? "Best match first" : "Biggest first";
   }
   res.results = out.map(r => r[0]);
+  if (both && !sort) {
+    const first = res.results.findIndex(it => named.ids.some(id => list[id] === it) && (tierOf(it) || it.mc >= 10000));
+    if (first > 0) res.results.unshift(...res.results.splice(first, 1));
+  }
   if (scores && res.results.length) {
     const top = scores.get(ix.bySym.get(res.results[0].symbol)) || 0;
     const second = res.results[1] ? (scores.get(ix.bySym.get(res.results[1].symbol)) || 0) : 0;
-    res.strong = top >= 300 || (top >= 180 && top > second * 1.4) || res.results.length === 1;
+    res.strong = named?.whole && !both && named.ids.some(id => list[id] === res.results[0]) ? true : res.results.length === 1 ? !unsure(ix.bySym.get(res.results[0].symbol)) : !u.aKind && !aTheme && (top >= 300 || (top >= 180 && top > second * 1.4));
+    // The plans of one fund are one hit. Two that fit as well as each other are none.
+    if (res.strong && !named?.whole) {
+      const nameOf = (it) => (it.kind === "MF" ? it.name.split(" - ")[0].toLowerCase() : it.symbol), one = nameOf(res.results[0]);
+      res.strong = !res.results.some(it => nameOf(it) !== one && scores.get(ix.bySym.get(it.symbol)) >= top);
+    }
   }
   if (res.results.length && res.didYouMean && scores && [...scores.values()].some(v => v >= 100)) res.didYouMean = null;
+  // The first hit is another company than the guess ("sunfarma"): no question.
+  if (res.results.length && res.didYouMean) {
+    const first = ix.bySym.get(res.results[0].symbol), typed = new Set(tokens);
+    const asks = res.didYouMean.split(" ").filter(w => !typed.has(w));
+    if (!asks.every(w => { const p = ix.vocab.get(w) || []; return p.some((id, i) => i % 2 === 0 && id === first); })) res.didYouMean = null;
+  }
   // Nothing in the open tab: say where it is ("1 match in ETFs").
   if (!res.results.length && keep && !opts._inner) {
     const all = search(query, list, { ...opts, filter: opts.elsewhereFilter || null, _inner: true });
@@ -747,6 +900,18 @@ export function search(query, list, opts = {}) {
   }
   res.ms = Math.round((performance.now() - t0) * 10) / 10;
   return res;
+}
+
+/** "TCS share price", "what is the price of max healthcare": the one share or ETF
+ *  it is about, or null. */
+export function priceAskedOf(query, all) {
+  if (!/\b(?:prices?|rate)\b/i.test(String(query || ""))) return null;
+  const r = search(query, all, { filter: (it) => it.kind !== "MF" });   // the same list, so the index stays
+  if (!r.strong || r.chips.length || r.partial) return null;
+  // Whole words only: "repo rate" is no Repono, "fair price" no Fairchem.
+  const ix = indexFor(all), id = ix.bySym.get(r.results[0].symbol);
+  const whole = (w) => (ix.vocab.get(w) || []).some((x, i) => i % 2 === 0 && x === id);
+  return nameWords(query).every((w) => whole(w) || STOP.has(w) || AFTER.test(w) || /^\d+$/.test(w)) || companyName(ix, norm(query))?.whole ? r.results[0] : null;
 }
 
 /**
@@ -778,7 +943,7 @@ function listOfShares(all) {   // one array for one list: the index is built per
 export function removeChipFromQuery(query, chip) {
   if (chip?.add) return (norm(query) + " " + chip.add).trim();
   if (!chip?.phrase) return "";
-  const qn = norm(query);
+  const typed = norm(query), qn = typed.includes(chip.phrase) ? typed : withoutCount(typed);
   return qn.replace(chip.phrase, " ").replace(/\s+/g, " ").trim();
 }
 

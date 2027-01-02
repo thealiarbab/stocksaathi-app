@@ -48,6 +48,7 @@ START, END = "// <events> written by scripts/sync_share_events.py", "// </events
 GIVEN_START, GIVEN_END = "// <given> written by scripts/sync_share_events.py", "// </given>"
 NAMES_FILE = ROOT / "js" / "data" / "newNames.js"
 NAMES_START, NAMES_END = "// <names> written by scripts/sync_share_events.py --names", "// </names>"
+COMPANIES_START, COMPANIES_END = "// <companies>", "// </companies>"
 NAMES_SINCE = dt.date(2025, 1, 1)      # older names nobody searches for any more
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -179,6 +180,31 @@ def names_for_site(changes, companies):
     return out
 
 
+def _words(name):
+    return re.sub(r"[^a-z0-9]", "", re.sub(r"\b(limited|ltd)\b", "", str(name or "").lower()))
+
+
+def write_old_companies(names, companies):
+    """The name a company had until then, beside its old ticker, as long as the list still
+    knows it: the search finds the share by it. Only adds, and only where it changed."""
+    t = NAMES_FILE.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    if COMPANIES_START not in t:
+        return []
+    i, j = t.index(COMPANIES_START), t.index(COMPANIES_END)
+    have = dict(re.findall(r'^  "([^"]+)": "([^"]+)",$', t[i:j], re.M))
+    rows = {r["symbol"]: r for r in companies}
+    new = {}
+    for old, (now, _) in names.items():
+        was, name = rows.get(old, {}), rows.get(now, {}).get("name")
+        if (old not in have and was.get("kind") == "EQUITY" and name and was.get("name")
+                and not set('"\\') & set(was["name"]) and _words(was["name"]) != _words(name)):
+            new[old] = was["name"]
+    if new:
+        lines = ["const OLD_COMPANIES = {"] + ['  "%s": "%s",' % x for x in sorted({**have, **new}.items())] + ["};"]
+        NAMES_FILE.write_bytes((t[:i] + COMPANIES_START + "\n" + "\n".join(lines) + "\n" + t[j:]).encode("utf-8"))
+    return sorted(new)
+
+
 def write_names(names, companies):
     """Adds and corrects. An entry is only dropped when another company has its name now."""
     t = NAMES_FILE.read_bytes().decode("utf-8").replace("\r\n", "\n")
@@ -214,7 +240,9 @@ def sync_names(today, secret):
         if not changes:
             raise ValueError("the list is empty")
         companies = json.loads((ROOT / "js" / "data" / "universeFull.json").read_text(encoding="utf-8"))
-        added = write_names(names_for_site(name_changes(text, today, (today - NAMES_SINCE).days), companies), companies)
+        for_site = names_for_site(name_changes(text, today, (today - NAMES_SINCE).days), companies)
+        added = write_names(for_site, companies)
+        write_old_companies(for_site, companies)
         print("site file: %s" % (", ".join(added)[:600] or "unchanged"))
         if not secret or post({"symbol_changes": changes}, secret):
             return True

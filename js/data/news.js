@@ -14,7 +14,7 @@
 // =============================================================================
 
 export { getNews, labelSentiment, withUtm, withoutUtm, fmtRelativeTime, findSameStory } from "./newsFeed.js";
-export { nameCompanies, companiesOf, aboutOf, touches, storiesTouching } from "./newsAbout.js";
+export { nameCompanies, companiesOf, aboutOf, touches, storiesTouching, homeStories, withoutTwins } from "./newsAbout.js";
 export { getCompanyNews, reportedMove, latestSession } from "./companyNews.js";
 
 /** Loaded when first asked for: prices, indices and dividends come with it. */

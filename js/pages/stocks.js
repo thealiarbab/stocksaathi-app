@@ -2,7 +2,7 @@
 // STOCKS — Browse markets. Real-time prices via Yahoo Finance when possible.
 // =============================================================================
 
-import { STOCKS, MUTUAL_FUNDS, SECTORS, INSTRUMENTS, getAllInstruments, getAllSectors, getInstrument, ensureUniverseLoaded, ensureMfUniverseLoaded, isMfUniverseLoaded, fundFamiliesReady, getFundFamilies, getCanonicalCategory, getCanonicalCategoryCounts } from "../data/universe.js";
+import { STOCKS, MUTUAL_FUNDS, SECTORS, INSTRUMENTS, getAllInstruments, getAllSectors, getInstrument, leftTheList, ensureUniverseLoaded, ensureMfUniverseLoaded, isMfUniverseLoaded, fundFamiliesReady, getFundFamilies, getCanonicalCategory, getCanonicalCategoryCounts } from "../data/universe.js";
 import { getTodayChange, marketStatus } from "../data/prices.js";
 import { get52wReal, request52w, on52wLoaded } from "../data/range52w.js";
 import { mountThemedSelect } from "../components/themedSelect.js";
@@ -16,21 +16,23 @@ import { formatRupees, formatPrice, formatPct, deltaClass } from "../money.js";
 import { isUi2 } from "../features/ui2.js";
 import { openPickSheet } from "../components/pickSheet.js";
 import { morphHtml } from "../components/morph.js";
-import { marketsView2, marketsBody2, marketsSkeleton2, rowStub2, rowStubInner2, rowBody2, listHead2, pager2, loading2, mood2, changeTagClass, cards2, cardInner2, cardFp2, watchInner2, moversInner2, moversTitle2, searchHit2, recentIcon2 } from "./stocks/view2.js";
+import { marketsView2, marketsBody2, marketsSkeleton2, rowStub2, rowStubInner2, rowBody2, listHead2, pager2, loading2, mood2, changeTagClass, cards2, cardInner2, cardFp2, watchInner2, watchRows2, moversInner2, moversTitle2, searchHit2, recentIcon2 } from "./stocks/view2.js";
 import { getState, addToWatchlist, removeFromWatchlist, subscribe } from "../state.js";
 import { toast } from "../components/toast.js";
 import { go } from "../navigation.js";
 import { aiLang } from "../features/aiLang.js";
-import { dailyShape, loadSearchSnapshot, onSearchSnapshot, snapOf, search as searchStocks, queryKind, onlyMeansFunds, removeChipFromQuery, searchSnapshotReady, searchSnapshotAsOf, warmSearchIndex } from "../features/stockSearch.js";
+import { dailyShape, loadSearchSnapshot, onSearchSnapshot, snapOf, search as searchStocks, priceAskedOf, queryKind, onlyMeansFunds, removeChipFromQuery, searchSnapshotReady, searchSnapshotAsOf, warmSearchIndex } from "../features/stockSearch.js";
 import { mountSearchSuggest } from "../features/stockSearchUi.js";
 import { screenerUrl, sortedAsk } from "../features/sortedAsk.js";
-import { inr } from "../features/figureWords.js";
+import { inr, norm } from "../features/figureWords.js";
 import { hintsIn } from "../features/askHints.js";
 import { dayMovesVersion, dayRule, loadDayMoves, ofDay, onDayMoves } from "../data/dayMoves.js";
 import { SIZE_WORD, sizeOf } from "../data/companySize.js";
 import { FUND_CATEGORIES, categoryWord, fundCategory, fundGoal, fundHasEnded, fundRowLine, fundRowName, fundRowPlan, goalFunds, isListedVersion, oncePerFund, opensOn, sortByName } from "../data/funds.js";
 import { fundsFoot, fundsWait, goalHtml, goalsHtml } from "./stocks/fundHead.js";
 import { icon as lineIcon } from "../components/icons.js";
+import { watchedNames, watchedRows, watchedSet } from "../data/watched.js";
+import { goneRow } from "./stocks/goneRow.js";
 
 // Default tab = Stocks (showing the full universe sorted by index prominence
 // — Nifty 50/100 stocks naturally land on top). No Featured/All split.
@@ -235,6 +237,8 @@ export function renderStocks(main) {
     const urlQ = new URLSearchParams(location.search).get("q");
     if (urlQ && urlQ.trim()) { filter.q = urlQ.trim().slice(0, 80); filter.kind = "EQUITY"; filter.sector = "all"; }
   } catch {}
+  // Saathi's answer of the last visit was for other words than the link's.
+  if (aiSearch && filter.q.trim() !== aiSearchQuery) { aiSearch = null; aiSearchQuery = ""; }
   if (isUi2()) {
     // Back from a stock into the list lands on the entry openList() pushed.
     // Any other way in (the tab bar, a link, a reload) starts on Explore, with
@@ -330,7 +334,7 @@ export function renderStocks(main) {
     ensureMfUniverseLoaded().then(ok => {
       if (ok || cancelled) return;
       _fundsFailed = true;
-      if (filter.kind === KIND_MF && pageReady()) renderList();
+      if ((filter.kind === KIND_MF || onlyFundsWait()) && pageReady()) renderList();
     });
   }
   if (filter.kind === KIND_MF) loadFunds();
@@ -378,8 +382,10 @@ export function renderStocks(main) {
   const onMfLoaded = () => {
     if (cancelled) return;
     if (!pageReady()) { render(); return; }
-    if (filter.kind === KIND_MF || (filter.q && queryKind(filter.q) === "INDEX")
-      || (filter.kind === "watchlist" && getState().watchlist.some(s => s.startsWith("MF_")))) renderList();
+    // Nothing found for the typed words: there may be funds of that name now.
+    const nothing = filter.q.trim() && !aiSearch && !aiSearchLoading && !main.querySelector("#stocks-grid-host [data-sym]");
+    if (nothing || filter.kind === KIND_MF || (filter.q && queryKind(filter.q) === "INDEX")
+      || ((filter.kind === "watchlist" || exploreOn()) && getState().watchlist.some(s => s.startsWith("MF_")))) renderList();
     if (fundFamiliesReady()) onFundFamilies();
   };
   window.addEventListener("ss:mf-universe-loaded", onMfLoaded);
@@ -476,6 +482,7 @@ export function renderStocks(main) {
     // diffing; holdings only matters for "you hold" badges on the cards.
     const holdingsSig = Object.keys(state.holdings || {}).sort().join(",");
     if (wlSig !== _lastWlSig || userSig !== _lastUserSig || holdingsSig !== _lastHoldingsSig) {
+      const before = watchedSet(_lastWlSig.split(",").filter(Boolean));
       _lastWlSig = wlSig;
       _lastUserSig = userSig;
       _lastHoldingsSig = holdingsSig;
@@ -489,10 +496,39 @@ export function renderStocks(main) {
       // change, watchlist toggle on a different page) â€” minor stale-
       // decoration tradeoff vs. the visible grid blink. Same
       // tradeoff we already accepted for the mood banner + MF count.
-      if (pageReady()) return;
+      if (pageReady()) {
+        countWatched(state.watchlist);
+        refreshExplore();
+        starsFollow(before, state.watchlist);
+        return;
+      }
       render();
     }
   });
+  // The watchlist changed, and not always by a tap here: the account came after
+  // the page, or the server did not take a star. The open Watchlist tab gets the
+  // rows it lacks and loses the ones somebody else took off. A row whose star was
+  // tapped here stays, so a second tap brings it back.
+  let _ownStar = false;
+  function starsFollow(before, watchlist) {
+    if (_ownStar) return;
+    const now = watchedSet(watchlist);
+    const row = (s) => main.querySelector(`#stocks-grid-host .stock-card[data-sym="${CSS.escape(s)}"]`);
+    if (filter.kind === "watchlist" && !aiSearchLoading
+      && ([...now].some(s => !before.has(s) && !row(s))
+        || [...before].some(s => !now.has(s) && row(s) && row(s).querySelector(".watchlist-toggle")?.getAttribute("aria-label") !== "Add"))) { renderList(); return; }
+    main.querySelectorAll("#stocks-grid-host .watchlist-toggle").forEach(b => {
+      const on = now.has(b.dataset.sym);
+      if (on === (b.getAttribute("aria-label") === "Add")) drawStar(b, on);
+    });
+  }
+  // The number beside "Watchlist" follows the star; the rows stay as they are.
+  function countWatched(watchlist) {
+    const tab = main.querySelector('[data-kind="watchlist"]'), n = watchedSet(watchlist).size;
+    if (!tab) return;
+    if (!isUi2()) tab.textContent = `★ Watchlist (${n})`;
+    else if (tab.querySelector("span")) tab.querySelector("span").textContent = n.toLocaleString("en-IN");
+  }
   // Full universe lands asynchronously — re-render when the loader fires so
   // the instrument count pill and "All NSE" source both pick up Tier 2.
   // Fetch quotes for the top N symbols of the post-universeFull sort
@@ -517,7 +553,7 @@ export function renderStocks(main) {
     // straight to _viewportPreheatDone=true + render() within ~10 ms
     // of mount. pageReady flips on the same tick. Visible cards paint
     // before the next frame.
-    const seed = top.filter(i => i.kind !== KIND_MF && !quoteCache[i.symbol]?.pricePaise).map(i => i.symbol);
+    const seed = top.filter(i => hasPrices(i.symbol) && !quoteCache[i.symbol]?.pricePaise).map(i => i.symbol);
     if (seed.length === 0) {
       // Hotfix42: ALSO flip _initialQuotesLoaded. When Hotfix27b skipped
       // the cold-start IIFE on warm-cache loads, _initialQuotesLoaded
@@ -620,12 +656,14 @@ export function renderStocks(main) {
   // real prices on the first row of cards immediately.
   _visibleSymbols = new Set();
   let _exploreTick = 0;
+  // A fund has no live price, and nobody is asked for one of a share that left the exchange.
+  function hasPrices(sym) { return getInstrument(sym)?.kind !== KIND_MF && !leftTheList(sym); }
   function symbolsToPoll() {
     // Explore: the companies on its cards and rows every tick; the whole
     // movers pool once a minute, which is often enough for a ranking.
     if (exploreOn()) {
       const e = exploreModel(getState());
-      const shown = [...e.big, ...e.movers.list, ...e.watch.list].filter(x => x.inst.kind !== KIND_MF).map(x => x.inst.symbol);
+      const shown = [...e.big, ...e.movers.list, ...e.watch.list].map(x => x.inst.symbol).filter(hasPrices);
       const all = _exploreTick++ % 6 === 0 ? [...shown, ...e.poolSymbols] : shown;
       return Array.from(new Set(all));
     }
@@ -639,7 +677,7 @@ export function renderStocks(main) {
     // Cold-start seed: top-30 by index prominence in the current source view.
     const state = getState();
     const list = applyFilters(source(), filter, state, quoteCache).slice(0, COLD_START_SEED);
-    return list.filter(i => i.kind !== KIND_MF).map(i => i.symbol);
+    return list.map(i => i.symbol).filter(hasPrices);
   }
 
   (async () => {
@@ -764,7 +802,7 @@ export function renderStocks(main) {
       // reaching the guard.
       const sel = `.stock-card[data-sym="${CSS.escape(sym)}"]`;
       const card = host.querySelector(sel);
-      if (!card) continue;
+      if (!card || card.dataset.gone) continue;
       const q = quotes[sym];
       // Detect "card was hydrated as skeleton" — i.e., it has no .stock-price
       // element because hasLive was false at hydration time. patchHydratedCards
@@ -873,12 +911,12 @@ export function renderStocks(main) {
     const host = main.querySelector("#stocks-grid-host");
     if (!host) return;
     const state = getState();
-    const wlSet = new Set(state.watchlist);
+    const wlSet = watchedSet(state.watchlist);
     const ms = marketStatus();
     for (const sym of syms) {
       if (!sym) continue;
       const card = host.querySelector(`.stock-card[data-sym="${CSS.escape(sym)}"]`);
-      if (!card) continue;
+      if (!card || card.dataset.gone) continue;
       const inst = getInstrument(sym);
       if (!inst) continue;
       const seededCloses = dailyShape(sym);
@@ -949,6 +987,7 @@ export function renderStocks(main) {
     const list = _moversSide === "losers"
       ? moved.filter(x => x.changePct < -0.00005).sort((a, b) => a.changePct - b.changePct)
       : moved.filter(x => x.changePct > 0.00005).sort((a, b) => b.changePct - a.changePct);
+    const watched = goneLast(watchedRows(state.watchlist));
     const sectorNames = new Set(getCanonicalCategoryCounts().map(c => c.name));
     return {
       stocks: bySize.length,
@@ -956,7 +995,7 @@ export function renderStocks(main) {
       sectors: EXPLORE_SECTORS.filter(s => sectorNames.has(s)),
       movers: { side: _moversSide, list: list.slice(0, 4), pool: pool.length, open: marketStatus().state === "open" },
       moodHtml: renderMoodHtml(marketMood),
-      watch: { list: state.watchlist.slice(0, 3).map(s => getInstrument(s)).filter(Boolean).map(view), total: state.watchlist.length },
+      watch: { list: watched.slice(0, 3).map(w => (w.gone ? { inst: w.inst, pricePaise: null, changePct: null, gone: true } : view(w.inst))), total: watched.length },
       poolSymbols: pool.map(x => x.inst.symbol),
     };
   }
@@ -981,13 +1020,15 @@ export function renderStocks(main) {
     };
     sync(root.querySelector("[data-m2-big]"), e.big, () => cards2(e.big, "m2_big"), cardInner2);
     sync(root.querySelector("[data-m2-movers]"), e.movers.list, () => moversInner2(e.movers), cardInner2);
-    const watchHost = root.querySelector("[data-m2-watch]");
-    if (watchHost) {
-      for (const x of e.watch.list) {
-        const el = watchHost.querySelector(`[data-card="${CSS.escape(x.inst.symbol)}"]`);
-        const fp = cardFp2(x);
-        if (el && el.dataset.fp !== fp) { morphHtml(el, watchInner2(x)); el.dataset.fp = fp; }
-      }
+    // Other rows than before: the fund list came and a fund is not on it any more.
+    const rows = root.querySelector("[data-m2-watch]");
+    sync(rows, e.watch.list, () => watchRows2(e.watch.list), watchInner2);
+    // The account can come after the page: then the part and its number show up.
+    if (rows) {
+      const all = rows.parentElement.querySelector('[data-m2-tab="watchlist"]'), words = `See all ${e.watch.total.toLocaleString("en-IN")}`;
+      rows.parentElement.hidden = !e.watch.total;
+      all.hidden = e.watch.total <= e.watch.list.length;
+      if (all.firstChild.data !== words) all.firstChild.data = words;
     }
     const title = root.querySelector("[data-m2-movers-title]");
     const want = moversTitle2(e.movers);
@@ -1036,7 +1077,12 @@ export function renderStocks(main) {
     const fams = isMfUniverseLoaded() ? getFundFamilies() : null, goal = fundGoal(filter.fundGoal);
     return goal ? goalHtml(fams, goal, filter.fundKind) : goalsHtml(fams);
   }
-  const emptyHtml = () => (filter.kind === KIND_MF && !aiSearch && !isMfUniverseLoaded()
+  // Only funds are watched and their list is not here: nothing to show yet.
+  function onlyFundsWait() {
+    const wl = getState().watchlist;
+    return filter.kind === "watchlist" && !filter.q.trim() && !isMfUniverseLoaded() && wl.length > 0 && wl.every(s => s.startsWith("MF_"));
+  }
+  const emptyHtml = () => ((filter.kind === KIND_MF || onlyFundsWait()) && !aiSearch && !isMfUniverseLoaded()
     ? fundsWait(_fundsFailed) : searchEmptyHtml(aiSearch ? "" : filter.q, filter.kind));
   const footHtml = () => (fundsOn() && isMfUniverseLoaded() ? fundsFoot(fundGoal(filter.fundGoal)) : "");
   function showGoal(id) {
@@ -1144,13 +1190,15 @@ export function renderStocks(main) {
   // late-resolving callback that calls render() to decide whether
   // to skip a redundant render that would wipe hydrated cards.
   // Search helpers used by the box, the dropdown and the summary line.
-  let _wordTab = null;   // { from, to }: the tab typed words opened, and the one before
+  let _wordTab = null;   // { from, to, q }: the tab typed words opened, the one before, and the words when Enter did it
   function applyQueryKind(q) {
     const k = queryKind(q);
     if (k === "INDEX") ensureMfUniverseLoaded();   // the ETFs tab then lists the index mutual funds too
     const target = k === "MF" ? KIND_MF : k === "ETF" || k === "INDEX" ? KIND_ETF : null;
     // The words chose the tab ("index fund" opens ETFs). Other words give the
-    // student's own tab back, unless they tapped a tab since.
+    // student's own tab back, unless they tapped a tab since. More words behind
+    // the ones Enter was tapped on ("uti nifty 50", then "direct") stay there.
+    if (!target && _wordTab?.q && filter.kind === _wordTab.to && q.startsWith(_wordTab.q)) return false;
     const own = !target && _wordTab && filter.kind === _wordTab.to ? _wordTab.from : null;
     if (!target) _wordTab = null;
     const next = target || own;
@@ -1163,13 +1211,23 @@ export function renderStocks(main) {
     }
     return false;
   }
+  // Saathi's answer, or the one on its way, was for other words. True when the
+  // page has to be drawn without it.
+  function dropAnswer(q) {
+    if (!(aiSearch || aiSearchLoading) || q.trim() === aiSearchQuery) return false;
+    if (aiSearchAbort) { try { aiSearchAbort.abort(); } catch {} aiSearchAbort = null; }
+    aiSearchLoading = false;
+    aiSearch = null;
+    aiSearchQuery = "";
+    return true;
+  }
   function setQuery(q) {
     filter.q = q;
     visibleCount = PAGE_SIZE;
-    if (aiSearch) { aiSearch = null; aiSearchQuery = ""; }
+    const dropped = dropAnswer(q);
     const el = main.querySelector("#stocks-search");
     if (el) el.value = q;
-    if (applyQueryKind(q)) render(); else renderList();
+    if (applyQueryKind(q) || dropped) render(); else renderList();
   }
   function handleSearchAction(el) {
     if (el.dataset.ssChip != null) {
@@ -1206,7 +1264,7 @@ export function renderStocks(main) {
   function render(opts) {
     const bodyOnly = opts?.bodyOnly === true && isUi2() && !!main.querySelector("#m2-body");
     const state = getState();
-    const wlSet = new Set(state.watchlist);
+    const wlSet = watchedSet(state.watchlist);
     const allInst = getAllInstruments();
     // Use the boolean tracked at function scope (set true by onUniverseLoaded
     // event listener OR pre-flagged at mount when allInst > 1000 already).
@@ -1292,7 +1350,7 @@ export function renderStocks(main) {
     const c2 = !u2 ? null : {
       explore: explore ? exploreModel(state) : null, bar: goalBar || listBar, fundHead, goalOpen: !!goal,
       q: filter.q, asking: aiSearchLoading, kind: filter.kind,
-      counts: { stocks: equityCount, etfs: etfCount, funds: mfCount, watchlist: state.watchlist.length },
+      counts: { stocks: equityCount, etfs: etfCount, funds: mfCount, watchlist: wlSet.size },
       sortLabel: sortOptions.find(o => o.value === filter.sort)?.label || "Top by size", sortOn: filter.sort !== "marketCap",
       sector: filter.sector, mfBucket: filter.mfBucket, mfWord: categoryWord(filter.mfBucket), mfPlan: filter.mfPlan,
       cashChip: filter.kind === KIND_EQUITY && !filter.q ? cashChip2() : null,
@@ -1351,7 +1409,7 @@ export function renderStocks(main) {
         <button class="filter-pill ${filter.kind === KIND_EQUITY ? "active" : ""}" data-kind="EQUITY">Stocks${equityCount ? ` (${equityCount})` : ""}</button>
         <button class="filter-pill ${filter.kind === KIND_ETF ? "active" : ""}" data-kind="ETF">ETFs${etfCount ? ` (${etfCount})` : ""}</button>
         <button class="filter-pill ${filter.kind === KIND_MF ? "active" : ""}" data-kind="MF">Mutual Funds${mfCount ? ` (${mfCount})` : ""}</button>
-        <button class="filter-pill ${filter.kind === "watchlist" ? "active" : ""}" data-kind="watchlist">★ Watchlist (${state.watchlist.length})</button>
+        <button class="filter-pill ${filter.kind === "watchlist" ? "active" : ""}" data-kind="watchlist">★ Watchlist (${wlSet.size})</button>
       </div>
       ${filter.kind === KIND_MF ? `
         <div id="fund-head">${fundHead || ""}</div>
@@ -1412,6 +1470,7 @@ export function renderStocks(main) {
       if (u2) searchEl.parentElement.classList.toggle("has-q", newQ.trim().length >= 3);
       visibleCount = PAGE_SIZE;   // reset pagination on new query
       // "gold ETF", "sip mutual funds": jump to that tab.
+      const asking = aiSearchLoading, dropped = dropAnswer(newQ);
       if (applyQueryKind(newQ)) { render(); return; }
       // Hotfix46b: when the user clicks the input's built-in X (or
       // hits Backspace down to empty), also clear the AI search
@@ -1420,12 +1479,11 @@ export function renderStocks(main) {
       // filter inside applyFilters â€” user clears the box but the
       // AI-picked results stay on screen, only the explicit 'Clear'
       // button next to the rationale banner closes them. Confusing.
-      if (newQ === "" && aiSearch) {
-        aiSearch = null;
-        aiSearchQuery = "";
-        // Saathi's line and the Ask button stand outside the grid, so the
-        // whole page is drawn once; it keeps the cursor in the box.
-        render();
+      // The same with other words typed over the question: new words, new list.
+      if (dropped) {
+        // Saathi's line stands outside the grid. In the new look only the part
+        // under the tabs is drawn again, unless the Ask button was waiting.
+        render({ bodyOnly: u2 && !asking && !!main.querySelector("#m2-body") });
         return;
       }
       // Hotfix43e: was render() which wipes main.innerHTML (header,
@@ -1602,13 +1660,31 @@ export function renderStocks(main) {
       onFunds: () => { suggest.hide(); searchEl.blur(); showGoals(); },
       listCount: (q) => applyFilters(source(), { ...filter, q }, getState(), quoteCache).length,
       listName: () => (filter.sector !== "all" && filter.kind === KIND_EQUITY ? filter.sector : TAB_NAME[filter.kind] || "results"),
-      onSubmit: (q, r, showAll) => {
+      onSubmit: async function submit(q, r, showAll, waited = false) {
         if (onlyMeansFunds(q)) { suggest.hide(); searchEl.blur(); showGoals(); return; }
         if (!showAll && r?.strong && r.results[0]) { go("/stocks/" + encodeURIComponent(r.results[0].symbol)); return; }
         const inTab = applyFilters(source(), { ...filter, q }, getState(), quoteCache);
-        if (!inTab.length && !r?.results?.length && q.split(/\s+/).length >= 2) { runAiSearch(q, render, showGoals); return; }
+        const words = q.split(/\s+/).length;
+        // The fund list is still on its way: it may be a fund's name, not a question or some other company.
+        if (!waited && words >= 2 && (r?.partial || (!r?.results?.length && !r?.unread)) && !isMfUniverseLoaded() && !_fundsFailed) {
+          await Promise.race([ensureMfUniverseLoaded(), new Promise((done) => setTimeout(done, 4000))]);
+          if (cancelled || filter.q.trim() !== q || aiSearchLoading) return;
+          return submit(q, searchStocks(q, getAllInstruments(), { filter: it => inFundSearch(it, q), priceOf: sym => livePrice(sym, quoteCache), changeOf: sym => liveChangePct(sym, quoteCache) }), showAll, true);
+        }
+        if (!inTab.length && !r?.results?.length && !r?.unread && words >= 2) { runAiSearch(q, render, showGoals); return; }
         suggest.hide();
         searchEl.blur();
+        // "uti nifty 50" names funds: the tab with most of them opens, and other
+        // words give this tab back. An index alone is explained where it was asked.
+        // Stocks of another sector than the chosen one are no reason to leave the tab.
+        const by = !inTab.length && filter.kind === KIND_EQUITY && !onlyIndex(q) && _lastSearch?.elsewhere?.by;
+        if (by && !by[KIND_EQUITY]) {
+          filter.kind = (by[KIND_MF] || 0) > (by[KIND_ETF] || 0) ? KIND_MF : KIND_ETF;
+          _wordTab = { from: KIND_EQUITY, to: filter.kind, q };
+          filter.q = q; filter.sector = "all"; visibleCount = PAGE_SIZE;
+          if (filter.kind === KIND_MF) loadFunds(); else leaveGoal();
+          render();
+        }
         main.querySelector("#stocks-grid-host")?.scrollIntoView({ behavior: "smooth", block: "start" });
       },
     });
@@ -1648,7 +1724,7 @@ export function renderStocks(main) {
     }
     const mySeq = ++_renderListSeq;
     const state = getState();
-    const wlSet = new Set(state.watchlist);
+    const wlSet = watchedSet(state.watchlist);
     const host = main.querySelector("#stocks-grid-host");
     if (!host) {
       // Shell not mounted yet — fall back to full render.
@@ -1717,7 +1793,7 @@ export function renderStocks(main) {
         // scroll-into-view even before the full render finishes. Both
         // observers (hydrate + dehydrate) need to see every card.
         for (const card of newCards) {
-          if (card?.dataset?.sym) {
+          if (card?.dataset?.sym && !card.dataset.gone) {
             try { _cardObserver?.observe(card); } catch {}
             try { _dehydrateObserver?.observe(card); } catch {}
           }
@@ -1776,7 +1852,7 @@ export function renderStocks(main) {
       // Old browsers (or SSR test harness) — fall back to seeding all visible
       // symbols up front. The prefilter inside symbolsToPoll() then trims to
       // EQUITY/ETF only and the cold-start branch caps at 30.
-      host.querySelectorAll(".stock-card[data-sym]").forEach(c => {
+      host.querySelectorAll(".stock-card[data-sym]:not([data-gone])").forEach(c => {
         if (c.dataset.sym) _visibleSymbols.add(c.dataset.sym);
       });
       return;
@@ -1784,7 +1860,7 @@ export function renderStocks(main) {
     _cardObserver = new IntersectionObserver((entries) => {
       let changed = false;
       const state = getState();
-      const wlSet = new Set(state.watchlist);
+      const wlSet = watchedSet(state.watchlist);
       for (const entry of entries) {
         const card = entry.target;
         const sym = card?.dataset?.sym;
@@ -1975,7 +2051,7 @@ export function renderStocks(main) {
       });
     }
 
-    host.querySelectorAll(".stock-card[data-sym]").forEach(card => {
+    host.querySelectorAll(".stock-card[data-sym]:not([data-gone])").forEach(card => {
       try { _cardObserver.observe(card); } catch {}
       try { _dehydrateObserver?.observe(card); } catch {}
     });
@@ -1999,18 +2075,17 @@ export function renderStocks(main) {
         e.stopPropagation();
         const sym = wlBtn.dataset.sym;
         if (!sym) return;
-        const wl = new Set(getState().watchlist);
-        const wasWatched = wl.has(sym);
+        const wasWatched = watchedSet(getState().watchlist).has(sym);
         // In-place DOM patch BEFORE the state mutation — fast visual feedback
         // and avoids relying on the subscribe re-render path. The subscribe
         // diff in renderStocks() will detect the watchlist change and call
         // render() but the user already sees the star flip immediately
         // here, so no perceived lag.
-        wlBtn.textContent = wasWatched ? "☆" : "★";
-        wlBtn.title = wasWatched ? "Add to watchlist" : "Remove from watchlist";
-        wlBtn.setAttribute("aria-label", wasWatched ? "Add" : "Remove");
-        if (wasWatched) removeFromWatchlist(sym);
+        drawStar(wlBtn, !wasWatched);
+        _ownStar = true;      // a share with two names changes the list twice
+        if (wasWatched) watchedNames(getState().watchlist, sym).forEach(removeFromWatchlist);
         else addToWatchlist(sym);
+        _ownStar = false;
         return;
       }
       const card = e.target.closest(".stock-card[data-sym]");
@@ -2019,6 +2094,12 @@ export function renderStocks(main) {
       }
     };
   }
+}
+
+function drawStar(btn, on) {
+  if (isUi2()) btn.classList.toggle("on", on); else btn.textContent = on ? "★" : "☆";
+  btn.title = on ? "Remove from watchlist" : "Add to watchlist";
+  btn.setAttribute("aria-label", on ? "Remove" : "Add");
 }
 
 // " under ₹50", " from ₹100 to ₹200", or nothing.
@@ -2063,6 +2144,8 @@ async function runAiSearch(query, render, showGoals) {
     // a known sortable metric, /api/screener returns a sorted top-N
     // from last night's figures â€” correct, fast, no LLM tokens.
     const screen = sortedAsk(query);
+    // "TCS share price" is about one share. It needs no AI.
+    const one = screen ? null : priceAskedOf(query, getAllInstruments());
     const priceLimit = screen?.limits.find(l => l.key === "p") || {};
     const inPriceLimit = (rupees) => (priceLimit.max == null || rupees <= priceLimit.max) && (priceLimit.min == null || rupees >= priceLimit.min);
     let d;
@@ -2131,6 +2214,13 @@ async function runAiSearch(query, render, showGoals) {
         d = await res.json();
       }
       if (screen.note && d?.matches?.length) d.rationale = `${screen.note} ${d.rationale || ""}`.trim();
+    } else if (one) {
+      const paise = quoteCache[one.symbol]?.pricePaise ?? eodQuote(one.symbol)?.pricePaise ?? 0;
+      d = {
+        matches: [one.symbol],
+        rationale: paise > 0 ? `${one.name}: the last price of one ${one.kind === KIND_ETF ? "unit" : "share"} is ${formatPrice(paise)}.` : `${one.name || one.symbol}.`,
+        source: "client_price",
+      };
     } else {
       // Free-text query that needs LLM interpretation.
       const candidates = buildAiSearchCandidates(query);
@@ -2154,7 +2244,7 @@ async function runAiSearch(query, render, showGoals) {
       // typing 'highest NAV mutual fund' implies the user wants the
       // MF tab, even if they were on Stocks.
       // The server calls it STOCK, the tab is called EQUITY.
-      const tabFor = screen?.kind === "STOCK" ? KIND_EQUITY : screen?.kind;
+      const tabFor = screen?.kind === "STOCK" ? KIND_EQUITY : screen?.kind || one?.kind;
       if (tabFor && filter.kind !== tabFor) filter.kind = tabFor;
     } else {
       // Heuristic detection of "asked about a metric we don't have" so the
@@ -2436,9 +2526,11 @@ function indexWord(q) {
   const t = q.trim().toLowerCase();
   if (/\bbank ?nif|nifty ?bank/.test(t)) return "Bank Nifty";
   if (/\bsensex\b/.test(t)) return "Sensex";
-  if (/\bnift/.test(t)) return /\b(it|pharma|auto|fmcg|metal|psu|private|midcap|smallcap|next)\b/.test(t) ? "This Nifty index" : "Nifty";
+  if (/\bnift/.test(t)) return /\b(it|pharma|auto|fmcg|metal|psu|private|midcap|smallcap|next)\b/.test(t) ? "This" : "Nifty";
   return "";
 }
+// "nifty midcap 150", "bank nifty": an index and no name beside it.
+const onlyIndex = (q) => !!indexWord(q) && q.toLowerCase().trim().split(/\s+/).every((w) => /^(nifty|banknifty|niftybank|nse|bse|sensex|bank|next|mid|small|large|cap|midcap|smallcap|it|auto|pharma|fmcg|metal|psu|private|index|\d+)$/.test(w));
 
 // "No matches" that never dead-ends: where else it is, a spelling fix, or Saathi.
 function searchEmptyHtml(q, kind) {
@@ -2454,14 +2546,15 @@ function searchEmptyHtml(q, kind) {
   // "nifty" was the most common search with no stock results (14 a week):
   // an index is not a stock, but ETFs that follow it are one tap away.
   const idx = indexWord(q);
-  const etfN = els?.by?.[KIND_ETF] || 0;
-  if (idx && kind === KIND_EQUITY && etfN) return `<div class="empty-state ss-empty-state"><span class="emoji">${lineIcon("pie", { size: 48 })}</span>
+  const etfN = els?.by?.[KIND_ETF] || 0, fundN = els?.by?.[KIND_MF] || 0, arrow = isUi2() ? "" : " →";
+  if (idx && kind === KIND_EQUITY && etfN && els.top[0]?.kind === KIND_ETF) return `<div class="empty-state ss-empty-state"><span class="emoji">${lineIcon("pie", { size: 48 })}</span>
       <h3>${escapeHtml(idx)} is an index, not a stock</h3>
       <p class="muted">An index is a list of companies, so you can't buy it directly. Index ETFs follow it and trade like a share.</p>
-      <p class="ss-empty-row"><button type="button" class="btn btn-primary btn-sm" data-ss-kind="${KIND_ETF}">See ${etfN.toLocaleString("en-IN")} ETFs for “${escapeHtml(q.trim())}”${isUi2() ? "" : " →"}</button></p>
+      <p class="ss-empty-row"><button type="button" class="btn btn-primary btn-sm" data-ss-kind="${KIND_ETF}">See ${etfN.toLocaleString("en-IN")} ${etfN === 1 ? "ETF" : "ETFs"} for “${escapeHtml(q.trim())}”${arrow}</button>
+        ${fundN ? `<button type="button" class="btn btn-ghost btn-sm" data-ss-kind="${KIND_MF}">See the mutual funds${arrow}</button>` : ""}</p>
     </div>`;
   return `<div class="empty-state ss-empty-state"><span class="emoji">${lineIcon("search", { size: 48 })}</span>
-      <h3>Nothing in ${escapeHtml(TAB_NAME[kind] || "this list")} for “${escapeHtml(q.trim())}”</h3>
+      <h3>Nothing in ${escapeHtml(kind === KIND_EQUITY && filter.sector !== "all" ? filter.sector : TAB_NAME[kind] || "this list")} for “${escapeHtml(q.trim())}”</h3>
       ${els ? `<p class="ss-empty-row">${Object.entries(els.by).map(([k, n]) =>
         `<button type="button" class="btn btn-ghost btn-sm" data-ss-kind="${escapeAttr(k)}">${n.toLocaleString("en-IN")} in ${escapeHtml(TAB_NAME[k] || k)}${els.top[0]?.kind === k ? ` · ${escapeHtml(els.top[0].kind === KIND_MF ? fundRowName(els.top[0]) : els.top[0].symbol)}` : ""}</button>`).join(" ")}</p>` : ""}
       ${r.didYouMean ? `<p class="ss-empty-row"><button type="button" class="btn btn-ghost btn-sm" data-ss-q="${escapeAttr(r.didYouMean)}">Did you mean “${escapeHtml(r.didYouMean)}”?</button></p>` : ""}
@@ -2471,7 +2564,23 @@ function searchEmptyHtml(q, kind) {
     </div>`;
 }
 
-function applyFilters(all, f, state, quoteCache) {
+const goneLast = (rows) => [...rows.filter(w => !w.gone), ...rows.filter(w => w.gone)];
+
+// A watched share that left the exchange is in no list of today's shares. It
+// stands under the others, however they are sorted.
+export function applyFilters(all, f, state, quoteCache) {
+  const list = filtered(all, f, state, quoteCache);
+  if (f.kind !== "watchlist" || aiSearch?.matches?.length) return list;
+  const words = norm(f.q || "").split(" ").filter(Boolean);
+  const fits = (i) => {
+    const own = norm(`${i.name} ${i.symbol}`).split(" ");
+    return words.every(w => own.some(x => x.startsWith(w))) && (f.sector === "all" || getCanonicalCategory(i) === f.sector);
+  };
+  // The few funds known from the start stay in the list of all when they leave the fund list.
+  return list.filter(i => !leftTheList(i.symbol)).concat(watchedRows(state.watchlist).filter(w => w.gone && fits(w.inst)).map(w => w.inst));
+}
+
+function filtered(all, f, state, quoteCache) {
   // If an AI-search result is active, it overrides the keyword filter
   // entirely — show exactly the AI's ordered matches. Other filters
   // (sector, kind) still stack on top.
@@ -2482,7 +2591,7 @@ function applyFilters(all, f, state, quoteCache) {
     else if (f.kind === KIND_ETF) list = list.filter(i => i.kind === KIND_ETF);
     else if (f.kind === KIND_MF) list = list.filter(i => i.kind === KIND_MF);
     else if (f.kind === "watchlist") {
-      const wl = new Set(state.watchlist);
+      const wl = watchedSet(state.watchlist);
       list = list.filter(i => wl.has(i.symbol));
     }
     // Hotfix63a: pill row now feeds canonical Groww categories,
@@ -2509,7 +2618,7 @@ function applyFilters(all, f, state, quoteCache) {
     return oncePerFund(_lastSearch.results, getFundFamilies(), f.mfPlan);
   }
   else if (f.kind === "watchlist") {
-    const wl = new Set(state.watchlist);
+    const wl = watchedSet(state.watchlist);
     list = list.filter(i => wl.has(i.symbol));
   }
   // Sector filter only applies outside MF mode (MFs use mfBucket).
@@ -2552,9 +2661,9 @@ function applyFilters(all, f, state, quoteCache) {
     // stopgap until that lands.
     const ETF_PROMINENCE = {
       NIFTYBEES: 100, GOLDBEES: 95, BANKBEES: 90, JUNIORBEES: 85,
-      LIQUIDBEES: 80, SBINIFTY50: 75, KOTAKLIQ: 70, ICICILIQ: 65,
+      LIQUIDBEES: 80, SBINIFTY50: 75, LIQUID1: 70, LIQUIDIETF: 65,
       CPSEETF: 60, ITBEES: 55, PSUBNKBEES: 50, SHARIABEES: 45,
-      MIDCAP150: 65, NIFTYIETF: 70, SBINEXT50: 60, NIF100IETF: 60,
+      MID150BEES: 65, NIFTYIETF: 70, SBINEXT50: 60, NIF100IETF: 60,
       SILVERBEES: 65, SBIGOLD: 50,
     };
     // Companies: real market value (₹ crore, fundamentals in the nightly
@@ -2792,6 +2901,7 @@ function renderStockCardBody(inst, state, wlSet, opts = null) {
 // =============================================================================
 
 function renderStubRow(inst, mode) {
+  if (leftTheList(inst.symbol)) return goneRow(inst, mode, rowName(inst), _stubSubLine(inst));
   return mode === "rows" ? rowStub2(inst) : mode === "tiles" ? renderStubTile(inst) : renderStubCard(inst);
 }
 

@@ -42,6 +42,10 @@ const NO_DEBT = 0.05;
 // industry say, the AI searches.
 const ONLY_SIZE = /^(?:stocks?|shares?|compan(?:y|ies)|firms?|businesse?s?|worth|size|valued?|at|of|the|a|with|that|which|are|is|all|show|me|list|big|bigger|large|indian|in|india)$/;
 
+// What may stand beside "price" in a question for a list. Any other word is a
+// name: "tcs share price" is about TCS, and nothing is sorted.
+const PRICE_TALK = /^(?:prices?|priced|share|stock|etfs?|wise|sort(?:ed)?|by|order|last|latest|current|live|today|todays|now|what|whats|for|and|on|to|give|which|please|rs|inr|an?|exchange|traded|funds?|markets?)$/;
+
 const wordsOf = (s) => s.split(/[\s-]+/).filter(Boolean);
 
 /** The word that says which end comes first: up to three words before the
@@ -101,6 +105,10 @@ export function sortedAsk(query) {
   const worth = limits.find((l) => l.key === "mc");
   if (!hit && worth && wordsOf(rest).every((w) => ONLY_SIZE.test(w))) hit = { metric: "market_cap", key: "mc", word: null, limit: worth };
   if (!hit) return null;
+  if (hit.key === "p" && kind !== "MF" && !hit.word && !hit.limit) {
+    const left = wordsOf(rest.replace(/\b(small|mid|large)[\s-]?caps?\b/g, "$1cap")).filter((w) => !ONLY_SIZE.test(w) && !PRICE_TALK.test(w));
+    if (left.length && !left.some((w) => UP.test(w) || DOWN.test(w))) return null;
+  }
   // "Not in debt", "do not have any debt".
   if (hit.key === "de" && !hit.word && !hit.limit && /\bnot\b(?: \w+){0,3} debts?\b/.test(qn)) hit.word = "no";
   const inRupees = hit.key === "de" && !hit.limit ? debtInRupees : "";

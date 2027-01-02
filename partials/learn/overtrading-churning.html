@@ -6,7 +6,7 @@
   "summary": "₹1,00,000 in the Nifty 50 from 2011 reached ₹3,75,794 by October 2026 but only ₹2,29,254 without its 10 best days; frequent trading makes missing such days likelier.",
   "category": "Investing behaviour",
   "datePublished": "2026-11-07",
-  "dateModified": "2026-11-07",
+  "dateModified": "2027-01-02",
   "status": "live",
   "sources": [
     {
@@ -34,8 +34,8 @@
     "₹1,00,000": "def:starting amount",
     "₹3,75,794": "data:scripts/data/learn/overtrading-churning.json:all_days",
     "₹2,29,254": "data:scripts/data/learn/overtrading-churning.json:miss_best_10",
-    "10": "def:detector and table",
-    "3": "def:churning detector",
+    "10": "def:table",
+    "20": "def:overtrading, from where the coach writes a note (scripts/test-guide-limits.mjs)",
     "5": "def:churning detector",
     "30": "def:churning detector",
     "93%": "https://www.sebi.gov.in/sebi_data/attachdocs/sep-2024/1727086965496.pdf",
@@ -68,7 +68,7 @@
     <li>Without the index's 10 best days it would have reached ₹2,29,254.</li>
     <li>6 of those 10 best days came within 10 sessions of one of the 10 worst days, so they are easy to miss after selling in fear.</li>
     <li>SEBI found that 93% of individual F&O traders lost money over FY22 to FY24, and its later study put the share at 87.7% in FY26.</li>
-    <li>StockSaathi's coach flags the 10th hand-placed trade in a day, and a 3rd in-and-out of one stock within 30 days, each held under 5 days.</li>
+    <li>StockSaathi's coach writes a note at the 20th hand-placed trade in a day, and at a 6th in-and-out of one stock within 30 days, each held under 5 days.</li>
   </ul>
 </div>
 
@@ -117,7 +117,7 @@
 </p>
 <h2>How does StockSaathi's coach spot it?</h2>
 <p>
-  The coach flags overtrading on the 10th trade you place by hand in a day, then again at the 20th and 40th. It leaves your first day alone, since that is for trying things out, and it doesn't count orders the matcher filled later, because you decided those earlier. It flags churning on the sale that completes a 3rd quick round trip in one stock within 30 days, each held under 5 days. Both notes come after the trade, with your own numbers.
+  The coach writes a note about overtrading at the 20th trade you place by hand in a day. It leaves your first day alone, since that is for trying things out, and it doesn't count orders the matcher filled later, because you decided those earlier. It writes one about churning on the sale that completes a 6th quick round trip in one stock within 30 days, each held under 5 days. Both notes come after the trade, with your own numbers.
 </p>
 <h2>How can you set limits?</h2>
 <p>
@@ -128,7 +128,7 @@
 <div class="faq-list">
   <div class="faq-item">
     <h3>How many trades is too many?</h3>
-    <p>There is no fixed number. A better test is whether each trade has a reason you can write down. StockSaathi's coach flags the 10th hand-placed trade in one day as a prompt to pause and look.</p>
+    <p>There is no fixed number. A better test is whether each trade has a reason you can write down. StockSaathi's coach writes a note at the 20th hand-placed trade in one day, as a prompt to pause and look.</p>
   </div>
   <div class="faq-item">
     <h3>Why is overtrading bad for beginners?</h3>

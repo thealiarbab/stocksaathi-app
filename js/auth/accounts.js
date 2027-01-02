@@ -5,7 +5,7 @@
 // Same public API so pages don't need to know which mode they're in.
 // =============================================================================
 
-import { sb, isSupabaseEnabled } from "../db/supabase.js";
+import { sb, sbFetch, hasServer, setApiAuthCookie, isSupabaseEnabled } from "../db/supabase.js";
 import { visitorId } from "../features/telemetry.js";
 import { clearDeviceData } from "./deviceData.js";
 
@@ -273,11 +273,13 @@ export async function googleSignInEnabled() {
   if (_googleEnabled !== null) return _googleEnabled;
   try {
     const client = await sb();
-    if (!client?.supabaseUrl || !client?.supabaseKey) return (_googleEnabled = false);
-    const r = await fetch(`${client.supabaseUrl}/auth/v1/settings`, { headers: { apikey: client.supabaseKey } });
-    const s = r.ok ? await r.json() : null;
-    _googleEnabled = !!s?.external?.google;
-  } catch { _googleEnabled = false; }
+    if (!client && !hasServer()) return (_googleEnabled = false);
+    // sbFetch: over our own address where a network blocks the database.
+    const r = await sbFetch(`${client.supabaseUrl}/auth/v1/settings`, { headers: { apikey: client.supabaseKey } });
+    const on = (await r.json()).external.google;
+    if (!r.ok || typeof on !== "boolean") return googleSignInLikely();
+    _googleEnabled = on;
+  } catch { return googleSignInLikely(); }      // no answer is no "no": it is asked again next time
   try { localStorage.setItem(GOOGLE_ON_KEY, _googleEnabled ? "1" : "0"); } catch {}
   return _googleEnabled;
 }
@@ -291,6 +293,10 @@ export async function googleSignInEnabled() {
 export async function signInWithGoogle() {
   const client = await sb();
   if (!client) throw new Error("Couldn't reach StockSaathi's servers. Check your connection and try again.");
+  // This way leads over the database's own address. Without internet, or where
+  // a network blocks it, he would end on the browser's error page.
+  try { await fetch(`${client.supabaseUrl}/auth/v1/settings`, { headers: { apikey: client.supabaseKey }, signal: AbortSignal.timeout(8000) }); }
+  catch { throw new Error(navigator.onLine === false ? NO_ANSWER : "Google sign-in does not open on this network. Try another one, for example mobile data."); }
   const { error } = await client.auth.signInWithOAuth({
     provider: "google",
     options: { redirectTo: `${location.origin}/login`, queryParams: { prompt: "select_account" } },
@@ -419,6 +425,7 @@ export async function setNewPassword(newPassword) {
     throw new Error("Reset link has expired. Request a new one from the login page.");
   }
   await savePassword(client, s.session.user?.email, newPassword);
+  notePassword(s.session.user?.id, true);
   // Anyone else signed in to this account (an old phone, or whoever caused
   // the reset) is signed out; this device stays in. Supabase also emails the
   // owner that the password changed.
@@ -565,6 +572,7 @@ export async function logoutAccount() {
   try {
     localStorage.removeItem("ss.sb.session.v1");
   } catch {}
+  setApiAuthCookie(null);      // without internet no SIGNED_OUT comes, which drops it otherwise
   _signOuts++;
 
   // 4. Remove what this browser keeps about them (portfolio, trades, chats,
@@ -611,6 +619,37 @@ let _signOuts = 0;
 export function patchCachedUser(patch) {
   if (!_cachedUser || !patch) return;
   _cachedUser = { ..._cachedUser, ...patch };
+}
+
+// Has the account a password? Supabase's list of ways to sign in says so for an
+// account made with an email. One made with Google keeps only "google" there,
+// also after a password was set, so for it the database is asked where it
+// matters (Settings, a change of password). true, false, or null: not known.
+let _pw = { id: null, has: null };
+const waysIn = (u) => u.app_metadata?.providers || [u.app_metadata?.provider];
+const passwordOf = (u) => ({
+  hasPassword: waysIn(u).includes("email") || (_pw.id === u.id ? _pw.has : null),
+  byGoogle: !waysIn(u).includes("email"),
+});
+function notePassword(id, has) {
+  _pw = { id, has };
+  if (_cachedUser?.id === id) patchCachedUser({ hasPassword: has });
+}
+/** Asks anew unless it is known that there is one. No answer: null. */
+export async function askHasPassword() {
+  const me = currentUser();
+  if (!me) return null;
+  if (me.hasPassword !== false && me.hasPassword !== null) return true;
+  let has = null;
+  try {
+    const client = await sb();
+    const r = await Promise.race([client.rpc("my_password_set"), new Promise((resolve) => setTimeout(resolve, 5000))]);
+    if (typeof r?.data === "boolean") has = r.data;
+  } catch { /* not known */ }
+  if (currentUser()?.id !== me.id) return null;
+  if (currentUser().hasPassword === true) return true;      // set while the question was on its way
+  notePassword(me.id, has);
+  return has;
 }
 
 export function currentUser() {
@@ -663,6 +702,7 @@ function _readSupabaseSessionSync() {
       username: meta.username || (u.email?.split("@")[0] || "user"),
       displayName: meta.display_name || meta.username || "User",
       avatarColor: meta.avatar_color || "green",
+      ...passwordOf(u),
       // Unknown until refreshCurrentUser fetches profile — assume true so
       // the user doesn't get bounced to /onboarding on every reload. The
       // async refresh will correct this within a few hundred ms.
@@ -694,6 +734,10 @@ function _supabaseConfiguredSync() {
   return false;
 }
 
+// The library keeps the sign-in here, so without it nobody is signed in (a
+// logout in another tab takes it away).
+const signInGone = () => { try { return !localStorage.getItem("ss.sb.session.v1"); } catch { return false; } };
+
 /**
  * ASYNC — refreshes the current-user cache from Supabase (or local).
  * Call on boot + after any auth mutation.
@@ -713,6 +757,9 @@ export async function refreshCurrentUser() {
       localStorage.removeItem("ss.session.v1");
       localStorage.removeItem("ss.accounts.v1");
     } catch {}
+    // Certain without asking. The question can hang on a weak line, and the
+    // name would stay after a logout in another tab.
+    if (_cachedUser && signInGone()) return (_cachedUser = null);
     // 5-s timeout on getUser — same GoTrue _acquireLock deadlock concern
     // documented in sync.js. If auth is stuck, return the existing cached
     // user (if any) so callers that await refreshCurrentUser() can still
@@ -741,6 +788,7 @@ export async function refreshCurrentUser() {
       client.rpc("is_admin").then((r) => r, () => ({ data: false })),
     ]);
     if (signOuts !== _signOuts) return _cachedUser;
+    if (signInGone()) return (_cachedUser = null);      // signed out in another tab meanwhile
     const isAdmin = adminRes?.data === true;
     // The profile could not be read, which is not "there is none": without
     // this a student was sent back to the first questions.
@@ -754,6 +802,7 @@ export async function refreshCurrentUser() {
         id: u.id, email: u.email, username: u.email?.split("@")[0] || "user",
         displayName: u.user_metadata?.display_name || "User",
         avatarColor: u.user_metadata?.avatar_color || "green",
+        ...passwordOf(u),
       };
       return _cachedUser;
     }
@@ -773,8 +822,7 @@ export async function refreshCurrentUser() {
       heardBackfillShownAt: profile.heard_backfill_shown_at ?? null,
       onboarded: profile.onboarded,
       createdAt: profile.created_at,
-      // Google-only accounts have no password to check or change.
-      hasPassword: (u.app_metadata?.providers || [u.app_metadata?.provider]).includes("email"),
+      ...passwordOf(u),
       isAdmin,
       _supabase: true,
     };
@@ -833,17 +881,26 @@ export async function changePassword({ currentPassword, newPassword }) {
   if (client) {
     // The current password used to be asked for and then ignored: anyone at
     // an unlocked, signed-in school computer could change it. Check it first
-    // (Google-only accounts have none and set their first one).
+    // (an account made with Google may have none yet and set its first one).
     const me = _cachedUser || await refreshCurrentUser();
     if (!me) throw new Error(NO_ANSWER);
-    if (me.hasPassword !== false) {
-      if (!currentPassword) throw new Error("Enter your current password.");
-      const { error: authErr } = await client.auth.signInWithPassword({ email: me.email, password: currentPassword });
+    const known = me.hasPassword !== false && me.hasPassword !== null;
+    const has = known || await askHasPassword();
+    if (has === null) throw new Error("We could not check if your account has a password, so nothing was changed. Try again in a moment.");
+    if (has) {
+      if (!currentPassword) throw Object.assign(new Error(known ? "Enter your current password." : "Your account has a password. Enter it as the current password."), { code: "needs_current" });
+      let { error: authErr } = await client.auth.signInWithPassword({ email: me.email, password: currentPassword });
+      // A blank the keyboard put at an end. As typed first: an older password may really have one.
+      const cut = currentPassword.trim();
+      if (authErr && !gotNoAnswer(authErr) && cut && cut !== currentPassword) {
+        ({ error: authErr } = await client.auth.signInWithPassword({ email: me.email, password: cut }));
+      }
       if (authErr?.status === 429) throw new Error("Too many attempts. Wait a minute and try again.");
       if (gotNoAnswer(authErr)) throw new Error("No connection, so your password was not changed. Check your internet and try again.");
       if (authErr) throw new Error("Current password is incorrect.");
     }
     await savePassword(client, me.email, newPassword);
+    notePassword(me.id, true);
     // Same as a reset: other signed-in devices are signed out.
     try { await client.auth.signOut({ scope: "others" }); } catch {}
     return true;
@@ -883,6 +940,7 @@ export async function deleteCurrentAccount() {
     await Promise.race([pushOff, new Promise((resolve) => setTimeout(resolve, 2500))]);
     try { await client.auth.signOut({ scope: "local" }); } catch {}
     try { localStorage.removeItem("ss.sb.session.v1"); } catch {}
+    setApiAuthCookie(null);
     _cachedUser = null;
     _signOuts++;
     clearDeviceData({ eraseId: uid });
@@ -952,6 +1010,8 @@ function prettifySbError(msg) {
     return "Incorrect email or password. Passwords are case-sensitive. If you're on mobile, check that your keyboard didn't auto-capitalise the first letter. Tap the eye icon to verify what you typed.";
   }
   if (/invalid email/i.test(msg)) return "That email doesn't look valid.";
+  // "New password should be different from the old password." Before the line about the length.
+  if (/different from the old|same_password/i.test(msg)) return "This is already your password. Log in with it, or pick a different one.";
   if (/password should be/i.test(msg)) return "Password must be at least 8 characters.";
   // Leaked-password check (Supabase "Prevent use of leaked passwords", on since
   // 13 Dec 2026): the password is on a public list of breached passwords.

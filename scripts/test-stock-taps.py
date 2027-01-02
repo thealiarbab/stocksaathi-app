@@ -32,10 +32,12 @@ and checks that a tap is answered at once and survives the page's own redraws:
 TAPS_PORT picks the local port (default 7392). Exit code 1 on any failure.
 """
 import datetime
+from decimal import Decimal, ROUND_HALF_UP
 import json
 import os
 import re
 import time
+import traceback
 import sys
 from urllib.parse import parse_qs, unquote, urlparse
 from pathlib import Path
@@ -59,6 +61,12 @@ def check(name, ok, detail=""):
     print(("ok   " if ok else "FAIL ") + name + ((" :: " + str(detail)) if detail and not ok else ""))
     if not ok:
         fails.append(name)
+
+
+def shot(page, name):
+    """A picture of what is on the screen, only when TAPS_SHOTS names a folder."""
+    if os.environ.get("TAPS_SHOTS"):
+        page.screenshot(path=str(Path(os.environ["TAPS_SHOTS"]) / (name + ".png")))
 
 
 def exchange_open_on(day):
@@ -1606,7 +1614,7 @@ def fund_rules(browser):
         # The page's clock stands on 29 December 2026: count from the day of the real list instead.
         made = json.loads((ROOT / "js/data/mfFull.meta.json").read_text(encoding="utf-8"))["generated_at"]
         came = page.evaluate("async (made) => (await import('/js/data/universeLoader.js')).refreshFundList(Date.parse(made) + 86400000)", made)
-        new = "{:,.2f}".format(both["nav"] + 1.5)
+        new = str((Decimal(str(round(both["nav"] + 1.5, 4)))).quantize(Decimal("0.01"), ROUND_HALF_UP))   # half a paisa goes up, as on the page
         for _ in range(25):   # a busy PC needs more than a moment
             page.wait_for_timeout(200)
             if new.replace(",", "") in page.locator(".s2-price .big, .price-block .price").first.inner_text().replace("\n", "").replace(",", ""):
@@ -4224,6 +4232,963 @@ def snow_and_boxes(browser):
         ctx.close()
 
 
+WATCHED = ["PRECISION", "ZOMATO", "TCS", "ETERNAL", "MF_120716"]
+# The rows under the Watchlist tab, in order, and what a picture would show wrong.
+WROWS = """() => { const g = document.querySelector('.stocks-grid'), rows = [...(g?.querySelectorAll('[data-sym].stock-card') || [])];
+  const on = (e) => { const r = e.getBoundingClientRect(); return r.width && r.height; };
+  const t = (e) => e.innerText.replace(/\\s+/g, ' ').trim(), tab = document.querySelector('[data-kind="watchlist"]');
+  return { rows: rows.map((r) => r.dataset.sym), gone: rows.filter((r) => r.dataset.gone).map(t),
+    bars: rows.flatMap((r) => [...r.querySelectorAll('.skeleton, .m2-sk, [class*=skel]')].filter(on).map((b) => r.dataset.sym + ' ' + b.className)),
+    n: (tab.textContent.match(/\\d+/) || [''])[0], wide: document.documentElement.scrollWidth - innerWidth,
+    cut: rows.filter((r) => r.dataset.gone).flatMap((r) => { const b = r.getBoundingClientRect(); return [...r.querySelectorAll('*')].filter(on).filter((e) => { const x = e.getBoundingClientRect(); return x.right > b.right + 12 || x.left < b.left - 1; }).map((e) => e.className); }),
+    wrong: rows.filter((r) => r.scrollWidth > r.clientWidth + 13).map((r) => r.dataset.sym) }; }"""
+
+
+def _watchlist(browser, look2, w, h, view="tiles", watch=WATCHED):
+    asked = []
+    ctx = new_context(browser, BASE, w, h, watch=watch)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); localStorage.setItem('ss.stocks-view', '%s'); } catch (e) {}" % (look2, view))
+    ctx.route(re.compile(r"/api/ai\?op=search-snapshot"), lambda r: r.continue_())      # the small lines of the rows
+    page = ctx.new_page()
+    page.errors, page.asked = [], asked
+    page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+    page.on("request", lambda r: asked.append(unquote(r.url)) if "/api/live-quote" in r.url or "/api/quote" in r.url else None)
+    return page
+
+
+def _watch_checks(page, name):
+    page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+    page.wait_for_selector('[data-kind="watchlist"]', timeout=45000)
+    page.wait_for_timeout(1000)
+    page.locator('[data-kind="watchlist"]').click()
+    page.wait_for_selector('[data-gone="1"]', timeout=45000)
+    until(page, "() => document.querySelectorAll('.stocks-grid [data-sym].stock-card').length === 4")
+    try:
+        until(page, "() => !(%s)().bars.length" % WROWS, timeout=12000)
+    except TimeoutError:
+        pass
+    s = page.evaluate(WROWS)
+    if "rows" not in name:
+        page.locator(".stocks-grid").evaluate("(g) => g.scrollIntoView({ block: 'center', behavior: 'instant' })")
+        page.wait_for_timeout(300)
+    shot(page, "watch-" + name.replace(" ", "-"))
+    check(name + ": four rows, the one that left last, Zomato once under Eternal", sorted(s["rows"]) == ["ETERNAL", "MF_120716", "PRECISION", "TCS"] and s["rows"][-1] == "PRECISION", s["rows"])
+    check(name + ": it says Not listed and has no grey bar", len(s["gone"]) == 1 and "Not listed" in s["gone"][0] and not s["bars"], [s["gone"], s["bars"]])
+    check(name + ": the number beside the tab is the number of rows", s["n"] == "4", s["n"])
+    check(name + ": nothing sticks out", s["wide"] <= 0 and not s["cut"] and not s["wrong"], [s["wide"], s["cut"], s["wrong"]])
+    return s
+
+
+def _sort_all(page, name, old):
+    """Every sorting of the list once: the share that left stays last."""
+    bad, seen = [], 0
+    def open_():
+        page.locator("#stocks-sort" if old else '[data-m2-pick="sort"]').first.click()
+        page.wait_for_selector(".ps-opt", timeout=5000)
+        page.wait_for_timeout(300)
+    open_()
+    n = page.locator(".ps-opt").count()
+    for i in range(n):
+        if i:
+            open_()
+        word = page.locator(".ps-opt").nth(i).inner_text()
+        page.locator(".ps-opt").nth(i).click()
+        page.wait_for_function("() => !document.querySelector('.ps-opt')", timeout=5000)
+        page.wait_for_timeout(250)
+        rows = page.evaluate(WROWS)["rows"]
+        seen += 1
+        if len(rows) != 4 or rows[-1] != "PRECISION":
+            bad.append([word, rows])
+    check(name + ": last in every one of %d sortings" % seen, seen >= 4 and not bad, bad)
+
+
+def _star_off(page, name):
+    page.evaluate("window.__tcs = document.querySelector('.stocks-grid [data-sym=\"TCS\"]')")
+    page.locator('[data-gone="1"] .watchlist-toggle').click()
+    page.wait_for_timeout(300)
+    s = page.evaluate(WROWS)
+    star = page.locator('[data-gone="1"] .watchlist-toggle').get_attribute("aria-label")
+    left = page.evaluate("import('/js/state.js').then((m) => m.getState().watchlist)")
+    check(name + ": its star takes it off and the number follows at once", s["n"] == "3" and star == "Add" and "PRECISION" not in left, [s["n"], star, left])
+    check(name + ": no row is drawn again, a second tap would bring it back", len(s["rows"]) == 4 and page.evaluate("window.__tcs.isConnected"), s["rows"])
+    page.locator('[data-kind="EQUITY"]').click()
+    page.wait_for_timeout(600)
+    page.locator('[data-kind="watchlist"]').click()
+    until(page, "() => document.querySelectorAll('.stocks-grid [data-sym].stock-card').length === 3")
+    check(name + ": gone the next time the tab opens", not page.evaluate(WROWS)["gone"])
+
+
+def watch_gone_old(browser):
+    print("\n-- old look: a share that left the exchange in the Watchlist")
+    for w, h, view in ((360, 740, "tiles"), (420, 800, "tiles"), (420, 800, "cards"), (768, 900, "tiles"), (1280, 800, "tiles"), (1280, 800, "cards"), (768, 900, "cards"), (360, 740, "cards")):
+        name = "%s %d" % (view, w)
+        page = _watchlist(browser, 0, w, h, view)
+        _watch_checks(page, name)
+        if (w, view) in ((360, "tiles"), (1280, "cards")):
+            _sort_all(page, name, True)
+            _star_off(page, name)
+        check(name + ": its price is never asked for, no script errors", not [u for u in page.asked if "PRECISION" in u] and page.asked and not page.errors, [page.asked[:3], page.errors])
+        page.context.close()
+
+
+def watch_gone_new(browser):
+    print("\n-- new look: a share that left the exchange in the Watchlist, on Explore and in More")
+    for w, h in ((360, 740), (420, 800), (1280, 800)):
+        name = "rows %d" % w
+        page = _watchlist(browser, 1, w, h)
+        _watch_checks(page, name)
+        _sort_all(page, name, False)
+        if w == 360:
+            page.locator("[data-mobile-menu]").click()
+            page.wait_for_selector('[data-track="more_watchlist"]', timeout=15000)
+            n = page.locator('[data-track="more_watchlist"] .u-num').inner_text()
+            shot(page, "watch-more")
+            check("More shows the same number", n == "4", n)
+            page.go_back()
+            page.wait_for_selector('[data-gone="1"]', timeout=15000)
+        _star_off(page, name)
+        check(name + ": its price is never asked for, no script errors", not [u for u in page.asked if "PRECISION" in u] and page.asked and not page.errors, [page.asked[:3], page.errors])
+        page.context.close()
+
+
+def watchlist_changed(browser):
+    print("\n-- the Watchlist tab shows what this device kept; then the account says something else, and a star is not taken")
+    see = "() => [...document.querySelectorAll('#stocks-grid-host .stock-card[data-sym]')].map((e) => e.dataset.sym).sort().join(' ')"
+    star = "(s) => document.querySelector(`.watchlist-toggle[data-sym=\"${s}\"]`)?.getAttribute('aria-label')"
+    for look2, view in ((1, "tiles"), (0, "tiles"), (0, "cards")):
+        name = "new look" if look2 else "old look, " + view
+        page, held = _watchlist(browser, look2, 360, 740, view, watch=["TCS", "PRECISION", "ZOMATO", "ETERNAL"]), []
+        page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+        until(page, "() => import('/js/state.js').then((m) => m.getState().watchlist.length === 4)", timeout=45000)
+        page.wait_for_timeout(800)
+        page.go = 0
+        rows = [{"symbol": s} for s in ("PRECISION", "ZOMATO", "ETERNAL", "INFY", "ITC")]
+        page.route(re.compile("/rest/v1/watchlist"), lambda r: r.abort() if r.request.method != "GET" else json_route(r, rows) if page.go else held.append(r))
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector('[data-kind="watchlist"]', timeout=45000)
+        until(page, "() => document.querySelector('#m2-explore .m2-card, #stocks-grid-host [data-sym]')", timeout=45000)
+        page.locator('[data-kind="watchlist"]').click()
+        until(page, "() => document.querySelectorAll('#stocks-grid-host [data-sym].stock-card').length === 3")
+        kept = page.evaluate(see)
+        page.go = 1
+        for r in held:
+            json_route(r, rows)
+        try:
+            until(page, "() => document.querySelectorAll('#stocks-grid-host [data-sym].stock-card').length === 4", timeout=8000)
+        except TimeoutError:
+            pass
+        got, word = page.evaluate(see), page.locator('[data-kind="watchlist"]').text_content()
+        check(name + ": another list than the one kept here: its rows and its number", bool(held) and kept == "ETERNAL PRECISION TCS" and got == "ETERNAL INFY ITC PRECISION" and "4" in word, [len(held), kept, got, word])
+        # Nothing is saved from here on: the star goes back to what the server has.
+        for sym in ("PRECISION",) if view == "tiles" else ("PRECISION", "ETERNAL"):
+            page.locator('.watchlist-toggle[data-sym="%s"]' % sym).scroll_into_view_if_needed()
+            at_once = page.evaluate("(s) => { const b = document.querySelector(`.watchlist-toggle[data-sym=\"${s}\"]`); b.click(); return b.getAttribute('aria-label'); }", sym)
+            page.wait_for_selector("text=Your watchlist was not saved", timeout=15000)
+            page.wait_for_timeout(300)
+            back, word = page.evaluate(star, sym), page.locator('[data-kind="watchlist"]').text_content()
+            check("%s: the star of %s not saved: it empties at once and comes back, and no row moves" % (name, sym), at_once == "Add" and back == "Remove" and "4" in word and page.evaluate(see) == got, [at_once, back, word, page.evaluate(see)])
+        check(name + ": no script errors", not page.errors, page.errors)
+        page.context.close()
+
+
+def watchlist_late(browser):
+    print("\n-- Markets is there before the account: the watchlist shows up when it comes, both looks")
+    for look2 in (1, 0):
+        for tab in ((False, True) if look2 else (True,)):
+            name = ("new look, " if look2 else "old look, ") + ("Watchlist tab" if tab else "Explore")
+            page, held = _watchlist(browser, look2, 360, 740, watch=["TCS", "INFY", "ITC", "SBIN"]), []
+            page.route(re.compile("/rest/v1/(watchlist|portfolios|holdings)"), lambda r: r.fallback() if getattr(page, "go", 0) else held.append(r))
+            page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+            page.wait_for_selector("#m2-explore .m2-card .px" if look2 else ".stock-card[data-rendered] .stock-price, .stock-tile .stock-price", timeout=45000)
+            page.wait_for_timeout(1500)
+            if tab:
+                page.locator('[data-kind="watchlist"]').click()
+                page.wait_for_timeout(500)
+            page.evaluate("window.__first = document.querySelector('#m2-explore .m2-card, #stocks-search')")
+            page.go = 1
+            for r in held:
+                r.fallback()
+            rows = '#stocks-grid-host [data-sym]' if tab else '[data-m2-watch] .m2-wrow'
+            try:
+                page.wait_for_function("([s, n]) => [...document.querySelectorAll(s)].filter((e) => e.offsetWidth).length === n", arg=[rows, 4 if tab else 3], timeout=4000)     # before the next price poll, which draws Explore too
+            except Exception:
+                pass
+            n = page.evaluate("(s) => [...document.querySelectorAll(s)].filter((e) => e.offsetWidth).length", rows)
+            word = page.locator('[data-kind="watchlist"]').text_content()
+            check(name + ": the rows come", n == (4 if tab else 3), n)
+            check(name + ": and the number, with nothing else drawn again", "4" in word and page.evaluate("window.__first.isConnected"), word)
+            if not tab:
+                check(name + ": the way to all four is there", page.locator('a[data-m2-tab="watchlist"]').inner_text().strip() == "See all 4", page.locator('a[data-m2-tab="watchlist"]').inner_text())
+            sel = '#stocks-grid-host .stock-card .stock-price, #stocks-grid-host .stock-card .px, #stocks-grid-host .stock-tile .stock-price' if tab else '[data-m2-watch] .px'
+            try:
+                page.wait_for_function("([s, n]) => [...document.querySelectorAll(s)].filter((e) => /^₹[\\d,]+\\.\\d\\d$/.test(e.textContent.trim())).length >= n", arg=[sel, 3], timeout=12000)
+            except Exception:
+                pass
+            px = page.evaluate("(s) => [...document.querySelectorAll(s)].map((e) => e.textContent.trim())", sel)
+            check(name + ": with their prices", len([x for x in px if re.fullmatch(r"₹[\d,]+\.\d\d", x)]) >= 3, px)
+            check(name + ": no script errors", not page.errors, page.errors)
+            page.context.close()
+    page = _watchlist(browser, 1, 360, 740, watch=[])
+    page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+    page.wait_for_selector("#m2-explore .m2-card .px", timeout=45000)
+    page.wait_for_timeout(2500)
+    check("new look: nothing saved, no empty heading on Explore", not page.locator('#m2-explore [aria-label="Your watchlist"]').is_visible() and "Your watchlist" not in page.locator("#m2-explore").inner_text())
+    page.context.close()
+
+
+def explore_gone_fund(browser):
+    print("\n-- new look: Explore with a fund that left the fund list")
+    # Explore with a fund code nobody has: its row waits until the fund list has come.
+    page = _watchlist(browser, 1, 360, 740, watch=["MF_999999", "TCS", "PRECISION", "MF_120716"])
+    held = []
+    page.route(re.compile("mfFull"), lambda r: held.append(r) if held is not None and not getattr(page, "go", 0) else r.fallback())
+    page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+    page.wait_for_selector("[data-m2-watch] .m2-wrow", timeout=45000)
+    page.wait_for_timeout(3000)
+    see = "() => [...document.querySelectorAll('[data-m2-watch] .m2-wrow')].map((r) => [r.dataset.card, r.innerText.replace(/\\s+/g, ' ').trim(), r.querySelectorAll('.m2-sk').length])"
+    a = page.evaluate(see)
+    page.locator("[data-m2-watch]").scroll_into_view_if_needed()
+    page.wait_for_timeout(400)
+    shot(page, "explore-before")
+    check("before the fund list is here no fund is called gone", not [r for r in a if r[0] == "MF_999999" and "Not listed" in r[1]], a)
+    page.go = 1
+    for r in held:
+        r.fallback()
+    until(page, "() => !document.querySelector('[data-m2-watch] .m2-sk')", timeout=25000)
+    page.wait_for_timeout(800)
+    b = page.evaluate(see)
+    shot(page, "explore-after")
+    total = page.evaluate("() => { const h = document.querySelector('[data-m2-watch]').closest('section'); return h.innerText.replace(/\\s+/g, ' '); }")
+    tab = page.locator('[data-kind="watchlist"]').text_content()
+    check("after it two rows with figures and one that says Not listed, none waits", len(b) == 3 and not [r for r in b if r[2]] and sum("Not listed" in r[1] for r in b) == 1 and "Not listed" in b[2][1] and all(re.search(r"₹[\d,]+\.\d\d(?!\d)", r[1]) for r in b[:2]), b)
+    check("the tab counts four", "4" in tab, [tab, total])
+    check("no script errors", not page.errors, page.errors)
+    page.context.close()
+
+
+GRID = """() => { const g = document.querySelector('#stocks-grid-host'), box = document.querySelector('#stocks-search'), all = [...document.querySelectorAll('#stocks-grid-host [data-sym].stock-card')];
+  return { rows: all.map((e) => e.dataset.sym), names: all.map((e) => e.innerText.split('\\n').slice(0, 3).join(' ')), q: box.value, focus: document.activeElement === box, same: box === (window.__box ||= box),
+    at: [box.selectionStart, box.selectionEnd], text: g ? g.innerText.replace(/\\s+/g, ' ').trim().slice(0, 300) : '',
+    said: document.querySelector('.ai-search-result-card, .m2-ai')?.innerText.replace(/\\s+/g, ' ') || '', wide: document.documentElement.scrollWidth - innerWidth }; }"""
+PHONES = {"matches": ["DIXON", "KAYNES", "SYRMA"], "rationale": "These companies make phones or parts of phones."}
+
+
+TOLD = [("HDFC Bank raises home loan rates by 10 basis points", "Mint", 20), ("Eternal opens hundred Blinkit stores in Pune", "Mint", 30),
+         ("HDFC Bank raises its home loan rates 10 basis points from Monday", "Economic Times", 35), ("TCS wins five-year cloud deal from Danish insurer", "BusinessLine", 40),
+         ("Eternal opens hundred new Blinkit stores across Pune", "Economic Times", 44), ("TCS wins five-year cloud deal with a Danish insurer", "Mint", 50),
+         ("Reliance Retail opens new stores in Kerala", "Mint", 55), ("TVS Motor December sales rise 20%", "Mint", 60), ("Tata Steel December sales rise 9%", "Economic Times", 65),
+         ("Rupee ends at record low against dollar on oil worries", "Mint", 70), ("Rupee hits record low against dollar on oil worries", "BusinessLine", 75), ("ICICI Bank names a new finance chief", "Mint", 80),
+         ("Bharti Airtel raises prepaid tariffs", "Mint", 90), ("Maruti Suzuki recalls cars over a belt", "Mint", 95)]
+
+
+def _told_twice(heads):
+    """Stories of TOLD that stand in this list with both of their headlines."""
+    return [a for a, b in ((0, 2), (1, 4), (3, 5), (9, 10)) if sum(any(h.startswith(TOLD[i][0][:40]) for h in heads) for i in (a, b)) > 1 or sum(h.startswith(TOLD[a][0][:40]) for h in heads) > 1]
+
+
+def news_once(browser):
+    print("\n-- news: an event two papers report stands there once, and the news of a watched share with a new name")
+    now = int(time.time() * 1000)
+    items = [{"h": h, "s": "Two lines from the paper.", "src": src, "u": "https://example.com/t%d" % i, "ts": now - m * 60000, "take": None} for i, (h, src, m) in enumerate(TOLD)]
+    for look2, w, h in ((0, 360, 740), (1, 360, 740), (0, 1366, 768), (1, 1366, 768)):
+        name = "%s look %d" % ("new" if look2 else "old", w)
+        ctx = new_context(browser, BASE, w, h, watch=["ZOMATO"])
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+        ctx.route("**/api/news*", lambda r: json_route(r, {"ok": True, "items": items}))
+        ctx.route("**/api/ai?op=news-tldr*", lambda r: json_route(r, {"tldr": "A note.", "sentiment": "neutral", "impacts": []}))
+        page = ctx.new_page()
+        page.errors = []
+        page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+        page.goto(BASE + "/news", wait_until="domcontentloaded")
+        card, head = (".n2-card", ".n2-head") if look2 else (".news-item", ".headline")
+        page.wait_for_selector(card, timeout=30000)
+        page.wait_for_timeout(2500)
+        heads = lambda: page.evaluate("(s) => [...document.querySelectorAll(s)].filter((e) => e.offsetWidth).map((e) => e.innerText.trim())", card + " " + head)
+        shot(page, "news-%d-%d" % (look2, w))
+        if look2:
+            first = heads()
+            check(name + ": what he holds and watches first, Eternal among them under its old name", any("Eternal" in x for x in first[:5]), first)
+            tag = page.locator(card, has_text="Eternal opens").first.inner_text()
+            check(name + ": its story says that he watches it", re.search("watch", tag, re.I), tag)
+            if page.locator("[data-open]").count():
+                page.locator("[data-open]").click()
+                page.wait_for_timeout(400)
+            page.evaluate("scrollTo(0, 600)")
+            page.wait_for_timeout(300)
+            shot(page, "news-rest-%d" % w)
+        every = heads()
+        check(name + ": the long list tells no event twice and loses none", not _told_twice(every) and len(every) == 10, every)
+        if not look2:
+            for which, want in (("holdings", 4), ("watchlist", 1)):
+                page.locator('[data-filter="%s"]' % which).click()
+                page.wait_for_timeout(700)
+                got = heads()
+                shot(page, "news-%s-%d" % (which, w))
+                word = page.locator('[data-filter="%s"]' % which).inner_text()
+                check(name + ": " + which + ": each event once, and the number says how many", len(got) == want and "(%d)" % want in word and not _told_twice(got), [word, got])
+        for sym in ("ETERNAL", "ZOMATO"):
+            page.goto(BASE + "/news?symbol=" + sym, wait_until="domcontentloaded")
+            page.wait_for_selector(card, timeout=25000)
+            page.wait_for_timeout(1500)
+            got = heads()
+            if sym == "ETERNAL":
+                shot(page, "news-one-%d-%d" % (look2, w))
+            check(name + ": one company by " + sym + ": its event once" if look2 else name + ": the link of one company opens the news", len(got) == 1 and "Eternal" in got[0] if look2 else len(got) >= 1, got)
+        page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+        mine = ".p2-news" if look2 else "main .news-item"
+        try:
+            page.wait_for_selector(mine, timeout=15000)
+        except Exception:
+            print("     no news on Home:", page.evaluate("[...document.querySelectorAll('main [class*=news]')].map((e) => e.className).slice(0, 12)"))
+        page.wait_for_timeout(1200)
+        got = page.evaluate("(s) => [...document.querySelectorAll(s)].map((e) => e.innerText.replace(/\\s+/g, ' ').trim())", mine)
+        if page.locator(mine).count():
+            page.locator(mine).first.scroll_into_view_if_needed()
+            page.wait_for_timeout(300)
+        shot(page, "news-home-%d-%d" % (look2, w))
+        seen = [sum(t[0][:30] in " ".join(got) for t in (TOLD[a], TOLD[b])) for a, b in ((0, 2), (1, 4), (3, 5), (9, 10))]
+        check(name + ": Home tells no story twice", got and max(seen) == 1, got)
+        check(name + ": nothing sticks out, no script errors", page.evaluate("document.documentElement.scrollWidth <= innerWidth") and not page.errors, page.errors)
+        ctx.close()
+
+
+YES_BANK = [("2020-03-05", 36.8), ("2020-03-06", 16.15), ("2020-03-09", 21.25), ("2020-03-11", 20.7), ("2020-03-12", 18.1), ("2020-03-13", 25.55), ("2020-03-16", 37.1), ("2020-03-17", 58.65),
+            ("2020-03-18", 60.8), ("2020-03-19", 53.3), ("2020-03-20", 44.65), ("2020-03-23", 33.75)]
+
+
+def _satyam():
+    """The real closes that api/ai.js keeps for Satyam, from 1 January 2009."""
+    src = (Path(ROOT) / "api/ai.js").read_text(encoding="utf-8")
+    part = src[src.index("/^SATYAM/i"):]
+    return [(d, float(c)) for d, c in re.findall(r'\["(2009-\d\d-\d\d)", ([\d.]+)\]', part[:part.index("],\n  },") if "],\n  },\n" in part else 6000])]
+
+
+# Nifty 50 closes of March 2020, a few of them: a built replay that follows the index.
+COVID = [("2020-02-20", 12080.85), ("2020-02-28", 11201.75), ("2020-03-06", 10989.45), ("2020-03-12", 9590.15), ("2020-03-16", 9197.4), ("2020-03-18", 8468.8),
+         ("2020-03-20", 8745.45), ("2020-03-23", 7610.25), ("2020-03-24", 7801.05), ("2020-03-26", 8641.45), ("2020-03-30", 8281.1), ("2020-04-07", 8792.2)]
+
+
+def crash_replays(browser):
+    print("\n-- crash replays: Satyam, YES Bank, a built one of the Nifty and 2008, both looks")
+    satyam = _satyam()
+    check("the closes of Satyam are read", len(satyam) > 60 and satyam[3] == ("2009-01-06", 178.95), satyam[:5])
+    asked = []
+
+    def history(route):
+        q = parse_qs(urlparse(route.request.url).query)
+        sym, a, b = q["symbol"][0], q["from"][0], q["to"][0]
+        asked.append([sym, a, b])
+        rows = satyam if sym.startswith("SATYAM") else YES_BANK if "YESBANK" in sym else COVID if sym == "^NSEI" else []
+        json_route(route, {"symbol": sym, "points": [{"d": d, "c": c} for d, c in rows if a <= d <= b], "source": "yahoo"})
+
+    def chat(route):
+        moments = [{"day": 0, "label": "Start", "narration": "The last close before the news. It opens at the open."}, {"day": 1, "label": "The fall", "narration": "The news is out and the price falls."},
+                   {"day": 5, "label": "After", "narration": "Buyers and sellers look for a price."}]
+        story = {"title": "The replay", "startLabel": "", "endLabel": "", "description": "What happened, in a few plain words.", "totalDays": 10, "startIndex": 1, "troughIndex": 1, "troughDay": 1,
+                 "endIndex": 1, "indexDrop": -1, "recoveryDays": 99, "panicDay": 3, "keyMoments": moments}
+        json_route(route, {"choices": [{"message": {"content": json.dumps(story)}}]})
+    for look2 in (0, 1):
+        look = "new look" if look2 else "old look"
+        ctx = new_context(browser, BASE, 360, 740)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+        ctx.route("**/api/ai?op=cache-get*", lambda r: json_route(r, {"hit": False}))
+        ctx.route("**/api/ai?op=cache-put*", lambda r: json_route(r, {"ok": True}))
+        ctx.route("**/api/ai?op=history*", history)
+        ctx.route("**/api/chat*", chat)
+        page = ctx.new_page()
+        page.errors = []
+        page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+        # card, first day, first level, lowest level, held at the end, fall, words about the way back
+        for phrase, day, first, low, drop, back in (("Satyam scandal 2009", "6 Jan 2009", "178.95", "20.30", "88.7", None), ("YES Bank moratorium 2020", "5 Mar 2020", "36.80", "16.15", "56.1", 5),
+                                                    ("Covid fall of the Nifty in March 2020", "20 Feb 2020", "12080.85", "7610.25", "37", None)):
+            index = phrase[0] == "C"
+            page.goto(BASE + "/crash-replay", wait_until="domcontentloaded")
+            box = page.wait_for_selector("#custom-crash-input", timeout=25000)
+            page.wait_for_timeout(800)
+            box.fill(phrase)
+            page.locator("#custom-crash-btn").click()
+            page.wait_for_selector("#tm-level, #scrubber", timeout=25000)
+            tm = page.evaluate("() => [document.querySelector('#tm-date')?.textContent, document.querySelector('#tm-level')?.textContent]")
+            shot(page, "replay-intro-%s-%d" % (phrase[:3], look2))
+            if page.locator("#tm-skip").count():
+                page.locator("#tm-skip").click()
+            page.wait_for_selector("#jump-end-btn", timeout=20000)
+            page.wait_for_timeout(700)
+            if page.locator("#assemble-skip").count():
+                page.locator("#assemble-skip").click()
+            page.wait_for_timeout(2500)
+            meta = page.evaluate("[...document.querySelectorAll('.replay-slider-meta span')].map((e) => e.textContent.trim())")
+            check(look + ", " + phrase + ": it begins on " + day, meta[0] == day, [meta, tm])
+            page.locator("#jump-end-btn").click()
+            page.wait_for_timeout(1200)
+            words = page.locator("#final-banner").inner_text().replace("\n", " ")
+            page.locator("#final-banner").scroll_into_view_if_needed()
+            page.wait_for_timeout(300)
+            shot(page, "replay-end-%s-%d" % (phrase[:3], look2))
+            check(look + ", " + phrase + ": the words at the end carry the real fall", ("fell %s%%" % drop) in words, words)
+            check(look + ", " + phrase + ": the days back are counted, not the coach's 99", "99" not in words and (("It took %d trading days" % back) in words if back else "It took" not in words), words)
+            note = page.locator("#dynamic-callout").inner_text()
+            check(look + ", " + phrase + ": " + ("the index is called the index" if index else "a share is not called the index"), ("The index fell" if index else "The price fell") in words and ("index" in words) == index, words)
+            if phrase[0] != "Y":      # YES Bank ended higher than it began: no note about a fall
+                check(look + ", " + phrase + ": the note at 30% down speaks of a single share" + (" only for a share" if index else ""), ("A single share can stay down for good" in note) == (not index) and (index or "30%" in note), note)
+            text = page.locator("main").inner_text()
+            levels = page.evaluate("""async () => { const all = JSON.parse(localStorage.getItem('ss.customCrashes.v1') || '{}'); const s = Object.values(all).pop(); return s ? [s.frames[0].nifty, Math.min(...s.frames.map((f) => f.nifty)), s.dates[0]] : null; }""")
+            check(look + ", " + phrase + ": prices to the paisa", levels and levels[:2] == [float(first), float(low)], levels)
+            bare = [x for x in re.findall(r"₹\d[\d,]*(?:\.\d+)?(?![\d.]*[kL])", text) if "." in x and not re.search(r"\.\d\d$", x)]
+            check(look + ", " + phrase + ": no price with one decimal", not bare, bare)
+            check(look + ", " + phrase + ": nothing sticks out", page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        page.goto(BASE + "/crash-replay/GFC_2008", wait_until="domcontentloaded")
+        page.wait_for_selector("#tm-skip, #jump-end-btn", timeout=25000)
+        shot(page, "replay-intro-GFC-%d" % look2)
+        if page.locator("#tm-skip").count():
+            page.locator("#tm-skip").click()
+        page.wait_for_selector("#scrubber", timeout=20000)
+        page.wait_for_timeout(700)
+        if page.locator("#assemble-skip").count():
+            page.locator("#assemble-skip").click()
+        page.wait_for_timeout(2500)
+        text = page.locator("main").inner_text()
+        check(look + ", 2008: trading stopped after a fall at the open, as it was", "so fast at the open" in text and "fast at the close" not in text, re.findall(r"falls so fast.{0,60}", text))
+        page.locator("#jump-end-btn").click()
+        page.wait_for_timeout(1200)
+        words = page.locator("#final-banner").inner_text().replace("\n", " ")
+        page.locator("#final-banner").scroll_into_view_if_needed()
+        page.wait_for_timeout(300)
+        shot(page, "replay-end-GFC-%d" % look2)
+        check(look + ", 2008: selling early came out ahead, and it says so", "Selling on day 3 finished ahead by" in words and "fell 59.9%" in words, words)
+        check(look + ": no script errors", not page.errors, page.errors)
+        ctx.close()
+    check("Satyam is asked for under its own name, from 6 January", ["SATYAMCOMP.NS", "2009-01-06", "2009-04-30"] in asked, asked)
+
+
+def changed_guides(browser):
+    print("\n-- guides changed in January: the coach's real limits, both looks, and Ask yourself")
+    words = {"overtrading-churning": (["20th hand-placed trade", "6th in-and-out"], ["10th hand", "3rd quick"]), "concentration-risk": (["about 43%", "about 63%"], ["55%"]),
+             "stock-market-crash-what-to-do": (["6.5 more points", "eight such falls"], ["nine such falls"])}
+    for look2 in (1, 0):
+        look = "new look" if look2 else "old look"
+        ctx = new_context(browser, BASE, 360, 740)
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+        page = ctx.new_page()
+        page.errors = []
+        page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+        for slug, (there, gone) in words.items():
+            page.goto(BASE + "/learn/" + slug, wait_until="domcontentloaded")
+            page.wait_for_selector(".n-art1" if look2 else "#main article h1", timeout=25000)
+            page.wait_for_timeout(700)
+            text = re.sub(r"\s+", " ", page.evaluate("document.querySelector('#main').textContent"))
+            check("%s, %s: the limits the coach really has" % (look, slug), all(w in text for w in there) and not any(w in text for w in gone), [[w for w in there if w not in text], [w for w in gone if w in text]])
+            check("%s, %s: nothing sticks out" % (look, slug), page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            shot(page, "guide-%s-%d" % (slug[:8], look2))
+            page.evaluate("(w) => { const walk = document.createTreeWalker(document.querySelector('#main'), 4); let n; while ((n = walk.nextNode())) if (n.data.includes(w) && n.parentElement.offsetWidth) { n.parentElement.scrollIntoView({ block: 'center', behavior: 'instant' }); return; } }", there[0].split(" ")[-1])
+            page.wait_for_timeout(300)
+            shot(page, "guide2-%s-%d" % (slug[:8], look2))
+        check(look + ": no script errors", not page.errors, page.errors)
+        ctx.close()
+
+    # Ask yourself is for the student about the market: nothing from the guide for parents and teachers.
+    grown = [m.group(1) for m in re.finditer(r'^\s*\["([a-z0-9-]+)",.*', (Path(ROOT) / "js/data/guideList.js").read_text(encoding="utf-8"), re.M) if re.search(r"teach|parent", m.group(1))][:1]
+    ctx, page = _guide(browser, "/learn/" + grown[0], ".n-art1")
+    page.goto(BASE + "/learn", wait_until="domcontentloaded")
+    page.wait_for_selector(".n-rd", timeout=20000)
+    page.wait_for_timeout(1500)
+    check("only a guide for teachers read: no question for the student", page.locator(".n-quiz").count() == 0, grown)
+    page.goto(BASE + "/learn/stock-market-crash-what-to-do", wait_until="domcontentloaded")
+    page.wait_for_selector(".n-art1", timeout=20000)
+    page.wait_for_timeout(500)
+    page.goto(BASE + "/learn", wait_until="domcontentloaded")
+    page.wait_for_selector(".n-quiz", timeout=20000)
+    page.locator(".n-quiz").scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    shot(page, "asks-card")
+    page.locator(".n-quiz").click()
+    page.wait_for_selector("[data-show]", timeout=5000)
+    page.wait_for_timeout(400)
+    shot(page, "asks-q")
+    page.locator("[data-show]").click()
+    page.wait_for_timeout(300)
+    shot(page, "asks-a")
+    check("the question is about the market and has its answer", "?" in page.locator(".n-ask h3").inner_text() and len(page.locator(".n-answer p").inner_text()) > 40 and "parents" not in page.locator(".n-ask").inner_text().lower(), page.locator(".n-ask").inner_text())
+    check("Ask yourself: no script errors", not page.errors, page.errors)
+    ctx.close()
+
+
+def bell_after_failure(browser):
+    print("\n-- the bell: a first read that failed is made up for, both looks")
+    note = lambda i, title: {"id": "b%d" % i, "kind": "order_filled", "category": "orders", "title": title, "body": "Its text.", "url": "/stocks/TCS",
+                             "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 600 * i)), "read_at": None}
+    for look2 in (1, 0):
+        look = "new look" if look2 else "old look"
+        for how in ("online", "focus"):
+            ctx = new_context(browser, BASE, 360, 740)
+            ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+            up = []
+            ctx.route(lambda u: "/rest/v1/notifications" in u, lambda r: json_route(r, [note(1, "Buy 3 TCS filled"), note(2, "Buy 1 ITC filled")]) if up else r.abort())
+            page = ctx.new_page()
+            page.errors = []
+            page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+            page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+            page.wait_for_selector("#nav-bell", timeout=25000)
+            page.wait_for_timeout(3000)
+            check("%s, %s: no number while nothing could be read" % (look, how), page.locator(".nav-bell-n").count() == 0)
+            if how == "online":
+                ctx.set_offline(True)
+                page.wait_for_timeout(300)
+                up.append(1)
+                ctx.set_offline(False)
+            else:
+                up.append(1)
+                page.evaluate("window.dispatchEvent(new Event('focus'))")
+            try:
+                page.wait_for_selector(".nav-bell-n", timeout=10000)
+            except Exception:
+                pass
+            got = page.locator(".nav-bell-n").all_inner_texts()
+            check("%s, %s: the number comes without a reload" % (look, how), got == ["2"], got)
+            if how == "online":
+                page.locator("#nav-bell").click()
+                page.wait_for_selector("text=Buy 3 TCS filled", timeout=10000)
+                page.wait_for_timeout(500)
+                shot(page, "bell-%d" % look2)
+                check(look + ": and the list is there", page.locator("text=Buy 1 ITC filled").count() >= 1)
+            check("%s, %s: no script errors" % (look, how), not page.errors, page.errors)
+            ctx.unroute_all(behavior="ignoreErrors")
+            ctx.close()
+
+
+def logout_other_tab(browser):
+    print("\n-- log out in one tab without internet: the other tab goes to the login page, both looks")
+    for look2 in (1, 0):
+        look = "new look" if look2 else "old look"
+        for slow in (False, True):
+            name = look + (", a line that hangs" if slow else ", no line")
+            ctx = new_context(browser, BASE, 360, 740)
+            ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+            a, b = ctx.new_page(), ctx.new_page()
+            errors, held = [], []
+            for p, where in ((a, "/settings"), (b, "/portfolio")):
+                p.on("pageerror", lambda e: errors.append(str(e)[:200]))
+                p.goto(BASE + where, wait_until="domcontentloaded")
+                p.wait_for_function("(s) => s ? document.querySelector(s) : document.querySelector('#main').innerText.includes('HDFC')", arg="#logout-btn2" if p is a else "", timeout=25000)
+            b.evaluate("import('/js/pages/login.js')")      # the page a real visit has in its store
+            b.wait_for_timeout(1500)
+            ctx.route(re.compile(r"uistub\.supabase\.test|/sb/|/api/"), lambda r: held.append(r) if slow else r.abort())
+            a.bring_to_front()
+            a.locator("#logout-btn2").click()
+            a.wait_for_timeout(600)
+            if a.locator(".choice-go, [data-choice=yes], #choice-ok").count():
+                a.locator(".choice-go, [data-choice=yes], #choice-ok").first.click()
+            try:
+                b.wait_for_function("() => location.pathname === '/login'", timeout=25000)
+            except Exception:
+                pass
+            b.wait_for_timeout(800)
+            shot(b, "logout-other-%d-%d" % (look2, slow))
+            at = b.evaluate("[location.pathname, !!document.querySelector('#l-handle'), !!localStorage.getItem('ss.sb.session.v1')]")
+            check(name + ": the other tab is on the login page", at[0] == "/login" and at[1] and not at[2], at)
+            check(name + ": nothing of the student is left on it", "Aarav" not in b.evaluate("document.body.innerText"))
+            a.wait_for_timeout(500)
+            check(name + ": the first tab is signed out too", a.evaluate("location.pathname") != "/settings", a.evaluate("location.pathname"))
+            check(name + ": no script errors", not errors, errors)
+            ctx.unroute_all(behavior="ignoreErrors")
+            ctx.close()
+
+
+def _google(browser, look2, w=360, h=740, has=None, **o):
+    """Settings of a student whose account was made with Google. has: a list; its last entry is what the
+    database says (True, False, None for an error, "wait" to hold the question). Returns page, waiting, log."""
+    say, waiting, log = has if has is not None else [True], [], {"sent": []}
+
+    def rpc(name, route):
+        if name != "my_password_set":
+            return False
+        if say[-1] == "wait":
+            waiting.append(route)
+        elif say[-1] is None:
+            json_route(route, {"message": "no"}, 500)
+        else:
+            json_route(route, say[-1])
+        return True
+
+    ctx = new_context(browser, BASE, w, h, on_rpc=rpc, log=log, user=ui_stub.GOOGLE, **o)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+
+    def auth(route):
+        if route.request.method == "PUT":
+            log["sent"].append(route.request.post_data)
+        route.fallback()
+    ctx.route(lambda u: "/auth/v1/user" in u, auth)
+    page = ctx.new_page()
+    page.errors = []
+    page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+    page.goto(BASE + "/settings", wait_until="domcontentloaded")
+    page.wait_for_selector("[data-password]" if look2 else "#pw-box", timeout=25000)
+    return page, waiting, log
+
+
+ROW = """() => { const r = document.querySelector('[data-password]'), b = r.getBoundingClientRect();
+  return { text: r.innerText.replace(/\\s+/g, ' ').trim(), ways: document.querySelector('[data-ways]').textContent,
+           h: Math.round(b.height), below: Math.round(document.querySelector('#logout-btn2').getBoundingClientRect().top + scrollY),
+           same: r === (window.__row ||= r) }; }"""
+
+
+def _type_password(page, cur=None, new="greenmango77"):
+    if cur:
+        page.locator("#pw-cur").fill(cur)
+    page.locator("#pw-new").fill(new)
+    page.locator("#pw-new2").fill(new)
+    page.locator("#pw-form button[type=submit]").click()
+
+
+def google_password(browser):
+    print("\n-- new look: the password of an account made with Google")
+    say = ["wait"]
+    page, waiting, log = _google(browser, 1, has=say)
+    until(page, "() => /Checking/.test(document.querySelector('[data-password]').innerText)")
+    page.locator("#account").scroll_into_view_if_needed()
+    a = page.evaluate(ROW)
+    shot(page, "set-new-checking")
+    say.append(True)
+    json_route(waiting.pop(), True)
+    until(page, "() => /Change password/.test(document.querySelector('[data-password]').innerText)")
+    b = page.evaluate(ROW)
+    shot(page, "set-new-has")
+    check("with a password the row turns from Checking to Change password", "Checking" in a["text"] and b["text"].startswith("Change password") and b["ways"] == "Google, or email and password", [a, b])
+    check("it changes in place and nothing below it moves", b["same"] and a["h"] == b["h"] and a["below"] == b["below"], [a, b])
+    page.locator("[data-password]").tap()
+    page.wait_for_selector("#pw-cur", timeout=5000)
+    page.wait_for_timeout(400)
+    shot(page, "set-new-has-sheet")
+    check("the database is asked once for the page", log["rpc"].count("my_password_set") == 1, log["rpc"])
+    check("no script errors", not page.errors, page.errors)
+    page.context.close()
+
+    say = [None]
+    page, waiting, log = _google(browser, 1, has=say)
+    until(page, "() => /Could not check/.test(document.querySelector('[data-password]').innerText)")
+    a = page.evaluate(ROW)
+    page.locator("#account").scroll_into_view_if_needed()
+    shot(page, "set-new-no-answer")
+    page.locator("[data-password]").tap()
+    page.wait_for_timeout(1200)
+    check("no answer again: the row says it and no form opens", "Tap to try again" in page.evaluate(ROW)["text"] and not page.locator("#pw-form").count(), page.evaluate(ROW))
+    say.append(False)
+    page.locator("[data-password]").tap()
+    page.wait_for_selector("#pw-form", timeout=8000)
+    page.wait_for_timeout(400)
+    b = page.evaluate(ROW)
+    shot(page, "set-new-first-sheet")
+    check("an answer after the tap opens the form for a first password", not page.locator("#pw-cur").count() and b["text"].startswith("Set a password") and b["ways"] == "Google", b)
+    check("the row stays the same one, and its words without an answer take no second line", a["same"] and b["same"] and a["h"] == b["h"] and a["below"] == b["below"], [a, b])
+    _type_password(page)
+    page.wait_for_function("() => !document.querySelector('#pw-form')", timeout=8000)
+    until(page, "() => /Change password/.test(document.querySelector('[data-password]').innerText)")
+    b = page.evaluate(ROW)
+    page.wait_for_timeout(400)
+    shot(page, "set-new-first-set")
+    check("a first password is saved once and the row asks for a change from now on", len(log["sent"]) == 1 and b["same"] and b["ways"] == "Google, or email and password", [log["sent"], b])
+    page.locator("[data-password]").tap()
+    page.wait_for_selector("#pw-cur", timeout=5000)
+    check("the next change asks for the current password", True)
+    check("no script errors", not page.errors, page.errors)
+    page.context.close()
+
+    # Closed while the change is on its way: told in one line, no second sheet.
+    say = [False]
+    page, waiting, log = _google(browser, 1, has=say)
+    until(page, "() => /Set a password/.test(document.querySelector('[data-password]').innerText)")
+    page.locator("[data-password]").tap()
+    page.wait_for_selector("#pw-form", timeout=8000)
+    page.wait_for_timeout(400)
+    say.append("wait")
+    _type_password(page)
+    page.wait_for_timeout(300)
+    page.keyboard.press("Escape")
+    page.wait_for_function("() => !document.querySelector('#pw-form')", timeout=5000)
+    json_route(waiting.pop(), True)
+    page.wait_for_selector("text=Your password was not changed", timeout=5000)
+    page.wait_for_timeout(500)
+    b = page.evaluate(ROW)
+    shot(page, "set-new-closed")
+    check("closed while saving: no sheet opens by itself and nothing was sent", not page.locator("#pw-form").count() and not log["sent"] and b["text"].startswith("Change password"), [log["sent"], b])
+    check("no script errors", not page.errors, page.errors)
+    page.context.close()
+
+
+def google_password_old(browser):
+    print("\n-- old look: the password of an account made with Google")
+    say = ["wait"]
+    page, waiting, log = _google(browser, 0, has=say)
+    until(page, "() => /Checking/.test(document.querySelector('#pw-box').innerText)")
+    page.wait_for_timeout(2000)      # the account itself comes late and draws the page once
+    page.evaluate("document.querySelector('#pw-box').scrollIntoView({ block: 'center' })")
+    shot(page, "set-old-checking")
+    page.evaluate("window.__card = document.querySelector('#pw-box').parentElement")
+    say.append(True)
+    json_route(waiting.pop(), True)
+    page.wait_for_selector("#pw-cur", timeout=8000)
+    page.evaluate("document.querySelector('#pw-box').scrollIntoView({ block: 'center' })")
+    shot(page, "set-old-has")
+    gap = page.evaluate("""() => { const h = document.querySelector('#pw-box h3'), up = document.querySelector('#pw-box').previousElementSibling;
+      return [Math.round(h.getBoundingClientRect().top - up.getBoundingClientRect().bottom), ...[...document.querySelectorAll('.st-h3')].map((x) => getComputedStyle(x).marginTop)]; }""")
+    check("there is space above Change password", gap[0] >= 16, gap)
+    lines = page.evaluate("() => { const b = document.querySelector('#pw-box'); return [getComputedStyle(b.previousElementSibling).borderBottomStyle, ...[...b.parentElement.querySelectorAll('.settings-row')].slice(0, 2).map((x) => getComputedStyle(x).borderBottomStyle)]; }")
+    check("one line above it, not two, and the rows before keep theirs", lines == ["none", "solid", "solid"], lines)
+    check("only this part is drawn again", page.evaluate("document.contains(window.__card) && window.__card.contains(document.querySelector('#pw-cur'))"))
+    check("no script errors", not page.errors, page.errors)
+    page.context.close()
+
+    say = [None]
+    page, waiting, log = _google(browser, 0, 1366, 768, has=say)
+    page.wait_for_selector("#pw-again", timeout=12000)
+    page.evaluate("document.querySelector('#pw-box').scrollIntoView({ block: 'center' })")
+    shot(page, "set-old-wide-no-answer")
+    say.append(False)
+    page.locator("#pw-again").click()
+    page.wait_for_selector("#pw-form", timeout=8000)
+    page.evaluate("document.querySelector('#pw-box').scrollIntoView({ block: 'center' })")
+    shot(page, "set-old-wide-first")
+    check("try again brings the form for a first password", not page.locator("#pw-cur").count() and "Set a password" in page.locator("#pw-box").inner_text())
+    _type_password(page)
+    page.wait_for_selector("#pw-cur", timeout=8000)
+    check("a first password is saved and the current one is asked for from now on", len(log["sent"]) == 1 and "Password changed." in page.locator("#pw-msg").inner_text(), [log["sent"], page.locator("#pw-box").inner_text()])
+    shot(page, "set-old-wide-set")
+    check("no script errors", not page.errors, page.errors)
+    page.context.close()
+
+    say = [False]
+    page, waiting, log = _google(browser, 0, has=say)
+    page.wait_for_selector("#pw-form", timeout=12000)
+    say.append("wait")
+    _type_password(page)
+    page.wait_for_timeout(300)
+    page.evaluate("import('/js/router.js').then((m) => m.navigate('/learn'))")
+    page.wait_for_function("() => !document.querySelector('#pw-box')", timeout=10000)
+    json_route(waiting.pop(), True)
+    page.wait_for_selector("text=Your password was not changed", timeout=5000)
+    shot(page, "set-old-left")
+    check("the page left while saving: one line says nothing was changed", not log["sent"] and not page.errors, [log["sent"], page.errors])
+    page.context.close()
+
+
+def _search(browser, look2, w=360, h=740, path="/stocks"):
+    """Markets with Saathi's search answered here. page.wait: keeps the answers in page.held instead."""
+    ctx = new_context(browser, BASE, w, h)
+    ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+    ctx.route(re.compile(r"/api/ai\?op=search-snapshot"), lambda r: r.continue_())
+    page = ctx.new_page()
+    page.errors, page.held, page.wait, page.asked = [], [], False, []
+
+    def ask(route):
+        page.asked.append(json.loads(route.request.post_data)["query"])
+        page.held.append(route) if page.wait else json_route(route, PHONES)
+    ctx.route(re.compile(r"/api/ai\?op=market-search"), ask)
+    page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+    page.goto(BASE + path, wait_until="domcontentloaded")
+    page.wait_for_selector("#stocks-search", timeout=45000)
+    until(page, "async () => (await import('/js/data/universeLoader.js')).getAllInstruments().length > 15000 && (await import('/js/features/stockSearch.js')).searchSnapshotReady()", timeout=45000)
+    page.wait_for_timeout(800)
+    return page
+
+
+def _write(page, words, enter=False):
+    """Writes over what stands in the box, as a student does."""
+    page.locator("#stocks-search").click()
+    page.locator("#stocks-search").press("Control+a")
+    page.keyboard.type(words, delay=45)
+    page.wait_for_timeout(700)
+    if enter:
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(900)
+
+
+def _ask(page):
+    """Asks Saathi the way the screen offers it: the row under the box, or the button beside it."""
+    row = page.locator(".ss-row", has_text="Ask Saathi")
+    (row.first if row.count() and row.first.is_visible() else page.locator("#ask-saathi-btn")).click()
+
+
+def search_over_answer(browser):
+    print("\n-- Markets: other words typed over Saathi's answer, both looks")
+    for look2, w, h in ((0, 360, 740), (1, 360, 740), (1, 1366, 768)):
+        name = "%s look %d" % ("new" if look2 else "old", w)
+        page = _search(browser, look2, w, h)
+        _write(page, "companies that make phones")
+        _ask(page)
+        page.wait_for_function("() => document.querySelectorAll('#stocks-grid-host [data-sym]').length === 3", timeout=15000)
+        a = page.evaluate(GRID)
+        shot(page, "ask-%d-%d" % (look2, w))
+        check(name + ": Saathi's three companies are the list", a["rows"] == PHONES["matches"] and "phones" in a["said"], a)
+        page.evaluate("window.__box = document.querySelector('#stocks-search')")
+        _write(page, "tata steel")
+        b = page.evaluate(GRID)
+        shot(page, "ask-over-%d-%d" % (look2, w))
+        check(name + ": new words give a new list and the answer is gone", b["rows"][:1] == ["TATASTEEL"] and "DIXON" not in b["rows"] and not b["said"], [b["rows"][:4], b["said"]])
+        check(name + ": the words are whole and the cursor stays at their end", b["q"] == "tata steel" and b["focus"] and b["at"] == [10, 10], [b["q"], b["focus"], b["at"]])
+        check(name + ": " + ("the box is the same one, the keyboard stays up" if look2 else "nothing sticks out"), b["same"] if look2 else b["wide"] <= 0, b)
+        # The same while the answer is still on its way.
+        page.wait = True
+        _write(page, "companies that make phones")
+        _ask(page)
+        page.wait_for_timeout(500)
+        shot(page, "asking-%d-%d" % (look2, w))
+        _write(page, "infosys")
+        for r in page.held:
+            try:
+                json_route(r, PHONES)
+            except Exception:
+                pass       # the page has dropped the question already
+        page.wait_for_timeout(700)
+        c = page.evaluate(GRID)
+        check(name + ": typed while he waits: a late answer changes nothing", c["rows"][:1] == ["INFY"] and "DIXON" not in c["rows"] and c["q"] == "infosys" and c["focus"] and c["at"] == [7, 7], c)
+        check(name + ": and Ask Saathi can be tapped again", page.locator("#ask-saathi-btn").is_enabled() if page.locator("#ask-saathi-btn").count() else not look2)
+        check(name + ": no script errors", not page.errors, page.errors)
+        page.context.close()
+
+
+def search_words(browser):
+    print("\n-- Markets: what single words open, both looks")
+    for look2, w, h in ((1, 360, 740), (0, 360, 740)):
+        name = "new look" if look2 else "old look"
+        page = _search(browser, look2, w, h)
+        go = "(to) => { const a = document.createElement('a'); a.href = to; document.body.append(a); a.click(); a.remove(); }"
+        _write(page, "companies that make phones")
+        _ask(page)
+        page.wait_for_function("() => document.querySelectorAll('#stocks-grid-host [data-sym]').length === 3", timeout=15000)
+        page.evaluate(go, "/stocks/TCS")
+        page.wait_for_function("() => location.pathname === '/stocks/TCS'")
+        page.wait_for_timeout(1500)
+        page.evaluate(go, "/stocks?q=under%20500")
+        page.wait_for_selector("#stocks-grid-host [data-sym]", timeout=20000)
+        page.wait_for_timeout(1500)
+        a = page.evaluate(GRID)
+        shot(page, "under500-%d" % look2)
+        prices = page.evaluate("() => [...document.querySelectorAll('#stocks-grid-host .stock-price')].map((e) => e.textContent.trim()).filter(Boolean)")
+        check(name + ": a link with other words drops the old answer", not a["said"] and a["q"] == "under 500" and len(a["rows"]) > 20, [a["said"], a["q"], len(a["rows"])])
+        check(name + ": all are under 500, with two decimals", len(prices) >= 4 and all(re.fullmatch(r"₹\d{1,3}\.\d\d", p) for p in prices), prices[:8])
+        _write(page, "रिलायंस")
+        b = page.evaluate(GRID)
+        shot(page, "hindi-%d" % look2)
+        check(name + ": a Hindi word shows no list and says how to write it", not b["rows"] and "English" in b["text"], [b["rows"][:3], b["text"]])
+
+        for words, want in (("uti nifty 50", "list"), ("oil", None), ("pharma etf", "list"), ("infosys limited", "INFY")):
+            # One after the other on the same page: each gets its own tab back.
+            n = len(page.asked)
+            _write(page, words, enter=True)
+            at = unquote(page.evaluate("location.pathname"))
+            s = page.evaluate(GRID) if at == "/stocks" else {"rows": [], "names": []}
+            print("    ", words, "->", at, s["names"][:4], len(s["rows"]), "asked" if len(page.asked) > n else "")
+            if look2:
+                shot(page, "enter-" + words.replace(" ", "-"))
+            if words == "uti nifty 50":
+                check(name + ": Enter on uti nifty 50 is the UTI fund, not Maruti", "MARUTI" not in at and (at.startswith("/stocks/MF_") or (len(s["rows"]) >= 2 and "UTI Nifty 50" in s["names"][0])), [at, s["names"][:3]])
+                page.locator("#stocks-search").click()
+                page.keyboard.press("End")
+                page.keyboard.type(" direct", delay=45)
+                page.wait_for_timeout(700)
+                s = page.evaluate(GRID)
+                check(name + ": one more word behind it keeps the funds on the screen", s["q"] == "uti nifty 50 direct" and s["focus"] and len(s["rows"]) >= 1 and "UTI Nifty 50" in s["names"][0], [s["q"], s["names"][:3], s["text"][:120]])
+            elif words == "oil":
+                check(name + ": Enter on oil lists the industry with Oil India first", s["rows"][:1] == ["OIL"] and len(s["rows"]) > 10, [at, s["names"][:3]])
+                top = page.evaluate("document.querySelector('#stocks-grid-host').getBoundingClientRect().top - document.querySelector('#nav-root').getBoundingClientRect().bottom")
+                check(name + ": the list stands below the top bar, not under it and not far down", 0 <= top <= 120, top)
+            elif words == "pharma etf":
+                check(name + ": Enter on pharma etf lists the ETFs", len(s["rows"]) >= 2 and "PHARMABEES" in s["rows"], [at, s["rows"][:5]])
+            else:
+                check(name + ": Enter on infosys limited opens Infosys", at == "/stocks/INFY", at)
+            check(name + ": " + words + " asks no AI", len(page.asked) == n, page.asked)
+        check(name + ": no script errors", not page.errors, page.errors)
+        page.context.close()
+
+
+def search_enter(browser):
+    print("\n-- Markets: Enter with a sector chosen, and on a fund's name before the fund list is here, both looks")
+    for look2 in (1, 0):
+        name = "new look" if look2 else "old look"
+        page = _search(browser, look2)
+        if look2:
+            page.locator("[data-m2-sector]").first.click()
+            page.wait_for_selector('[data-m2-pick="sector"]', timeout=8000)
+        else:
+            page.locator("[data-sector]:not([data-sector=all])").first.click()
+        page.wait_for_timeout(600)
+        _write(page, "cement", enter=True)
+        s = page.evaluate(GRID)
+        tab = page.evaluate("() => { const on = [...document.querySelectorAll('[data-kind]')].find((b) => b.getAttribute('aria-selected') === 'true' || b.classList.contains('on') || b.classList.contains('active')); return on?.dataset.kind; }")
+        shot(page, "enter-sector-%d" % look2)
+        check(name + ": cement with a bank sector chosen stays with the stocks", tab == "EQUITY", [tab, s["rows"][:3], s["text"]])
+        check(name + ": and says where the others are", "in Stocks" in s["text"] and "Nothing in Stocks" not in s["text"] and not s["rows"], s["text"])
+        check(name + ": no script errors", not page.errors, page.errors)
+        page.context.close()
+
+        # The first has a word of a company in it, the second none.
+        for fund in ("franklin india flexi cap", "canara robeco large cap"):
+            ctx = new_context(browser, BASE, 360, 740)
+            ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+            ctx.route(re.compile(r"/api/ai\?op=search-snapshot"), lambda r: r.continue_())
+            page = ctx.new_page()
+            asked, held, errors = [], [], []
+            ctx.route(re.compile(r"/api/ai\?op=market-search"), lambda r: (asked.append(1), json_route(r, PHONES)))
+            page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+            page.route(re.compile("mfFull"), lambda r: r.fallback() if getattr(page, "go", 0) else held.append(r))
+            page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+            page.wait_for_selector("#stocks-search", timeout=45000)
+            until(page, "async () => (await import('/js/data/universeLoader.js')).getAllInstruments().length > 1500 && (await import('/js/features/stockSearch.js')).searchSnapshotReady()", timeout=45000)
+            page.wait_for_timeout(800)
+            _write(page, fund, enter=True)
+            check(name + ", " + fund + ": a fund's name before the list is here is no question for Saathi", not asked and bool(held), [len(asked), len(held)])
+            page.go = 1
+            for r in held:
+                r.fallback()
+            try:
+                page.wait_for_function("(f) => location.pathname.startsWith('/stocks/MF_') || new RegExp(f, 'i').test(document.querySelector('#stocks-grid-host [data-sym]')?.innerText || '')", arg=fund, timeout=15000)
+            except Exception:
+                pass
+            at = page.evaluate("[location.pathname, document.querySelector('#stocks-grid-host [data-sym]')?.innerText || '']")
+            shot(page, "enter-late-fund-%d" % look2)
+            check(name + ", " + fund + ": it opens when the list comes", at[0].startswith("/stocks/MF_") or fund in at[1].lower(), at)
+            check(name + ", " + fund + ": and no AI was asked, no script errors", not asked and not errors, [asked, errors])
+            ctx.close()
+
+
+def search_chips(browser):
+    print("\n-- Markets: a chip taken off, and the links of the index pages, both looks")
+    for look2 in (1, 0):
+        name = "new look" if look2 else "old look"
+        page = _search(browser, look2)
+        _write(page, "top 10 gainers")
+        a = page.evaluate(GRID)
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(1200)
+        chips = page.locator("#stocks-grid-host [data-ss-chip]")
+        words = chips.all_inner_texts()
+        shot(page, "chips-%d" % look2)
+        check(name + ": top 10 gainers shows its words as chips", len(words) >= 1 and len(a["rows"]) >= 1, [words, a["text"]])
+        chips.first.click()
+        page.wait_for_timeout(700)
+        b = page.evaluate(GRID)
+        shot(page, "chip-off-%d" % look2)
+        print("    ", words, "->", repr(b["q"]), page.locator("#stocks-grid-host [data-ss-chip]").all_inner_texts(), b["text"][:120])
+        # Nothing is left of these words: the plain page, not a list for "top 10".
+        check(name + ": the chip taken off leaves no odd words behind", b["q"] == "" and (b["rows"] or page.locator("#m2-explore .m2-card").count() >= 6), [b["q"], b["text"]])
+        for q, want in (("nifty midcap 150", "Midcap 150"), ("nifty 100 quality 30", "Quality 30")):
+            page.goto(BASE + "/stocks?q=" + q.replace(" ", "%20"), wait_until="domcontentloaded")
+            page.wait_for_selector('[data-ss-kind="MF"]', timeout=45000)
+            page.wait_for_timeout(800)
+            a = page.evaluate(GRID)
+            shot(page, "idx-tab-%s-%d" % (q.replace(" ", "-"), look2))
+            check(name + ": " + q + " says it is an index and where its ETFs and funds are", "is an index, not a stock" in a["text"] and re.search(r"See \d+ ETFs? for", a["text"]) and re.search(r"See the mutual funds", a["text"]), a["text"])
+            check(name + ": " + q + ": one ETF is no ETFs, and no index that is an index", not re.search(r"\b1 ETFs|index is an index", a["text"]) and (q[:12] != "nifty midcap" or "This is an index" in a["text"]), a["text"])
+            page.locator('[data-ss-kind="MF"]').click()
+            page.wait_for_timeout(1500)
+            c = page.evaluate(GRID)
+            shot(page, "idx-%s-%d" % (q.replace(" ", "-"), look2))
+            print("    ", q, "->", c["names"][:4], len(c["rows"]))
+            check(name + ": /stocks?q=" + q + " finds the funds of that index", len(c["rows"]) >= 2 and want.lower() in " ".join(c["names"][:3]).lower(), [c["names"][:4], c["text"][:160]])
+        check(name + ": no script errors", not page.errors, page.errors)
+        page.context.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -4232,9 +5197,16 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old, watch_gone_old, watch_gone_new, explore_gone_fund, watchlist_late, watchlist_changed, search_over_answer, search_words, search_enter, search_chips, news_once, crash_replays, changed_guides, bell_after_failure, logout_other_tab):
                 if not only or part.__name__ in only:
-                    part(browser)
+                    # A part that stops in the middle counts as a fault; the others still run.
+                    try:
+                        part(browser)
+                    except Exception as e:
+                        at = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename.endswith("test-stock-taps.py")]
+                        check("%s stopped" % part.__name__, False, "line %s: %s" % (at, str(e)[:300]))
+                        for left in browser.contexts:
+                            left.close()
             browser.close()
     finally:
         srv.terminate()

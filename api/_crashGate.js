@@ -61,7 +61,7 @@ export async function crashQueryHash(desc) {
 }
 
 const TOP_KEYS = new Set(["id", "title", "subtitle", "description", "startLabel", "endLabel", "finalDelta", "heldEnd",
-  "panicEnd", "indexDrop", "recoveryDays", "frames", "narrations", "dates", "isCustom", "_promptVersion", "_verified"]);
+  "panicEnd", "indexDrop", "recoveryDays", "frames", "narrations", "dates", "isCustom", "symbol", "_promptVersion", "_verified"]);
 const FRAME_KEYS = new Set(["day", "nifty", "held", "panic", "n"]);
 const num = (v) => typeof v === "number" && Number.isFinite(v);
 
@@ -77,6 +77,11 @@ export async function crashRowProblem({ key, display, payload: p }) {
   if (p._promptVersion !== CRASH_VERSION) return "version";
   if (typeof display !== "string" || !display.trim() || !textLooksSafe(display, 200)) return "query";
   if (key !== await crashQueryHash(display)) return "key";
+  // Saved before 2 January 2027 it began on the day after the fall, or showed
+  // the Nifty. Read as a miss, so the next build takes its place. The same rule
+  // in js/features/customCrash.js.
+  const from = p.dates?.[0] || "2009-01-07";
+  if (/(?:^|[^a-z])satyam(?![a-z])/i.test(display) && from > "2009-01-06" && from < "2009-02-01") return "starts after the fall";
   if (!textLooksSafe(p.title, 80) || !p.title.trim()) return "title";
   for (const f of ["subtitle", "startLabel", "endLabel"]) if (p[f] != null && !textLooksSafe(p[f], 80)) return f;
   if (!textLooksSafe(p.description, 2000)) return "description";
@@ -87,6 +92,7 @@ export async function crashRowProblem({ key, display, payload: p }) {
   const idm = typeof p.id === "string" && p.id.match(/^CUSTOM_([A-Z0-9_]{1,24})_([a-f0-9]{12})$/);
   if (!idm || idm[2] !== key.slice(0, 12) || !textLooksSafe(idm[1].replace(/_/g, " "), 30)) return "id";
   if (p.isCustom !== true) return "isCustom";
+  if (p.symbol != null && !(typeof p.symbol === "string" && /^[A-Za-z0-9.^-]{1,24}$/.test(p.symbol))) return "symbol";
   // Provenance stamp added to every row on 23 Oct 2026 (where the closes
   // were checked); the app never shows it, but it is text all the same.
   if (p._verified != null) {
@@ -109,8 +115,8 @@ export async function crashRowProblem({ key, display, payload: p }) {
   }
   const base = fr[0]?.nifty;
   if (!num(base) || base <= 0) return "frames";
-  // held = 100000 x close / first close, from closes rounded to whole numbers
-  // in nifty: allow that rounding, and a rupee either way.
+  // held = 100000 x close / first close. Rows from before 2 January 2027 have
+  // the closes in whole numbers: allow that rounding, and a rupee either way.
   const tol = (n) => 100000 * (0.5 / base) * (1 + n / base) + 2;
   let panicDay = -1;
   for (let i = 0; i < fr.length; i++) {

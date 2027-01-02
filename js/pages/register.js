@@ -16,6 +16,10 @@ import { logEvent } from "../features/telemetry.js";
 import { openSignup, signupStep, signupStepOnce, signupReady, signupError, justMade } from "../features/signupSteps.js";
 import { icon as lineIcon } from "../components/icons.js";
 
+// The sign-up page that is open now. A sign-up sent from an earlier one (he went
+// to another page and came back) tells it when it failed.
+let openPage = null;
+
 export function renderRegister(main) {
   let stage = "form";    // "form" → "otp" → done
   let pendingEmail = "";
@@ -48,6 +52,23 @@ export function renderRegister(main) {
   const byLink = new URLSearchParams(location.search).has("confirmed");
   if (!byLink) openSignup();
 
+  // He went to another page. A login there is not the end of this sign-up, and
+  // nothing of this page may be drawn over the next one.
+  let left = false;
+  window.addEventListener("ss:navigate", () => { left = true; if (resendTimer) clearInterval(resendTimer); }, { once: true });
+
+  const earlierFailed = (email, error, was) => {
+    if (left || stage !== "otp" || pendingEmail !== email || sentAt.length) return;
+    stage = "form";
+    sendRound++;
+    clearPending();
+    if (resendTimer) { clearInterval(resendTimer); resendTimer = null; }
+    pendingFormError = error;
+    Object.assign(typed, was);
+    render();
+  };
+  openPage = earlierFailed;
+
   // From the login page: an account that never confirmed. Send a fresh code
   // and go straight to the code screen. (The address comes via
   // sessionStorage, never the URL, so analytics never sees it.)
@@ -61,7 +82,15 @@ export function renderRegister(main) {
       sendState = "sending";
       sendPromise = resendSignupOtp(email)
         .then(() => { if (sendRound) return; signupStep("code_sent"); sentAt.push(new Date()); sendState = "sent"; savePending(); updateOtpStatus(); })
-        .catch(() => { if (sendRound) return; sendState = "unknown"; updateOtpStatus(); });
+        .catch((err) => {
+          if (sendRound) return;
+          sendState = "unknown";
+          signupError(err);
+          updateOtpStatus();
+          startResendTimer(0);      // nothing was sent: no minute to wait
+          const box = main.querySelector("#otp-error");
+          if (box) box.innerHTML = `<div class="error-msg">We could not send the code. Try again.</div>`;
+        });
       savePending();
       startResendTimer();
     }
@@ -128,6 +157,7 @@ export function renderRegister(main) {
   render();
 
   function render() {
+    if (left) return;
     if (stage === "otp") return renderOtp();
     return renderForm();
   }
@@ -436,6 +466,7 @@ export function renderRegister(main) {
         } else {
           pendingFormError = { msg: err.message || "Sign-up failed. Check your connection and try again." };
         }
+        if (openPage !== earlierFailed) openPage(email, pendingFormError, typed);
         render();
       }
     });
@@ -535,11 +566,11 @@ export function renderRegister(main) {
     // Fires when the user clicks the confirmation link (either in this tab
     // via emailRedirectTo or in another tab — the session is written to
     // localStorage key ss.sb.session.v1 and the storage event propagates).
-    let authUnsub = null, checking = false;
+    let authUnsub = null, checking = false, finishing = false;
     (async () => {
       const { sb } = await import("../db/supabase.js");
       const client = await sb();
-      if (!client) return;
+      if (!client || left) return;
       // Deferred: never run Supabase calls inside this callback (see db/sync.js).
       const { data } = client.auth.onAuthStateChange((event, session) => {
         if ((event === "SIGNED_IN" || event === "USER_UPDATED") && session?.user) {
@@ -547,13 +578,16 @@ export function renderRegister(main) {
         }
       });
       authUnsub = () => data?.subscription?.unsubscribe?.();
+      window.addEventListener("ss:navigate", authUnsub, { once: true });
       // Also check NOW — user may have arrived with a session already.
       const cur = await client.auth.getSession();
       if (cur.data?.session) onSignedIn();
     })();
 
     async function onSignedIn() {
-      if (stage !== "otp") return;
+      // Once: a right code comes by here twice. After he left, only for a code he still sent from here.
+      if (stage !== "otp" || finishing || (left && !checking)) return;
+      finishing = true;
       clearPending();
       if (checking) { checking = false; signupStep("code_ok"); }      // Supabase says so before verifySignupOtp returns
       signupReady("email");
@@ -562,6 +596,7 @@ export function renderRegister(main) {
         authUnsub?.();
         await finishSignIn();
       } catch (e) {
+        finishing = false;
         console.warn("post-confirm flow failed:", e);
       }
     }

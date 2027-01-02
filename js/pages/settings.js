@@ -4,7 +4,7 @@
 // =============================================================================
 
 import { getState, subscribe, accountKnown, setSetting, setSettings, switchUser } from "../state.js";
-import { logoutAccount, deleteCurrentAccount, updateProfile, changePassword, currentUser } from "../auth/accounts.js";
+import { logoutAccount, deleteCurrentAccount, updateProfile, changePassword, askHasPassword, currentUser } from "../auth/accounts.js";
 import { navigate } from "../router.js";
 import { toast } from "../components/toast.js";
 import { onBackdropClick } from "../components/backdrop.js";
@@ -29,6 +29,7 @@ export function renderSettings(main) {
   let spy = null;      // section-in-view observer
   const u2 = isUi2();
   let saving = false;  // new look: a risk style is on its way
+  const pw = {};       // an account made with Google: is there a password?
   const nums = {};     // new look: report card, trades and pins, kept over a redraw
   if (u2) document.documentElement.setAttribute("data-u2page", "settings");
   render();
@@ -73,7 +74,7 @@ export function renderSettings(main) {
             ${sections.map(([id, label]) => `<a href="#${id}" data-sec="${id}" class="${id === "danger" ? "is-danger" : ""}">${label}</a>`).join("")}
           </nav>
           <div class="st-body">
-            ${signedIn ? profileCard(user, state) + accountCard(user) : `<section class="card st-card"><p class="muted">Sign in to edit your profile and account.</p><a class="btn btn-primary" href="/login" style="margin-top: var(--sp-3);">Sign in</a></section>`}
+            ${signedIn ? profileCard(user, state) + accountCard(user, pw.failed) : `<section class="card st-card"><p class="muted">Sign in to edit your profile and account.</p><a class="btn btn-primary" href="/login" style="margin-top: var(--sp-3);">Sign in</a></section>`}
             ${appearanceCard(state)}
             ${signedIn ? `<section class="card st-card" id="notifications">
               <h2 class="st-title">Notifications</h2>
@@ -96,9 +97,10 @@ export function renderSettings(main) {
     // Hinglish lives on the English/Hinglish switch in the coach and /chat headers.
 
     if (!signedIn) return;
+    pw.drawn = passwordPart(user, pw.failed);
     wireProfile(user, main, render);
     wireAccount();
-    wirePassword(user, main);
+    wirePassword(main);
     main.querySelector("#export-btn").addEventListener("click", (e) => exportMyData(e.currentTarget));
     main.querySelector("#delete-account-btn").addEventListener("click", onDelete);
   }
@@ -128,7 +130,7 @@ export function renderSettings(main) {
     const chips = V2.CHIPS.filter(([id]) => signedIn || ["appearance", "about"].includes(id));
     main.innerHTML = V2.page2({
       chips,
-      cards: (signedIn ? V2.profileCard2(who()) + V2.accountCard2(user) : V2.signedOut2)
+      cards: (signedIn ? V2.profileCard2(who()) + V2.accountCard2(user, pw.failed) : V2.signedOut2)
         + V2.lookCard2(state) + (signedIn ? V2.alertsCard2() + V2.dataCard2() + V2.dangerCard2() : ""),
       aboutHtml: about.slice(about.indexOf(">") + 1, about.lastIndexOf("</section>")),
     });
@@ -176,9 +178,15 @@ export function renderSettings(main) {
     } else if (b.matches("[data-edit]")) {
       editAt(b.dataset.edit);
     } else if (b.matches("[data-password]")) {
-      const user = currentUser(), first = user.hasPassword === false;
-      const sheet = openSheet({ title: first ? "Set a password" : "Change password", className: "e2-sheet", html: V2.passwordForm2(!first) });
-      wirePassword(user, sheet.card, () => { sheet.close(); toast({ kind: "success", message: "Password changed." }); });
+      if (currentUser()?.hasPassword === null) {
+        if (pw.tapped) return;
+        pw.tapped = true;
+        await checkPassword();
+        pw.tapped = false;
+        const user = currentUser();
+        if (!user || user.hasPassword === null || !main.contains(b)) return;      // no answer: the row says it
+      }
+      passwordSheet();
     } else if (b.matches("[data-risk]")) {
       // One tap saves the style; when the save fails the old one lights up again.
       const was = who().risk, v = b.dataset.risk;
@@ -189,6 +197,15 @@ export function renderSettings(main) {
       catch (err) { lightRisk(was); toast({ kind: "error", message: `Couldn't save: ${err.message}` }); }
       saving = false;
     }
+  }
+  function passwordSheet() {
+    const first = currentUser()?.hasPassword === false;
+    let shut = false;      // closed by hand while it was on its way: no new one opens
+    const sheet = openSheet({ title: first ? "Set a password" : "Change password", className: "e2-sheet", html: V2.passwordForm2(!first) });
+    wirePassword(sheet.card, () => { sheet.close(); drawPassword(); toast({ kind: "success", message: "Password changed." }); },
+      () => { drawPassword(); if (shut) return null; sheet.close(); return passwordSheet(); });
+    sheet.closed.then(() => { shut = true; });
+    return sheet.card;
   }
   function lightRisk(v) {
     main.querySelectorAll("[data-risk]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.risk === v)));
@@ -317,6 +334,8 @@ export function renderSettings(main) {
 
   // ---- Account & security ------------------------------------------------------
   function wireAccount() {
+    const id = currentUser().id;
+    if (pw.of !== id) { pw.of = id; checkPassword(); }
     main.querySelector("#logout-btn2").addEventListener("click", (e) => signOut(e.currentTarget, "local"));
     main.querySelector("#logout-all-btn").addEventListener("click", async (e) => {
       const ok = await confirmDialog({
@@ -327,16 +346,48 @@ export function renderSettings(main) {
       if (ok) signOut(e.currentTarget, "global");
     });
   }
-  function wirePassword(user, root, onSaved = null) {
+  // Asked once for the page and again by a tap. Only for an account made with
+  // Google: of the others it is known.
+  function checkPassword() {
+    const me = currentUser();
+    if (!me || (me.hasPassword !== null && me.hasPassword !== false)) return null;
+    if (pw.asking?.of === me.id) return pw.asking.done;
+    const mine = pw.asking = { of: me.id };      // another account may sign in meanwhile
+    pw.failed = false;
+    drawPassword();
+    return mine.done = askHasPassword().then((now) => { if (pw.asking !== mine) return; pw.asking = null; pw.failed = now === null; drawPassword(); });
+  }
+  // Only the part about the password.
+  function drawPassword() {
+    const user = currentUser();
+    if (!user) return;
+    if (u2) {
+      const row = main.querySelector("[data-password] .who"), ways = main.querySelector("[data-ways]");
+      if (row) row.outerHTML = V2.passwordWords(user, pw.failed);
+      if (ways) ways.textContent = V2.waysWords(user);
+      return;
+    }
+    const box = main.querySelector("#pw-box"), html = passwordPart(user, pw.failed);
+    // The same, or no answer while the form is there: what is being typed stays,
+    // and the change itself asks again.
+    if (!box || pw.drawn === html || (user.hasPassword === null && box.querySelector("#pw-form"))) return;
+    box.innerHTML = pw.drawn = html;
+    wirePassword(box);
+  }
+  // onSaved and onNeedsCurrent belong to the sheet of the new look.
+  function wirePassword(root, onSaved = null, onNeedsCurrent = () => { drawPassword(); return main.querySelector("#pw-box"); }) {
+    root.querySelector("#pw-again")?.addEventListener("click", checkPassword);
     const pwForm = root.querySelector("#pw-form");
-    pwForm.addEventListener("submit", async (e) => {
+    pwForm?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const cur = pwForm.querySelector("#pw-cur")?.value || "";
-      const nxt = pwForm.querySelector("#pw-new").value;
-      const rep = pwForm.querySelector("#pw-new2").value;
+      // Without blanks at the ends, as at sign-up and at a reset.
+      const nxt = pwForm.querySelector("#pw-new").value.trim();
+      const rep = pwForm.querySelector("#pw-new2").value.trim();
       const msg = root.querySelector("#pw-msg");
-      const btn = pwForm.querySelector("button[type=submit]");
-      if (user.hasPassword !== false && !cur) { msg.innerHTML = `<div class="error-msg">Enter your current password.</div>`; return; }
+      const btn = pwForm.querySelector("button[type=submit]"), word = btn.textContent;
+      const first = !pwForm.querySelector("#pw-cur");
+      if (!first && !cur) { msg.innerHTML = `<div class="error-msg">Enter your current password.</div>`; return; }
       if (nxt.length < 8) { msg.innerHTML = `<div class="error-msg">New password must be at least 8 characters.</div>`; return; }
       if (nxt !== rep) { msg.innerHTML = `<div class="error-msg">The two new passwords don't match.</div>`; return; }
       btn.disabled = true; btn.textContent = "Updating…";
@@ -344,9 +395,23 @@ export function renderSettings(main) {
         await changePassword({ currentPassword: cur, newPassword: nxt });
         pwForm.reset();
         if (onSaved) { onSaved(); return; }
-        msg.innerHTML = `<div class="success-msg">Password changed.</div>`;
-      } catch (err) { msg.innerHTML = `<div class="error-msg">${escapeHtml(err.message)}</div>`; }
-      btn.disabled = false; btn.textContent = user.hasPassword === false ? "Set password" : "Update password";
+        drawPassword();      // after the first one the current one is asked for
+        (main.querySelector("#pw-box")?.querySelector("#pw-msg") || msg).innerHTML = `<div class="success-msg">Password changed.</div>`;
+      } catch (err) {
+        let at = root;
+        if (currentUser()?.hasPassword === null) { pw.failed = true; if (u2) drawPassword(); }
+        if (first && err.code === "needs_current") {
+          at = onNeedsCurrent();
+          if (!at?.querySelector("#pw-new")) {      // the sheet or the page is gone
+            toast({ kind: "error", message: "Your password was not changed. Your account already has one." });
+            return;
+          }
+          at.querySelector("#pw-new").value = nxt;
+          at.querySelector("#pw-new2").value = rep;
+        }
+        at.querySelector("#pw-msg").innerHTML = `<div class="error-msg">${escapeHtml(err.message)}</div>`;
+      }
+      btn.disabled = false; btn.textContent = word;
     });
     root.querySelectorAll("[data-reveal]").forEach((b) => b.addEventListener("click", () => {
       const inp = root.querySelector(`#${b.dataset.reveal}`);
@@ -448,10 +513,26 @@ function profileCard(user, state) {
   </section>`;
 }
 
-function accountCard(user) {
+// hasPassword is null for an account made with Google until the answer is in.
+function passwordPart(user, failed) {
   const hasPw = user.hasPassword !== false;
+  if (user.hasPassword === null) return `<h3 class="st-h3">Password</h3>
+    <p class="st-sub" role="status">${failed ? "We could not check if your account has a password." : "Checking…"}</p>
+    ${failed ? `<div class="st-actions"><button type="button" class="btn btn-outline" id="pw-again">Try again</button></div>` : ""}`;
   const pwField = (id, label, auto) => `<div class="field"><label class="label" for="${id}">${label}</label>
     <div class="st-pw"><input class="input" id="${id}" type="password" autocomplete="${auto}" /><button type="button" class="st-reveal" data-reveal="${id}">Show</button></div></div>`;
+  return `<h3 class="st-h3">${hasPw ? "Change password" : "Set a password"}</h3>
+    ${hasPw ? "" : `<p class="st-sub">You sign in with Google. Set a password to also sign in with your email.</p>`}
+    <form id="pw-form" class="st-pwgrid" novalidate>
+      ${hasPw ? pwField("pw-cur", "Current password", "current-password") : ""}
+      ${pwField("pw-new", "New password", "new-password")}
+      ${pwField("pw-new2", "Repeat new password", "new-password")}
+      <div class="st-actions"><button type="submit" class="btn btn-outline">${hasPw ? "Update password" : "Set password"}</button></div>
+      <div id="pw-msg" aria-live="polite"></div>
+    </form>`;
+}
+
+function accountCard(user, failed) {
   return `<section class="card st-card" id="account">
     <h2 class="st-title">Account &amp; security</h2>
     <div class="settings-row">
@@ -462,15 +543,7 @@ function accountCard(user) {
     </div>
     ${user.createdAt ? `<div class="settings-row"><div class="label-wrap"><div class="title">Member since</div><div class="desc">${new Date(user.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" })}</div></div></div>` : ""}
 
-    <h3 class="st-h3">${hasPw ? "Change password" : "Set a password"}</h3>
-    ${hasPw ? "" : `<p class="st-sub">You sign in with Google. Set a password to also sign in with your email.</p>`}
-    <form id="pw-form" class="st-pwgrid" novalidate>
-      ${hasPw ? pwField("pw-cur", "Current password", "current-password") : ""}
-      ${pwField("pw-new", "New password", "new-password")}
-      ${pwField("pw-new2", "Repeat new password", "new-password")}
-      <div class="st-actions"><button type="submit" class="btn btn-outline">${hasPw ? "Update password" : "Set password"}</button></div>
-      <div id="pw-msg" aria-live="polite"></div>
-    </form>
+    <div id="pw-box">${passwordPart(user, failed)}</div>
 
     <h3 class="st-h3">Sessions</h3>
     <div class="settings-row">

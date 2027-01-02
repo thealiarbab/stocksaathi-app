@@ -59,7 +59,8 @@ export function mountSearchSuggest(input, opts) {
 
   let items = [];        // [{ el, run }]
   let active = -1;
-  let last = null;       // last search result
+  let last = null;       // last search result,
+  let lastQ = "";        // and the words it is for
   let raf = 0;
 
   const show = () => { panel.hidden = false; input.setAttribute("aria-expanded", "true"); };
@@ -103,7 +104,7 @@ export function mountSearchSuggest(input, opts) {
       row("ss-all", "Mutual funds, sorted by goal <kbd>Enter</kbd>", () => opts.onFunds());
     } else {
       const r = search(q, opts.universe(), { filter: it => opts.keep(it, q), priceOf: opts.priceOf, changeOf: opts.changeOf });
-      last = r;
+      last = r; lastQ = q;
       if (r.didYouMean) row("ss-dym", `Did you mean <b>${esc(r.didYouMean)}</b>?`, () => opts.onQuery(r.didYouMean));
       const shown = r.chips.filter(c => c.id !== "floor");
       if (shown.length) {
@@ -136,7 +137,7 @@ export function mountSearchSuggest(input, opts) {
           () => opts.onPick(it, q));
       }
       if (!top.length) {
-        html.push(`<div class="ss-empty">No stock, ETF or fund matches “${esc(q)}”.</div>`);
+        html.push(`<div class="ss-empty">${r.unread ? esc(r.note) : `No stock, ETF or fund matches “${esc(q)}”.`}</div>`);
       } else {
         // The list below the box only shows the open tab, so count that.
         const inList = opts.listCount ? opts.listCount(q) : r.results.length;
@@ -169,7 +170,7 @@ export function mountSearchSuggest(input, opts) {
       if (active >= 0 && items[active]) { items[active].run(); return; }
       if (!q) return;
       rememberSearch(q);
-      const r = last && input.value.trim() === q ? last : search(q, opts.universe(), { filter: it => opts.keep(it, q), priceOf: opts.priceOf, changeOf: opts.changeOf });
+      const r = last && lastQ === q ? last : search(q, opts.universe(), { filter: it => opts.keep(it, q), priceOf: opts.priceOf, changeOf: opts.changeOf });
       hide();
       opts.onSubmit(q, r, false);
     } else if (e.key === "Escape") {

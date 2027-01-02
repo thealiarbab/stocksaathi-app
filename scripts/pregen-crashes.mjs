@@ -45,7 +45,7 @@ const EVENTS = [
   { phrase: "Harshad Mehta 1992",            startIso: "1992-04-01", endIso: "1992-08-31", symbol: "^BSESN" },
   { phrase: "Dot Com 2000",                  startIso: "2000-03-13", endIso: "2000-06-30", symbol: "^NSEI"  },
   { phrase: "Global Financial Crisis 2008",  startIso: "2008-09-15", endIso: "2009-03-31", symbol: "^NSEI"  },
-  { phrase: "Satyam scandal 2009",           startIso: "2009-01-07", endIso: "2009-04-30", symbol: "^NSEI"  },
+  { phrase: "Satyam scandal 2009",           startIso: "2009-01-06", endIso: "2009-04-30", symbol: "SATYAMCOMP.NS" },
   { phrase: "IL&FS collapse 2018",           startIso: "2018-09-04", endIso: "2019-01-31", symbol: "^NSEI"  },
   { phrase: "DHFL crisis 2019",              startIso: "2019-06-04", endIso: "2019-12-31", symbol: "DHFL.NS" },
   { phrase: "YES Bank moratorium 2020",      startIso: "2020-03-05", endIso: "2020-07-31", symbol: "YESBANK.NS" },

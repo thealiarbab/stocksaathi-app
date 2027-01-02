@@ -2467,6 +2467,14 @@ html.rm-on[data-theme="light"] .qty-short { background: rgba(240, 62, 62, 0.05);
   color: var(--text-faint);
 }
 
+/* A watched share that left the exchange: words and the star instead of figures. */
+.tile-gone {
+  grid-column: 2 / -1; grid-row: 1;
+  display: flex; align-items: center; justify-content: flex-end; gap: 4px;
+  font-size: var(--text-xs); color: var(--text-muted); text-align: right;
+}
+.gone-star { min-width: 44px; min-height: 44px; margin: -8px -10px -8px 0; background: transparent; font-size: var(--text-base); }
+
 /* Tablet ≤1100px: drop the 52W bar column (low value at this width) */
 @media (max-width: 1100px) {
   .stocks-grid--tiles-header,
@@ -4482,7 +4490,7 @@ button.rc-row:hover .rc-row-go { color: var(--text-strong); }
   border-bottom: 1px solid var(--divider);
   gap: var(--sp-4);
 }
-.settings-row:last-child { border-bottom: none; }
+.settings-row:is(:last-child, :has(+ #pw-box)) { border-bottom: none; }
 .settings-row .label-wrap { flex: 1; min-width: 0; }
 .settings-row .label-wrap .title { font-weight: 600; color: var(--text-strong); margin-bottom: 2px; font-size: var(--text-md); }
 .settings-row .label-wrap .desc { font-size: var(--text-xs); color: var(--text-muted); line-height: 1.55; }
@@ -5476,6 +5484,7 @@ button.rc-row:hover .rc-row-go { color: var(--text-strong); }
     column-gap: 12px; row-gap: 2px;
   }
   .stocks-grid--tiles .stock-card .tile-head { grid-column: 1; grid-row: 1 / span 2; }
+  .tile-gone { grid-row: 1 / span 2; }
   .stocks-grid--tiles .stock-card .tile-price-cell { grid-column: 2; grid-row: 1; }
   .stocks-grid--tiles .stock-card .tile-change-cell { grid-column: 2; grid-row: 2; justify-content: flex-end; text-align: right; }
   .stocks-grid--tiles .stock-card .tile-spark,
@@ -5864,6 +5873,7 @@ button.ss-pill-x:hover { border-color: var(--brand); }
 .ss-note { font-size: var(--text-xs); color: var(--text-muted); margin: -4px 0 var(--sp-3); max-width: 70ch; }
 .ss-empty-state .ss-empty-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
 .ss-empty-row .btn { max-width: 100%; height: auto; white-space: normal; }
+#stocks-grid-host { scroll-margin-top: calc(var(--nav-h) + 12px); }   /* Enter in the search box brings it up */
 @media (max-width: 640px) {
   .stocks-toolbar .input-prefix { max-width: none; flex-basis: 100%; }
   .ss-hit .ss-sym { display: none; }

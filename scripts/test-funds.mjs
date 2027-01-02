@@ -68,6 +68,8 @@ const fund = (code, name, amc = "ABC Mutual Fund") => ({ symbol: `MF_${code}`, n
 
 // Names and groups.
 eq(F.fundGroupFor("Income/Debt Oriented Schemes - Ultra Short Term Fund"), "Debt", "AMFI's new debt words");
+eq(F.fundGroupFor("Growth/Equity Oriented Schemes - ELSS"), "Equity", "AMFI's new equity words, seen first on 2 January 2027");
+eq(F.fundGroupFor("Growth/Equity Oriented Schemes - Index Fund"), "Index", "an index fund under the new words stays one");
 eq(F.fundCategory({ category: "Life Cycle Funds - Life Cycle Fund with Maturity of 30 Years", category_bucket: "Solution" }), "LifeCycle", "life cycle is its own category");
 for (const [category, name, word] of [
   ["Equity Scheme - Flexi Cap Fund", "x", "Flexi cap"], ["Equity Scheme - Large & Mid Cap Fund", "x", "Large & mid cap"], ["Equity Schemes - Large Cap Fund", "x", "Large cap"],

@@ -128,3 +128,11 @@ def test_without_the_nightly_file_there_is_no_old_list(monkeypatch):
 def test_what_is_asked_wrongly_is_refused():
     assert ask("metric=password")[0] == 400 and ask("metric=roe&order=up")[0] == 400 and ask("metric=roe&kind=MF")[0] == 400
     assert matches("metric=roe&order=desc&max_roe=abc&limit=1") == ["INDIGO"]
+
+
+def test_an_etf_with_a_new_ticker_is_followed():
+    # The file of April calls them SETFNIF50 and SETFGOLD; both were missing until 2 January 2027.
+    got = matches("metric=aum&order=desc&kind=ETF&limit=50")
+    assert got[0] == "SBINIFTY50" and "SBIGOLD" in got and "SETFNIF50" not in got
+    assert len(got) == len(set(got)) == 50
+    assert sc._ticker_now("RELIANCE") == "RELIANCE" and sc._ticker_now("NOSUCH") == "NOSUCH"

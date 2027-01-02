@@ -2,7 +2,7 @@
 // written every evening from NSE's own (it only grows), so an old link, an old
 // word in the search and Saathi all find the share. The holdings side is
 // public.symbol_changes in the database (migration 2026-12-28h).
-// { old name: [new name, first day] }
+// { old name: [new name, first day] }. The app reads these lines too: keep their form.
 // <names> written by scripts/sync_share_events.py --names
 export const NEW_NAMES = {
   "AARVEEDEN": ["VGL", "2025-10-13"],
@@ -139,6 +139,77 @@ const BY_HAND = {
 const ALL = { ...BY_HAND, ...NEW_NAMES };
 /** Every old name on file, for the search. */
 export const oldNames = () => Object.keys(ALL);
+
+// What the company was called under the old name, where that changed too: "Gujarat
+// Gas" finds Gujarat Energy. Written by the same script.
+// <companies>
+const OLD_COMPANIES = {
+  "AARVEEDEN": "Aarvee Denims & Exports Limited",
+  "ABCOTS": "A B Cotspin India Limited",
+  "AHL": "Abans Holdings Limited",
+  "AKZOINDIA": "Akzo Nobel India Limited",
+  "AMBEY": "Ambey Laboratories Limited",
+  "AMIORG": "Ami Organics Limited",
+  "ASHIKA": "Ashika Credit Capital Limited",
+  "ATFL": "Agro Tech Foods Limited",
+  "AURDIS": "Aurangabad Distillery Limited",
+  "BARBEQUE": "Barbeque-Nation Hospitality Limited",
+  "BINANIIND": "Binani Industries Limited",
+  "CAREERP": "Career Point Limited",
+  "EXCEL": "Excel Realty N Infra Limited",
+  "GANESHHOUC": "Ganesh Housing Corporation Limited",
+  "GFSTEELS": "Grand Foundry Limited",
+  "GLS": "Glenmark Life Sciences Limited",
+  "GUJGASLTD": "Gujarat Gas Limited",
+  "HEG": "HEG Limited",
+  "HEUBACHIND": "Heubach Colorants India Limited",
+  "HIL": "HIL Limited",
+  "HOVS": "HOV Services Limited",
+  "ICICIPRULI": "ICICI Prudential Life Insurance Company Limited",
+  "INFIBEAM": "Infibeam Avenues Limited",
+  "ITDCEM": "ITD Cementation India Limited",
+  "JCHAC": "Johnson Controls-Hitachi Air Conditioning India Limited",
+  "KAVVERITEL": "Kavveri Telecom Products Limited",
+  "KBCGLOBAL": "KBC Global Limited",
+  "KEL": "Kundan Edifice Limited",
+  "LAL": "Lorenzini Apparels Limited",
+  "LTIM": "LTIMindtree Limited",
+  "LYPSAGEMS": "Lypsa Gems & Jewellery Limited",
+  "MAHSCOOTER": "Maharashtra Scooters Limited",
+  "MEGASOFT": "Megasoft Limited",
+  "MIRCELECTR": "MIRC Electronics Limited",
+  "NOVARTIND": "Novartis India Limited",
+  "NTL": "Neueon Towers Limited",
+  "ROML": "Raj Oil Mills Limited",
+  "SABTNL": "Sri Adhikari Brothers Television Network Limited",
+  "SAH": "Sah Polymers Limited",
+  "SANGINITA": "Sanginita Chemicals Limited",
+  "SASTASUNDR": "Sastasundar Ventures Limited",
+  "SATINDLTD": "SAT Industries Limited",
+  "SELAN": "Selan Exploration Technology Limited",
+  "SEQUENT": "Sequent Scientific Limited",
+  "SGLTL": "Standard Glass Lining Technology Limited",
+  "SHUKRAPHAR": "Shukra Pharmaceuticals Limited",
+  "SILLYMONKS": "Silly Monks Entertainment Limited",
+  "SMLISUZU": "SML Isuzu Limited",
+  "SMSLIFE": "SMS Lifesciences India Limited",
+  "SPENTEX": "Spentex Industries Limited",
+  "SUNDARMHLD": "Sundaram Finance Holdings Limited",
+  "SURANI": "Surani Steel Tubes Limited",
+  "SUVENPHAR": "Suven Pharmaceuticals Limited",
+  "SWANENERGY": "Swan Energy Limited",
+  "TAJGVK": "Taj GVK Hotels & Resorts Limited",
+  "TCLCONS": "Tantia Constructions Limited",
+  "TIMESGTY": "Times Guaranty Limited",
+  "UMIYA-MRO": "UMIYA BUILDCON LIMITED",
+  "VIRAT": "Virat Industries Limited",
+  "VISASTEEL": "Visa Steel Limited",
+  "YAARI": "Yaari Digital Integrated Services Limited",
+  "ZOMATO": "Zomato Limited",
+};
+// </companies>
+/** The name of the company under this old ticker, or "". */
+export const oldCompany = (symbol) => (Object.hasOwn(OLD_COMPANIES, symbol) ? OLD_COMPANIES[symbol] : "");
 
 /** What this share is called now: { symbol, day: since when }, or null when it
  *  kept its name. A change counts from 08:50 of its day, as in the database. */

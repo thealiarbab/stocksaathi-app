@@ -6,7 +6,7 @@
   "summary": "A 52-week high is a stock's highest price of the last year; on 30 October 2026 half the Nifty 50 was 20% or more below it, and anchoring on that number is a common trap.",
   "category": "Investing behaviour",
   "datePublished": "2026-11-07",
-  "dateModified": "2026-11-07",
+  "dateModified": "2027-01-02",
   "status": "live",
   "sources": [
     {"name": "Tversky and Kahneman (1974), Judgment under Uncertainty: Heuristics and Biases, Science 185 (university copy)", "url": "https://pages.ucsd.edu/~mckenzie/TverskyKahneman1974Science.pdf", "accessed": "2026-11-07"},
@@ -18,7 +18,7 @@
     "20%": "def:fall threshold",
     "6": "data:scripts/data/learn/52-week-high-anchoring.json:nifty50_now.n_within_5pct",
     "5%": "def:near-high threshold",
-    "8%": "def:anchoring detector threshold",
+    "10%": "def:anchoring, from where the coach writes a note (scripts/test-guide-limits.mjs)",
     "69.26%": "data:scripts/data/learn/52-week-high-anchoring.json:after_new_low_250.pct_higher",
     "67.72%": "data:scripts/data/learn/52-week-high-anchoring.json:after_new_high_250.pct_higher"
   },
@@ -40,7 +40,7 @@
     <li>Only 6 of the 50 stood within 5% of it.</li>
     <li>Anchoring is letting a first number pull your later judgment towards it, as Tversky and Kahneman described in 1974.</li>
     <li>In large Indian stocks since 2012, a year after a new low 69.26% were higher, and a year after a new high 67.72% were higher, but these are survivors.</li>
-    <li>StockSaathi's coach notes anchoring when you buy more of a share at least 8% below what you paid.</li>
+    <li>StockSaathi's coach writes a note on anchoring when you buy more of a share about 10% or more below what you paid.</li>
   </ul>
 </div>
 
@@ -125,8 +125,8 @@
 <h2>How does StockSaathi's coach spot anchoring?</h2>
 <p>
   The coach watches for buying more of a share well below what you paid, because that is when the purchase price tends to
-  become the fair price in your mind. It speaks up when a new buy is at least 8% below your average cost, or further for a
-  jumpy stock, and more strongly if you have already added below cost before. The note appears after the order goes through.
+  become the fair price in your mind. It speaks up when a new buy is about 10% or more below your average cost, or further for a
+  jumpy stock, and a little earlier if you have already added below cost before. The note appears after the order goes through.
   Averaging down isn't always wrong, but it helps to know why you are doing it.
 </p>
 

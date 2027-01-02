@@ -93,7 +93,7 @@ export function fundGroupFor(category) {
   if (/gold|silver/.test(c)) return "Commodity";
   if (/fund of fund|overseas|international|fof/.test(c)) return "FoF";
   if (/index fund|etf|exchange traded/.test(c)) return "Index";
-  if (/^equity scheme|equity fund/.test(c)) return "Equity";
+  if (/^equity scheme|^growth\/equity oriented scheme|equity fund/.test(c)) return "Equity";
   if (/^debt scheme|^income\/debt oriented scheme|debt fund|liquid fund|gilt|bond fund|duration fund|money market|overnight/.test(c)) return "Debt";
   if (/^hybrid scheme|hybrid fund|balanced|arbitrage|equity savings|conservative hybrid|aggressive hybrid|multi asset|dynamic asset/.test(c)) return "Hybrid";
   if (/solution|retirement|children|life cycle fund/.test(c)) return "Solution";

@@ -15,6 +15,7 @@ import { loadLimitRange } from "../data/limitRange.js";
 import { fitting, perShareNow, quoteNow } from "../data/splitDay.js";
 import { ofShare, comingWords } from "../data/dividends.js";
 import { newName, renamedWords } from "../data/newNames.js";
+import { watchedNames } from "../data/watched.js";
 import { rollDigits } from "../components/figures.js";
 import { mountValueChart } from "../components/valueChart.js";
 import { priceBand } from "../data/valueLine.js";
@@ -1225,7 +1226,7 @@ function render(inst, symbol) {
   // 52-week high/low come only from live fundamentals (renderFundamentals);
   // the seeded walk's range is invented and is never shown (D1).
   const hi = null, lo = null;
-  const isWatched = state.watchlist.includes(symbol);
+  const isWatched = watchedNames(state.watchlist, symbol).length > 0;
 
   const dataSource = liveQuote?.source === "yahoo" || liveQuote?.source === "finnhub"
     ? { label: "Live", live: true }
@@ -1918,7 +1919,7 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
       }
       ui.side = btn.dataset.side;
       ui.qty = inst.kind === "MF" ? 0.5 : 1;
-      ui.mfTyped = null;
+      ui.mfTyped = ui.mfAll = null;
       render(inst, symbol);
     });
   });
@@ -1969,8 +1970,9 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
   });
 
   on(main.querySelector(".watch-btn"), "click", () => {
-    if (getState().watchlist.includes(symbol)) {
-      removeFromWatchlist(symbol);
+    const watched = watchedNames(getState().watchlist, symbol);
+    if (watched.length) {
+      watched.forEach(removeFromWatchlist);
       track("watchlist_remove", symbol);
     } else {
       addToWatchlist(symbol);
@@ -2022,11 +2024,20 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
   const mfRedeem = main.querySelector("#mf-redeem-input");
   // Everything he holds, typed by hand, is no amount of its own: with another NAV
   // it is another number, and the box shows that one.
-  if (mfRedeem) on(mfRedeem, "input", () => {
+  const meansAll = () => {
     const all = holding ? Math.floor(holding.qty * curPrice / 100) : 0, amount = parseFloat(mfRedeem.value);
-    ui.mfTyped = all && amount >= all && amount < all + 1 ? null : { side: "SELL", text: mfRedeem.value };
-    paintHeadsUp(main, inst, symbol, curPrice);
-  });
+    return !!all && amount >= all && amount < all + 1;
+  };
+  if (mfRedeem) {
+    // A box with the focus keeps its number when a new NAV draws the page.
+    on(mfRedeem, "focus", () => { if (meansAll()) ui.mfAll = { text: mfRedeem.value, qty: holding.qty }; });
+    on(mfRedeem, "input", () => {
+      const all = meansAll();
+      ui.mfAll = all ? { text: mfRedeem.value, qty: holding.qty } : null;
+      ui.mfTyped = all ? null : { side: "SELL", text: mfRedeem.value };
+      paintHeadsUp(main, inst, symbol, curPrice);
+    });
+  }
 
   // MF Invest button — converts ₹ amount → unit count at current NAV,
   // then routes through the standard reviewTrade flow with that unit count.
@@ -2076,7 +2087,7 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
       // The box is filled with everything held, in whole rupees. That amount
       // means every unit: the rounding used to leave a crumb in the list.
       const maxRupees = holding ? Math.floor(holding.qty * curPrice / 100) : 0;
-      const sellAll = !!holding && amount >= maxRupees && amount < maxRupees + 1;
+      const sellAll = !!holding && ((amount >= maxRupees && amount < maxRupees + 1) || (ui.mfAll?.text === redeemInput.value && ui.mfAll.qty === holding.qty));
       const units = sellAll ? holding.qty : +(amount / navRupees).toFixed(4);
       if (!holding || holding.qty < units - 1e-9) {
         toast({ kind: "error", message: `You only hold ${(holding?.qty || 0).toFixed(4)} units.` });

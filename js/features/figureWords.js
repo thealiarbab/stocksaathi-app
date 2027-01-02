@@ -11,6 +11,10 @@
 
 /** The typed words in one form: small letters, no signs. */
 export function norm(s) {
+  const t = english(s);
+  return / (?:se|ke) |\brupaye\b/.test(t) ? t.replace(/\brupaye\b/g, "rupees").replace(THEN_UNDER, "under $1") : t;
+}
+function english(s) {
   return String(s || "")
     .toLowerCase()
     .normalize("NFKD").replace(/[̀-ͯ]/g, "")
@@ -29,6 +33,8 @@ export function norm(s) {
 
 const UNIT = String.raw`(?:lakh crores?|crores?|cr|lakhs?|lacs?|thousand|k)\b`;
 export const AMT = String.raw`(?:rs\.?\s*|inr\s*)?(\d+(?:\.\d+)?\s*(?:${UNIT})?)(?:\s*(?:rs|rupees?|inr)\b)?`;
+// "100 rupaye se kam", "100 se sasta", "100 ke andar": under 100. "3% se kam" as well.
+const THEN_UNDER = new RegExp(String.raw`((?:\brs\.?\s*|\b)\d+(?:\.\d+)?\s*(?:%|${UNIT})?(?:\s*(?:rs|rupees?)\b)?)\s*\b(?:se (?:kam|niche|sast[aei])|ke (?:andar|niche))\b`, "g");
 
 /** "5k", "2 lakh", "1.5 crore" in rupees; null for nothing or zero. */
 export function parseAmount(raw) {
@@ -98,9 +104,12 @@ export function figureLimits(qn) {
     const said = String.raw`\b((?:${HIGH})|(?:${LOW}))?(?:${f.words})\b`;
     const shares = String.raw`(?:\s+(?:stocks?|shares?|companies|company))?`;
     let min = null, max = null, phrase = null, m;
+    const pair = `${NUM}\\s*(?:and|to|-)${NUM}`;
     const ok = (n, pct) => n <= f.sane || (pct && f.pct) || (pct && f.key === "de");
     const val = (n, pct) => (f.key === "de" && pct ? n / 100 : n);
-    if ((m = rest.match(new RegExp(`${said}${FILL}(?:between|from)?${NUM}\\s*(?:and|to|-)${NUM}`))) && ok(+m[2], m[3]) && ok(+m[4], m[5])) {
+    // "pe 10 to 20", "10 to 20 pe". "10 to 20 dividend stocks" is a price without the %.
+    if (((m = rest.match(new RegExp(`${said}${FILL}(?:between|from)?${pair}`))) || ((m = rest.match(new RegExp(`(?:\\b(?:between|from))?()${pair}\\s*(?:${f.words})\\b`))) && (!f.pct || m[5])))
+      && ok(+m[2], m[3]) && ok(+m[4], m[5])) {
       const a = val(+m[2], m[3] || m[5]), b = val(+m[4], m[5] || m[3]);
       min = Math.min(a, b); max = Math.max(a, b); phrase = take(m);
     } else {

@@ -25,7 +25,7 @@ Object.assign(globalThis, {
 let n = 0, failed = 0;
 const same = (what, got, want) => { n++; try { assert.deepEqual(got, want); } catch { failed++; console.error(`FAIL  ${what}\n      got  ${JSON.stringify(got)}\n      want ${JSON.stringify(want)}`); } };
 
-const { NEW_NAMES, newName, renamedWords } = await import("../js/data/newNames.js").catch(() => ({ NEW_NAMES: {}, newName: () => null, renamedWords: () => "" }));
+const { NEW_NAMES, newName, oldCompany, renamedWords } = await import("../js/data/newNames.js").catch(() => ({ NEW_NAMES: {}, newName: () => null, oldCompany: () => null, renamedWords: () => "" }));
 const { ensureUniverseLoaded, getAllInstruments } = await import("../js/data/universeLoader.js");
 await ensureUniverseLoaded();
 const all = getAllInstruments();
@@ -48,6 +48,7 @@ for (const [old, [now, day]] of Object.entries(NEW_NAMES)) {
   same(`${old}: a name, a day`, /^20\d\d-\d\d-\d\d$/.test(day) && old !== now, true);
   if (at(day + "T09:15:00") <= NOW) same(`${old} is not listed any more`, listed.has(old), false);
 }
+for (const [old, was] of [["GUJGASLTD", "Gujarat Gas Limited"], ["VISASTEEL", "Visa Steel Limited"], ["TCIEXP", ""], ["RELIANCE", ""], ["constructor", ""]]) same(`${old}: the name of the company until then`, oldCompany(old), was);
 same("no share stands in the lists twice, under the old and the new name", all.filter((r) => newName(r.symbol, NOW)).map((r) => r.symbol), []);
 const byIsin = new Map(companies.filter((r) => r.listed !== false && r.isin && r.isin !== "NA").map((r) => [r.isin, r]));
 // The company list is built at night, the names come with nse-eod at 11:00: on the day

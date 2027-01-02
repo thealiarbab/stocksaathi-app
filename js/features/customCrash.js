@@ -199,15 +199,16 @@ const _PHASE_A_ALIASES = [
   { tokens: ["gfc"],
     out: { startIso: "2008-09-15", endIso: "2009-03-31", symbol: "^NSEI",
            hint: "Global Financial Crisis, Sep 2008" } },
-  // Satyam — most-specific first
+  // Satyam, most-specific first. Day 0 is the last close before the fall, so
+  // the range begins on 6 January: on the 7th the share had lost 78% already.
   { tokens: ["satyam", "computer"],
-    out: { startIso: "2009-01-07", endIso: "2009-04-30", symbol: "SATYAMCOMP.NS",
+    out: { startIso: "2009-01-06", endIso: "2009-04-30", symbol: "SATYAMCOMP.NS",
            hint: "Satyam Computer fraud, 7 Jan 2009" } },
   { tokens: ["satyam", "scandal"],
-    out: { startIso: "2009-01-07", endIso: "2009-04-30", symbol: "SATYAMCOMP.NS",
+    out: { startIso: "2009-01-06", endIso: "2009-04-30", symbol: "SATYAMCOMP.NS",
            hint: "Satyam fraud, 7 Jan 2009" } },
   { tokens: ["satyam"],
-    out: { startIso: "2009-01-07", endIso: "2009-04-30", symbol: "SATYAMCOMP.NS",
+    out: { startIso: "2009-01-06", endIso: "2009-04-30", symbol: "SATYAMCOMP.NS",
            hint: "Satyam fraud, 7 Jan 2009" } },
   // IL&FS 2018 — note IL&FS becomes "il" "fs" after token-split
   { tokens: ["il", "fs"],
@@ -273,12 +274,12 @@ const _PHASE_A_ALIASES = [
   { tokens: ["notebandi"],
     out: { startIso: "2016-11-08", endIso: "2017-02-28", symbol: "^NSEI",
            hint: "Notebandi / Demonetisation, 8 Nov 2016" } },
-  // Nirav Modi PNB fraud
+  // Nirav Modi PNB fraud (the 13th was a holiday)
   { tokens: ["nirav", "modi"],
-    out: { startIso: "2018-02-14", endIso: "2018-06-30", symbol: "PNB.NS",
+    out: { startIso: "2018-02-12", endIso: "2018-06-30", symbol: "PNB.NS",
            hint: "Nirav Modi / PNB fraud, 14 Feb 2018" } },
   { tokens: ["pnb", "fraud"],
-    out: { startIso: "2018-02-14", endIso: "2018-06-30", symbol: "PNB.NS",
+    out: { startIso: "2018-02-12", endIso: "2018-06-30", symbol: "PNB.NS",
            hint: "PNB fraud, 14 Feb 2018" } },
   // Reliance Jio launch
   { tokens: ["jio", "launch"],
@@ -286,10 +287,10 @@ const _PHASE_A_ALIASES = [
            hint: "Reliance Jio launch, Sep 2016" } },
   // Russia / Ukraine — Feb 2022 sell-off
   { tokens: ["russia", "ukraine"],
-    out: { startIso: "2022-02-24", endIso: "2022-06-30", symbol: "^NSEI",
+    out: { startIso: "2022-02-23", endIso: "2022-06-30", symbol: "^NSEI",
            hint: "Russia-Ukraine war shock, 24 Feb 2022" } },
   { tokens: ["ukraine", "invasion"],
-    out: { startIso: "2022-02-24", endIso: "2022-06-30", symbol: "^NSEI",
+    out: { startIso: "2022-02-23", endIso: "2022-06-30", symbol: "^NSEI",
            hint: "Ukraine invasion, 24 Feb 2022" } },
   // Brexit
   { tokens: ["brexit"],
@@ -361,12 +362,13 @@ const _PHASE_A_ALIASES = [
   { tokens: ["black", "monday"], year: "2004",
     out: { startIso: "2004-04-15", endIso: "2004-09-30", symbol: "^BSESN",
            hint: "Black Monday 2004 — UPA election shock" } },
-  // Election day 2024 — June 4, NDA underperformed exit-poll → 6% intraday drop
+  // Election day 2024: June 4, NDA underperformed exit-poll → 6% intraday drop.
+  // From the day before: the close of the 4th is the low itself.
   { tokens: ["election", "result"], year: "2024",
-    out: { startIso: "2024-06-04", endIso: "2024-08-31", symbol: "^NSEI",
+    out: { startIso: "2024-06-03", endIso: "2024-08-31", symbol: "^NSEI",
            hint: "2024 General Election results day shock, 4 Jun 2024" } },
   { tokens: ["election", "day"], year: "2024",
-    out: { startIso: "2024-06-04", endIso: "2024-08-31", symbol: "^NSEI",
+    out: { startIso: "2024-06-03", endIso: "2024-08-31", symbol: "^NSEI",
            hint: "2024 election results day, 4 Jun 2024" } },
 ];
 
@@ -437,6 +439,15 @@ function rememberQuery(key, scenarioId) {
   } catch {}
 }
 
+// A replay of Satyam saved before 2 January 2027 begins on the day after the
+// fall, and a few are of the Nifty. Only the word itself and only that month: the
+// dates of any other question are not ours, and a refused one is paid for again
+// at every visit. The same rule in api/_crashGate.js.
+const isTooLate = (description, s) => {
+  const from = s?.dates?.[0] || "2009-01-07";
+  return /(?:^|[^a-z])satyam(?![a-z])/i.test(description) && from > "2009-01-06" && from < "2009-02-01";
+};
+
 // Public: return scenario id for a query string if we've generated one before
 // AND it still exists in the custom-crash cache. Lets the UI avoid calling
 // the LLM twice for the same user query.
@@ -452,7 +463,7 @@ export function existingScenarioForQuery(description) {
     // Version gate — same logic as cacheReplayGet. Old scenarios from a
     // previous prompt version (or no version stamp at all) are evicted
     // so the user gets a fresh generation against current router/prompts.
-    if (scenario._promptVersion !== CURRENT_PROMPT_VERSION) {
+    if (scenario._promptVersion !== CURRENT_PROMPT_VERSION || isTooLate(description, scenario)) {
       try {
         delete all[id];
         localStorage.setItem("ss.customCrashes.v1", JSON.stringify(all));
@@ -531,7 +542,7 @@ export const CURRENT_PROMPT_VERSION = "v2.2026-05-03";
 // scenarios from old versions. Pre-gen scenarios from scripts/pregen-crashes.mjs
 // stamp the same version so they hit; user-generated scenarios from a previous
 // version naturally age out as the user re-queries.
-async function cacheReplayGet(hash) {
+async function cacheReplayGet(hash, description) {
   try {
     const res = await fetch(`/api/ai?op=cache-get&bucket=crash_replay&key=${encodeURIComponent(hash)}`);
     _perfServerTiming(res, "cache");
@@ -543,7 +554,7 @@ async function cacheReplayGet(hash) {
     // so the next request regenerates with the current prompt and stamps a
     // version on the way back into cache. This converges naturally without
     // a one-time migration.
-    if (payload?._promptVersion !== CURRENT_PROMPT_VERSION) return null;
+    if (payload?._promptVersion !== CURRENT_PROMPT_VERSION || isTooLate(description, payload)) return null;
     return payload;
   } catch { return null; }
 }
@@ -630,7 +641,7 @@ export async function generateCustomCrash(description, opts = {}) {
   _perfMark("cc:phaseA-start");
   onProgress("phase-a");
   const phaseAAbort = new AbortController();
-  const cachePromise = cacheReplayGet(hash);
+  const cachePromise = cacheReplayGet(hash, description);
   const routerBracket = _routePhaseADeterministic(description);
   // Router hit → no LLM needed; otherwise LLM in parallel with cache.
   const llmPromise = routerBracket
@@ -837,6 +848,7 @@ export async function generateCustomCrash(description, opts = {}) {
       meta._startIso = bracket.startIso;
       _perfMark("cc:build-start");
       const scenario = buildScenario(meta, hash);
+      scenario.symbol = bracket.symbol;      // a share or an index ("^NSEI"): the page names it
       _perfMark("cc:build-end");
       _perfMeasure("cc:buildScenario", "cc:build-start", "cc:build-end");
       // Stamp the prompt version onto the local copy too — existingScenario-
@@ -1210,6 +1222,14 @@ function validate(m) {
   return { ok: true };
 }
 
+/** Trading days from the lowest close to the first one back at the start, 0 when
+ *  it did not come back in this window. Counted from the days that are drawn. */
+export function daysToRecover(closes) {
+  const low = closes.indexOf(Math.min(...closes));
+  const back = closes.findIndex((c, i) => i > low && c >= closes[0]);
+  return back < 0 ? 0 : back - low;
+}
+
 // Convert validated metadata into a scenario that matches the shape the
 // replay UI already expects (same as entries in data/crashes.js).
 export function buildScenario(m, hash) {
@@ -1228,7 +1248,7 @@ export function buildScenario(m, hash) {
     const panicPortfolio = i < panicDay
       ? heldPortfolio
       : Math.round(100000 * (panicNiftyLevel / m.startIndex));
-    const f = { day: i, nifty: Math.round(niftyLevel), held: heldPortfolio, panic: panicPortfolio };
+    const f = { day: i, nifty: Math.round(niftyLevel * 100) / 100, held: heldPortfolio, panic: panicPortfolio };
     frames.push(f);
   }
 
@@ -1275,7 +1295,7 @@ export function buildScenario(m, hash) {
     heldEnd: endHeld,
     panicEnd: endPanic,
     indexDrop: Math.round(m.indexDrop * 10) / 10,
-    recoveryDays: Math.max(0, Math.floor(m.recoveryDays ?? 0)),
+    recoveryDays: daysToRecover(realCloses.slice(0, m.totalDays)),
     frames,
     narrations,
     // Real trading date of each frame (the replay's date flip shows them).

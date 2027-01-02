@@ -9,6 +9,10 @@ for the hourly delivery check) and the send (outbound_log). Every link carries
 ss_e=<email id>, so a click is counted by log_email_click. A batch Resend
 refuses is logged as send_failed (migration 2026-10-24e).
 
+The notice was written at the moment of the fill. What changed after it is said
+in one line more (changes_since): a split, a new name. An order that is gone,
+because the student started again, is left out.
+
 SENDING IS OFF unless BOTH hold:
   * env FILL_EMAIL_ON = "1" (Vercel), and
   * the call says ?send=1 (the cron path does; a manual check does not).
@@ -29,6 +33,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
+from fractions import Fraction
 from http.server import BaseHTTPRequestHandler
 
 import _email_layout as L
@@ -74,6 +79,84 @@ def _rpc(name, args, timeout=20):
     with urllib.request.urlopen(req, timeout=timeout) as r:
         body = r.read().decode("utf-8")
         return json.loads(body) if body else None
+
+
+def _rows(table, query, timeout=20):
+    """Rows of one table, read with the server's key."""
+    req = urllib.request.Request(
+        f"{SUPA_URL}/rest/v1/{table}?{query}",
+        headers={"apikey": SUPA_SRV, "Authorization": f"Bearer {SUPA_SRV}", "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8") or "[]")
+
+
+def _pick(table, select, more=None, **among):
+    """Rows whose columns have one of the given values, 80 values of the first column at a time."""
+    col, values = next(iter(among.items()))
+    values, out = sorted(set(values)), []
+    inside = lambda vs: "in.(" + ",".join(f'"{v}"' for v in vs) + ")"
+    for i in range(0, len(values), 80):
+        q = {"select": select, **(more or {}), col: inside(values[i:i + 80])}
+        q.update({c: inside(sorted(set(v))) for c, v in among.items() if c != col})
+        out += _rows(table, urllib.parse.urlencode(q))
+    return out
+
+
+def _num(x):
+    return f"{float(x):.4f}".rstrip("0").rstrip(".")
+
+
+def _since(old, new, factor, held):
+    """One line about what changed after the fill, "" when nothing did."""
+    say = [f"{old} is called {new} now."] if new != old else []
+    if factor != 1:
+        f = Fraction(factor).limit_denominator(100)
+        became = f"{f.denominator} share{'' if f.denominator == 1 else 's'}"
+        if factor < 1:
+            say.append(f"Since then {became} of {new} became {f.numerator}.")
+        else:
+            say.append(f"Since then {'it' if say else new} was split or gave bonus shares: {became} became {f.numerator}.")
+        if held:
+            say.append(f"You have {_num(held)} now.")
+    return " ".join(say)
+
+
+def changes_since(due):
+    """The same list with what the database says today: fills whose order is gone
+    are left out (a reset deletes the orders, not the notices), the others get
+    "since", a line about a split or a new name after the fill."""
+    fills = [f for u in due for f in u["fills"]]
+    if not fills:
+        return due
+    order_of = {r["id"]: (r.get("payload") or {}).get("order_id") for r in _pick("notifications", "id,payload", id=[f["id"] for f in fills])}
+    ids = [o for o in order_of.values() if o]
+    name_of = {r["id"]: r["symbol"] for r in _pick("limit_orders", "id,symbol", id=ids)} if ids else {}
+    out = []
+    for u in due:
+        keep = [dict(f, now=name_of.get(order_of.get(f["id"])) or f.get("symbol")) for f in u["fills"]
+                if not order_of.get(f["id"]) or order_of[f["id"]] in name_of]
+        if keep:
+            out.append(dict(u, fills=keep))
+    oldest = min((f["at"][:10] for u in out for f in u["fills"]), default="")
+    splits = _pick("holding_adjustments", "user_id,symbol,ex_date,factor", {"ex_date": f"gte.{oldest}"}, user_id=[u["user_id"] for u in out]) if out else []
+    held = {(r["user_id"], r["symbol"]): r["qty"] for r in _pick(
+        "holdings", "user_id,symbol,qty", user_id=[a["user_id"] for a in splits], symbol=[a["symbol"] for a in splits])} if splits else {}
+    for u in out:
+        for f in u["fills"]:
+            if not f["now"]:
+                continue
+            at = datetime.fromisoformat(f["at"].replace("Z", "+00:00"))
+            factor = 1.0
+            for a in splits:
+                # A split counts from the open of its day.
+                opens = datetime.fromisoformat(a["ex_date"] + "T09:15:00+05:30")
+                if a["user_id"] == u["user_id"] and a["symbol"] == f["now"] and opens > at:
+                    factor *= float(a["factor"])
+            old = f.get("symbol") or f["now"]
+            f["since"] = _since(old, f["now"], factor, held.get((u["user_id"], f["now"])))
+            if f["now"] != old:
+                f["url"] = "/stocks/" + urllib.parse.quote(f["now"])
+    return out
 
 
 def first_name(display):
@@ -124,6 +207,8 @@ def render(user, fills, eid=None):
                       html.escape(_when(f.get("at") or "").upper())))
         if f.get("body"):
             pairs.append((html.escape(f["body"]), ""))
+        if f.get("since"):
+            pairs.append((html.escape(f["since"]), ""))
     blocks = [
         L.heading(head, f"Hi {name}, here's what happened with your virtual orders."),
         L.ticket("ORDER", "FILLED", pairs),
@@ -136,7 +221,7 @@ def render(user, fills, eid=None):
                   blocks, "You're receiving this because an order you placed on StockSaathi filled.")
     text = "\n".join(
         [f"Hi {first_name(user.get('display_name'))},", "", head + ":", ""]
-        + [f"- {f.get('title') or 'Order filled'} {f.get('body') or ''} ({_when(f.get('at') or '')})" for f in fills]
+        + [f"- {f.get('title') or 'Order filled'} {f.get('body') or ''} ({_when(f.get('at') or '')})" + (f" {f['since']}" if f.get("since") else "") for f in fills]
         + ["", f"See your portfolio: {_link('/portfolio', eid)}", "",
            f"Turn off order emails: {SETTINGS}"])
     return subject, body, text
@@ -153,6 +238,13 @@ def _resend_batch(items, key):
 
 def run(send=False, preview=False, hours=24):
     due = _rpc("fill_email_due", {"p_hours": hours}) or []
+    unknown = {}
+    try:
+        due = changes_since(due)
+    except Exception as e:
+        # Better an email without that line than none.
+        print(f"[fill-email] changes since the fill not read: {str(e)[:200]}")
+        unknown = {"changes_unknown": True}
     due = due[:MAX_USERS]
     fills = sum(len(u.get("fills") or []) for u in due)
     if preview:
@@ -160,7 +252,7 @@ def run(send=False, preview=False, hours=24):
             return {"ok": True, "due_users": 0}, None
         return None, render(due[0], due[0]["fills"])[1]
     if not send:
-        return {"ok": True, "dry_run": True, "send_on": SEND_ON, "due_users": len(due), "due_fills": fills}, None
+        return {"ok": True, "dry_run": True, "send_on": SEND_ON, "due_users": len(due), "due_fills": fills, **unknown}, None
     if not SEND_ON or not RESEND_KEY:
         return {"ok": False, "error": "sending is off (FILL_EMAIL_ON / RESEND_API_KEY)", "due_users": len(due)}, None
 
@@ -198,7 +290,7 @@ def run(send=False, preview=False, hours=24):
         _rpc("log_fill_emails", {"p_rows": logs})
         sent_users += len(chunk)
         sent_fills += len(ids)
-    return {"ok": not errors, "sent_users": sent_users, "sent_fills": sent_fills, "errors": errors}, None
+    return {"ok": not errors, "sent_users": sent_users, "sent_fills": sent_fills, "errors": errors, **unknown}, None
 
 
 class handler(BaseHTTPRequestHandler):

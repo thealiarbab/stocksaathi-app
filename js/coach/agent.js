@@ -19,6 +19,7 @@ import { marketStatus } from "../data/prices.js";
 import { computeTradeStats } from "../data/tradeStats.js";
 import { inTodaysShares, sharesSince } from "../data/shareEvents.js";
 import { newName } from "../data/newNames.js";
+import { watchedRows } from "../data/watched.js";
 import { SYSTEM_PROMPT } from "./persona.js";
 import { normalizeLookupProvenance } from "./lookupProvenance.js";
 
@@ -593,6 +594,7 @@ async function execSearchStocks(input) {
     ...(r.chips.length ? { understood_as: r.chips.map((c) => c.label).join(", ") } : {}),
     ...(r.sortLabel && results.length > 1 ? { order: r.sortLabel } : {}),
     ...(r.didYouMean ? { did_you_mean: r.didYouMean } : {}),
+    ...(r.unread ? { note: "Search again with the name in English letters." } : {}),
   };
 }
 
@@ -901,18 +903,21 @@ async function execGetWatchlist() {
   }
   // Fund names come with the fund list, which loads on demand (as in get_user_portfolio).
   await loadFundNames(symbols);
+  try { await (await import("../data/universeLoader.js")).ensureUniverseLoaded(); } catch {}
+  // A renamed share under its name of today; no price is asked for one that left the exchange.
+  const rows = watchedRows(symbols);
   let quotes = {};
-  try { quotes = (await getQuoteBatch(symbols)) || {}; } catch { quotes = {}; }
+  try { quotes = (await getQuoteBatch(rows.filter((r) => !r.gone).map((r) => r.symbol))) || {}; } catch { quotes = {}; }
   return {
     ok: true,
-    count: symbols.length,
+    count: rows.length,
     // Field names follow normalizeFromApi in data/marketData.js: quotes are
     // normalised to pricePaise / changePct, and changePct is a FRACTION, not a
     // percentage — hence the ×100, matching execGetStockPrice above. Reading
     // q.price here would silently yield undefined for every row and report the
     // whole watchlist as unpriceable.
-    watchlist: symbols.map((sym) => {
-      const inst = getInstrument(sym);
+    watchlist: rows.map(({ symbol: sym, inst, gone }) => {
+      if (gone) return { symbol: sym, name: inst?.name || sym, no_longer_listed: true, price_inr: null };
       // A synthetic quote is a drawn chart walk, not a price.
       const q = quotes[sym]?.source === "synthetic" ? undefined : quotes[sym];
       const hasPrice = q && Number.isFinite(q.pricePaise);

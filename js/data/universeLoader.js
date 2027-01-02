@@ -105,6 +105,14 @@ export function getInstrument(symbol) {
   return _bareStub(symbol, symbol.startsWith("MF_") ? "MF" : "EQUITY");
 }
 
+/** True for a share or fund that is not on its list any more. False before the
+ *  list has come: then nobody knows. */
+export function leftTheList(symbol) {
+  symbol = canonicalSymbol(symbol);
+  const list = symbol.startsWith("MF_") ? _mfBySymbol : _fullBySymbol;
+  return !!list && !list[symbol];
+}
+
 // Resolve the current immutable URL via the meta index. The meta file is
 // served with max-age=300 (small + churn-tolerant), and points at the
 // content-addressed `<name>.<sha8>.json` which is served with
@@ -201,9 +209,10 @@ export function ensureUniverseLoaded() {
 // are ~5.7 MB raw / ~600 KB brotli and only matter when the user clicks the
 // Mutual Funds tab. stocks.js calls this on tab activation.
 export function ensureMfUniverseLoaded() {
+  _fundsPage = globalThis.location?.pathname;
   if (_mfLoadPromise) { refreshFundList(); return _mfLoadPromise; }
   _mfLoadPromise = _readMeta("mfFull").then(_loadFunds);
-  _mfLoadPromise.then((ok) => { if (ok) _watchFundDay(); else { _mfLoadPromise = null; _askFundsAgain(); } });
+  _mfLoadPromise.then((ok) => { if (ok) _watchFundDay(); else { _mfLoadPromise = null; if (_fundsPage === globalThis.location?.pathname) _askFundsAgain(); } });
   return _mfLoadPromise;
 }
 
@@ -211,7 +220,7 @@ export function ensureMfUniverseLoaded() {
 // page; the funds are drawn at "ss:mf-universe-loaded", which also comes when
 // a later try brings them. The promise of the first one says false by then.
 const FUNDS_AGAIN_MS = [3000, 10000, 30000];
-let _fundsAgain = 0, _fundsTimer = null;
+let _fundsAgain = 0, _fundsTimer = null, _fundsPage;      // _fundsPage: who asked last
 function _askFundsAgain() {
   if (_fundsTimer || _fundsAgain >= FUNDS_AGAIN_MS.length || typeof document === "undefined") return;
   if (!_fundsAgain) window.addEventListener("ss:navigate", () => { _fundsAgain = 0; clearTimeout(_fundsTimer); _fundsTimer = null; }, { once: true });

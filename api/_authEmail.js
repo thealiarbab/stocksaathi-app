@@ -213,6 +213,9 @@ const NOTICES = {
   mfa_factor_unenrolled_notification: ["Two-step login was turned off", "A two-step login method was removed from your StockSaathi account."],
 };
 
+/** "29 Dec 2026, 8:00 PM, India time" */
+const indiaTime = (d) => `${new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }).format(d)}, ${new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" }).format(d).replace(/\s/g, " ")}, India time`;
+
 function noticeEmail(type, account) {
   const [heading, intro] = NOTICES[type];
   const ignore = `If this was you, there's nothing to do. If it wasn't, reset your password at <a href="${SITE}/reset-password-request" style="color:#00875A;">stocksaathi.co.in/reset-password-request</a> and write to grievance@stocksaathi.co.in.`;
@@ -220,7 +223,7 @@ function noticeEmail(type, account) {
     subject: `StockSaathi: ${heading.toLowerCase()}`,
     html: layout({
       title: heading, preheader: intro, heading, intro: esc(intro),
-      body: card([["TYPE", "SECURITY NOTICE"], ["ACCOUNT", esc(account)], ["WHEN", esc(new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC")]])
+      body: card([["TYPE", "SECURITY NOTICE"], ["ACCOUNT", esc(account)], ["WHEN", esc(indiaTime(new Date()))]])
         + para(ignore, "20px 40px 36px 40px"),
     }),
     text: `${heading}\n\n${intro}\n\nIf this wasn't you, reset your password at ${SITE}/reset-password-request and write to grievance@stocksaathi.co.in.${FOOT_TEXT}`,

@@ -185,14 +185,14 @@ async function cacheClaim(bucket, cacheKey) {
 // AWAITED variant — used on cache-poisoning recovery where we must
 // guarantee the good value lands BEFORE we return to the caller, so
 // the next request from anyone gets the good value, not the poison.
-async function cachePutAwait(bucket, cacheKey, display, payload) {
+async function cachePutAwait(bucket, cacheKey, display, payload, more = {}) {
   if (EVAL.getStore()) return;
   try {
     await supabaseReq("/rest/v1/ai_response_cache", {
       method: "POST",
       serviceRole: true,
       prefer: "resolution=merge-duplicates,return=minimal",
-      body: JSON.stringify({ bucket, cache_key: cacheKey, display_key: display || null, payload }),
+      body: JSON.stringify({ bucket, cache_key: cacheKey, display_key: display || null, payload, ...more }),
     });
   } catch { /* swallow — caller already has the live response */ }
 }
@@ -708,7 +708,11 @@ async function opNewsTldr(req, origin) {
   // so they never overwrite article-based ones. handlers/news.py builds the
   // same "a_" key to attach saved takes to the feed.
   const key = (articleUrl ? "a_" : "h_") + await sha12(headline) + (hinglishOf(req) ? "_hi" : "");
-  const hit = await cacheGet("news_tldr", key);
+  // The feeds hold three days: a note older than four is about an older story
+  // that had the same headline ("HDFC Bank shares dip around 2%"). Same limit in
+  // handlers/news.py and js/pages/news.js.
+  const row = await cacheGetRow("news_tldr", key);
+  const hit = Date.now() - Date.parse(row?.created_at || 0) < 4 * 86_400_000 ? row.payload : null;
   if (hit?.sentiment && hit?.tldr) return j(200, { ...hit, source: "cache" }, origin);
 
   // All pages at once, so the wait is the slowest page (4 s cap), not the sum.
@@ -760,7 +764,8 @@ async function opNewsTldr(req, origin) {
     // AWAITED: a fire-and-forget write is killed when the Edge function
     // returns, so most takes were never stored and every visitor paid for a
     // fresh generation of the same headline. /api/news reads these rows.
-    await cachePutAwait("news_tldr", key, headline, out);
+    // With its date: a row that is written again keeps the old one otherwise.
+    await cachePutAwait("news_tldr", key, headline, out, { created_at: new Date().toISOString() });
     return j(200, { ...out, source: "fresh" }, origin);
   } catch (e) {
     return j(502, { error: "generation_failed", detail: String(e.message).slice(0, 120) }, origin);
@@ -4253,7 +4258,9 @@ async function opAuthCodeAttempt(req, origin) {
 // no password? 8 of the 33 people stuck on "Incorrect email or password"
 // (5-7 Nov 2026) were, and kept typing a password that never existed.
 // Answers only { google: true|false }; an unknown account is false, the same
-// as a password account.
+// as a password account. Supabase's list of ways to sign in does not name a
+// password that a Google account set later, so the database says whether there
+// is one (migration 2027-01-09c). Without that answer: false.
 async function opAuthLoginHint(req, origin) {
   let body;
   try { body = await req.json(); } catch { return j(400, { error: "bad_body" }, origin); }
@@ -4272,8 +4279,12 @@ async function opAuthLoginHint(req, origin) {
     const rows = r.ok ? await r.json() : [];
     const id = Array.isArray(rows) && rows[0]?.id;
     if (!id) return j(200, { google: false }, origin);
-    const u = await supabaseAuthAdmin(`/auth/v1/admin/users/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(4000) });
-    if (!u.ok) return j(200, { google: false }, origin);
+    // Both for every account, so the time it takes tells nothing either.
+    const [u, pw] = await Promise.all([
+      supabaseAuthAdmin(`/auth/v1/admin/users/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(4000) }),
+      sbAdminFetch("/rest/v1/rpc/account_password_set", { method: "POST", body: JSON.stringify({ p_user: id }), signal: AbortSignal.timeout(4000) }),
+    ]);
+    if (!u.ok || !pw.ok || (await pw.json()) !== false) return j(200, { google: false }, origin);
     const user = await u.json();
     const providers = new Set([
       ...((user?.identities || []).map((i) => i?.provider)),
