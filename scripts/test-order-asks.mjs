@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The line under Buy says "Reviewed on a confirmation step": every order asks
-// first, also a limit order and one placed while the market is closed. Nothing goes out before Confirm, one order goes out
-// after it, and the box shows the limit and not the market price.
+// first, also a limit order and one placed while the market is closed. Nothing
+// goes out before Confirm, one order goes out after it, and the box shows the
+// limit and not the market price.
 // Runs the real js/pages/stock/orderFlow.js with a stand-in page and server.
 // Run: node scripts/test-order-asks.mjs
 import { register } from "node:module";
@@ -22,7 +23,7 @@ const STUBS = {
   "data/limitRange.js": `import { limitBounds, toStep } from "${pathToFileURL(join(JS, "data/limitRange.js")).href}?real"; export { limitBounds, toStep }; export const limitRange = () => globalThis.__t.range || null, loadLimitRange = async () => null;`,
   "db/supabase.js": `export const sb = async () => null, sbSignedIn = async () => false;`,
   "data/splitDay.js": `export const orderStop = (s, sym, q, madeAt) => madeAt ? globalThis.__t.stopSent || "" : globalThis.__t.stop || "", splitToday = () => !!globalThis.__t.price;`,
-  "data/prices.js": `export const marketStatus = () => ({ open: globalThis.__t.open, nextOpenLabel: "Opens Mon 9:15 AM", nextOpenAt: new Date(Date.now() + (globalThis.__t.openIn ?? 600) * 60000) });`,
+  "data/prices.js": `export const marketStatus = () => ({ open: globalThis.__t.open, nextOpenLabel: globalThis.__t.label || "Opens Mon 9:15 AM", nextOpenAt: globalThis.__t.open ? null : globalThis.__t.opensAt || new Date(Date.now() + (globalThis.__t.openIn ?? 600) * 60000) });`,
   "data/realCloses.js": `export const primeRealCloses = async () => {}, realBars = () => null;`,
   "data/universe.js": `export const getInstrument = () => null;`,
   "features/limitOrders.js": `export const listPendingOrders = async () => []; export const orderByKey = async (k) => { globalThis.__t.looked.push(k); return globalThis.__t.row; }; export const placeLimitOrder = (o) => new Promise((res, rej) => { globalThis.__t.sent.push(o); globalThis.__t.done = res; globalThis.__t.refuse = rej; });`,
@@ -35,7 +36,7 @@ const STUBS = {
   "navigation.js": `export const go = () => {};`,
   "state.js": `export const getState = () => ({ portfolio: { cashPaise: 1e9 }, holdings: {}, transactions: [] }), applyTrade = async (o) => { globalThis.__t.sent.push(o); return { pricePaise: o.pricePaise }; }, recordCoachMessage = () => {}, genId = () => "1";`,
   "pages/stock/html.js": `export const escapeHtml = String;`,
-  "pages/stock/headsUp.js": `export const headsUpFor = () => null, noteHeadsUp = () => {}, headsUpSlotHtml = () => "", headsUpPlaced = () => {};`,
+  "pages/stock/headsUp.js": `export const headsUpFor = (i, s, o) => { globalThis.__t.headsUp = o; return null; }, noteHeadsUp = () => {}, headsUpSlotHtml = () => "", headsUpPlaced = () => {};`,
 };
 const hook = `const STUBS = ${JSON.stringify(STUBS)};
   export async function load(url, ctx, next) {
@@ -67,17 +68,20 @@ const flow = await import(pathToFileURL(join(JS, "pages/stock/orderFlow.js")).hr
 const { ui } = await import(pathToFileURL(join(JS, "pages/stock/store.js")).href);
 const wait = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const calm = async () => { for (let i = 0; i < 6; i++) await wait(); };
+// The box takes no tap in its first 350 ms. press() waits for that by moving the clock.
+const now = performance.now.bind(performance); let ahead = 0;
+performance.now = () => now() + ahead;
 let checks = 0, bad = 0;
 const is = (name, got, want) => { checks++; const a = JSON.stringify(got), b = JSON.stringify(want); if (a !== b) { bad++; say(`FAIL ${name}\n     got  ${a}\n     want ${b}`); } };
 const box = () => modal.innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 const STOCK = { symbol: "TCS", name: "Tata Consultancy", kind: "STOCK", exchange: "NSE" }, ETF = { symbol: "NIFTYBEES", name: "Nifty BeES", kind: "ETF", exchange: "NSE" };
 const tap = async (o, inst = STOCK, holding = { qty: 10 }) => {
   T.done?.({}); await calm();
-  Object.assign(T, { sent: [], toasts: [], asked: [], open: true, answer: "ok", ends: [], focus: null, done: null, stop: "", stopSent: "", price: 0, range: null }, o.t); modal.innerHTML = "";
+  Object.assign(T, { sent: [], toasts: [], asked: [], open: true, answer: "ok", ends: [], focus: null, done: null, stop: "", stopSent: "", price: 0, range: null, opensAt: new Date(Date.now() + 600 * 60000), label: "" }, o.t); modal.innerHTML = "";
   Object.assign(ui, { side: "BUY", qty: 2, orderType: "LIMIT", limitPrice: "95" }, o.ui);
   flow.reviewTrade(inst, inst.symbol, 10000, holding); await calm();
 };
-const press = async (id) => { modal.querySelector(id)?.click(); await calm(); };
+const press = async (id) => { ahead += 400; modal.querySelector(id)?.click(); await calm(); };
 
 for (const inst of [STOCK, ETF]) {
   await tap({}, inst);
@@ -93,7 +97,7 @@ for (const inst of [STOCK, ETF]) {
 }
 await tap({}); await press("#cancel-btn");
 is("Cancel: nothing sent, box gone, button free", [T.sent.length, box(), button.disabled, T.ends.at(-1)], [0, "", false, "cancelled"]);
-await tap({}); modal.querySelector("#confirm-overlay")?.backdrop(); await calm();
+await tap({}); ahead += 400; modal.querySelector("#confirm-overlay")?.backdrop(); await calm();
 is("a tap beside the box: nothing sent", [T.sent.length, box()], [0, ""]);
 await tap({ ui: { side: "SELL", limitPrice: "110" } });
 is("sale: asks with its own words", [T.sent.length, /Confirm your limit sell/.test(box()), box().includes("₹110.00 or higher")], [0, true, true]);
@@ -125,12 +129,47 @@ await press("#confirm-btn"); is("closed, at the open: Confirm sends it", T.sent.
 await tap({ t: { open: false }, ui: { orderType: "MARKET", side: "SELL" } });
 is("closed, a sale at the open: nothing is set aside", [T.sent.length, box().includes("It sells at the opening price"), box().includes("set aside")], [0, true, false]);
 await press("#cancel-btn"); is("closed: Cancel sends nothing", [T.sent.length, box(), T.ends.at(-1)], [0, "", "cancelled"]);
+// What is set aside counts for Saathi's line in the box, as in the panel and in the new look's steps.
+await tap({ t: { open: false }, ui: { orderType: "MARKET" } }); is("closed, at the open: Saathi's line counts with what is set aside", T.headsUp, { side: "BUY", qty: 2, pricePaise: 10000, holdPaise: 24000 });
+await tap({ t: { open: false } }); is("closed, limit: and with the limit", T.headsUp, { side: "BUY", qty: 2, pricePaise: 9500, holdPaise: null });
+await press("#confirm-btn"); T.refuse(new Error("Not enough cash.")); await calm();
+is("closed: the cash is gone since, the server refuses, he can order again", [T.sent.length, T.toasts, button.disabled, T.ends.at(-1)], [1, ["error: Not enough cash."], false, "error"]);
+// A double tap: the second one lands on the new box, often right on Confirm.
+for (const t of [{ open: true }, { open: false }]) for (const orderType of ["LIMIT", "MARKET"]) {
+  const name = `${orderType}, market ${t.open ? "open" : "closed"}`;
+  await tap({ t, ui: { orderType } });
+  modal.querySelector("#confirm-btn")?.click(); modal.querySelector("#cancel-btn")?.click(); modal.querySelector("#confirm-overlay")?.backdrop(); await calm();
+  is(`${name}: the second tap of a double tap does nothing`, [T.sent.length, /Confirm your/.test(box()), T.toasts], [0, true, []]);
+  const confirm = modal.querySelector("#confirm-btn"); ahead += 400; confirm?.click(); confirm?.click(); await calm();
+  is(`${name}: two taps on Confirm send one order`, T.sent.length, 1);
+  // The market opens or closes while the box is open: what it says is not true any more.
+  await tap({ t, ui: { orderType } }); T.open = !t.open; await press("#confirm-btn");
+  is(`${name}: it ${t.open ? "closes" : "opens"} while the box is open: not sent, and he is told`, [T.sent.length, box(), button.disabled, T.toasts],
+    [0, "", false, [`error: The market ${t.open ? "closed" : "opened"} in the meantime. Nothing was ordered. Check the order and place it again.`]]);
+}
+// The box stayed open over midnight, over a whole day, or past 9:10.
+await tap({ t: { open: false } }); T.label = "Opens today 9:15 AM"; await press("#confirm-btn"); is("the same opening, now called today: sent", T.sent.length, 1);
+await tap({ t: { open: false } }); T.opensAt = new Date(+T.opensAt + 864e5); T.label = "Opens Tue 9:15 AM"; await press("#confirm-btn");
+is("another opening than the box says: not sent", [T.sent.length, T.toasts], [0, ["error: The market now opens Tue 9:15 AM. Nothing was ordered. Check the order and place it again."]]);
+for (const [orderType, sent] of [["MARKET", 0], ["LIMIT", 1]]) {
+  const Real = Date;
+  await tap({ t: { open: false, opensAt: new Date(Date.now() + 6 * 60000) }, ui: { orderType } });
+  globalThis.Date = class extends Real { constructor(...x) { super(...(x.length ? x : [Real.now() + 2 * 60000])); } };
+  await press("#confirm-btn"); globalThis.Date = Real;
+  is(`9:10 passes while the box is open, ${orderType}: ${sent ? "sent" : "not sent, it is another price now"}`, [T.sent.length, T.toasts], [sent, sent ? [] : ["error: It is too late for the opening price. Nothing was ordered. Check the order and place it again."]]);
+}
+// He goes to another page while the checks still run.
+T.done?.({}); await calm(); Object.assign(T, { sent: [], open: false }); modal.innerHTML = ""; ui.side = "SELL"; ui.limitPrice = "105";
+flow.reviewTrade(STOCK, "TCS", 10000, { qty: 10 }); location.pathname = "/portfolio"; await calm(); location.pathname = "/stocks/TCS";
+is("he left the page during the checks: no box over the next page", [T.sent.length, box(), T.ends.at(-1)], [0, "", "cancelled"]);
 // The morning of a split (data/splitDay.js): no order while the shares change.
 for (const orderType of ["LIMIT", "MARKET"]) {
   await tap({ t: { stop: "changing" }, ui: { orderType } });
   is(`the shares are changing, ${orderType}: he is told, nothing goes out`, [T.sent.length, box(), T.toasts], [0, "", ["error: changing"]]);
   await tap({ t: { stopSent: "look again" }, ui: { orderType } }); await press("#confirm-btn"); await calm();
   is(`the shares changed while the box was open, ${orderType}: not sent`, [T.sent.length, T.toasts], [0, ["error: look again"]]);
+  await tap({ t: { open: false, stopSent: "look again" }, ui: { orderType } }); await press("#confirm-btn"); await calm();
+  is(`the same with the market closed, ${orderType}: not sent, the button is free`, [T.sent.length, T.toasts, button.disabled], [0, ["error: look again"], false]);
 }
 await tap({ t: { price: 5000 }, ui: { limitPrice: "60" } });
 is("that morning the box has the price of now, not the one drawn before", box().includes("already above the market price (₹50.00)"), true);
@@ -158,7 +197,7 @@ const plan = await flow.checkForSteps(STOCK, "TCS", 10000, null, { qty: 3, short
 is("new look: a plan for its second step, nothing sent, no box", [plan?.path, plan?.limitPaise, T.sent.length, box()], ["limit", 9500, 0, ""]);
 ui.limitPrice = "105"; T.asked = [];
 // An order for the open gets the opening price. From 9:10 on that one is already being fixed.
-Object.assign(T, { open: false }); ui.orderType = "MARKET";
+Object.assign(T, { open: false, opensAt: null }); ui.orderType = "MARKET";
 for (const [openIn, words] of [[600, "the opening price"], [6, "the opening price"], [4, "the first price after the open"]]) {
   T.openIn = openIn;
   is(`${openIn} minutes before the open the step says`, (await flow.checkForSteps(STOCK, "TCS", 10000, null, { qty: 3, short: false, say: () => {} }))?.openPrice, words);

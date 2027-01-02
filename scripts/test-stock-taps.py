@@ -923,6 +923,7 @@ def order_paths(browser):
         box = ""
     check("market order: the Confirm box opens", "Confirm your buy" in box, box[:160] or page.evaluate(TOASTS))
     if box:
+        page.wait_for_timeout(400)      # the box takes no tap in its first 350 ms
         page.locator("#confirm-btn").tap()
         page.evaluate("() => document.querySelector('#confirm-btn')?.click()")
         page.wait_for_timeout(2500)
@@ -954,6 +955,7 @@ def order_paths(browser):
         box = ""
     check("limit order: the Confirm box opens and nothing is sent yet", "Confirm your limit buy" in box and placed(log) == before, box[:160] or page.evaluate(TOASTS))
     if box:
+        page.wait_for_timeout(400)
         page.locator("#confirm-btn").tap()
     page.wait_for_timeout(600)
     for _ in range(2):
@@ -1110,7 +1112,9 @@ def price_steps(browser):
             check("%s: the range stands under the price" % name, page.locator("#limit-range").inner_text() == want, page.locator("#limit-range").inner_text())
             page.fill("#limit-price-input", "1300.37")
             page.locator("#place-trade-btn").tap()
-            page.locator("#confirm-btn").tap(timeout=12000)
+            page.wait_for_selector("#confirm-btn", timeout=12000)
+            page.wait_for_timeout(400)
+            page.locator("#confirm-btn").tap()
             page.wait_for_timeout(1500)
             check("%s: the rounded price is sent" % name, [x.get("p_limit_price_paise") for x in sent] == [130000], sent)
         check("%s: no script errors" % name, not errors, errors[:2])
