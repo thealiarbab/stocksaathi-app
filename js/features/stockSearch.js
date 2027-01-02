@@ -428,6 +428,11 @@ function* indexSteps(list) {
   const compact = new Array(list.length);
   const symc = new Array(list.length);
   const words = new Array(list.length);
+  // Whole names and tickers of companies, and what a name starts with in whole words.
+  const names = new Map(), starts = new Map(), tickers = [];
+  const into = (map, key, id) => { const ids = map.get(key); if (!ids) map.set(key, [id]); else if (!ids.includes(id)) ids.push(id); };
+  const learn = (key, id) => into(names, key, id);
+  const learnStarts = (ws, id) => { for (let i = 2, s = ws[0]; i < ws.length; i++) into(starts, s += " " + ws[i - 1], id); };
   for (let id = 0; id < list.length; id++) {
     if (id % 100 === 99) yield;
     const it = list[id];
@@ -441,12 +446,19 @@ function* indexSteps(list) {
     const symClean = sym.replace(/[^a-z0-9]/g, "");
     if (symClean !== sym && it.kind !== "MF") add(symClean, id, 4);
     ws.forEach((w, i) => add(w.replace(/[.\-]/g, ""), id, i === 0 ? 3 : 2));
-    if (it.kind !== "EQUITY") {
-      // "Small Cap" and "Smallcap" are one word. Large cap funds were called bluechip funds.
-      for (const m of ws.join(" ").matchAll(/\b(small|mid|large) cap\b/g)) add(m[1] + "cap", id, 2);
-      for (const m of ws.join(" ").matchAll(/\bnifty(\d+)\b/g)) { add("nifty", id, 2); add(m[1], id, 2); }   // "Nifty100"
-      if (/^(?!.*\bmid).*\blarge ?cap\b/.test(ws.join(" "))) add("bluechip", id, 2);
-    }
+    if (it.kind === "EQUITY") {
+      learn(compact[id], id);
+      learnStarts(ws, id);
+      tickers.push([sym.includes("&") ? sym.replace(/&/g, "and").replace(/[^a-z0-9]/g, "") : symc[id], id]);
+    } else ws.forEach((w, i) => {
+      // "Small Cap" and "Smallcap" are one word, "Nifty100" is two. Large cap funds
+      // were called bluechip funds.
+      const cap = /^(small|mid|large)(cap)?$/.exec(w);
+      if (cap && (cap[2] || ws[i + 1] === "cap")) {
+        if (!cap[2]) add(cap[1] + "cap", id, 2);
+        if (cap[1] === "large" && !ws.some(x => x.startsWith("mid"))) add("bluechip", id, 2);
+      } else if (/^nifty\d/.test(w)) { add("nifty", id, 2); add(w.slice(5), id, 2); }
+    });
     const acro = ws.filter(w => !ACRO_SKIP.has(w)).map(w => w[0]).join("");
     if (acro.length >= 2 && acro.length <= 6 && it.kind !== "MF") add(acro, id, 1);
   }
@@ -470,18 +482,8 @@ function* indexSteps(list) {
     oldWords.push([id, ws]);
     for (const w of ws) if (!words[id].includes(w)) add(w, id, 2);
   }
-  // Whole names and tickers of companies, and what a name starts with in whole
-  // words. The name of today goes before one that was given up.
-  const names = new Map(), starts = new Map(), given = [];
-  const into = (map, key, id) => { const ids = map.get(key); if (!ids) map.set(key, [id]); else if (!ids.includes(id)) ids.push(id); };
-  const learn = (key, id) => into(names, key, id);
-  const learnStarts = (ws, id) => { for (let i = 2; i < ws.length; i++) into(starts, ws.slice(0, i).join(" "), id); };
-  for (let id = 0; id < list.length; id++) if (list[id].kind === "EQUITY") { learn(compact[id], id); learnStarts(words[id], id); }
-  for (let id = 0; id < list.length; id++) if (list[id].kind === "EQUITY") {
-    const key = nameWords(list[id].symbol).join("");
-    if (!names.has(key)) given.push([key, id]);
-  }
-  for (const [key, id] of given) learn(key, id);
+  // A name of today goes before a ticker, and both before a name that was given up.
+  for (const [key, id] of tickers) if (!names.has(key)) learn(key, id);
   for (const [id, ws] of oldWords) {
     const was = ws.join(" ");
     // "Career Point" is also how the name of its daughter starts: then both fit.

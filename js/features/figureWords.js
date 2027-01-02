@@ -11,7 +11,8 @@
 
 /** The typed words in one form: small letters, no signs. */
 export function norm(s) {
-  return english(s).replace(/\brupaye\b/g, "rupees").replace(THEN_UNDER, "under $1");
+  const t = english(s);
+  return / (?:se|ke) |\brupaye\b/.test(t) ? t.replace(/\brupaye\b/g, "rupees").replace(THEN_UNDER, "under $1") : t;
 }
 function english(s) {
   return String(s || "")
