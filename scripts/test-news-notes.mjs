@@ -103,5 +103,24 @@ ok("one event in other words is one", pair("RBI to issue new 10 and 20 rupee not
   ok("one company's sales at two papers are one", await say2([["Hero MotoCorp posts 19% growth in December sales", "Mint"], ["Hero MotoCorp December sales rise 19% to 5.44 lakh units, beat estimate", "The Hindu"]]), 1);
 }
 
+// The page of the old look: the first report does not name the share, the second one does.
+// "My holdings" still has it, and the list has the event once.
+{
+  const { setState } = await import("../js/state.js");
+  const { renderNews } = await import("../js/pages/news.js");
+  const h = ["Battery plant in Jamnagar opens in March with huge output", "Reliance Industries battery plant in Jamnagar opens in March with huge output"];
+  const two = h.map((x, i) => ({ h: x, s: "", src: ["Mint", "The Hindu"][i], u: `https://example.test/r${i}`, ts: Date.now() - i * 1000 }));
+  globalThis.fetch = async (url) => (String(url).startsWith("/api/news") ? json({ ok: true, items: two }) : new Response("", { status: 404 }));
+  globalThis.IntersectionObserver = class { observe() {} disconnect() {} unobserve() {} };
+  localStorage.setItem("ss.accounts.v1", JSON.stringify([{ id: "u1", username: "x", displayName: "X" }])); localStorage.setItem("ss.session.v1", JSON.stringify({ userId: "u1" }));
+  setState((s) => ({ ...s, holdings: { RELIANCE: { qty: 1, avgPricePaise: 100000 } } }));
+  await (await import("../js/data/news.js")).getNews({ limit: 1000, force: true });   // the stories above are still kept for a minute
+  document.createElement = () => ({ set textContent(t) { this.innerHTML = t; }, innerHTML: "" });
+  const main = { innerHTML: "", querySelector: () => null, querySelectorAll: () => [] };
+  renderNews(main);
+  for (let i = 0; i < 100 && !/My holdings \(1\)/.test(main.innerHTML); i++) await new Promise((r) => setTimeout(r, 20));
+  ok("old look: the share held has its report, the list the event once", main.innerHTML.match(/(?:All news|My holdings) \(\d+\)/g), ["All news (1)", "My holdings (1)"]);
+}
+
 say(`Saathi's notes on stories: ${n} checks passed`);
 process.exit(0);
