@@ -32,6 +32,7 @@ and checks that a tap is answered at once and survives the page's own redraws:
 TAPS_PORT picks the local port (default 7392). Exit code 1 on any failure.
 """
 import datetime
+from decimal import Decimal, ROUND_HALF_UP
 import json
 import os
 import re
@@ -1613,7 +1614,7 @@ def fund_rules(browser):
         # The page's clock stands on 29 December 2026: count from the day of the real list instead.
         made = json.loads((ROOT / "js/data/mfFull.meta.json").read_text(encoding="utf-8"))["generated_at"]
         came = page.evaluate("async (made) => (await import('/js/data/universeLoader.js')).refreshFundList(Date.parse(made) + 86400000)", made)
-        new = "{:,.2f}".format(both["nav"] + 1.5)
+        new = str((Decimal(str(round(both["nav"] + 1.5, 4)))).quantize(Decimal("0.01"), ROUND_HALF_UP))   # half a paisa goes up, as on the page
         for _ in range(25):   # a busy PC needs more than a moment
             page.wait_for_timeout(200)
             if new.replace(",", "") in page.locator(".s2-price .big, .price-block .price").first.inner_text().replace("\n", "").replace(",", ""):
