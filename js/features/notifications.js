@@ -52,12 +52,14 @@ async function uid(client) {
   } catch { return null; }
 }
 
-// Before the first read, not after it: a read that failed is tried again on the next focus.
+// Before the first read, not after it: a read that failed is tried again on the
+// next focus and when the internet is back.
 let _focusHooked = false;
 function readOnFocus() {
   if (_focusHooked) return;
   _focusHooked = true;
   window.addEventListener("focus", () => loadInbox({ force: true }));
+  window.addEventListener("online", () => loadInbox({ force: true }));
 }
 
 /** Load the newest 50 and start listening. Safe to call repeatedly. */

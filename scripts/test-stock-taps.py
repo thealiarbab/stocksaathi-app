@@ -5135,6 +5135,87 @@ def changed_guides(browser):
     ctx.close()
 
 
+def bell_after_failure(browser):
+    print("\n-- the bell: a first read that failed is made up for, both looks")
+    note = lambda i, title: {"id": "b%d" % i, "kind": "order_filled", "category": "orders", "title": title, "body": "Its text.", "url": "/stocks/TCS",
+                             "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 600 * i)), "read_at": None}
+    for look2 in (1, 0):
+        look = "new look" if look2 else "old look"
+        for how in ("online", "focus"):
+            ctx = new_context(browser, BASE, 360, 740)
+            ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+            up = []
+            ctx.route(lambda u: "/rest/v1/notifications" in u, lambda r: json_route(r, [note(1, "Buy 3 TCS filled"), note(2, "Buy 1 ITC filled")]) if up else r.abort())
+            page = ctx.new_page()
+            page.errors = []
+            page.on("pageerror", lambda e: page.errors.append(str(e)[:200]))
+            page.goto(BASE + "/portfolio", wait_until="domcontentloaded")
+            page.wait_for_selector("#nav-bell", timeout=25000)
+            page.wait_for_timeout(3000)
+            check("%s, %s: no number while nothing could be read" % (look, how), page.locator(".nav-bell-n").count() == 0)
+            if how == "online":
+                ctx.set_offline(True)
+                page.wait_for_timeout(300)
+                up.append(1)
+                ctx.set_offline(False)
+            else:
+                up.append(1)
+                page.evaluate("window.dispatchEvent(new Event('focus'))")
+            try:
+                page.wait_for_selector(".nav-bell-n", timeout=10000)
+            except Exception:
+                pass
+            got = page.locator(".nav-bell-n").all_inner_texts()
+            check("%s, %s: the number comes without a reload" % (look, how), got == ["2"], got)
+            if how == "online":
+                page.locator("#nav-bell").click()
+                page.wait_for_selector("text=Buy 3 TCS filled", timeout=10000)
+                page.wait_for_timeout(500)
+                shot(page, "bell-%d" % look2)
+                check(look + ": and the list is there", page.locator("text=Buy 1 ITC filled").count() >= 1)
+            check("%s, %s: no script errors" % (look, how), not page.errors, page.errors)
+            ctx.unroute_all(behavior="ignoreErrors")
+            ctx.close()
+
+
+def logout_other_tab(browser):
+    print("\n-- log out in one tab without internet: the other tab goes to the login page, both looks")
+    for look2 in (1, 0):
+        look = "new look" if look2 else "old look"
+        for slow in (False, True):
+            name = look + (", a line that hangs" if slow else ", no line")
+            ctx = new_context(browser, BASE, 360, 740)
+            ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+            a, b = ctx.new_page(), ctx.new_page()
+            errors, held = [], []
+            for p, where in ((a, "/settings"), (b, "/portfolio")):
+                p.on("pageerror", lambda e: errors.append(str(e)[:200]))
+                p.goto(BASE + where, wait_until="domcontentloaded")
+                p.wait_for_function("(s) => s ? document.querySelector(s) : document.querySelector('#main').innerText.includes('HDFC')", arg="#logout-btn2" if p is a else "", timeout=25000)
+            b.evaluate("import('/js/pages/login.js')")      # the page a real visit has in its store
+            b.wait_for_timeout(1500)
+            ctx.route(re.compile(r"uistub\.supabase\.test|/sb/|/api/"), lambda r: held.append(r) if slow else r.abort())
+            a.bring_to_front()
+            a.locator("#logout-btn2").click()
+            a.wait_for_timeout(600)
+            if a.locator(".choice-go, [data-choice=yes], #choice-ok").count():
+                a.locator(".choice-go, [data-choice=yes], #choice-ok").first.click()
+            try:
+                b.wait_for_function("() => location.pathname === '/login'", timeout=25000)
+            except Exception:
+                pass
+            b.wait_for_timeout(800)
+            shot(b, "logout-other-%d-%d" % (look2, slow))
+            at = b.evaluate("[location.pathname, !!document.querySelector('#l-handle'), !!localStorage.getItem('ss.sb.session.v1')]")
+            check(name + ": the other tab is on the login page", at[0] == "/login" and at[1] and not at[2], at)
+            check(name + ": nothing of the student is left on it", "Aarav" not in b.evaluate("document.body.innerText"))
+            a.wait_for_timeout(500)
+            check(name + ": the first tab is signed out too", a.evaluate("location.pathname") != "/settings", a.evaluate("location.pathname"))
+            check(name + ": no script errors", not errors, errors)
+            ctx.unroute_all(behavior="ignoreErrors")
+            ctx.close()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     srv = start_server(ROOT, PORT)
@@ -5143,7 +5224,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old, watch_gone_old, watch_gone_new, explore_gone_fund, watchlist_late, search_over_answer, search_words, search_chips, news_once, crash_replays, changed_guides):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins, google_password, google_password_old, watch_gone_old, watch_gone_new, explore_gone_fund, watchlist_late, search_over_answer, search_words, search_chips, news_once, crash_replays, changed_guides, bell_after_failure, logout_other_tab):
                 if not only or part.__name__ in only:
                     # A part that stops in the middle counts as a fault; the others still run.
                     try:
