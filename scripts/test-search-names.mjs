@@ -63,7 +63,8 @@ const labels = (q) => find(q).chips.map((c) => c.label);
 for (const [q, sym] of [["nse", "NSE"], ["nse share price", "NSE"], ["bse", "BSE"], ["bse share price", "BSE"], ["max healthcare", "MAXHEALTH"], ["indian bank", "INDIANB"], ["bank of india", "BANKINDIA"],
   ["oil india", "OIL"], ["max financial services", "MFSL"], ["indian energy exchange", "IEX"], ["aster dm quality care", "ASTERDM"], ["indian bank share price", "INDIANB"], ["what is the price of bank of india", "BANKINDIA"],
   ["inox india", "INOXINDIA"], ["urban company", "URBANCO"], ["are&m", "ARE&M"], ["d-link india", "DLINKINDIA"], ["taj", "INDHOTEL"], ["taj hotels", "INDHOTEL"],
-  ["gujarat gas", "GUJENERGY"], ["visa steel", "VISACHROME"], ["swan energy", "SWANCORP"], ["suven pharma", "COHANCE"], ["maharashtra scooters", "BAJAJNIV"], ["gujgasltd", "GUJENERGY"]])
+  ["gujarat gas", "GUJENERGY"], ["visa steel", "VISACHROME"], ["swan energy", "SWANCORP"], ["suven pharma", "COHANCE"], ["maharashtra scooters", "BAJAJNIV"], ["gujgasltd", "GUJENERGY"],
+  ["infosys limited", "INFY"], ["itc ltd", "ITC"], ["borosil limited", "BOROLTD"], ["alembic limited", "ALEMBICLTD"], ["share india securities share price", "SHAREINDIA"]])
   check(`${q} is ${sym}`, () => { assert.equal(first(q), sym); assert.ok(find(q).strong, "Enter does not open it"); });
 check("jain irrigation systems is the ordinary share", () => assert.equal(first("jain irrigation systems"), "JISLJALEQS"));
 check("icici prudential life", () => assert.equal(first("icici prudential life"), "ICICILIFE"));

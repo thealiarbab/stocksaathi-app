@@ -513,14 +513,16 @@ const AFTER = /^(?:share|stock|price|rate|today|now|live|current)$/;
  *  of its name: { words, ids, whole, asPrice }, or null. Such a name
  *  goes before filler, industry and figure words: "Bank of India", "NSE". */
 function companyName(ix, qn) {
-  const typed = nameWords(qn), bare = typed.slice();
-  while (bare.length > 1 && AFTER.test(bare[bare.length - 1])) bare.pop();
-  while (bare.length > 1 && BEFORE.test(bare[0])) bare.shift();
-  for (const words of bare.length < typed.length ? [typed, bare] : [typed]) {
+  const typed = nameWords(qn), ltd = /\b(?:limited|ltd)\b/.test(qn), forms = [typed];
+  let bare = typed;
+  const less = (off, rest) => { const was = bare; while (bare.length > 1 && off(bare)) bare = rest(bare); if (bare !== was) forms.push(bare); };
+  less((w) => AFTER.test(w[w.length - 1]), (w) => w.slice(0, -1));
+  less((w) => BEFORE.test(w[0]), (w) => w.slice(1));      // after that: "Share India Securities share price"
+  for (const words of forms) {
     // "Blue chip" is a size, and the ticker of a tiny company.
     if (!words.join(" ").replace(IN_FUND_NAMES, "").trim()) continue;
     const ids = ix.names.get(words.join("")), asPrice = words !== typed;
-    if (ids && (words.length > 1 || STOP.has(words[0]) || SECTOR_WORDS.some(([re]) => words[0].match(re)?.[0] === words[0]))) return { words, ids, whole: true, asPrice };
+    if (ids && (words.length > 1 || ltd || STOP.has(words[0]) || SECTOR_WORDS.some(([re]) => words[0].match(re)?.[0] === words[0]))) return { words, ids, whole: true, asPrice, both: words.length === 1 && !ltd && !STOP.has(words[0]) };
     const begin = !ids && words.length > 1 && ix.starts.get(words.join(" "));
     if (begin) return { words, ids: begin, whole: false, asPrice };
   }
@@ -664,7 +666,7 @@ export function search(query, list, opts = {}) {
   const named = companyName(ix, qn);
   // "Oil" is an industry and the ticker of one big company: that one comes first
   // in the list of the industry.
-  const both = named?.words.length === 1 && !STOP.has(named.words[0]);
+  const both = !!named?.both;
   const u = named && !both ? { ...PLAIN, rest: named.words.join(" "), sharesOnly: named.asPrice } : understand(qn, isFundName(ix, qn));
   res.chips = u.chips.slice();
   res.note = u.note;
