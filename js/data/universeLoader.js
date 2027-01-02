@@ -207,13 +207,24 @@ export function ensureMfUniverseLoaded() {
   return _mfLoadPromise;
 }
 
-// 5.7 MB fail now and then on a weak line. Asked three times more, and the
-// pages draw the funds at "ss:mf-universe-loaded".
+// 5.7 MB fail now and then on a weak line. Asked three times more on each
+// page; the funds are drawn at "ss:mf-universe-loaded", which also comes when
+// a later try brings them. The promise of the first one says false by then.
 const FUNDS_AGAIN_MS = [3000, 10000, 30000];
 let _fundsAgain = 0, _fundsTimer = null;
 function _askFundsAgain() {
   if (_fundsTimer || _fundsAgain >= FUNDS_AGAIN_MS.length || typeof document === "undefined") return;
+  if (!_fundsAgain) window.addEventListener("ss:navigate", () => { _fundsAgain = 0; }, { once: true });
   _fundsTimer = setTimeout(() => { _fundsTimer = null; ensureMfUniverseLoaded(); }, FUNDS_AGAIN_MS[_fundsAgain++]);
+}
+
+/** Asks for the fund list and calls draw() whenever it comes in. Returns the
+ *  function that ends it. */
+export function onFundList(draw) {
+  const came = () => draw();
+  window.addEventListener("ss:mf-universe-loaded", came);
+  ensureMfUniverseLoaded();
+  return () => window.removeEventListener("ss:mf-universe-loaded", came);
 }
 
 // A page left open overnight has the list of the day before. The list is made

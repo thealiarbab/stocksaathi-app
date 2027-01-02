@@ -1292,7 +1292,16 @@ def fund_list_again(browser):
         name = "new look" if look2 else "old look"
         for other in (False, True):
             how = "comes through someone else" if other else "fails once"
-            ctx = new_context(browser, BASE, 360, 740, log={})
+            sent = []
+
+            def on_rpc(rpc, route):
+                if rpc not in PLACE:
+                    return False
+                sent.append(route.request.post_data_json or {})
+                json_route(route, {"message": "Test refusal"}, 400)
+                return True
+
+            ctx = new_context(browser, BASE, 360, 740, log={}, on_rpc=on_rpc)
             if look2:
                 ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
             asked = []
@@ -1311,6 +1320,13 @@ def fund_list_again(browser):
                     break
                 page.wait_for_timeout(200)
             page.wait_for_timeout(700)
+            if not look2:
+                # He types an amount and taps before the price is there.
+                page.fill("#mf-amount-input", "1234")
+                page.evaluate("() => { document.activeElement?.blur(); document.querySelector('#mf-invest-btn').click(); }")
+                page.wait_for_timeout(300)
+                said = page.evaluate(TOASTS)
+                check("%s: the list %s, without a price nothing is sent" % (name, how), not sent and any("NAV not available" in x for x in said), [sent, said])
             if other:
                 page.evaluate("async () => (await import('/js/data/universeLoader.js')).ensureMfUniverseLoaded()")
             shown = ""
@@ -1321,8 +1337,40 @@ def fund_list_again(browser):
                 page.wait_for_timeout(250)
             check("%s: the list %s, the NAV comes by itself" % (name, how), "₹" in shown, [shown, len(asked)])
             check("%s: the list %s, it is not asked for without end" % (name, how), len(asked) == 2, len(asked))
+            if not look2:
+                box = page.evaluate("() => ['#mf-amount-display', '#mf-units-estimate'].map((s) => document.querySelector(s).textContent.trim())")
+                box = [page.input_value("#mf-amount-input")] + box
+                check("%s: the list %s, the typed amount stays" % (name, how), box[:2] == ["1234", "₹1,234.00"] and box[2] != "—", box)
+                page.evaluate("() => document.querySelector('#mf-invest-btn').click()")
+                page.wait_for_timeout(1500)
+                check("%s: the list %s, the order is the typed amount" % (name, how), len(sent) == 1 and sent[0].get("p_amount_paise") == 123400, sent)
+                check("%s: the list %s, a refusal leaves the amount" % (name, how), page.input_value("#mf-amount-input") == "1234")
             check("%s: the list %s, no script errors" % (name, how), not errors, errors[:2])
             ctx.close()
+    # Names on More and Lately, drawn before the list came.
+    for view in ("lately", "more"):
+        ctx = new_context(browser, BASE, 360, 740, log={}, trades=[ui_stub.trade(1, "MF_119511", "BUY", 10, 5000, datetime.datetime.now(datetime.timezone.utc).isoformat())])
+        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+        tries = []
+
+        def first_fails(r):
+            tries.append(1)
+            r.abort() if len(tries) == 1 else r.continue_()
+
+        ctx.route(re.compile(r"/mfFull(?!\.meta)[^/]*\.json"), first_fails)
+        page = ctx.new_page()
+        page.goto(BASE + "/portfolio?view=" + view, wait_until="domcontentloaded")
+        has = "() => /119511/.test(document.querySelector('#main')?.innerText || '')"
+        code = named = False
+        for _ in range(100):
+            now = page.evaluate(has)
+            code = code or now
+            if code and not now:
+                named = True
+                break
+            page.wait_for_timeout(200)
+        check("new look, %s: the fund has its name once the list is there" % view, named and len(tries) == 2, [code, named, len(tries), page.evaluate("() => document.querySelector('#main').innerText.slice(0, 300)")])
+        ctx.close()
 
 
 def fund_chart_missing(browser):

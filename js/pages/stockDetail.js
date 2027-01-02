@@ -1918,6 +1918,7 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
       }
       ui.side = btn.dataset.side;
       ui.qty = inst.kind === "MF" ? 0.5 : 1;
+      ui.mfTyped = null;
       render(inst, symbol);
     });
   });
@@ -2001,9 +2002,12 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
   // Live-update the units estimate + total as the user types in the
   // amount field. Approx-units math uses curPrice (paise) which for MFs
   // is set from inst.nav by the universeLoader fix.
+  // What he typed stays his amount: a redraw (the fund list, a price) used to
+  // put the suggested one back into the box, and the next tap ordered that.
   const mfAmt = main.querySelector("#mf-amount-input");
   if (mfAmt) {
     const updateEstimate = () => {
+      ui.mfTyped = { side: "BUY", text: mfAmt.value };
       const amount = parseFloat(mfAmt.value) || 0;
       const navRupees = curPrice > 0 ? curPrice / 100 : 0;
       const units = navRupees > 0 ? (amount / navRupees).toFixed(4) : "—";
@@ -2016,7 +2020,7 @@ function attachListeners(main, inst, symbol, curPrice, holding, chartOhlc, sessi
     on(mfAmt, "input", updateEstimate);
   }
   const mfRedeem = main.querySelector("#mf-redeem-input");
-  if (mfRedeem) on(mfRedeem, "input", () => paintHeadsUp(main, inst, symbol, curPrice));
+  if (mfRedeem) on(mfRedeem, "input", () => { ui.mfTyped = { side: "SELL", text: mfRedeem.value }; paintHeadsUp(main, inst, symbol, curPrice); });
 
   // MF Invest button — converts ₹ amount → unit count at current NAV,
   // then routes through the standard reviewTrade flow with that unit count.
@@ -2617,7 +2621,9 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
   // Approx units estimate at current NAV — informative only; actual units
   // get allotted at the day-end NAV after AMC processing.
   const navRupees = curNavPaise > 0 ? curNavPaise / 100 : 0;
-  const approxUnits = navRupees > 0 ? (defaultAmount / navRupees).toFixed(4) : "—";
+  const typed = ui.mfTyped?.side === ui.side ? ui.mfTyped.text : null;
+  const amount = typed != null ? parseFloat(typed) || 0 : defaultAmount;
+  const approxUnits = navRupees > 0 ? (amount / navRupees).toFixed(4) : "—";
 
   return `
     <div class="trade-head" style="margin-bottom: var(--sp-3);">
@@ -2636,7 +2642,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
       <div style="margin-bottom: var(--sp-3);">
         <label class="label" for="mf-amount-input">Amount (₹)</label>
         <input class="input" id="mf-amount-input" type="number" min="${holding ? minMore : minInitial}" step="${amtStep}"
-          value="${defaultAmount}" placeholder="min ₹${holding ? minMore : minInitial}" inputmode="decimal" />
+          value="${escapeAttr(typed ?? defaultAmount)}" placeholder="min ₹${holding ? minMore : minInitial}" inputmode="decimal" />
         <div class="dim text-xs" style="margin-top: 4px;">
           ${holding ? `Min ₹${minMore} additional purchase.` : `Min ₹${minInitial} first investment, ₹${minMore} additional.`}
         </div>
@@ -2644,7 +2650,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
       <div class="order-summary">
         <div class="row"><span>NAV</span><span class="num">${curNavPaise ? formatRupees(curNavPaise) : "—"}</span></div>
         <div class="row"><span>Approx units</span><span class="num dim" id="mf-units-estimate">${approxUnits}</span></div>
-        <div class="row total"><span>Investment</span><span class="num" id="mf-amount-display">${formatPrice(defaultAmount * 100)}</span></div>
+        <div class="row total"><span>Investment</span><span class="num" id="mf-amount-display">${formatPrice(Math.round(amount * 100))}</span></div>
       </div>
       ${huHtml}
       <button class="btn btn-block btn-buy" id="mf-invest-btn">${holding ? "Invest More" : "Invest"}</button>
@@ -2655,7 +2661,7 @@ function renderMfInvestBox(inst, symbol, curNavPaise, holding, huHtml = "") {
       <div style="margin-bottom: var(--sp-3);">
         <label class="label" for="mf-redeem-input">Redeem amount (₹)</label>
         <input class="input" id="mf-redeem-input" type="number" min="${smallStart ? 1 : 100}" step="${amtStep}"
-          value="${holding && curNavPaise ? Math.floor(holding.qty * curNavPaise / 100) : 0}" inputmode="decimal" />
+          value="${escapeAttr(typed ?? (holding && curNavPaise ? Math.floor(holding.qty * curNavPaise / 100) : 0))}" inputmode="decimal" />
         <div class="dim text-xs" style="margin-top: 4px; line-height: 1.5;">
           ${/equity|elss|small cap|mid cap|flexi cap|focused/i.test(cat) ? "1% exit load if redeemed within 1 year. " : ""}
           Money credited T+1 (liquid) to T+3 (equity) business days.
