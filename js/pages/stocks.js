@@ -1645,16 +1645,14 @@ export function renderStocks(main) {
         if (onlyMeansFunds(q)) { suggest.hide(); searchEl.blur(); showGoals(); return; }
         if (!showAll && r?.strong && r.results[0]) { go("/stocks/" + encodeURIComponent(r.results[0].symbol)); return; }
         const inTab = applyFilters(source(), { ...filter, q }, getState(), quoteCache);
-        if (!inTab.length && !r?.results?.length && !r?.unread && q.split(/\s+/).length >= 2) {
-          // The fund list is still on its way: it may be a fund's name, not a question.
-          if (!waited && !isMfUniverseLoaded() && !_fundsFailed) {
-            await Promise.race([ensureMfUniverseLoaded(), new Promise((done) => setTimeout(done, 4000))]);
-            if (cancelled || filter.q.trim() !== q || aiSearchLoading) return;
-            return submit(q, searchStocks(q, getAllInstruments(), { filter: it => inFundSearch(it, q), priceOf: sym => livePrice(sym, quoteCache), changeOf: sym => liveChangePct(sym, quoteCache) }), showAll, true);
-          }
-          runAiSearch(q, render, showGoals);
-          return;
+        const words = q.split(/\s+/).length;
+        // The fund list is still on its way: it may be a fund's name, not a question or some other company.
+        if (!waited && words >= 2 && (r?.partial || (!r?.results?.length && !r?.unread)) && !isMfUniverseLoaded() && !_fundsFailed) {
+          await Promise.race([ensureMfUniverseLoaded(), new Promise((done) => setTimeout(done, 4000))]);
+          if (cancelled || filter.q.trim() !== q || aiSearchLoading) return;
+          return submit(q, searchStocks(q, getAllInstruments(), { filter: it => inFundSearch(it, q), priceOf: sym => livePrice(sym, quoteCache), changeOf: sym => liveChangePct(sym, quoteCache) }), showAll, true);
         }
+        if (!inTab.length && !r?.results?.length && !r?.unread && words >= 2) { runAiSearch(q, render, showGoals); return; }
         suggest.hide();
         searchEl.blur();
         // "uti nifty 50" names funds: the tab with most of them opens, and other

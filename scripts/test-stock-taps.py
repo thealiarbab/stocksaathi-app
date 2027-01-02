@@ -4369,7 +4369,7 @@ def watchlist_late(browser):
                 r.fallback()
             rows = '#stocks-grid-host [data-sym]' if tab else '[data-m2-watch] .m2-wrow'
             try:
-                page.wait_for_function("([s, n]) => [...document.querySelectorAll(s)].filter((e) => e.offsetWidth).length === n", arg=[rows, 4 if tab else 3], timeout=15000)
+                page.wait_for_function("([s, n]) => [...document.querySelectorAll(s)].filter((e) => e.offsetWidth).length === n", arg=[rows, 4 if tab else 3], timeout=4000)     # before the next price poll, which draws Explore too
             except Exception:
                 pass
             n = page.evaluate("(s) => [...document.querySelectorAll(s)].filter((e) => e.offsetWidth).length", rows)
@@ -5074,32 +5074,34 @@ def search_enter(browser):
         check(name + ": no script errors", not page.errors, page.errors)
         page.context.close()
 
-        ctx = new_context(browser, BASE, 360, 740)
-        ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
-        ctx.route(re.compile(r"/api/ai\?op=search-snapshot"), lambda r: r.continue_())
-        page = ctx.new_page()
-        asked, held, errors = [], [], []
-        ctx.route(re.compile(r"/api/ai\?op=market-search"), lambda r: (asked.append(1), json_route(r, PHONES)))
-        page.on("pageerror", lambda e: errors.append(str(e)[:200]))
-        page.route(re.compile("mfFull"), lambda r: r.fallback() if getattr(page, "go", 0) else held.append(r))
-        page.goto(BASE + "/stocks", wait_until="domcontentloaded")
-        page.wait_for_selector("#stocks-search", timeout=45000)
-        until(page, "async () => (await import('/js/data/universeLoader.js')).getAllInstruments().length > 1500 && (await import('/js/features/stockSearch.js')).searchSnapshotReady()", timeout=45000)
-        page.wait_for_timeout(800)
-        _write(page, "parag parikh flexi cap", enter=True)
-        check(name + ": a fund's name before the list is here is no question for Saathi", not asked and bool(held), [len(asked), len(held)])
-        page.go = 1
-        for r in held:
-            r.fallback()
-        try:
-            page.wait_for_function("() => location.pathname.startsWith('/stocks/MF_') || /Parag Parikh Flexi/i.test(document.querySelector('#stocks-grid-host [data-sym]')?.innerText || '')", timeout=15000)
-        except Exception:
-            pass
-        at = page.evaluate("[location.pathname, document.querySelector('#stocks-grid-host [data-sym]')?.innerText || '']")
-        shot(page, "enter-late-fund-%d" % look2)
-        check(name + ": it opens when the list comes", at[0].startswith("/stocks/MF_") or "Parag Parikh Flexi" in at[1], at)
-        check(name + ": and no AI was asked, no script errors", not asked and not errors, [asked, errors])
-        ctx.close()
+        # The first has a word of a company in it, the second none.
+        for fund in ("franklin india flexi cap", "canara robeco large cap"):
+            ctx = new_context(browser, BASE, 360, 740)
+            ctx.add_init_script("try { localStorage.setItem('ss.ui2', '%d'); } catch (e) {}" % look2)
+            ctx.route(re.compile(r"/api/ai\?op=search-snapshot"), lambda r: r.continue_())
+            page = ctx.new_page()
+            asked, held, errors = [], [], []
+            ctx.route(re.compile(r"/api/ai\?op=market-search"), lambda r: (asked.append(1), json_route(r, PHONES)))
+            page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+            page.route(re.compile("mfFull"), lambda r: r.fallback() if getattr(page, "go", 0) else held.append(r))
+            page.goto(BASE + "/stocks", wait_until="domcontentloaded")
+            page.wait_for_selector("#stocks-search", timeout=45000)
+            until(page, "async () => (await import('/js/data/universeLoader.js')).getAllInstruments().length > 1500 && (await import('/js/features/stockSearch.js')).searchSnapshotReady()", timeout=45000)
+            page.wait_for_timeout(800)
+            _write(page, fund, enter=True)
+            check(name + ", " + fund + ": a fund's name before the list is here is no question for Saathi", not asked and bool(held), [len(asked), len(held)])
+            page.go = 1
+            for r in held:
+                r.fallback()
+            try:
+                page.wait_for_function("(f) => location.pathname.startsWith('/stocks/MF_') || new RegExp(f, 'i').test(document.querySelector('#stocks-grid-host [data-sym]')?.innerText || '')", arg=fund, timeout=15000)
+            except Exception:
+                pass
+            at = page.evaluate("[location.pathname, document.querySelector('#stocks-grid-host [data-sym]')?.innerText || '']")
+            shot(page, "enter-late-fund-%d" % look2)
+            check(name + ", " + fund + ": it opens when the list comes", at[0].startswith("/stocks/MF_") or fund in at[1].lower(), at)
+            check(name + ", " + fund + ": and no AI was asked, no script errors", not asked and not errors, [asked, errors])
+            ctx.close()
 
 
 def search_chips(browser):
