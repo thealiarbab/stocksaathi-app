@@ -50,11 +50,24 @@ check("the search in the tab finds it by name and ticker, and nothing else does"
   assert.deepEqual(list("name", "vanished"), ["VANISHED"]);
   assert.deepEqual(list("name", "infosys"), ["INFY"]);
 });
+{
+  const { FEATURED_MFS } = await import("../js/data/curated.js"), was = FEATURED_MFS[0].symbol;
+  check("a fund known from the start that left the fund list stands once, with its name", () => {
+    assert.deepEqual(list("name", "", [was, "TCS"]), ["TCS", was]);
+    assert.equal(loader.getInstrument(was).name, FEATURED_MFS[0].name);
+  });
+}
 check("the other tabs do not show it", () => assert.ok(!applyFilters(loader.getAllInstruments(), { q: "", sector: "all", kind: "EQUITY", sort: "name" }, { watchlist }, {}).some((i) => i.symbol === "AGONE")));
 
-const { watchedNames, watchedRows, watchedSet } = await import("../js/data/watched.js");
+const { watchedEver, watchedNames, watchedRows, watchedSet } = await import("../js/data/watched.js");
 check("the number beside Watchlist is the number of rows", () => { assert.equal(watchedSet(watchlist).size, 7); assert.equal(watchedRows(watchlist).length, 7); assert.equal(list().length, 7); });
 check("the star of a renamed share takes off both names", () => assert.deepEqual(watchedNames(watchlist, "ETERNAL"), ["ZOMATO", "ETERNAL"]));
+
+check("the star on the page of the old name goes by both names", () => { assert.deepEqual(watchedNames(["ETERNAL"], "ZOMATO"), ["ETERNAL"]); assert.deepEqual(watchedNames(watchlist, "ZOMATO"), ["ZOMATO", "ETERNAL"]); });
+check("news and the chart's list go by the name of today", () => {
+  assert.deepEqual(watchedEver(["ZOMATO", "TCS"]), ["ZOMATO", "TCS", "ETERNAL"]);
+  for (const f of ["js/pages/news.js", "js/pages/news/view2.js", "js/pages/stock/fullChart.js"]) { assert.match(src(f), /watched(?:Ever|Rows)\((?:getState\(\)|state)\.watchlist\)/); assert.doesNotMatch(src(f), /watchlist \|\| \[\]/); }
+});
 
 const { goneRow } = await import("../js/pages/stocks/goneRow.js");
 const { watchInner2, cardFp2, marketsView2 } = await import("../js/pages/stocks/view2.js");
@@ -69,6 +82,7 @@ check("Explore's watchlist says it too", () => { const html = watchInner2({ inst
 
 // ---- What the page does with the rows
 const page = src("js/pages/stocks.js"), more = src("js/pages/more.js");
+check("Explore draws its watchlist anew when other rows belong there", () => assert.match(page, /sync\(root\.querySelector\("\[data-m2-watch\]"\), e\.watch\.list,/));
 check("no count goes by the raw list", () => { for (const s of [page, more]) assert.doesNotMatch(s, /watchlist(?: \|\| \[\]\))?\)?\.length \|\| ""|Watchlist \(\$\{state\.watchlist\.length|watchlist: state\.watchlist\.length|total: state\.watchlist\.length/); });
 check("no observer and no price for a row that is gone", () => {
   assert.doesNotMatch(page, /querySelectorAll\("\.stock-card\[data-sym\]"\)/);

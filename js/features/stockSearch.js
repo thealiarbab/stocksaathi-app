@@ -530,12 +530,14 @@ function companyName(ix, qn) {
   return null;
 }
 
+const TODAY = new Set(["today", "aaj"]);
 // "sbi small cap", "uti nifty 50", "nifty 100 quality 30": with a fund or ETF that carries all the words.
 function isFundName(ix, qn) {
   if (FUND_WORDS.test(qn)) return true;
   if (/\b(stocks?|shares?|equit(y|ies)|compan(y|ies))\b/.test(qn) || !/\b((small|mid|large) ?caps?|blue ?chips?|nifty ?\d+|sensex)\b/.test(qn)) return false;
-  const words = qn.replace(/\bnifty(\d+)\b/g, "nifty $1").replace(IN_FUND_NAMES, oneWord).split(" ").filter(w => !STOP.has(w));
-  const own = words.filter(w => !/^((small|mid|large)cap|bluechip|nifty|sensex|\d+)$/.test(w)).join(" ");
+  const words = qn.replace(/\bnifty(\d+)\b/g, "nifty $1").replace(IN_FUND_NAMES, oneWord).split(" ").filter(w => !STOP.has(w) && !TODAY.has(w));
+  // The number of the index itself is nothing of its own, the 150 in "nifty midcap 150" is.
+  const own = words.join(" ").replace(/\bnifty \d+\b/g, "nifty").split(" ").filter(w => !/^((small|mid|large)cap|bluechip|nifty|50|sensex|30)$/.test(w)).join(" ");
   if (!own || !SECTOR_WORDS.reduce((s, [re]) => s.replace(new RegExp(re.source, "g"), " "), own).trim()) return false;
   const withWord = words.map((w) => {
     const p = ix.vocab.get(w) || [], ids = new Set();
@@ -680,8 +682,8 @@ export function search(query, list, opts = {}) {
   let tokens = u.rest.replace(/\btoday s\b/g, "today").split(" ").map(w => w.replace(/^[.\-]+|[.\-]+$/g, "")).filter(Boolean);
   const raw = tokens.slice();
   tokens = tokens.filter(w => (named && !both ? w !== "and" : !STOP.has(w)));
-  // "Stocks under 100 today": a name only alone ("today" finds TV Today).
-  if (!named && (raw.length > 1 || res.chips.length)) tokens = tokens.filter(w => w !== "today" && w !== "aaj");
+  // "Stocks under 100 today": a name only alone ("today", "india today": TV Today).
+  if (!named && (raw.length > 1 || res.chips.length) && !/^(?:india today|today tv)$/.test(raw.join(" "))) tokens = tokens.filter(w => !TODAY.has(w));
   // Only sector words left → it's a sector filter ("it stocks under 500"). Funds are
   // in no industry, it stands in their names: "pharma etf".
   const aTheme = !!u.kind && tokens.every(w => /^(?:gold|silver|psu|private)$/.test(w) || SECTOR_WORDS.some(([re]) => w.match(re)?.[0] === w));

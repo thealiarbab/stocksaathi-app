@@ -9,6 +9,7 @@ import { icon } from "../../components/icons.js";
 import { openSheet, openPickSheet } from "../../components/pickSheet.js";
 import { fundRowName } from "../../data/funds.js";
 import { getState } from "../../state.js";
+import { watchedRows } from "../../data/watched.js";
 import { getInstrument, getAllInstruments } from "../../data/universe.js";
 import { getQuote, getCachedQuotes, historyNow, subscribeToQuotes, _sliceYtd } from "../../data/marketData.js";
 import { marketStatus } from "../../data/prices.js";
@@ -315,7 +316,7 @@ export function openFullChart(o) {
   function list() {
     const mine = Object.entries(getState().holdings || {}).filter(([, h]) => h.qty > 0), ownSet = new Set(mine.map(([s]) => s));
     return [...mine.map(([s, h]) => ({ value: s, label: nameOf(s), hint: `You own ${amount(h.qty, s)}` })),
-      ...(getState().watchlist || []).filter((s) => !ownSet.has(s) && getInstrument(s)).map((s) => ({ value: s, label: nameOf(s), hint: "On your watchlist" }))];
+      ...watchedRows(getState().watchlist).filter((r) => !r.gone && !ownSet.has(r.symbol)).map(({ symbol: s }) => ({ value: s, label: nameOf(s), hint: "On your watchlist" }))];
   }
   const more = (q) => search(q, getAllInstruments()).results.slice(0, 30).map((i) => ({ value: i.symbol, label: nameOf(i.symbol), hint: i.kind === "MF" ? "Mutual fund" : i.symbol }));
   async function pick(title, first, value) {

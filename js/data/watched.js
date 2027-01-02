@@ -32,4 +32,7 @@ export function watchedRows(watchlist) {
 export const watchedSet = (watchlist) => new Set((watchlist || []).map(watchedAs));
 
 /** The names to take out of the watchlist for the star of this share. */
-export const watchedNames = (watchlist, symbol) => (watchlist || []).filter((s) => s === symbol || watchedAs(s) === symbol);
+export const watchedNames = (watchlist, symbol) => { const now = watchedAs(symbol); return (watchlist || []).filter((s) => watchedAs(s) === now); };
+
+/** For news: every name the watched shares have or had. */
+export const watchedEver = (watchlist) => [...new Set([...(watchlist || []), ...watchedSet(watchlist)])];

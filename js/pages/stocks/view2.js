@@ -178,7 +178,7 @@ export function watchInner2(x) {
     <span class="amt u-num">${x.pricePaise != null ? `<b class="px">${formatPrice(x.pricePaise)}</b>` : `<i class="m2-sk w1"></i>`}${fund ? `<span class="muted">NAV</span>` : Number.isFinite(x.changePct) ? `<span class="u-tag ${changeTagClass(x.changePct)}">${formatPct(x.changePct, { sign: true })}</span>` : ""}</span>`;
 }
 
-function watchRows(list) {
+export function watchRows2(list) {
   return list.map(x => `<a class="u-row m2-wrow" href="/stocks/${encodeURIComponent(x.inst.symbol)}" data-card="${escapeAttr(x.inst.symbol)}" data-fp="${escapeAttr(cardFp2(x))}" data-track="m2_watch">${watchInner2(x)}</a>`).join("");
 }
 
@@ -220,7 +220,7 @@ function explore2(e) {
       ${e.watch.total ? `
         <section class="m2-sec" aria-label="Your watchlist">
           <h2>Your watchlist<a href="/stocks" data-m2-tab="watchlist" data-track="m2_all_watch"${e.watch.total > e.watch.list.length ? "" : " hidden"}>See all ${count(e.watch.total)}${icon("next", { size: 16 })}</a></h2>
-          <div data-m2-watch>${watchRows(e.watch.list)}</div>
+          <div data-m2-watch>${watchRows2(e.watch.list)}</div>
         </section>` : ""}
       <button type="button" class="u-more m2-all" data-m2-open="all" data-track="m2_all_stocks_foot">${all}</button>
     </div>`;

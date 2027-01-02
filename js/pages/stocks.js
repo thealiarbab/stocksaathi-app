@@ -16,7 +16,7 @@ import { formatRupees, formatPrice, formatPct, deltaClass } from "../money.js";
 import { isUi2 } from "../features/ui2.js";
 import { openPickSheet } from "../components/pickSheet.js";
 import { morphHtml } from "../components/morph.js";
-import { marketsView2, marketsBody2, marketsSkeleton2, rowStub2, rowStubInner2, rowBody2, listHead2, pager2, loading2, mood2, changeTagClass, cards2, cardInner2, cardFp2, watchInner2, moversInner2, moversTitle2, searchHit2, recentIcon2 } from "./stocks/view2.js";
+import { marketsView2, marketsBody2, marketsSkeleton2, rowStub2, rowStubInner2, rowBody2, listHead2, pager2, loading2, mood2, changeTagClass, cards2, cardInner2, cardFp2, watchInner2, watchRows2, moversInner2, moversTitle2, searchHit2, recentIcon2 } from "./stocks/view2.js";
 import { getState, addToWatchlist, removeFromWatchlist, subscribe } from "../state.js";
 import { toast } from "../components/toast.js";
 import { go } from "../navigation.js";
@@ -995,14 +995,8 @@ export function renderStocks(main) {
     };
     sync(root.querySelector("[data-m2-big]"), e.big, () => cards2(e.big, "m2_big"), cardInner2);
     sync(root.querySelector("[data-m2-movers]"), e.movers.list, () => moversInner2(e.movers), cardInner2);
-    const watchHost = root.querySelector("[data-m2-watch]");
-    if (watchHost) {
-      for (const x of e.watch.list) {
-        const el = watchHost.querySelector(`[data-card="${CSS.escape(x.inst.symbol)}"]`);
-        const fp = cardFp2(x);
-        if (el && el.dataset.fp !== fp) { morphHtml(el, watchInner2(x)); el.dataset.fp = fp; }
-      }
-    }
+    // Other rows than before: the fund list came and a fund is not on it any more.
+    sync(root.querySelector("[data-m2-watch]"), e.watch.list, () => watchRows2(e.watch.list), watchInner2);
     const title = root.querySelector("[data-m2-movers-title]");
     const want = moversTitle2(e.movers);
     if (title && title.textContent !== want) title.textContent = want;
@@ -2520,7 +2514,8 @@ export function applyFilters(all, f, state, quoteCache) {
     const own = norm(`${i.name} ${i.symbol}`).split(" ");
     return words.every(w => own.some(x => x.startsWith(w))) && (f.sector === "all" || getCanonicalCategory(i) === f.sector);
   };
-  return list.concat(watchedRows(state.watchlist).filter(w => w.gone && fits(w.inst)).map(w => w.inst));
+  // The few funds known from the start stay in the list of all when they leave the fund list.
+  return list.filter(i => !leftTheList(i.symbol)).concat(watchedRows(state.watchlist).filter(w => w.gone && fits(w.inst)).map(w => w.inst));
 }
 
 function filtered(all, f, state, quoteCache) {
