@@ -5171,6 +5171,7 @@ def search_chips(browser):
             a = page.evaluate(GRID)
             shot(page, "idx-tab-%s-%d" % (q.replace(" ", "-"), look2))
             check(name + ": " + q + " says it is an index and where its ETFs and funds are", "is an index, not a stock" in a["text"] and re.search(r"See \d+ ETFs? for", a["text"]) and re.search(r"See the mutual funds", a["text"]), a["text"])
+            check(name + ": " + q + ": one ETF is no ETFs, and no index that is an index", not re.search(r"\b1 ETFs|index is an index", a["text"]) and (q[:12] != "nifty midcap" or "This is an index" in a["text"]), a["text"])
             page.locator('[data-ss-kind="MF"]').click()
             page.wait_for_timeout(1500)
             c = page.evaluate(GRID)
