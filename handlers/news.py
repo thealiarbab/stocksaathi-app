@@ -474,13 +474,16 @@ def is_session(day):
 
 
 def day_window(day):
-    """(from, to) in ms: after the close of the session before, until the second
-    midnight after the day. The same as newsForSession() in js/data/companyNews.js."""
+    """(from, to) in ms: after the close of the session before, until the next
+    session opens at 9:15, at most until the second midnight after the day. The
+    same as newsForSession() in js/data/companyNews.js."""
     before = _midnight(day) - timedelta(days=1)
     while not is_session(before.strftime("%Y-%m-%d")):
         before -= timedelta(days=1)
     start = before.timestamp() + 15.5 * HOUR
-    return int(start * 1000), int((_midnight(day).timestamp() + 48 * HOUR) * 1000)
+    is_next_open = is_session((_midnight(day) + timedelta(days=1)).strftime("%Y-%m-%d"))
+    end = _midnight(day).timestamp() + (33.25 if is_next_open else 48) * HOUR
+    return int(start * 1000), int(end * 1000)
 
 
 def day_state(day, now):
@@ -541,18 +544,24 @@ def company_day(sym, day, now=None):
     now = now or time.time()
     state = day_state(day, now)
     saved = _day_row(sym, day) if state != "open" else None
-    if saved and saved.get("done"):
-        return saved["items"], True
-    old = (saved or {}).get("items") or []
-    found = build_company(sym) if now * 1000 - day_window(day)[0] < SYM_MAX_AGE_MS else []
+    start, end = day_window(day)
+    kept = (saved or {}).get("items") or []
+    old = [x for x in kept if start <= x["ts"] < end]
+    # A day saved before 2 Jan 2027 can hold the next session's stories, and
+    # miss its own: that one is looked up once more.
+    if saved and saved.get("done") and len(old) == len(kept):
+        return old, True
+    found = build_company(sym) if now * 1000 - start < SYM_MAX_AGE_MS else []
     if found is None:
         return (old, False) if old else (None, False)
-    start, end = day_window(day)
     seen, items = set(), []
     for it in old + [x for x in found if start <= x["ts"] < end and _names_it(sym, x)]:
         if it["u"] not in seen and not seen.add(it["u"]):
             items.append(it)
-    items = sorted(items, key=lambda x: x["ts"], reverse=True)[:DAY_MAX_ITEMS]
+    # The day's own stories first: a company with much news has more than fit.
+    own = _midnight(day).timestamp() * 1000
+    items.sort(key=lambda x: (own <= x["ts"] < own + 24 * HOUR * 1000, x["ts"]), reverse=True)
+    items = sorted(items[:DAY_MAX_ITEMS], key=lambda x: x["ts"], reverse=True)
     if items and state != "open" and (state == "done" or len(items) > len(old)):
         _save_day(sym, day, {"items": items, "done": state == "done", "clock": 2})
     return items, bool(items) and state == "done"
