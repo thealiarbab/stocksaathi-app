@@ -76,7 +76,7 @@ check("a name that still starts another name opens that one first", () => assert
 for (const [q, want] of [["small cap fund", /small ?cap/i], ["sbi small cap fund", /^sbi.*small ?cap/i], ["nippon india small cap fund", /^nippon.*small ?cap/i], ["hdfc mid cap fund", /^hdfc.*mid ?cap/i],
   ["mirae asset large cap fund", /^mirae.*large cap/i], ["axis bluechip fund", /^axis large cap/i], ["sbi small cap", /small ?cap.*|sbi/i], ["mid cap fund", /mid ?cap/i], ["icici prudential large cap", /^icici.*large cap/i],
   ["quality fund", /quality/i], ["dividend yield fund", /dividend yield/i], ["low volatility fund", /low[ -]volatility/i], ["momentum fund", /momentum/i], ["midcap etf", /mid ?cap/i], ["best small cap mutual funds", /small ?cap/i], ["nifty 100 index fund", /100/],
-  ["uti nifty 50", /nifty 50/i]])
+  ["uti nifty 50", /nifty 50/i], ["uti sensex", /sensex/i]])
   check(`${q} lists funds`, () => { const r = find(q).results.slice(0, 12); assert.ok(r.length, "nothing found"); assert.deepEqual(r.filter((i) => i.kind === "EQUITY" || !want.test(`${i.name} ${i.symbol}`)).map((i) => i.name), []); });
 check("the fund house comes first", () => { assert.match(find("uti nifty 50").results[0].name, /^UTI Nifty 50 Index/); assert.match(find("sbi small cap").results[0].name, /^SBI Small Cap/i); });
 for (const q of ["small cap", "tata mid cap stocks", "small cap pharma", "momentum stocks", "quality stocks", "nifty 50"]) check(`${q} lists companies`, () => assert.ok(labels(q).length && find(q).results.every((i) => i.kind === "EQUITY")));

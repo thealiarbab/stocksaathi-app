@@ -38,20 +38,27 @@ def test_the_site_leads_an_old_name_to_the_new_one(tmp_path, monkeypatch):
     assert s.write_names(names, companies) == []          # the second run changes nothing
 
 
-def test_the_old_company_name_is_kept_beside_the_new_ticker(tmp_path, monkeypatch):
+def test_the_old_company_name_is_kept(tmp_path, monkeypatch):
     f = tmp_path / "newNames.js"
-    f.write_text("%s\nexport const NEW_NAMES = {\n  \"GUJGASLTD\": [\"GUJENERGY\", \"2026-07-01\", \"Gujarat Gas Limited\"],\n};\n%s\n" % (s.NAMES_START, s.NAMES_END), encoding="utf-8")
+    f.write_text("// top\n%s\nconst OLD_COMPANIES = {\n  \"GUJGASLTD\": \"Gujarat Gas Limited\",\n};\n%s\n// rest\n" % (s.COMPANIES_START, s.COMPANIES_END), encoding="utf-8")
     monkeypatch.setattr(s, "NAMES_FILE", f)
     companies = [{"symbol": "GUJENERGY", "kind": "EQUITY", "name": "Gujarat Energy Limited"},
                  {"symbol": "ROML", "kind": "EQUITY", "name": "Raj Oil Mills Limited", "listed": False}, {"symbol": "RAJCC", "kind": "EQUITY", "name": "Raj Consumer Care Ltd"},
                  {"symbol": "TCIEXP", "kind": "EQUITY", "name": "TCI Express Limited", "listed": False}, {"symbol": "TCIEXG", "kind": "EQUITY", "name": "TCI Express Ltd"}]
     names = {"GUJGASLTD": ["GUJENERGY", "2026-07-01"], "ROML": ["RAJCC", "2026-12-07"], "TCIEXP": ["TCIEXG", "2026-12-31"]}
-    assert s.write_names(names, companies) == ["ROML", "TCIEXP"]
+    assert s.write_old_companies(names, companies) == ["ROML"]     # only the ticker of TCI Express is new
     text = f.read_text(encoding="utf-8")
-    assert '"GUJGASLTD": ["GUJENERGY", "2026-07-01", "Gujarat Gas Limited"],' in text      # the old row left the list long ago
-    assert '"ROML": ["RAJCC", "2026-12-07", "Raj Oil Mills Limited"],' in text
-    assert '"TCIEXP": ["TCIEXG", "2026-12-31"],' in text                                  # only the ticker is new
-    assert s.write_names(names, companies) == []
+    assert '  "GUJGASLTD": "Gujarat Gas Limited",\n  "ROML": "Raj Oil Mills Limited",\n};' in text   # the old row of Gujarat Gas left the list long ago
+    assert text.startswith("// top") and text.endswith("// rest\n")
+    assert s.write_old_companies(names, companies) == []
+
+
+def test_the_app_can_still_read_the_names():
+    # The app that is out refuses the whole list when one line has another form (NAME_LINE in NewNames.kt).
+    lines = [x.strip() for x in s.NAMES_FILE.read_text(encoding="utf-8").splitlines()]
+    a, b = lines.index(s.NAMES_START), lines.index(s.NAMES_END)
+    assert b - a > 100 and lines[b - 1] == "};"
+    assert [x for x in lines[a + 2:b - 1] if not s.re.fullmatch(r'"[^"]+": \["[^"]+", "\d{4}-\d{2}-\d{2}"\],?', x)] == []
 
 
 def test_a_failed_list_is_an_error(monkeypatch):

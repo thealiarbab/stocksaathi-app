@@ -523,9 +523,9 @@ function companyName(ix, qn) {
 // "sbi small cap", "uti nifty 50": with a fund or ETF that carries all the words.
 function isFundName(ix, qn) {
   if (FUND_WORDS.test(qn)) return true;
-  if (/\b(stocks?|shares?|equit(y|ies)|compan(y|ies))\b/.test(qn) || !/\b((small|mid|large) ?caps?|blue ?chips?|nifty ?50)\b/.test(qn)) return false;
+  if (/\b(stocks?|shares?|equit(y|ies)|compan(y|ies))\b/.test(qn) || !/\b((small|mid|large) ?caps?|blue ?chips?|nifty ?50|sensex)\b/.test(qn)) return false;
   const words = qn.replace(/\bnifty50\b/g, "nifty 50").replace(IN_FUND_NAMES, oneWord).split(" ").filter(w => !STOP.has(w));
-  const own = words.filter(w => !/^((small|mid|large)cap|bluechip|nifty|50)$/.test(w)).join(" ");
+  const own = words.filter(w => !/^((small|mid|large)cap|bluechip|nifty|50|sensex)$/.test(w)).join(" ");
   if (!own || !SECTOR_WORDS.reduce((s, [re]) => s.replace(new RegExp(re.source, "g"), " "), own).trim()) return false;
   const withWord = words.map((w) => {
     const p = ix.vocab.get(w) || [], ids = new Set();
@@ -882,7 +882,7 @@ export function search(query, list, opts = {}) {
  *  it is about, or null. */
 export function priceAskedOf(query, all) {
   if (!/\b(?:prices?|rate)\b/i.test(String(query || ""))) return null;
-  const r = search(query, listOfShares(all));
+  const r = search(query, all, { filter: (it) => it.kind !== "MF" });   // the same list, so the index stays
   return r.strong && !r.chips.length && !r.partial ? r.results[0] : null;
 }
 
