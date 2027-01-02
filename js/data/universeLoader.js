@@ -201,9 +201,10 @@ export function ensureUniverseLoaded() {
 // are ~5.7 MB raw / ~600 KB brotli and only matter when the user clicks the
 // Mutual Funds tab. stocks.js calls this on tab activation.
 export function ensureMfUniverseLoaded() {
+  _fundsPage = globalThis.location?.pathname;
   if (_mfLoadPromise) { refreshFundList(); return _mfLoadPromise; }
   _mfLoadPromise = _readMeta("mfFull").then(_loadFunds);
-  _mfLoadPromise.then((ok) => { if (ok) _watchFundDay(); else { _mfLoadPromise = null; _askFundsAgain(); } });
+  _mfLoadPromise.then((ok) => { if (ok) _watchFundDay(); else { _mfLoadPromise = null; if (_fundsPage === globalThis.location?.pathname) _askFundsAgain(); } });
   return _mfLoadPromise;
 }
 
@@ -211,7 +212,7 @@ export function ensureMfUniverseLoaded() {
 // page; the funds are drawn at "ss:mf-universe-loaded", which also comes when
 // a later try brings them. The promise of the first one says false by then.
 const FUNDS_AGAIN_MS = [3000, 10000, 30000];
-let _fundsAgain = 0, _fundsTimer = null;
+let _fundsAgain = 0, _fundsTimer = null, _fundsPage;      // _fundsPage: who asked last
 function _askFundsAgain() {
   if (_fundsTimer || _fundsAgain >= FUNDS_AGAIN_MS.length || typeof document === "undefined") return;
   if (!_fundsAgain) window.addEventListener("ss:navigate", () => { _fundsAgain = 0; clearTimeout(_fundsTimer); _fundsTimer = null; }, { once: true });
