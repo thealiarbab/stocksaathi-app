@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The line under Buy says "Reviewed on a confirmation step": a limit order asks
-// first, like a market order. Nothing goes out before Confirm, one order goes out
+// The line under Buy says "Reviewed on a confirmation step": every order asks
+// first, also a limit order and one placed while the market is closed. Nothing goes out before Confirm, one order goes out
 // after it, and the box shows the limit and not the market price.
 // Runs the real js/pages/stock/orderFlow.js with a stand-in page and server.
 // Run: node scripts/test-order-asks.mjs
@@ -113,8 +113,18 @@ await tap({ ui: { limitPrice: "" } }); is("no price typed: no box", [T.sent.leng
 await tap({ ui: { orderType: "MARKET" } });
 is("a market order asks as before", [T.sent.length, /Confirm your buy/.test(box()), box().includes("2 × ₹100.00")], [0, true, true]);
 await press("#confirm-btn"); is("a market order goes out after Confirm", T.sent.map((o) => [o.symbol, o.side, o.qty]), [["TCS", "BUY", 2]]);
+// Market closed: the order waits for the open, and it asks first too.
 await tap({ t: { open: false } });
-is("market closed, where the line does not stand: as before", [T.sent.length, box()], [1, ""]); T.done({}); await calm(); await wait(20);
+is("closed, limit: asks, with the opening and the limit", [T.sent.length, /Confirm your limit buy/.test(box()), box().includes("2 × ₹95.00"), box().includes("The market opens Mon 9:15 AM."), box().includes("₹95.00 or lower")], [0, true, true, true, true]);
+await press("#confirm-btn");
+is("closed, limit: Confirm sends one order", [T.sent.map((o) => [o.side, o.qty, o.limitPricePaise, o.orderType]), button.textContent], [[["BUY", 2, 9500, "LIMIT"]], "Queuing your order…"]);
+T.done({}); await calm(); await wait(20); is("closed, limit: it says queued, once", [T.toasts.length, /^success: AMO queued: BUY 2 TCS/.test(T.toasts[0] || ""), button.disabled], [1, true, false]);
+await tap({ t: { open: false }, ui: { orderType: "MARKET" } });
+is("closed, at the open: the box has what is set aside", [T.sent.length, /Confirm your buy/.test(box()), box().includes("2 × ₹100.00"), box().includes("at the opening price (Mon 9:15 AM)"), box().includes("₹240.00 is set aside")], [0, true, true, true, true]);
+await press("#confirm-btn"); is("closed, at the open: Confirm sends it", T.sent.map((o) => [o.side, o.qty, o.orderType]), [["BUY", 2, "AMO_MARKET"]]); T.done({}); await calm(); await wait(20);
+await tap({ t: { open: false }, ui: { orderType: "MARKET", side: "SELL" } });
+is("closed, a sale at the open: nothing is set aside", [T.sent.length, box().includes("It sells at the opening price"), box().includes("set aside")], [0, true, false]);
+await press("#cancel-btn"); is("closed: Cancel sends nothing", [T.sent.length, box(), T.ends.at(-1)], [0, "", "cancelled"]);
 // The morning of a split (data/splitDay.js): no order while the shares change.
 for (const orderType of ["LIMIT", "MARKET"]) {
   await tap({ t: { stop: "changing" }, ui: { orderType } });

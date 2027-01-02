@@ -181,11 +181,19 @@ def order_button(browser):
     btn = page.locator("#place-trade-btn")
     btn.scroll_into_view_if_needed()
     btn.tap()
+    page.wait_for_selector("#confirm-btn", timeout=12000)
+    page.wait_for_timeout(400)
+    box = page.evaluate("() => { const o = document.querySelector('#confirm-overlay'), m = o.querySelector('.modal').getBoundingClientRect(); return { text: o.innerText.replace(/\\s+/g, ' '), fits: m.top >= 0 && m.bottom <= innerHeight && m.left >= 0 && m.right <= innerWidth }; }")
+    check("market closed: the box asks first, nothing is sent yet", "Confirm your buy" in box["text"] and "is set aside" in box["text"] and not held, [box, len(held)])
+    check("market closed: the whole box is on the screen", box["fits"], box)
+    if os.environ.get("TAPS_SHOTS"):
+        page.screenshot(path=os.path.join(os.environ["TAPS_SHOTS"], "closed-confirm.png"))
+    page.locator("#confirm-btn").tap()
     page.wait_for_timeout(250)
     s = page.evaluate("""() => { const b = document.querySelector('#place-trade-btn');
       return { disabled: b.disabled, busy: b.hasAttribute('data-busy'), text: b.textContent.trim(),
                toasts: [...document.querySelectorAll('.toast')].map(t => t.textContent.trim()) }; }""")
-    check("busy within a quarter second of the tap", s["disabled"] and s["busy"] and s["text"] != idle, s)
+    check("busy within a quarter second of Confirm", s["disabled"] and s["busy"] and s["text"] != idle, s)
     check("no Processing toast", not any("Processing" in t for t in s["toasts"]), s["toasts"])
     for _ in range(2):
         page.evaluate("() => document.querySelector('#place-trade-btn').click()")
@@ -1102,6 +1110,7 @@ def price_steps(browser):
             check("%s: the range stands under the price" % name, page.locator("#limit-range").inner_text() == want, page.locator("#limit-range").inner_text())
             page.fill("#limit-price-input", "1300.37")
             page.locator("#place-trade-btn").tap()
+            page.locator("#confirm-btn").tap(timeout=12000)
             page.wait_for_timeout(1500)
             check("%s: the rounded price is sent" % name, [x.get("p_limit_price_paise") for x in sent] == [130000], sent)
         check("%s: no script errors" % name, not errors, errors[:2])

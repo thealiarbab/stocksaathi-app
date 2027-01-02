@@ -410,8 +410,7 @@ const splitStop = (symbol, madeAt = null) => orderStop(getState(), symbol, getCa
 async function _reviewTrade(inst, symbol, curPrice, holding) {
   const plan = await checkOrder(inst, symbol, curPrice, holding, { askPast: false });
   if (!plan) return;
-  if (plan.path === "market" || plan.path === "limit") { showConfirm(inst, symbol, plan); return; }
-  await sendOrder(inst, symbol, plan);
+  showConfirm(inst, symbol, plan);
 }
 
 // Every check before an order, and how it will go in. Returns a plan
@@ -548,8 +547,8 @@ async function checkOrder(inst, symbol, curPrice, holding, {
   return { path: "market", madeAt, side, qty, pricePaise: curPrice };
 }
 
-// Send a plan from checkOrder. Market and limit orders go straight in here (the
-// old look asks in its Confirm box first, see showConfirm). o.quiet: the order
+// Send a plan from checkOrder. Every order goes straight in here (the old look
+// asks in its Confirm box first, see showConfirm). o.quiet: the order
 // steps say how it went in their own slider: o.onBooked(message, result) once
 // the order is in, o.onFailed(message) if it is not, and no toast either way.
 async function sendOrder(inst, symbol, plan, o = {}) {
@@ -708,13 +707,18 @@ function limitLine({ side, limitPaise, pricePaise, firesNow }) {
     ? `Virtual money. It buys once the price is ${limit} or lower. The cash is set aside until then.`
     : `Virtual money. It sells once the price is ${limit} or higher.`;
 }
+// The same for an order placed while the market is closed.
+function closedLine(plan) {
+  const buy = plan.side === "BUY";
+  if (!plan.atOpen) return `The market opens ${plan.when}. ${limitLine(plan)}`;
+  return `Virtual money. It ${buy ? "buys" : "sells"} at ${plan.openPrice} (${plan.when}).${buy ? ` Until then ${formatPrice(plan.holdPaise)} is set aside, 20% more than now, because the price can open higher. You get the rest back.` : ""}`;
+}
 
-// The old look's step between the button and the order, for market and limit
-// orders. The new look has its own two steps (./orderSteps.js).
+// The old look's step between the button and the order, for every order. The new look has its own two steps (./orderSteps.js).
 function showConfirm(inst, symbol, plan) {
   const modalRoot = document.getElementById("modal-root");
   const { side, qty } = plan;
-  const limit = plan.path === "limit";
+  const closed = plan.path === "amo", limit = plan.path === "limit" || (closed && !plan.atOpen);
   const curPrice = limit ? plan.limitPaise : plan.pricePaise;
   const total = Math.round(qty * curPrice);
   const hu = headsUpFor(inst, symbol, { side, qty, pricePaise: curPrice });
@@ -753,7 +757,7 @@ function showConfirm(inst, symbol, plan) {
             </div>
           </div>
           ${hu ? headsUpSlotHtml(hu, "trade-nudge-slot") : ""}
-          <p class="text-xs dim" style="text-align: center;">${limit ? [roundedLine(plan), limitLine(plan)].filter(Boolean).join(" ") : `Virtual money. Executes at the live price when you confirm (about ${formatPrice(curPrice)}). Coach reflection follows.`}</p>
+          <p class="text-xs dim" style="text-align: center;">${limit || closed ? [roundedLine(plan), closed ? closedLine(plan) : limitLine(plan)].filter(Boolean).join(" ") : `Virtual money. Executes at the live price when you confirm (about ${formatPrice(curPrice)}). Coach reflection follows.`}</p>
         </div>
         <div class="modal-foot">
           <button class="btn btn-outline" id="cancel-btn">Cancel</button>
@@ -779,7 +783,7 @@ function showConfirm(inst, symbol, plan) {
   modalRoot.querySelector("#confirm-btn").addEventListener("click", () => {
     track("trade_modal", symbol, { action: "confirm", side });
     close();
-    if (limit) { sendConfirmedLimit(inst, symbol, plan); return; }   // sendOrder notes the heads-up itself
+    if (limit || closed) { sendConfirmedLimit(inst, symbol, plan); return; }   // sendOrder notes the heads-up itself
     const stop = splitStop(symbol, plan.madeAt);
     if (stop) { toast({ kind: "error", message: stop, duration: 6000 }); return; }
     headsUpPlaced(symbol, side);
@@ -788,7 +792,7 @@ function showConfirm(inst, symbol, plan) {
   setTimeout(() => modalRoot.querySelector("#confirm-btn")?.focus(), 50);
 }
 
-// The limit order after Confirm: one at a time, and the button stays busy.
+// The limit order, or one for the open, after Confirm: one at a time, and the button stays busy.
 async function sendConfirmedLimit(inst, symbol, plan) {
   if (_tradeInFlight) { orderEnd("ignored_in_flight"); return; }
   inFlight(true);
