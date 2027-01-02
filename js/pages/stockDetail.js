@@ -521,7 +521,8 @@ export function renderStockDetail(main, params) {
     ensureMfUniverseLoaded().then(() => {
       if (myToken.cancelled) return;
       const fresh = getInstrument(symbol);
-      if (fresh && fresh.name && fresh.name !== symbol) {
+      // onFunds below has drawn it already when the list came in just now.
+      if (fresh && fresh !== activeInst && fresh.name && fresh.name !== symbol) {
         // Hotfix53b: also reassign activeInst so the periodic polls
         // below (subscribe + subscribeToQuotes) re-render with the
         // fresh inst on subsequent ticks. Without this the title
@@ -601,9 +602,10 @@ export function renderStockDetail(main, params) {
   // the title back to 'MF_100037'.
   let activeInst = inst;
   render(activeInst, symbol);
-  // The fund list came in anew: a page left open overnight shows the new NAV.
+  // The fund list came in: late, after a failed try, or anew for a page left
+  // open overnight.
   const onFunds = () => {
-    if (myToken.cancelled || !symbol.startsWith("MF_") || !activeInst.nav) return;
+    if (myToken.cancelled || !symbol.startsWith("MF_")) return;
     activeInst = getInstrument(symbol) || activeInst;
     if (!_gestureActive) render(activeInst, symbol);
   };

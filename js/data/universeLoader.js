@@ -203,8 +203,17 @@ export function ensureUniverseLoaded() {
 export function ensureMfUniverseLoaded() {
   if (_mfLoadPromise) { refreshFundList(); return _mfLoadPromise; }
   _mfLoadPromise = _readMeta("mfFull").then(_loadFunds);
-  _mfLoadPromise.then((ok) => { if (ok) _watchFundDay(); else _mfLoadPromise = null; });
+  _mfLoadPromise.then((ok) => { if (ok) _watchFundDay(); else { _mfLoadPromise = null; _askFundsAgain(); } });
   return _mfLoadPromise;
+}
+
+// 5.7 MB fail now and then on a weak line. Asked three times more, and the
+// pages draw the funds at "ss:mf-universe-loaded".
+const FUNDS_AGAIN_MS = [3000, 10000, 30000];
+let _fundsAgain = 0, _fundsTimer = null;
+function _askFundsAgain() {
+  if (_fundsTimer || _fundsAgain >= FUNDS_AGAIN_MS.length || typeof document === "undefined") return;
+  _fundsTimer = setTimeout(() => { _fundsTimer = null; ensureMfUniverseLoaded(); }, FUNDS_AGAIN_MS[_fundsAgain++]);
 }
 
 // A page left open overnight has the list of the day before. The list is made

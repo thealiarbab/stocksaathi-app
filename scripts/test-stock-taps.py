@@ -1284,6 +1284,47 @@ def new_look(browser):
     ctx.close()
 
 
+def fund_list_again(browser):
+    """The fund list (5.7 MB) fails once on a weak line. The page asks again by
+    itself, and shows the NAV too when the list comes in through someone else."""
+    print("\n-- a fund when the fund list fails at first")
+    for look2 in (False, True):
+        name = "new look" if look2 else "old look"
+        for other in (False, True):
+            how = "comes through someone else" if other else "fails once"
+            ctx = new_context(browser, BASE, 360, 740, log={})
+            if look2:
+                ctx.add_init_script("try { localStorage.setItem('ss.ui2', '1'); } catch (e) {}")
+            asked = []
+
+            def lists(r):
+                asked.append(r.request.url)
+                r.abort() if len(asked) == 1 else r.continue_()
+
+            ctx.route(re.compile(r"/mfFull(?!\.meta)[^/]*\.json"), lists)
+            page = ctx.new_page()
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+            page.goto(BASE + "/stocks/MF_122639", wait_until="domcontentloaded")
+            for _ in range(100):
+                if asked:
+                    break
+                page.wait_for_timeout(200)
+            page.wait_for_timeout(700)
+            if other:
+                page.evaluate("async () => (await import('/js/data/universeLoader.js')).ensureMfUniverseLoaded()")
+            shown = ""
+            for _ in range(60):
+                shown = page.evaluate("() => document.querySelector('#main').innerText.match(/NAV\\s+(₹[\\d,.]+)/)?.[1] || ''")
+                if "₹" in shown:
+                    break
+                page.wait_for_timeout(250)
+            check("%s: the list %s, the NAV comes by itself" % (name, how), "₹" in shown, [shown, len(asked)])
+            check("%s: the list %s, it is not asked for without end" % (name, how), len(asked) == 2, len(asked))
+            check("%s: the list %s, no script errors" % (name, how), not errors, errors[:2])
+            ctx.close()
+
+
 def fund_chart_missing(browser):
     """mfapi.in is slow for hours now and then. The fund page says so instead of
     drawing an empty box, and a saved copy never makes up a day's move."""
@@ -4133,7 +4174,7 @@ def main():
             browser = pw.chromium.launch()
             only = set(sys.argv[2:])
             for part in (quantity_box, order_button, late_name, refresh_button, no_cash, cancel_button, order_paths, price_steps, new_look,
-                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
+                         new_look_portfolio, pages_twice, no_internet_page, first_questions, wrong_password, reset_link, order_troubles, wide_sale, chart_arrives, back_rules, back_boxes, back_rare, back_old_look, back_new_look, back_pins, back_chat, back_holds, first_moment, signed_in_start, picks_pages, markets_again, leaving, leaving_orders, slash_tools, snow_and_boxes, new_look_markets, top_gainers, new_look_logos, new_look_fund, fund_rules, fund_chart_missing, fund_list_again, new_look_trades, new_look_news, news_about, new_look_settings, new_look_report, report_weeks, new_look_more, new_look_home_wait, new_look_big_chart, new_look_guides, share_and_records, deleted_chat_link, new_look_foot, new_look_search, new_look_pins):
                 if not only or part.__name__ in only:
                     part(browser)
             browser.close()
