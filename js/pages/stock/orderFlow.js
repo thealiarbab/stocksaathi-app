@@ -408,8 +408,11 @@ function setTradeBusy(label) {
 const splitStop = (symbol, madeAt = null) => orderStop(getState(), symbol, getCachedQuotes([symbol])[symbol], madeAt);
 
 async function _reviewTrade(inst, symbol, curPrice, holding) {
+  const from = location.pathname;
   const plan = await checkOrder(inst, symbol, curPrice, holding, { askPast: false });
   if (!plan) return;
+  // He went to another page during the checks: no box over that one.
+  if (location.pathname !== from) { orderEnd("cancelled", { at: "left_page" }); return; }
   showConfirm(inst, symbol, plan);
 }
 
@@ -479,7 +482,7 @@ async function checkOrder(inst, symbol, curPrice, holding, {
         : "Not enough cash to reserve for this AMO.", duration: 6000 });
       return null;
     }
-    return { path: "amo", madeAt, side, qty, atOpen, limitPaise, rounded: fit?.rounded, holdPaise, pricePaise: curPrice, when: openWhen(ms), openPrice: openPriceWords(ms) };
+    return { path: "amo", madeAt, side, qty, atOpen, limitPaise, rounded: fit?.rounded, holdPaise, pricePaise: curPrice, when: openWhen(ms), openPrice: openPriceWords(ms), opensAt: +(ms.nextOpenAt || 0) };
   }
 
   // ---- Limit order path — DB RPC reserves cash and records order --------
@@ -714,14 +717,29 @@ function closedLine(plan) {
   return `Virtual money. It ${buy ? "buys" : "sells"} at ${plan.openPrice} (${plan.when}).${buy ? ` Until then ${formatPrice(plan.holdPaise)} is set aside, 20% more than now, because the price can open higher. You get the rest back.` : ""}`;
 }
 
-// The old look's step between the button and the order, for every order. The new look has its own two steps (./orderSteps.js).
+// Why the box no longer says what would happen, or "": the market opened or
+// closed while it was open, or the opening it names is over.
+function boxTooOld(plan) {
+  const ms = marketStatus(), again = "Nothing was ordered. Check the order and place it again.";
+  if (ms.open !== (plan.path !== "amo")) return `The market ${ms.open ? "opened" : "closed"} in the meantime. ${again}`;
+  if (ms.open) return "";
+  if (+(ms.nextOpenAt || 0) !== plan.opensAt) return `The market now opens ${openWhen(ms)}. ${again}`;
+  return plan.atOpen && openPriceWords(ms) !== plan.openPrice ? `It is too late for the opening price. ${again}` : "";
+}
+
+// The second tap of a double tap lands on the box that has just come up, often
+// right on Confirm. For this long the box takes no tap.
+const BOX_DEAF_MS = 350;
+
+// The old look's step between the button and the order, for every order. The
+// new look has its own two steps (./orderSteps.js).
 function showConfirm(inst, symbol, plan) {
   const modalRoot = document.getElementById("modal-root");
   const { side, qty } = plan;
   const closed = plan.path === "amo", limit = plan.path === "limit" || (closed && !plan.atOpen);
   const curPrice = limit ? plan.limitPaise : plan.pricePaise;
   const total = Math.round(qty * curPrice);
-  const hu = headsUpFor(inst, symbol, { side, qty, pricePaise: curPrice });
+  const hu = headsUpFor(inst, symbol, { side, qty, pricePaise: curPrice, holdPaise: closed && plan.atOpen && side === "BUY" ? plan.holdPaise : null });
   noteHeadsUp(symbol, side, hu, "confirm");
 
   modalRoot.innerHTML = `
@@ -768,7 +786,7 @@ function showConfirm(inst, symbol, plan) {
   `;
 
   const overlay = modalRoot.querySelector("#confirm-overlay");
-  const close = () => { gone(); modalRoot.innerHTML = ""; };
+  const close = () => { window.removeEventListener("ss:order-settled", onSettled); gone(); modalRoot.innerHTML = ""; };
   const gone = openLayer((how) => dismiss(how), { alive: () => overlay.isConnected });
   track("trade_modal", symbol, { action: "open", side });
   const dismiss = (how) => {
@@ -778,11 +796,22 @@ function showConfirm(inst, symbol, plan) {
     close();
     if (plan.firesNow && how === "cancel") { const el = document.getElementById("limit-price-input"); el?.focus(); el?.select?.(); }
   };
-  onBackdropClick(overlay, () => dismiss("backdrop"));
-  modalRoot.querySelector("#cancel-btn").addEventListener("click", () => dismiss("cancel"));
+  // This order was sent before without an answer, and now it is known to be in
+  // (features/unclearOrders.js tells him): Confirm would place a second one.
+  const onSettled = (e) => {
+    if (!overlay.isConnected) window.removeEventListener("ss:order-settled", onSettled);
+    else if (e.detail?.symbol === symbol && e.detail.side === side) dismiss("settled");
+  };
+  window.addEventListener("ss:order-settled", onSettled);
+  const upAt = performance.now(), deaf = () => performance.now() - upAt < BOX_DEAF_MS;
+  onBackdropClick(overlay, () => { if (!deaf()) dismiss("backdrop"); });
+  modalRoot.querySelector("#cancel-btn").addEventListener("click", () => { if (!deaf()) dismiss("cancel"); });
   modalRoot.querySelector("#confirm-btn").addEventListener("click", () => {
+    if (deaf()) return;
     track("trade_modal", symbol, { action: "confirm", side });
     close();
+    const old = boxTooOld(plan);
+    if (old) { toast({ kind: "error", message: old, duration: 6000 }); return; }
     if (limit || closed) { sendConfirmedLimit(inst, symbol, plan); return; }   // sendOrder notes the heads-up itself
     const stop = splitStop(symbol, plan.madeAt);
     if (stop) { toast({ kind: "error", message: stop, duration: 6000 }); return; }

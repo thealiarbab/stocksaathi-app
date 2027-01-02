@@ -312,9 +312,11 @@ function notePendingOrders(list) {
   const aside = list.reduce((n, o) => n + (o.side === "BUY" ? Number(o.reserved_cash || 0) : 0), 0);
   const s = getState();
   if (left) readAccount();
-  else if (accountKnown(s) && aside !== getReservedCashPaise(s)) readAccount({ afterOrder: true });   // the reading after an order of his own may be running
+  else if (accountKnown(s) && aside !== getReservedCashPaise(s)) readAccount({ afterOrder: true }, () => aside !== getReservedCashPaise(getState()));
 }
-const readAccount = (how = { fresh: true }) => import("../db/sync.js").then((m) => m.loadAllFromDb(how))
+// still: asked just before the reading begins. The one after an order of his own
+// runs at the same time as this list and may have come in meanwhile.
+const readAccount = (how = { fresh: true }, still = () => true) => import("../db/sync.js").then((m) => still() ? m.loadAllFromDb(how) : null)
   .catch((e) => console.warn("[orders] reading the account failed:", e?.message || e));
 
 function _syncChannel() {

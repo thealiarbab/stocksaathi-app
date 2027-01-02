@@ -12,7 +12,7 @@ import { onInbox, loadInbox, inboxItems, inboxState, holdRead, pushSupported, pu
 import { u2View } from "../features/ui2.js";
 import { heldNow } from "../data/portfolioDay.js";
 import { getInstrument } from "../data/universe.js";
-import { ensureUniverseLoaded, ensureMfUniverseLoaded } from "../data/universeLoader.js";
+import { ensureUniverseLoaded, onFundList } from "../data/universeLoader.js";
 import { getQuoteBatch } from "../data/marketData.js";
 import { formatPrice, deltaClass } from "../money.js";
 import { icon } from "../components/icons.js";
@@ -164,12 +164,12 @@ export function renderInbox(main) {
   loadInbox();
   const syms = [...new Set([...Object.keys(getState().holdings || {}), ...inboxItems().map(symbolOf).filter(Boolean)])];
   if (syms.some((s) => !isFund(s))) ensureUniverseLoaded().then(draw).catch(() => {});
-  if (syms.some(isFund)) ensureMfUniverseLoaded().then(draw).catch(() => {});
+  const offFunds = syms.some(isFund) ? onFundList(draw) : null;
   const own = Object.keys(getState().holdings || {});
   if (own.length) getQuoteBatch(own).then(draw).catch(() => {});
   window.addEventListener("pagehide", settle);
   window.addEventListener("ss:navigate", () => {
-    gone = true; off(); settle();
+    gone = true; off(); offFunds?.(); settle();
     window.removeEventListener("pagehide", settle);
     if (u2View() !== "inbox") document.documentElement.removeAttribute("data-u2page");
   }, { once: true });
